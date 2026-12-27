@@ -10,7 +10,7 @@ use glpi_pilot::{
     connector::{self, Criterion, SearchMode},
     day,
     permissions::{self, Profile, Role},
-    session, ticket, web,
+    reading, session, ticket, web,
 };
 use serde::Deserialize;
 use serde_json::{Value, json};
@@ -122,6 +122,24 @@ enum Call<'a> {
     },
     GlpiReceipt {
         id: String,
+    },
+    GlpiList {
+        facts: reading::Page,
+    },
+    GlpiWindow {
+        facts: reading::Window,
+    },
+    GlpiSection {
+        facts: reading::Section,
+    },
+    GlpiObjections {
+        events: Vec<reading::Event>,
+    },
+    GlpiExcerpts {
+        events: Vec<reading::Rank>,
+    },
+    GlpiPanel {
+        facts: reading::Panel,
     },
     GlpiSearch {
         mode: SearchMode,
@@ -288,6 +306,12 @@ fn dispatch(input: &[u8]) -> Option<Value> {
         Call::GlpiRoute { facts } => json!(facts.decide()),
         Call::GlpiWrite { facts } => json!(facts.authorize()),
         Call::GlpiReceipt { id } => json!(session::receipt(&id)),
+        Call::GlpiList { facts } => json!(facts.check()),
+        Call::GlpiWindow { facts } => json!(facts.select()),
+        Call::GlpiSection { facts } => json!(facts.read()),
+        Call::GlpiObjections { events } => json!(reading::objections(&events)?),
+        Call::GlpiExcerpts { events } => json!(reading::excerpts(&events)),
+        Call::GlpiPanel { facts } => json!(facts.read()),
         Call::GlpiSearch {
             mode,
             start,

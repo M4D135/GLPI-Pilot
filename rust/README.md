@@ -27,6 +27,12 @@ Dans la variante hybride, `rust/src/session.rs` choisit la suite du parcours SSO
 
 **Session navigateur**. La bibliothèque `rust/src/browser.rs` choisit l’ouverture, la réutilisation ou le remplacement du profil selon le navigateur et l’installation. Elle distingue une redirection SSO, une validation humaine, un repère de connexion et un tableau utilisable. L’hôte sérialise l’ouverture et la fermeture du profil. Un changement de profil ou d’entité observé dans un autre onglet invalide la preuve de connexion au portail d’assistance. Après le SSO, si l’ancienne adresse est introuvable, le client essaie à nouveau `/Helpdesk`.
 
+**Listes et fiches des tickets**. Dans la version hybride, `rust/src/reading.rs` reçoit les identifiants et les codes de statut observés sur la page, les dimensions des sections, les bornes de pagination et les dates et indicateurs des événements. Le navigateur reste nécessaire pour découvrir les contrôles visibles, vérifier les filtres et les droits, ouvrir les onglets et lire le contenu dynamique. Les commandes de lecture Rust ne contiennent ni texte des tickets, ni noms des personnes, ni cookies, ni adresses du portail.
+
+- Une liste native peut contenir jusqu’à 1 000 lignes. Rust vérifie les identifiants sur toute la page, même au-delà de la tranche demandée. Il détermine quelles lignes garder, si une seconde page doit compléter la réponse de 25 tickets et où reprendre. Un ticket déjà montré consomme sa position. Le client conserve la recherche, la session, le périmètre et la date d’expiration associés au curseur.
+- Pour chaque section de fiche, Rust vérifie le nombre de lignes attendu et la largeur de chaque ligne. Il distingue les sections complètes des sections limitées. Dans l’assistant, il contrôle aussi la succession des plages d’un onglet et la position du lien suivant. Le client revérifie les contrôles dans la page avant tout clic.
+- Pour une chronologie, le client identifie les solutions et les contestations sur le contenu complet. Rust repère la première contestation applicable à chaque solution, y compris si la date est absente ou identique. Le classement Rust garde en priorité les résolutions vérifiées avant de limiter les extraits. Les contrôles de visibilité, les réserves et la mise en forme restent dans l’hôte C#.
+
 **Lectures authentifiées sur Edge et Chrome**. Dans la variante hybride, `rust/desktop/src/authenticated.rs` pilote les GET, les redirections, les lectures et les écritures successives via l’entrée native `pilot_authenticated_v1`. Le pilote ouvre un onglet technique vide dans la session dédiée et le relie au protocole DevTools de Chromium par Playwright, sans ouvrir de port de débogage. Il intercepte la demande et la réponse avant affichage. Chromium effectue les échanges réseau et gère TLS et les cookies. Le moteur Rust reçoit seulement des métadonnées filtrées et les blocs à traiter. Les URL, les valeurs des cookies et les en-têtes complets restent hors du protocole natif.
 
 - Pour une pièce jointe, le moteur accepte trois redirections au maximum, vérifiées une par une par l’hôte. Le délai couvre toute la chaîne. Le moteur demande des blocs de 64 Kio au plus, limite les octets transmis au fichier temporaire à 50 Mio et contrôle la taille annoncée si le contenu n’est pas compressé. En cas d’annulation, de changement de session, de réponse partielle ou de page de connexion, le document existant est préservé.
@@ -54,6 +60,18 @@ $env:GLPI_TEST_CHROMIUM = Join-Path ([Environment]::GetFolderPath('ProgramFilesX
 .\artifacts\bureau-tickets\WorkplaceBridgeChecks.exe
 .\artifacts\bureau-tickets\WorkplaceBridgeChecks.exe --connectors
 .\artifacts\bureau-tickets\WorkplaceBridgeChecks.exe --creation
+```
+
+Le paquet de test attend aussi `RelaisLiveChecks` dans le dossier `live` et `TicketDetailChecks` dans `details`. Pour rejouer uniquement les lectures dans Edge avec le même moteur Rust que le client, utiliser les commandes suivantes après avoir défini `$dll` et `GLPI_TEST_CHROMIUM` comme ci-dessus.
+
+```powershell
+foreach ($project in @('RelaisLiveChecks', 'TicketDetailChecks')) {
+    $out = Join-Path '.\artifacts' $project
+    dotnet publish "tests/$project/$project.csproj" -c Release -r win-x64 --self-contained true -p:DefineConstants=GLPI_PILOT_RUST -p:PlaywrightPlatform=win -o $out
+    Copy-Item $dll $out
+    & (Join-Path $out "$project.exe") --only-ticket-reads
+    if ($LASTEXITCODE) { throw "Échec de $project" }
+}
 ```
 
 Le scénario `WorkplaceBridgeChecks --authenticated` de la variante hybride teste les lectures par blocs et les articles avec un profil Chromium jetable et des réponses interceptées. Aucun serveur local ni compte GLPI n’est nécessaire. Ces mêmes scénarios sont inclus dans `--creation` pour le paquet Windows. Le banc `TicketDetailChecks --documents` vérifie séparément le chemin de compatibilité et le traitement des réponses tardives.

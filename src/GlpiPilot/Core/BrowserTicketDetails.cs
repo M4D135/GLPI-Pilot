@@ -609,7 +609,23 @@ public sealed partial class BrowserService
         if (Origin(frame.Url) != Origin(ticket.Url)) throw new InvalidOperationException("Le cadre de la fiche a changé d’origine. La lecture a été arrêtée.");
         if (!data.Found) { result.Warnings.Add((definition.Name.Length > 0 ? definition.Name : "Section") + " : " + data.Reason); return; }
         var name = definition.Name.Length > 0 ? definition.Name : "Section " + (result.Sections.Count + 1);
+#if GLPI_PILOT_RUST
+        var state = RustInterop.Call<string>(new
+        {
+            kind = "glpiSection", facts = new
+            {
+                fields = definition.Kind == "fields", headers = data.Headers.Count,
+                widths = data.Rows.Select(row => row.Length), maximum, total = data.TotalRows
+            }
+        });
+        if (state == "skip") return;
+        if (state is not ("complete" or "limited"))
+            throw new InvalidDataException("La structure de la section du ticket est incohérente.");
+        bool complete = state == "complete";
+#else
         if (data.Headers.Count == 0 || data.Rows.Count == 0 && definition.Kind == "fields") return;
+        bool complete = data.Rows.Count == data.TotalRows;
+#endif
         result.Sections.Add(new()
         {
             Name = name, Selector = definition.Selector, Kind = definition.Kind, TabSelector = definition.TabSelector,
@@ -617,8 +633,8 @@ public sealed partial class BrowserService
             {
                 Headers = data.Headers, Rows = data.Rows, SourceUrl = AppPaths.SafeUrl(ticket.Url), Title = name,
                 ExtractedAt = DateTimeOffset.Now, Pages = 1, ExpectedTotal = data.TotalRows,
-                Scope = "Section visible de la fiche ticket", Complete = data.Rows.Count == data.TotalRows,
-                Status = data.Rows.Count == data.TotalRows ? "Section visible lue" : "Section limitée", Warnings = data.Warnings
+                Scope = "Section visible de la fiche ticket", Complete = complete,
+                Status = complete ? "Section visible lue" : "Section limitée", Warnings = data.Warnings
             }
         });
         var observed = await ReadTicketJsonAsync<List<TicketObservedItem>>(frame, "arg => window.__glpiPilotTicket.observe(arg)",

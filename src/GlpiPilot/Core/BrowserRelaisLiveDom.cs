@@ -122,7 +122,7 @@ public sealed partial class BrowserService
           const owner=owners[0]||document;
           const tables=[...owner.querySelectorAll(legacy?'table.tab_cadrehov,table.tab_cadre_fixehov':'table.search-results')].filter(visible);
           if(legacy&&!tables.length&&arg.nativeStart===0&&[...document.querySelectorAll('div.center.b')].filter(visible).filter(e=>/^(no item found|aucun element trouve)$/.test(norm(e.innerText))).length===1)
-            return {Error:'',Total:0,Size:1,Rows:[]};
+            return {Error:'',Total:0,Size:1,Rows:[],Offset:0,Entries:[]};
           if(tables.length!==1||tables[0].classList.contains('deleted-results')||tables[0].closest('[aria-busy=true]'))return fail('pager');
           const table=tables[0]; let total,start,size;
           if(legacy){
@@ -136,8 +136,8 @@ public sealed partial class BrowserService
             start=num('start');total=num('count');size=num('limit');
           }
           if(![start,total,size].every(Number.isSafeInteger)||start<0||total<0||size<1)return fail('pager');
-          if(start!==arg.nativeStart||start>total)return fail('shift');
-          if(arg.start<start||arg.start>=start+size)return fail('pager');
+          if(!arg.rust&&(start!==arg.nativeStart||start>total))return fail('shift');
+          if(!arg.rust&&(arg.start<start||arg.start>=start+size))return fail('pager');
           if(size>arg.cap)return fail('limit');
           const headings=[...table.querySelectorAll('thead>tr')].filter(r=>r.closest('table')===table);
           if(headings.length!==1)return fail('pager');
@@ -164,21 +164,23 @@ public sealed partial class BrowserService
           };
           const entries=[...table.querySelectorAll('tbody>tr')].filter(r=>visible(r)&&r.closest('table')===table&&!Array.from(r.cells).every(c=>c.localName==='th'));
           if(total===0&&table.querySelector('.alert-danger'))return fail('search');
-          if(total===0){if(entries.some(r=>r.querySelector('a[href*="ticket.form.php"]')))return fail('pager');return {Error:'',Total:0,Size:size,Rows:[],Narrowed:narrowed};}
-          if(entries.length!==Math.min(size,total-start))return fail('pager');
-          const result=[], ids=new Set(), path=new URL(arg.url).pathname.replace(/\.php$/,'.form.php');
+          if(total===0){if(entries.some(r=>r.querySelector('a[href*="ticket.form.php"]')))return fail('pager');return {Error:'',Total:0,Size:size,Rows:[],Narrowed:narrowed,Offset:start,Entries:[]};}
+          if(entries.length>arg.cap||(!arg.rust&&entries.length!==Math.min(size,total-start)))return fail('pager');
+          const summary=[], result=[], ids=new Set(), path=new URL(arg.url).pathname.replace(/\.php$/,'.form.php');
           for(const [ix,row] of entries.entries()){
             let links=[...row.querySelectorAll('a[href]')].filter(a=>visible(a)&&a.closest('tr')===row).map(a=>[a,new URL(a.href)]).filter(([,u])=>u.origin===location.origin&&u.pathname===path&&!u.hash&&!u.username&&!u.password&&u.searchParams.getAll('id').length===1&&/^[1-9]\d{0,19}$/.test(u.searchParams.get('id'))&&[...u.searchParams.keys()].every(k=>['id','forcetab','_glpi_tab'].includes(k)));
             // Another column can name other tickets, those linked to this one. The title opens the ticket of the row.
             const own=titled<0?[]:links.filter(([a])=>a.closest('td,th')===row.cells[titled]);if(own.length)links=own;
             if(!links.length||row.cells.length!==columns.length||new Set(links.map(([,u])=>u.searchParams.get('id'))).size!==1)return fail('pager');
             const id=links[0][1].searchParams.get('id');
-            if(ids.has(id))return fail('pager'); ids.add(id);
+            if(!arg.rust){if(ids.has(id))return fail('pager'); ids.add(id);}
             const title=(links.find(([a])=>a.innerText.trim())||links[0])[0].innerText.trim();
             const statusCell=statusIndex<0?null:row.cells[statusIndex];
             const status=statusCell?.innerText.trim()||[...(statusCell?.querySelectorAll('[title]')||[])].filter(visible).map(e=>e.title).filter(Boolean).join(' ');
+            // Validate every native row. Only the requested slice carries ticket text.
+            if(arg.rust)summary.push({Id:id,Status:statusCell?(statuses.get(norm(status))||''):null});
             for(const c of arg.criteria){
-              if(c.field==='2'&&id!==c.value||c.field==='1'&&!c.group&&!norm(title).includes(norm(c.value)))return fail('mismatch');
+              if(!arg.rust&&c.field==='2'&&id!==c.value||c.field==='1'&&!c.group&&!norm(title).includes(norm(c.value)))return fail('mismatch');
               if(['5','7','8','80'].includes(c.field)){
                 const col=optionIds.indexOf(c.field), cell=col<0?null:row.cells[col];
                 const relation={'5':'user','7':'itilcategory','8':'group','80':'entity'}[c.field];
@@ -186,7 +188,7 @@ public sealed partial class BrowserService
                 const related=cell?[...cell.querySelectorAll('a[href]')].filter(visible).map(a=>new URL(a.href)).filter(u=>u.origin===location.origin&&u.pathname===pathFor&&/^\d+$/.test(u.searchParams.get('id')||'')):[];
                 if(related.length&&!related.some(u=>u.searchParams.get('id')===c.value))return fail('mismatch');
               }
-              if(c.field==='12'&&c.value!=='all'&&statusCell){
+              if(!arg.rust&&c.field==='12'&&c.value!=='all'&&statusCell){
                 const code=statuses.get(norm(status));
                 if(!code||!(c.value==='old'?['5','6']:c.value==='notold'?['1','2','3','4']:[c.value]).includes(code))return fail('mismatch');
               }
@@ -210,8 +212,8 @@ public sealed partial class BrowserService
                 Equipment:datum(s=>/^(equipements?|materiel|elements? associes?|associated items?|equipment)$/.test(s)),
                 Created:datum((_,field)=>field==='15'),LastModifiedRaw:modified(row)});
           }
-          if(arg.criteria.some(c=>c.field==='2')&&total>1)return fail('mismatch');
-          return {Error:'',Total:total,Size:size,Rows:result,Narrowed:narrowed};
+          if(!arg.rust&&arg.criteria.some(c=>c.field==='2')&&total>1)return fail('mismatch');
+          return {Error:'',Total:total,Size:size,Rows:result,Narrowed:narrowed,Offset:start,Entries:summary};
         }
         """;
 }

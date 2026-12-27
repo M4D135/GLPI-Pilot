@@ -72,9 +72,19 @@ var checks = new List<(string Name, Func<Task> Run)>
 };
 // One browser context per case. Give each the same deadline as all other
 // checks rather than sharing a single timeout across eleven initializations.
-checks.AddRange(UnsafeForms());
+if (args is ["--only-ticket-reads"])
+{
+    // Intercepted documents only. The standalone document and quiet-reading
+    // fixtures open listeners and remain in the full test suite.
+    checks.RemoveAll(test => test.Run == (Func<Task>)AuthenticatedDocumentDownload
+        || test.Name.StartsWith("Actions :", StringComparison.Ordinal));
+}
+else
+{
+    checks.AddRange(UnsafeForms());
+}
 checks.AddRange(ColdTicketChecks.Cases(browser, modern, listUrl, detailUrl));
-checks.AddRange(QuietReadingChecks.Cases(browser, modern));
+if (args is not ["--only-ticket-reads"]) checks.AddRange(QuietReadingChecks.Cases(browser, modern));
 var filter = Environment.GetEnvironmentVariable("GLPI_TEST_FILTER");
 if (!string.IsNullOrWhiteSpace(filter)) checks = checks.Where(check => check.Name.Contains(filter, StringComparison.OrdinalIgnoreCase)).ToList();
 int failed = 0;

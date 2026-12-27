@@ -22,12 +22,18 @@ internal static class RustInterop
     private static readonly Resource Asset = Marshal.GetDelegateForFunctionPointer<Resource>(NativeLibrary.GetExport(Library, "pilot_asset_v1"));
     private static readonly JsonSerializerOptions Protocol = new(JsonSerializerDefaults.Web);
 
-    internal static T Call<T>(object command)
+    internal static T Call<T>(object command) => Invoke<T>(command, 1024 * 1024);
+
+    // Up to one million ordinals (seven digits and a delimiter each).
+    internal static int[] Objections(object events) =>
+        Invoke<int[]>(new { kind = "glpiObjections", events }, 8 * 1024 * 1024);
+
+    private static T Invoke<T>(object command, nuint maximum)
     {
         var request = JsonSerializer.SerializeToUtf8Bytes(command, Protocol);
         var buffer = new byte[256];
         var n = Dispatch(request, (nuint)request.Length, buffer, (nuint)buffer.Length);
-        if (n > (nuint)buffer.Length && n <= 1024 * 1024)
+        if (n > (nuint)buffer.Length && n <= maximum)
         {
             buffer = new byte[(int)n];
             n = Dispatch(request, (nuint)request.Length, buffer, n);

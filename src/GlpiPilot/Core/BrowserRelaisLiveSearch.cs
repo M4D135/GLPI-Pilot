@@ -243,14 +243,45 @@ public sealed partial class BrowserService
         catch (TimeoutException) { return false; }
     }
 
-    private sealed record LiveReadResult(string Error, int Total, int Size, List<RelaisLiveHit> Rows, bool Narrowed = false);
+    private sealed record LiveEntry(string Id, string? Status);
+    private sealed record LiveReadResult(string Error, int Total, int Size, List<RelaisLiveHit> Rows,
+        bool Narrowed = false, int Offset = 0, List<LiveEntry>? Entries = null);
     private static async Task<LiveRows> LiveResultsAsync(IPage page, Uri source, List<LiveCriterion> criteria, int nativeStart, int start, int take, CancellationToken ct,
         bool automatic = false)
     {
         if (!TargetUrlPolicy.SamePage(page.Url, source.AbsoluteUri)) throw new InvalidOperationException("La réponse GLPI ne provient pas de la liste des tickets.");
         var script = criteria.Any(c => c.History.Length > 0) ? LiveHistoryResults : LiveResultScript;
-        Task<LiveReadResult> Read() => ReadJsonAsync<LiveReadResult>(page.MainFrame, script, new { url = source.AbsoluteUri, nativeStart, start,
-            take, cap = RelaisNativePageCap, criteria = criteria.Zip(LiveNames(criteria), (c, at) => new { name = at.Name, group = at.Group, field = c.Field, op = c.Operator, value = c.Value, link = c.Link, label = c.Label, history = c.History }).ToArray() }, ct);
+        async Task<LiveReadResult> Read()
+        {
+            var result = await ReadJsonAsync<LiveReadResult>(page.MainFrame, script, new
+            {
+#if GLPI_PILOT_RUST
+                rust = true,
+#endif
+                url = source.AbsoluteUri, nativeStart, start,
+                take, cap = RelaisNativePageCap, criteria = criteria.Zip(LiveNames(criteria), (c, at) => new
+                    { name = at.Name, group = at.Group, field = c.Field, op = c.Operator, value = c.Value, link = c.Link, label = c.Label, history = c.History }).ToArray()
+            }, ct);
+#if GLPI_PILOT_RUST
+            if (result.Error.Length == 0)
+            {
+                if (result.Entries == null || !TargetUrlPolicy.SamePage(page.Url, source.AbsoluteUri))
+                    throw new InvalidOperationException("La liste des tickets a changé.");
+                var error = RustInterop.Call<string>(new
+                {
+                    kind = "glpiList", facts = new
+                    {
+                        nativeStart, observedStart = result.Offset, start, take, result.Total, result.Size,
+                        result.Entries, selected = result.Rows.Select(r => r.Id),
+                        ticket = criteria.SingleOrDefault(c => c.Field == "2")?.Value,
+                        status = criteria.SingleOrDefault(c => c.Field == "12")?.Value
+                    }
+                });
+                result = result with { Error = error };
+            }
+#endif
+            return result;
+        }
         var response = await Read();
         if (response.Error is "criteria" or "pager" or "shift" && await LiveFormSettledAsync(page, ct)) response = await Read();
         if (automatic && response.Error == "shift")

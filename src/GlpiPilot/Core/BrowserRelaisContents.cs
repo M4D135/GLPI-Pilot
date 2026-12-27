@@ -151,30 +151,56 @@ public sealed partial class BrowserService
             if (!tab.Loaded) { read.Warnings.AddRange(part.Warnings); return "Onglet indisponible."; }
             var located = await ReadLibraryDetailDomAsync(page, ticket, tab, ct);
             if (located.Frame == null || located.Dom is not { Ready: true } dom) return "Panneau non confirmé.";
+            var empty = n == 0 && dom.EmptyPage && !part.Sections.Any(s => s.Kind == "table" && s.Data.Rows.Count > 0);
+#if GLPI_PILOT_RUST
+            var plan = RustInterop.Call<string>(new
+            {
+                kind = "glpiPanel", facts = new
+                {
+                    page = n, limit = pageLimit, expected = start, previousTotal = total,
+                    dom.Pager, empty, start = dom.RangeStart, end = dom.RangeEnd, total = dom.RangeTotal,
+                    hasNext = dom.NextSelector.Length != 0, dom.NextStart
+                }
+            });
+            if (plan == "range") return "Plage de pagination non confirmée.";
+            if (plan == "interrupted") return "Pagination interrompue.";
+#endif
             if (dom.Pager)
             {
                 total ??= dom.RangeTotal;
-                var empty = n == 0 && dom.EmptyPage && !part.Sections.Any(s => s.Kind == "table" && s.Data.Rows.Count > 0);
+#if !GLPI_PILOT_RUST
                 if (total is null || dom.RangeTotal != total || dom.RangeStart != (empty ? 0 : start) || dom.RangeEnd is null)
                     return "Plage de pagination non confirmée.";
+#endif
                 var data = part.Sections.Select(s => new { s.Kind, s.Data.Headers, s.Data.Rows });
                 if (!signatures.Add(TicketActionService.Hash(JsonSerializer.Serialize(data)))) return "Page de détail répétée.";
             }
+#if !GLPI_PILOT_RUST
             else if (n > 0) return "Pagination interrompue.";
+#endif
             MergeLibraryDetailPart(read, part, tab, n > 0);
             if (dom.HiddenEvents || dom.UnverifiedPagination) return "Événements masqués ou pagination non vérifiable.";
             if (part.Warnings.Count > 0 || part.Sections.Any(s => !s.Data.Complete)) return "Lecture partielle.";
             if (read.Sections.Sum(s => s.Data.Rows.Count) > rowLimit) return "Limite de lignes atteinte.";
+#if GLPI_PILOT_RUST
+            if (plan == "done") return "";
+            if (plan == "incomplete") return "Pagination incomplète.";
+            if (plan == "limit") break;
+            if (plan != "next" || dom.RangeEnd is not int end)
+                return "Décalage de la page suivante non confirmé.";
+#else
             if (dom.NextSelector.Length == 0)
                 return dom.Pager && dom.RangeEnd != dom.RangeTotal ? "Pagination incomplète." : "";
             if (n + 1 >= pageLimit) break;
             if (dom.RangeEnd is not int end || dom.NextStart != end || total is not int count || end >= count)
                 return "Décalage de la page suivante non confirmé.";
+#endif
             await LibraryCollectionPacer.BeforeNavigationAsync(ct).ConfigureAwait(false);
             await CheckLiveScopeAsync(page, source, scope, ct);
             var again = await ReadLibraryDetailDomAsync(page, ticket, tab, ct);
             if (again.Frame != located.Frame || again.Dom is not { Ready: true } check || check.NextSelector != dom.NextSelector
-                || check.NextHref != dom.NextHref || check.RangeEnd != end || check.RangeTotal != total || check.UnverifiedPagination)
+                || check.NextHref != dom.NextHref || check.RangeStart != dom.RangeStart || check.NextStart != dom.NextStart
+                || check.RangeEnd != end || check.RangeTotal != total || check.UnverifiedPagination || check.HiddenEvents)
                 return "Contrôle de pagination modifié.";
             EnsureTicketPageIdentity(page, ticket);
             await located.Frame.Locator(dom.NextSelector).ClickAsync(new() { Timeout = _ticketDetailTimeoutMilliseconds }).WaitAsync(ct);

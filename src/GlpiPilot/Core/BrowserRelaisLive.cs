@@ -79,6 +79,9 @@ public sealed partial class BrowserService
     private sealed record LiveContinuation(RelaisLiveQuery Query, IBrowserContext Context, string Scope, int Total, int Start,
         int NativeStart, int PageSize, int PageNumber, HashSet<string> Seen, DateTimeOffset Expires, string[] TextFields);
     private sealed record LiveRows(int Total, int Size, List<RelaisLiveHit> Rows, bool Narrowed);
+#if GLPI_PILOT_RUST
+    private sealed record RowSelection(int[] Keep, int Fill, int? Next, int NativeStart);
+#endif
     // Enough titles to choose from, and few enough texts: GLPI writes every description and every solution of the page whole.
     private const int AnywhereRows = 50;
     private readonly Dictionary<string, LiveContinuation> _relaisContinuations = new(StringComparer.Ordinal);
@@ -367,34 +370,62 @@ public sealed partial class BrowserService
         visit.Searched = true; await LiveGotoAsync(page, Address(nativeStart), settings, ct);
         await CheckLiveScopeAsync(page, source, visit.Scope, ct);
         var data = await LiveResultsAsync(page, source, criteria, nativeStart, start, native ? RelaisNativePageCap : RelaisPageRows, ct);
-        if (!native && next != null && next.PageSize > RelaisPageRows && data.Rows.Count < RelaisPageRows && start + data.Rows.Count < data.Total)
+        // Preserve the explicit retry message. Never request a second page after a resize.
+        if (next != null && data.Size != next.PageSize)
+            throw new InvalidOperationException("La taille des pages GLPI a changé. Relancez la recherche.");
+        var pageNumber = next?.PageNumber ?? 1;
+#if GLPI_PILOT_RUST
+        RowSelection SelectRows() => RustInterop.Call<RowSelection>(new
+        {
+            kind = "glpiWindow", facts = new
+            {
+                start, page = pageNumber, data.Size, previousSize = next?.PageSize, data.Total,
+                rows = data.Rows.Select(row => row.Id), seen = next?.Seen ?? [], native, continues
+            }
+        });
+        var selection = SelectRows();
+        var fill = selection.Fill;
+#else
+        var fill = !native && next != null && next.PageSize > RelaisPageRows && start + data.Rows.Count < data.Total
+            ? RelaisPageRows - data.Rows.Count : 0;
+#endif
+        if (fill > 0)
         {
             // A native page may contain e.g. 30 rows while a Relais answer shows 25.
             // Complete the second slice with one additional native page, without skipping IDs.
             var additionalStart = start + data.Rows.Count;
             await LiveGotoAsync(page, Address(additionalStart), settings, ct);
             await CheckLiveScopeAsync(page, source, visit.Scope, ct);
-            var more = await LiveResultsAsync(page, source, criteria, additionalStart, additionalStart, RelaisPageRows - data.Rows.Count, ct);
+            var more = await LiveResultsAsync(page, source, criteria, additionalStart, additionalStart, fill, ct);
             if (more.Total != data.Total || more.Size != data.Size || more.Rows.Select(r => r.Id).Intersect(data.Rows.Select(r => r.Id)).Any())
                 throw new InvalidOperationException("Les résultats GLPI ont changé entre les deux pages. Relancez la recherche.");
             data.Rows.AddRange(more.Rows);
+#if GLPI_PILOT_RUST
+            selection = SelectRows();
+            if (selection.Fill != 0) throw new InvalidOperationException("La deuxième page GLPI est incomplète.");
+#endif
         }
-        if (next != null && data.Size != next.PageSize)
-            throw new InvalidOperationException("La taille des pages GLPI a changé. Relancez la recherche.");
+#if GLPI_PILOT_RUST
+        var fresh = selection.Keep.Select(i => data.Rows[i]).ToList();
+        var resume = selection.Next;
+        var resumeNative = selection.NativeStart;
+#else
         // The native cursor advances by the raw page size. Never duplicate a ticket after a new arrival.
         var fresh = next is null ? data.Rows : data.Rows.Where(row => !next.Seen.Contains(row.Id)).ToList();
+        int? resume = continues && pageNumber < RelaisMaximumPages && start + data.Rows.Count < data.Total ? start + data.Rows.Count : null;
+        var resumeNative = resume.GetValueOrDefault() / data.Size * data.Size;
+#endif
         var token = "";
         DateTimeOffset? cursorExpires = null;
-        var pageNumber = next?.PageNumber ?? 1;
-        if (continues && pageNumber < RelaisMaximumPages && start + data.Rows.Count < data.Total)
+        if (resume is int following)
         {
             foreach (var old in _relaisContinuations.Where(p => p.Value.Expires < DateTimeOffset.UtcNow).Select(p => p.Key).ToArray()) _relaisContinuations.Remove(old);
             if (_relaisContinuations.Count >= 16) _relaisContinuations.Remove(_relaisContinuations.Keys.First());
-            token = Guid.NewGuid().ToString("N"); var following = start + data.Rows.Count;
+            token = Guid.NewGuid().ToString("N");
             var seen = next != null ? new HashSet<string>(next.Seen, StringComparer.Ordinal) : new HashSet<string>(StringComparer.Ordinal);
             seen.UnionWith(data.Rows.Select(r => r.Id));
             cursorExpires = next?.Expires ?? DateTimeOffset.UtcNow.AddMinutes(10);
-            _relaisContinuations[token] = new(q, visit.Context, visit.Scope, data.Total, following, following / data.Size * data.Size,
+            _relaisContinuations[token] = new(q, visit.Context, visit.Scope, data.Total, following, resumeNative,
                 data.Size, pageNumber + 1, seen, cursorExpires.Value, textFields);
         }
         var stableScope = scoped ? await VerifiedObservedScopeAsync(page, source, visit.Scope, ct) : "";
@@ -543,6 +574,65 @@ public sealed partial class BrowserService
         return "";
     }
 
+    internal static void ResolveObjections(List<RelaisLiveEvidence> timeline, bool partial)
+    {
+#if GLPI_PILOT_RUST
+        var matches = RustInterop.Objections(timeline.Select(e => new
+        {
+            solution = e.IsSolution, objection = e.Reserve.Length > 0,
+            ticks = TicketReadingService.TryDate(e.Date, out var date) ? date.Ticks : (long?)null
+        }));
+        if (matches.Length != timeline.Count) throw new InvalidDataException("Chronologie GLPI incohérente.");
+        RelaisLiveEvidence? Objection(int i) => matches[i] == 0 ? null : timeline[matches[i] - 1];
+#else
+        var objections = timeline.Where(e => e.Reserve.Length > 0 && !e.IsSolution).ToList();
+        RelaisLiveEvidence? Objection(int i)
+        {
+            var dated = TicketReadingService.TryDate(timeline[i].Date, out var done);
+            return objections.FirstOrDefault(e => !dated || !TicketReadingService.TryDate(e.Date, out var reported) || reported >= done);
+        }
+#endif
+        for (var i = 0; i < timeline.Count; i++)
+        {
+            var fix = timeline[i];
+            if (!fix.IsSolution) continue;
+            var reason = fix.Reserve;
+            if (Objection(i) is { } other)
+            {
+                var dated = TicketReadingService.TryDate(fix.Date, out var done);
+                var compared = TicketReadingService.TryDate(other.Date, out var reported);
+                reason = other.Reserve + (dated && compared && reported > done
+                    ? " · suivi du " + other.Date + " après la solution du " + fix.Date
+                    : " · ordre des événements incertain");
+            }
+            if (partial && reason.Length == 0) reason = "Chronologie tronquée · issue à vérifier";
+            if (reason.Length > 0) timeline[i] = fix with
+            {
+                Label = "Solution contestée · " + reason, Reserve = reason, IsSolution = false, PublicSolution = false
+            };
+        }
+    }
+
+    internal static IEnumerable<RelaisLiveEvidence> TimelineExcerpts(List<RelaisLiveEvidence> timeline)
+    {
+#if GLPI_PILOT_RUST
+        var position = RustInterop.Call<int[]>(new
+        {
+            kind = "glpiExcerpts", events = timeline.Select(e => new
+            {
+                remedy = e.VerifiedRemedy, ticks = RelaisPrecedentEvidence.EvidenceDate(e).Ticks,
+                history = e.HistoryResolution, disputed = e.Reserve.Length > 0
+            })
+        });
+        return position.Select(i => timeline[i]);
+#else
+        return timeline.OrderByDescending(e => e.VerifiedRemedy)
+            .ThenByDescending(RelaisPrecedentEvidence.EvidenceDate)
+            .ThenByDescending(e => e.HistoryResolution)
+            .ThenByDescending(e => e.Reserve.Length > 0).Take(40);
+#endif
+    }
+
     private async Task<RelaisLiveDetail> ReadVerifiedTicketAsync(AppSettings settings, string id, string scope, CancellationToken ct,
         Func<RelaisLiveHit, string, CancellationToken, Task<TicketDetailResult?>>? reuse, string sourceTimeZone, string sourceDateOrder, RelaisLivePage? listed = null)
     {
@@ -648,38 +738,14 @@ public sealed partial class BrowserService
                 throw new InvalidOperationException("L’identité ou les droits GLPI ont changé pendant la lecture.");
             var partial = read.Warnings.Count > 0 || read.Tabs.Any(t => !t.Loaded) || read.Sections.Any(s => s.Kind == "timeline" && (!s.Data.Complete || s.Data.Warnings.Any(w =>
                 w.Contains("masqu", StringComparison.OrdinalIgnoreCase) || w.Contains("limite", StringComparison.OrdinalIgnoreCase))));
-            var objections = timeline.Where(e => e.Reserve.Length > 0 && !e.IsSolution).ToList();
-            for (var i = 0; i < timeline.Count; i++)
-            {
-                var fix = timeline[i];
-                if (!fix.IsSolution) continue;
-                var reason = fix.Reserve;
-                foreach (var other in objections)
-                {
-                    var dated = TicketReadingService.TryDate(fix.Date, out var done);
-                    var compared = TicketReadingService.TryDate(other.Date, out var reported);
-                    if (dated && compared && reported < done) continue;
-                    reason = other.Reserve + (dated && compared && reported > done
-                        ? " · suivi du " + other.Date + " après la solution du " + fix.Date
-                        : " · ordre des événements incertain");
-                    break;
-                }
-                if (partial && reason.Length == 0) reason = "Chronologie tronquée · issue à vérifier";
-                if (reason.Length > 0) timeline[i] = fix with
-                {
-                    Label = "Solution contestée · " + reason, Reserve = reason, IsSolution = false, PublicSolution = false
-                };
-            }
+            ResolveObjections(timeline, partial);
             // Evaluate the complete timeline, including objections outside the displayed excerpts.
             if (!partial && LibraryCollectionScopePlanner.ParseStatusCode(hit.Status) is 5 or 6)
                 IdentifyHistoryResolutions(timeline);
             // Bound display only after classifying the complete timeline.
             // A confirmed follow-up is as strong as a Solution and should not
             // disappear under the display cap just because of its GLPI type.
-            var ordered = timeline.OrderByDescending(e => e.VerifiedRemedy)
-                .ThenByDescending(RelaisPrecedentEvidence.EvidenceDate)
-                .ThenByDescending(e => e.HistoryResolution)
-                .ThenByDescending(e => e.Reserve.Length > 0);
+            var ordered = TimelineExcerpts(timeline);
             evidence = evidence.Where(e => e.Label == "Titre").Concat(ordered).Concat(evidence.Where(e => e.Label != "Titre")).Take(40).ToList();
             if (evidence.Count == 0) throw new InvalidOperationException("Aucune donnée de fiche visible pour ce ticket GLPI.");
             var reserve = timeline.Any(e => e.VerifiedRemedy) ? "" : timeline.FirstOrDefault(e => e.Event == "Solution" && e.Reserve.Length > 0)?.Reserve ?? "";

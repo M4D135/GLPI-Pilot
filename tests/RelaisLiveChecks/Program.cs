@@ -30,7 +30,8 @@ async Task RunJourney(string name, Func<Task> journey)
     try { await journey(); }
     catch (Exception error) { failedJourneys.Add(name); Console.Error.WriteLine("FAIL " + name + " · " + error); }
 }
-if (!args.Contains("--only-agent"))
+var ticketsOnly = args.Contains("--only-ticket-reads");
+if (!ticketsOnly && !args.Contains("--only-agent"))
 {
     await RunJourney("SupportLoginChecks", () => SupportLoginChecks.RunAsync(browser));
     await RunJourney("PublicFaqChecks", () => PublicFaqChecks.RunAsync(browser, withHarness: true, withModel: args.Contains("--with-model")));
@@ -77,7 +78,7 @@ await context.RouteAsync("**/*", async r =>
     if(uri.AbsolutePath.EndsWith("ticket.form.php"))
     {
         if (mode == "denied") { await r.FulfillAsync(new() { Status = 403, Body = "Accès refusé" }); return; }
-        var detailId = query["id"];
+        var detailId = mode == "other-detail" ? "99" : query["id"];
         await r.FulfillAsync(new() { ContentType="text/html; charset=utf-8", Body = $$"""
             <!doctype html><meta charset=utf-8><title>Ticket fixture</title>{{header}}<a href='logout.php'>Déconnexion</a>
             <div id=itil-form role=tabpanel><form name=form action='ticket.form.php?id={{detailId}}'>
@@ -129,11 +130,17 @@ await context.RouteAsync("**/*", async r =>
                 + "<input name='" + prefix + "[value]' value='" + H(query[prefix + "[value]"]) + "'>";
         }
     }
-    var total=idFilter!=""?(idFilter=="404"?0:1):"Imprimante".Contains(titleFilter,StringComparison.OrdinalIgnoreCase)?180000:0; int size=mode=="large"?2000:mode=="size25"?25:30;
+    var total=idFilter!=""?(idFilter=="404"?0:1):"Imprimante".Contains(titleFilter,StringComparison.OrdinalIgnoreCase)?180000:0; int size=mode=="large"?2000:mode=="size25"?25:mode=="size40"?40:30;
     if(mode=="search-error"&&filtered)total=0;
     int start=int.Parse(query.GetValueOrDefault("start")??"0");
     if(mode=="wrong-offset"&&start>0)start=0;
     var ids=idFilter!=""&&total==1?new[]{mode=="wrong-id"?123:int.Parse(idFilter)}:Enumerable.Range(start+1,Math.Min(size,total-start)).ToArray();
+    if (filtered && ids.Length == 30)
+    {
+        if (mode == "duplicate-tail") ids[29] = ids[28];
+        if (mode == "overlap" && start == 30) ids[0] = 26;
+        if (mode == "already-shown" && start == 30) ids[0] = 1;
+    }
     // The displayed native view shows only the active item. Without an explicit
     // status, a reset also returns just that item, even with text or an ID.
     if (mode == "status-matrix")
@@ -195,6 +202,22 @@ Require(calls.Last().Contains("notold"),"Previously displayed criteria restored"
 var second=await Search(request,first.NextCursor);
 Require(second.Start==25&&second.Rows.Count==25&&second.Rows[0].Id=="26"&&second.Rows[^1].Id=="50"&&second.NextCursor!="","At most one following slice per action, unique references");
 await Reject(()=>Search(request,first.NextCursor),"Consumed cursor rejected");
+var normalSize = await Search(request);
+mode="size40";
+var requestCount = calls.Count;
+await Reject(()=>Search(request,normalSize.NextCursor),"Changed native page size invalidates the cursor");
+Require(!calls.Skip(requestCount).Any(call=>call.Contains("start=40&")), "Changed page size does not trigger a speculative GET");
+mode="duplicate-tail";
+await Reject(()=>Search(request),"Duplicate beyond the materialized 25 rows refused");
+mode="overlap";
+var crossing=await Search(request);
+await Reject(()=>Search(request,crossing.NextCursor),"Overlapping IDs at the native page boundary refused");
+mode="already-shown";
+var beforeShift=await Search(request);
+var shifted=await Search(request,beforeShift.NextCursor);
+Require(shifted.AlreadyShown==1&&shifted.Rows.Count==24&&shifted.Rows.All(row=>row.Id!="1")
+    &&(await Search(request,shifted.NextCursor)).Start==50,"Seen rows consume their positions without appearing twice");
+mode="";
 await Reject(()=>Search(new(Technician:"Introuvable")),"Unknown dropdown label rejected");
 try{await Search(new(Technician:"Introuvable"));throw new Exception("Unknown dropdown label accepted.");}
 catch(InvalidDataException refused){Require(refused.Message=="Le libellé « Introuvable » demandé pour le technicien est absent ou ambigu dans les choix GLPI autorisés.","The refusal names the filter and the label");}
@@ -268,6 +291,7 @@ Require(no.Total==0&&no.Rows.Count==0&&no.NextCursor=="","Native empty range for
 var ticket=await Search(new(TicketId:"42"));
 var detail=await service.ReadRelaisLiveTicketAsync(settings,"42",ticket.Scope,default);
 Require(detail.Url==source.Replace("ticket.php","ticket.form.php?id=42")&&detail.Evidence.Any(e=>e.Text.Contains("Diagnostic visible")),"Detail evidence and native citation");
+mode="other-detail";await Reject(()=>service.ReadRelaisLiveTicketAsync(settings,"42",ticket.Scope,default),"Wrong form identity rejected despite the correct address");mode="";
 mode="denied";await Reject(()=>service.ReadRelaisLiveTicketAsync(settings,"42",ticket.Scope,default),"403 on ticket detail");mode="";
 mode="detail-scope";await Reject(()=>service.ReadRelaisLiveTicketAsync(settings,"42",ticket.Scope,default),"Detail is in the same live entity");mode="";
 await Reject(()=>service.ReadRelaisLiveTicketAsync(settings,"42","unrelated-scope",default),"Foreign scope rejected before detail");
@@ -279,9 +303,12 @@ await Reject(()=>service.VerifyRelaisScopeAsync(settings,ticket.Scope,default),"
 await Reject(()=>service.ShowRelaisQueryAsync(settings,request,ticket.Scope,default),"Aggregate citation cannot cross scope");
 lastScope="Nord"; await service.ShowRelaisQueryAsync(settings,request,first.Scope,default);
 Require(context.Pages.Count==2&&context.Pages.Any(p=>p.Url==first.SourceUrl),"Explicitly opened citation keeps original structured query in the browser");
-await RunJourney("ConversationRecoveryChecks", () => ConversationRecoveryChecks.RunAsync(context,source,settings,scope => lastScope = scope));
-await RunJourney("AgentHarnessJourney", () => AgentHarnessJourney.RunAsync(context,source,settings,calls));
-await RunJourney("AgentJourney", () => AgentJourney.RunAsync(service,settings,calls,scope => lastScope = scope,args.Contains("--with-model")));
+if (!ticketsOnly)
+{
+    await RunJourney("ConversationRecoveryChecks", () => ConversationRecoveryChecks.RunAsync(context,source,settings,scope => lastScope = scope));
+    await RunJourney("AgentHarnessJourney", () => AgentHarnessJourney.RunAsync(context,source,settings,calls));
+    await RunJourney("AgentJourney", () => AgentJourney.RunAsync(service,settings,calls,scope => lastScope = scope,args.Contains("--with-model")));
+}
 await using (var captured = await browser.NewContextAsync())
 {
     const string native95 = "http://glpi95.test/front/ticket.php";
@@ -305,5 +332,25 @@ await using (var captured = await browser.NewContextAsync())
         "Archived native GLPI 9.5 HTML: Tous, counts, authenticated controls and distinct pages");
 }
 if (Environment.GetEnvironmentVariable("GLPI_TEST_SELECT2_DIR") is { Length: >0 } widgetAssets) await Select2ClaimsChecks.Run(browser,widgetAssets);
+var fix = new RelaisLiveEvidence("Solution", "Intervention", true, true) { Event = "Solution", Date = "12/11/2026 10:00" };
+var failure = new RelaisLiveEvidence("Suivi", "Encore en panne") { Event = "Suivi", Date = "12/11/2026 11:00", Reserve = "Panne" };
+var chronology = Enumerable.Range(1, 45).Select(i => new RelaisLiveEvidence("Suivi", i.ToString())).ToList();
+chronology.Add(fix);
+chronology.Add(failure);
+BrowserService.ResolveObjections(chronology, false);
+Require(!chronology[45].IsSolution && !chronology[45].PublicSolution && chronology[45].Reserve.Contains("après la solution")
+    && BrowserService.TimelineExcerpts(chronology).Count() == 40, "Late objection is evaluated before clipping the evidence");
+foreach (var stamp in new[] { "", fix.Date })
+{
+    var uncertain = new List<RelaisLiveEvidence> { failure with { Date = stamp }, fix };
+    BrowserService.ResolveObjections(uncertain, false);
+    Require(!uncertain[1].IsSolution && uncertain[1].Reserve.Contains("incertain"), "Missing or equal date cannot establish event order");
+}
+var partial = new List<RelaisLiveEvidence> { fix };
+BrowserService.ResolveObjections(partial, true);
+Require(!partial[0].IsSolution && !partial[0].PublicSolution, "Partial history cannot confirm a remedy");
+var earlier = new List<RelaisLiveEvidence> { failure with { Date = "12/11/2026 09:00" }, fix };
+BrowserService.ResolveObjections(earlier, false);
+Require(BrowserService.TimelineExcerpts(earlier).First() == fix, "An earlier incident leaves the later remedy first");
 if (failedJourneys.Count > 0) throw new Exception(failedJourneys.Count + " journeys failed: " + string.Join(", ", failedJourneys));
 Console.WriteLine(scenarios+" live browser checks passed.");

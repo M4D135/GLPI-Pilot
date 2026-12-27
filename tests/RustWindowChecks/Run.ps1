@@ -6,6 +6,7 @@ Set-Location -LiteralPath $root
 if (!(Test-Path -LiteralPath "$root\checks\RustWindowChecks.exe") -or
     !(Test-Path -LiteralPath "$root\workplace\WorkplaceBridgeChecks.exe") -or
     !(Test-Path -LiteralPath "$root\details\TicketDetailChecks.exe") -or
+    !(Test-Path -LiteralPath "$root\live\RelaisLiveChecks.exe") -or
     !(Test-Path -LiteralPath "$root\automation\AutomationChecks.exe") -or
     !(Test-Path -LiteralPath "$root\reference.json")) {throw 'Incomplete test pack'}
 $reports = Join-Path $root 'results'
@@ -71,6 +72,8 @@ try {
     Remove-Item Env:\GLPI_TEST_FILTER -ErrorAction SilentlyContinue
 }
 Invoke-PilotCheck 'documents' "$root\details\TicketDetailChecks.exe" @('--documents') $root
+Invoke-PilotCheck 'ticket-lists' "$root\live\RelaisLiveChecks.exe" @('--only-ticket-reads') $root
+Invoke-PilotCheck 'ticket-details' "$root\details\TicketDetailChecks.exe" @('--only-ticket-reads') $root
 # Opt in only. A fixed, public search exercises WinHTTP without browser state.
 if ($PublicHttp) { Invoke-PilotCheck 'public-http' "$root\workplace\WorkplaceBridgeChecks.exe" @('--public-http') $root }
 Invoke-PilotCheck 'creation' "$root\workplace\WorkplaceBridgeChecks.exe" @('--creation') $root
@@ -117,7 +120,7 @@ $os=Get-CimInstance Win32_OperatingSystem
 $pc=Get-CimInstance Win32_ComputerSystem
 [pscustomobject]@{computer=$pc.Model;windows=$os.Caption;build=$os.BuildNumber;date=(Get-Date -Format o);failures=$failed} |
     ConvertTo-Json | Set-Content "$reports\machine.json" -Encoding UTF8
-foreach ($file in @('checks\pilot_desktop.dll','workplace\pilot_desktop.dll','automation\pilot_desktop.dll','details\pilot_desktop.dll','reference.json')) {
+foreach ($file in @('checks\pilot_desktop.dll','workplace\pilot_desktop.dll','automation\pilot_desktop.dll','details\pilot_desktop.dll','live\pilot_desktop.dll','reference.json')) {
     "$((Get-FileHash -LiteralPath $file).Hash)  $file" | Out-File "$reports\hashes.txt" -Append -Encoding ASCII
 }
 Compress-Archive -LiteralPath @(Get-ChildItem -LiteralPath $reports -File | Where-Object Length -gt 0 | ForEach-Object FullName) -DestinationPath "$root\reports.zip"
