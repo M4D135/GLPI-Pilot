@@ -57,6 +57,28 @@ fn verify_tools(app: &mut App, file: &mut std::fs::File) -> Result<()> {
             && app.win.get(OUTPUT).contains("Aucun registre"),
         "public/private",
     )?;
+    pick(app, OPTION, 15)?;
+    check(
+        app.win.get(OUTPUT).contains("Calendrier partagé"),
+        "calendar display",
+    )?;
+    pick(app, OPTION, 16)?;
+    check(
+        app.win.get(OUTPUT).contains("Europe/Paris"),
+        "calendar entry",
+    )?;
+    pick(app, PANEL, LIBRARY)?;
+    check(app.win.get(OUTPUT).contains("0 tickets"), "library initial")?;
+    pick(app, OPTION, 1)?;
+    app.command(PRIMARY)?;
+    check(
+        app.win.get(OUTPUT).contains("désactivé"),
+        "simulation network barrier",
+    )?;
+    writeln!(
+        file,
+        "calendar commands and PostgreSQL scope no connection ok"
+    )?;
     if policy::profile().active() == Role::Tech {
         pick(app, PANEL, ADMIN)?;
         check(

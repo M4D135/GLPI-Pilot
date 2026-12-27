@@ -52,9 +52,38 @@ Les formulaires de la page principale doivent fournir un identifiant vérifiable
 1. Indiquer la racine HTTPS de l’installation. Dans **Administration**, un administrateur peut initialiser un dossier vide réservé à une équipe. Pour rejoindre une équipe, choisir **Équipe • synchronisation → Associer un registre existant** et saisir le chemin absolu du dossier parent de `GLPI-Pilot-Shared`. Contrôler les droits de ce dossier dans Windows. Les contributions publiées y sont lisibles en clair. Utiliser un dossier distinct par installation.
 2. Préparer une note, une connaissance, un commentaire ou une affectation. Pour les deux derniers, saisir le numéro de ticket, le titre et le contenu sur trois lignes. Ces contributions servent à la coordination de l’équipe. Pour modifier le ticket sur le serveur GLPI, utiliser **Actions GLPI**. Les dossiers privés, les coordonnées, les brouillons et les identifiants de connexion restent hors du journal.
 3. **Recevoir les changements** lit le registre. **Publier et recevoir** demande un accord par proposition avant de commencer. Chaque contribution validée a son propre reçu. En cas d’arrêt, les transactions déjà acceptées restent enregistrées. Après une coupure, réessayer la synchronisation avec le même dossier. **État et conflits** montre les deux versions. Copier l’identifiant de la contribution puis choisir la version. Une proposition locale conservée devra être publiée. Traiter les propositions et les conflits avant de détacher le registre.
-4. **Calendrier reçu** affiche les interventions des lots reçus et leur fuseau. Le client rejoue les lots atomiques, conflits compris. Il ne propose pas encore d’éditeur de récurrences ou de ressources. Les contenus métiers spécialisés restent en lecture seule. Un journal altéré, remplacé ou incompatible suspend l’échange.
+4. **Calendrier partagé** affiche les interventions avec leur numéro de révision. Les boutons d’édition préparent une proposition locale. Pour la partager, utiliser **Publier et recevoir**. Les lots atomiques, y compris les conflits, sont relus sur chaque poste. Les ressources et documents métiers spécialisés restent en lecture seule. Un journal altéré, remplacé ou incompatible suspend l’échange.
 
 Le registre v1 utilise le verrou Windows du client de référence, une chaîne SHA-256 et des reçus. Ces contrôles détectent des incohérences. Les droits Windows déterminent qui peut écrire dans le dossier. Prévoir un système de fichiers qui respecte les verrous exclusifs et les renommages atomiques. Le cache local protégé par DPAPI est limité à 16 Mio, le journal lu à 64 Mio et 100 000 transactions. Un dossier de synchronisation différée peut produire deux copies concurrentes. La qualification sur le partage réseau de destination reste à faire.
+
+### PostgreSQL et bibliothèque de tickets
+
+Dans **Équipe • synchronisation**, choisir **PostgreSQL • associer l’équipe** ou initialiser le partage avec un compte administrateur. Dans **Tickets • PostgreSQL et dossier**, associer séparément la bibliothèque à une base ou au dossier d’équipe. Le choix reste lié à l’installation. Vérifier la destination avant de l’associer. Le client refuse un changement automatique d’identité ou un recul des révisions.
+
+- Saisir par exemple `db.example.org;5432;pilot;technicien`. Vérifier le nom du serveur, de la base et de l’utilisateur. Saisir le mot de passe exclusivement dans la boîte Windows à chaque échange. Le client exige TLS et la validation du certificat par Windows. Les droits SQL sont gérés sur le serveur. Seul l’administrateur peut demander la création des tables v1 dans le schéma public. Réserver la base et le dossier aux lecteurs autorisés.
+- **Recevoir toutes les révisions** réplique les documents publics de l’installation, leur historique et les versions concurrentes. Les onglets, sections, éléments observés, données de couverture et confirmations du document v1 sont conservés. Une page PostgreSQL de 100 révisions au maximum est validée avec son curseur dans une transaction locale. Si une page échoue, relancer la réception après correction. Le dossier partagé utilise le journal v1. Le poste conserve les enregistrements sous DPAPI dans `tickets.redb`. Une fiche JSON est limitée à 8 Mio.
+- **Consulter une copie** ou **Historique et conflits** accepte le numéro du ticket. Les pièces jointes binaires restent séparées. La réplication de la bibliothèque ne parcourt pas le serveur GLPI pour y collecter des tickets.
+- **Préparer la fiche ouverte** copie uniquement les sections visibles. La fiche est marquée partielle. Les notes privées du poste sont exclues. Pour envoyer cette proposition aux lecteurs de la bibliothèque, choisir **Publier cette proposition**, saisir son numéro, relire l’aperçu puis appliquer une seconde fois dans les deux minutes et confirmer. Une reprise après coupure réutilise le même identifiant de publication. Les versions concurrentes restent consultables. Cette opération ne modifie aucun ticket sur GLPI.
+
+### Modifier le calendrier partagé
+
+Dans **Équipe • synchronisation**, choisir **Intervention • créer**. Saisir le titre, puis l’horaire sur la deuxième ligne et les notes publiques sur les suivantes.
+
+```text
+Permanence
+2027-03-22T09:00;2027-03-22T10:00;Europe/Paris;tech;;;planned;weekly;1;3;1,3;
+Accueil de l’équipe
+```
+
+L’ordre des champs est début, fin, fuseau, participants séparés par des virgules, décalages UTC de début et fin en minutes, état. Les décalages lèvent les ambiguïtés du changement d’heure. Pour une journée entière, utiliser deux dates sans heure avec une fin exclue. Les cinq derniers champs facultatifs de récurrence donnent la fréquence (`daily`, `weekly`, `monthly`), l’intervalle, le nombre, les jours ISO et la date de fin incluse. L’exemple programme trois interventions les lundis et mercredis.
+
+- **Intervention • modifier** charge le formulaire avec l’identifiant seul. Conserver la ligne d’identité et de révision. Pour annuler la série, fournir cette ligne à **Intervention • annuler**.
+- Pour déplacer une occurrence, saisir `identifiant;révision` puis, en deuxième ligne, par exemple `2027-03-24T09:00;2027-03-25T10:00;2027-03-25T11:00`. Pour l’annuler ou la rétablir, garder uniquement le début d’origine sur cette deuxième ligne. **Calendrier • dates et durées** vérifie les dates et affiche les 50 premières. Les séries scindées restent protégées. Les heures locales inexistantes sont refusées.
+- Vérifier les notes et les dates avant publication. Une modification concurrente demande de choisir explicitement la version à retenir. Le calendrier partagé et l’agenda privé du poste restent distincts.
+
+### Vérifier la réplication en local
+
+Sur un HP Windows de test, dans Windows PowerShell 5.1, lancer `.\rust\portal\Check-Postgres.ps1 -Bin 'C:\PostgreSQL\17\bin'` en adaptant le chemin des outils. Le script crée une grappe temporaire vide sur 127.0.0.1, utilise des données fictives, lance le test Rust, arrête PostgreSQL et retire son dossier. Sans ce script, le test ordinaire vérifie la configuration sans démarrer de serveur. Le contrôle de compatibilité croisée avec le client historique utilise en plus les suites C# et un adaptateur de test externe. Aucun de ces outils C# n’est nécessaire à la construction du client autonome.
 
 ### Carte et tournées
 
@@ -71,7 +100,7 @@ Le test Rust `shared_workspace_interop` rejoue trois transactions synthétiques 
 
 Le contrôle `Check.ps1` utilise une installation fictive interceptée. Il vérifie les six POST, la mutation d’une option, du ticket, du destinataire ou d’un autre champ, les clics concurrents, une erreur 503 et un HTTP 200 sans preuve. La commande `-WithAssistant` ajoute la génération, son annulation et la lecture d’une image synthétique. Elle nécessite le pack `Relais` à côté du client et une langue OCR Windows. Les tests de la référence `parity/actions.json` comparent les libellés, audiences et effets du client historique.
 
-Les 537 noms de `parity/operations.txt` sont un inventaire. Le client Windows autonome ne reproduit pas tout ce contrat. Les comptes et formulaires d’une installation GLPI réelle restent à qualifier. Restent notamment la réplication de la bibliothèque de tickets, PostgreSQL, l’édition des calendriers et documents métiers partagés, les règles de détection géographique, la collecte, les analyses avancées, le déploiement et les mises à jour. Le dépôt conserve le client historique comme référence. Le paquet autonome se construit sans C# ni Playwright et utilise encore WebView2, les adaptateurs JavaScript et le moteur llama.cpp facultatif.
+Les 537 noms de `parity/operations.txt` sont un inventaire. Le client Windows autonome ne reproduit pas tout ce contrat. Les comptes et formulaires d’une installation GLPI réelle restent à qualifier. Restent notamment la collecte exhaustive des onglets depuis le portail, les séries scindées, les ressources et les documents métiers partagés, les règles de détection géographique, la collecte, les analyses avancées, le déploiement et les mises à jour. Le dépôt conserve le client historique comme référence. Le paquet autonome se construit sans C# ni Playwright et utilise encore WebView2, les adaptateurs JavaScript et le moteur llama.cpp facultatif.
 
 ## Client Windows avec bibliothèque Rust
 

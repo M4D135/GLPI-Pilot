@@ -7,7 +7,13 @@ mod atlas;
 #[cfg(windows)]
 mod cartography;
 #[cfg(windows)]
+mod central;
+#[cfg(windows)]
 mod desk;
+#[cfg(windows)]
+mod document;
+#[cfg(windows)]
+mod library;
 #[cfg(windows)]
 mod ocr;
 #[cfg(windows)]

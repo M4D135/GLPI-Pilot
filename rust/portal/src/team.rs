@@ -1,5 +1,7 @@
 //! GLPI-Pilot-Shared v1. Only public contributions are serialized.
 //! Unsupported formats stop the exchange before any transaction is appended.
+mod meetings;
+mod server;
 use chrono::{DateTime, SecondsFormat};
 use glpi_pilot::permissions::Role;
 use serde::{Deserialize, Serialize};
@@ -85,12 +87,12 @@ pub fn guid() -> Result<String> {
     let id = unsafe { windows::Win32::System::Com::CoCreateGuid() }.map_err(|_| IO)?;
     Ok(format!("{:032x}", id.to_u128()))
 }
-fn identifier(s: &str) -> bool {
+pub(crate) fn identifier(s: &str) -> bool {
     s.len() == 32
         && s.bytes()
             .all(|c| c.is_ascii_digit() || matches!(c, b'a'..=b'f'))
 }
-fn stamp() -> String {
+pub(crate) fn stamp() -> String {
     let t: DateTime<chrono::Utc> = SystemTime::now().into();
     t.to_rfc3339_opts(SecondsFormat::Secs, false)
 }
@@ -151,9 +153,11 @@ impl Item {
         {
             return None;
         }
+        let value: serde_json::Value = serde_json::from_str(self.payload.as_ref()?.get()).ok()?;
+        let state = value["state"].as_str()?;
         Some(format!(
-            "{} → {} • {} • {}",
-            m.start_local, m.end_local, m.time_zone_id, self.title
+            "{} → {} • {} • {} • {state}\r\n{};{}",
+            m.start_local, m.end_local, m.time_zone_id, self.title, self.id, self.central_revision
         ))
     }
     fn validate(&self) -> Result<()> {
@@ -220,7 +224,7 @@ impl Item {
 }
 /// Default System.Text.Json escaping. DateTimeOffset has its own writer
 /// in a typed receipt, but is a JSON string inside the request element.
-fn wire<T: Serialize>(v: &T, receipt: bool) -> Result<Vec<u8>> {
+pub(crate) fn wire<T: Serialize>(v: &T, receipt: bool) -> Result<Vec<u8>> {
     use std::fmt::Write as _;
     let raw = serde_json::to_string(v).map_err(|_| INVALID)?;
     let mut out = String::with_capacity(raw.len());
@@ -373,7 +377,7 @@ impl Cache {
         if self.pending.contains_key(&c.item.id) {
             return Err("Synchronisez d’abord la version en attente.");
         }
-        if !c.item.writable() {
+        if !c.item.writable() && c.item.kind != "calendar-intervention" {
             return Err(INVALID);
         }
         c.item.validate()?;
@@ -384,7 +388,11 @@ impl Cache {
         let mut item = self.conflicts.get(id).ok_or("Conflit absent.")?.clone();
         if keep_mine {
             item.central_revision = self.items.get(id).ok_or(INVALID)?.central_revision;
-            self.stage(item.change()?)?;
+            self.stage(if item.calendar() {
+                item.appointment_change()?
+            } else {
+                item.change()?
+            })?;
         }
         self.conflicts.remove(id);
         Ok(())
@@ -412,7 +420,11 @@ impl Cache {
                 if role() == Role::User {
                     return Err(DENIED);
                 }
-                let conflict = log.append(change)?;
+                let conflict = if change.item.calendar() {
+                    log.append_meeting(change)?
+                } else {
+                    log.append(change)?
+                };
                 receipts.push((change.item.id.clone(), conflict))
             }
         }
@@ -446,7 +458,7 @@ struct Replica {
     bytes: u64,
     items: BTreeMap<String, Item>,
     seen: BTreeMap<String, (String, bool)>,
-    batches: std::collections::BTreeSet<String>,
+    batches: BTreeMap<String, (String, bool)>,
 }
 fn json<T: serde::de::DeserializeOwned>(path: &Path, maximum: usize) -> Result<T> {
     serde_json::from_slice(&read(path, maximum)?).map_err(|_| INVALID)
@@ -638,13 +650,37 @@ impl Replica {
             return Err(INVALID);
         }
         let (receipt_hash, conflict) = self.apply(c)?;
+        self.commit("single", c, receipt_hash)?;
+        Ok(conflict)
+    }
+    fn append_meeting(&mut self, c: &Change) -> Result<bool> {
+        let batch = Batch {
+            mutation_id: c.mutation_id.clone(),
+            mutations: vec![c.clone()],
+            resolves_groups: vec![],
+        };
+        if let Some((hash, conflict)) = self.batches.get(&batch.mutation_id) {
+            if digest(&batch, false)? != *hash {
+                return Err(INVALID);
+            }
+            return Ok(*conflict);
+        }
+        let receipt_hash = self.apply_batch(batch.clone())?;
+        let conflict = self.batches.get(&batch.mutation_id).ok_or(INVALID)?.1;
+        self.commit("batch", &batch, receipt_hash)?;
+        Ok(conflict)
+    }
+    fn commit<T: Serialize>(&mut self, kind: &str, c: &T, receipt_hash: String) -> Result<()> {
+        if self.count >= 100_000 {
+            return Err(INVALID);
+        }
         let sequence = self.count + 1;
         let mut entry = Entry {
             format: 1,
             domain: "team".into(),
             sequence,
             previous_hash: self.hash.clone(),
-            kind: "single".into(),
+            kind: kind.into(),
             request: serde_json::value::to_raw_value(c).map_err(|_| INVALID)?,
             receipt_hash,
             hash: String::new(),
@@ -662,12 +698,11 @@ impl Replica {
         )?;
         self.hash = entry.hash;
         self.count = sequence;
-        self.checkpoint()?;
-        Ok(conflict)
+        self.checkpoint()
     }
 }
 
-#[derive(Deserialize)]
+#[derive(Clone, Serialize, Deserialize)]
 #[serde(deny_unknown_fields, rename_all = "camelCase")]
 struct Batch {
     mutation_id: String,
@@ -688,7 +723,7 @@ impl Replica {
         use std::collections::BTreeSet;
         let mut ids = BTreeSet::new();
         if !identifier(&batch.mutation_id)
-            || !self.batches.insert(batch.mutation_id)
+            || self.batches.contains_key(&batch.mutation_id)
             || !(1..=200).contains(&batch.mutations.len())
             || batch.resolves_groups.len() > 200
             || batch.resolves_groups.iter().any(|id| !identifier(id))
@@ -697,6 +732,7 @@ impl Replica {
         {
             return Err(INVALID);
         }
+        let fingerprint = digest(&batch, false)?;
         batch.mutations.sort_by(|a, b| a.item.id.cmp(&b.item.id));
         let mut conflict = false;
         let mut unchanged = batch.resolves_groups.is_empty();
@@ -728,6 +764,8 @@ impl Replica {
         } else {
             "accepted"
         };
+        self.batches
+            .insert(batch.mutation_id, (fingerprint, conflict));
         let mut receipts = Vec::new();
         for change in batch.mutations {
             let old = self.items.get(&change.item.id);
@@ -842,10 +880,29 @@ fn shared_workspace_interop() {
     .unwrap();
     c.stage(note.change().unwrap()).unwrap();
     c.exchange(&share, false, true, || Role::Tech).unwrap();
+    c.meeting(16,"Visite réseau\n2026-10-25T02:30;2026-10-25T03:30;Europe/Paris;tech;120;;planned\nPrévoir une heure").unwrap();
+    let pending = c.pending.values().next().unwrap().clone();
+    let id = pending.item.id.clone();
+    {
+        let mut r = Replica::open(&share, false, &c).unwrap();
+        assert!(!r.append_meeting(&pending).unwrap())
+    }
+    let before = c.count;
+    c.exchange(&share, false, true, || Role::Tech).unwrap();
+    assert_eq!(c.count, before + 1);
+    let form = c.items[&id].meeting_form().unwrap();
+    c.meeting(17, &form.replace("Visite réseau", "Maintenance réseau"))
+        .unwrap();
+    c.exchange(&share, false, true, || Role::Tech).unwrap();
+    assert_eq!(c.items[&id].title, "Maintenance réseau");
+    c.meeting(18, &c.items[&id].meeting_form().unwrap())
+        .unwrap();
+    c.exchange(&share, false, true, || Role::Tech).unwrap();
+    assert_eq!(c.items[&id].status, "done");
     writer("after");
     c.exchange(&share, false, false, || Role::Tech)
         .expect("Rust -> C# -> Rust");
-    assert_eq!(c.items.len(), 4 + 2 * usize::from(oracle.is_some()));
+    assert_eq!(c.items.len(), 5 + 2 * usize::from(oracle.is_some()));
     fs::remove_dir_all(&root).unwrap();
 }
 #[cfg(test)]

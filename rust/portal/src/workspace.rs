@@ -20,6 +20,8 @@ struct Data {
     revision: u64,
     site: String,
     folder: PathBuf,
+    #[serde(default)]
+    server: Option<crate::central::Endpoint>,
     cache: Cache,
     atlas: Atlas,
 }
@@ -45,6 +47,9 @@ pub(crate) fn sealed<T: Serialize>(v: &T) -> Result<Vec<u8>> {
 }
 pub(crate) fn decode<T: serde::de::DeserializeOwned>(p: &Path) -> Result<T> {
     let bytes = team::read(p, 16 * 1024 * 1024)?;
+    unseal(&bytes)
+}
+pub(crate) fn unseal<T: serde::de::DeserializeOwned>(bytes: &[u8]) -> Result<T> {
     let (expected, payload) = bytes.split_at_checked(32).ok_or(INVALID)?;
     if expected != &Sha256::digest(payload)[..] {
         return Err(INVALID);
@@ -107,8 +112,43 @@ impl Store {
             return Err("Traitez les contributions en attente et les conflits avant de détacher.");
         }
         self.data.folder.clear();
+        self.data.server = None;
         self.data.cache = Cache::default();
         Ok(())
+    }
+    pub fn server(&self) -> Option<crate::central::Endpoint> {
+        self.data.server.clone()
+    }
+    pub fn destination(&self) -> String {
+        self.data
+            .server
+            .as_ref()
+            .map(crate::central::Endpoint::label)
+            .unwrap_or_else(|| self.folder().display().to_string())
+    }
+    pub fn exchange_server(
+        &mut self,
+        endpoint: crate::central::Endpoint,
+        password: zeroize::Zeroizing<String>,
+        operation: usize,
+        role: impl Fn() -> Role,
+    ) -> Result<String> {
+        require(role(), operation == 20)?;
+        if operation >= 19 {
+            if !self.data.cache.identity.is_empty() {
+                return Err("Détachez d’abord le registre actuel.");
+            }
+        } else if self.data.server.as_ref() != Some(&endpoint) {
+            return Err(INVALID);
+        }
+        let mut client = endpoint.connect(password)?;
+        let result =
+            self.data
+                .cache
+                .server(&mut client, operation == 20, operation == 10, &role)?;
+        self.data.server = Some(endpoint);
+        self.save(role(), operation == 20)?;
+        Ok(result)
     }
     pub fn folder(&self) -> &Path {
         &self.data.folder
@@ -155,7 +195,7 @@ impl Store {
             .collect();
         entries.sort();
         format!(
-            "Calendrier reçu • {} intervention(s) en lecture seule\r\n{}",
+            "Calendrier partagé • {} intervention(s)\r\n{}",
             entries.len(),
             entries.join("\r\n")
         )
@@ -169,7 +209,7 @@ impl Store {
             if c.identity.is_empty() {
                 "Aucun registre associé.".into()
             } else {
-                self.folder().display().to_string()
+                self.destination()
             }
         )];
         for item in c.items.values().filter(|x| !x.deleted && x.writable()) {
@@ -253,6 +293,14 @@ fn valid_name(s: &str) -> bool {
         .is_some_and(|id| id.len() == 32 && id.bytes().all(|c| c.is_ascii_hexdigit()))
 }
 pub fn item_text(x: &Item) -> String {
+    if let Some(label) = x.appointment() {
+        return format!(
+            "{label}\r\n{}{}\r\n{}",
+            x.meeting_form().unwrap_or_default(),
+            x.exception_summary().unwrap_or_default(),
+            x.id
+        );
+    }
     format!(
         "{} • {} • {} {}\r\nAuteur • {}\r\n{}\r\n{}\r\n{}",
         x.kind,

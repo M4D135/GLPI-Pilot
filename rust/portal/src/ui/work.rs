@@ -23,7 +23,16 @@ pub(super) const SHARING: &[&str] = &[
     "Conflit • proposer ma version",
     "Détacher ce registre",
     "Annuler une contribution en attente",
-    "Calendrier reçu",
+    "Calendrier partagé",
+    "Intervention • créer",
+    "Intervention • modifier",
+    "Intervention • annuler",
+    "PostgreSQL • associer l’équipe",
+    "PostgreSQL • initialiser l’équipe (admin)",
+    "Calendrier • dates et durées",
+    "Occurrence • déplacer",
+    "Occurrence • annuler",
+    "Occurrence • rétablir",
 ];
 pub(super) const MAPS: &[&str] = &[
     "Afficher les lieux",
@@ -105,6 +114,34 @@ impl Drop for Job {
 }
 impl Job {
     fn start(site: &str, panel: usize, mut store: Store, action: Request) -> team::Result<Self> {
+        Self::launch(site, panel, move |effective| {
+            let result = match action {
+                Request::Attach(path, create) => {
+                    if create {
+                        team::directory(&path)?;
+                        if std::fs::read_dir(&path)
+                            .map_err(|_| team::IO)?
+                            .next()
+                            .is_some()
+                        {
+                            return Err("Choisissez un dossier vide.");
+                        }
+                    }
+                    store.attach(&path, create, effective)?;
+                    "Registre associé.".to_owned()
+                }
+                Request::Exchange(push) => store.sync(push, effective)?,
+            };
+            store.save(effective(), panel == ADMIN)?;
+
+            Ok(result)
+        })
+    }
+    fn launch(
+        site: &str,
+        panel: usize,
+        run: impl FnOnce(&dyn Fn() -> Role) -> team::Result<String> + Send + 'static,
+    ) -> team::Result<Self> {
         let active = role();
         require(active, panel == ADMIN)?;
         let stopped = Arc::new(AtomicBool::new(false));
@@ -122,25 +159,7 @@ impl Job {
                         active
                     }
                 };
-                let result = match action {
-                    Request::Attach(path, create) => {
-                        if create {
-                            team::directory(&path)?;
-                            if std::fs::read_dir(&path)
-                                .map_err(|_| team::IO)?
-                                .next()
-                                .is_some()
-                            {
-                                return Err("Choisissez un dossier vide.");
-                            }
-                        }
-                        store.attach(&path, create, effective)?;
-                        "Registre associé.".to_owned()
-                    }
-                    Request::Exchange(push) => store.sync(push, effective)?,
-                };
-                store.save(effective(), panel == ADMIN)?;
-                Ok(result)
+                run(&effective)
             })
             .map_err(|_| team::IO)?;
         Ok(Self {
@@ -169,7 +188,9 @@ impl App {
         };
         let result = worker.join().unwrap_or(Err(team::IO));
         if self.win.selected(PANEL) != job.panel
-            || self.site().is_none_or(|s| s.home() != job.site)
+            || self
+                .site()
+                .is_none_or(|s| s.home().trim_end_matches('/') != job.site.trim_end_matches('/'))
             || require(role(), job.panel == ADMIN).is_err()
         {
             return;
@@ -209,8 +230,11 @@ impl App {
                 return Err("Arrêt demandé. Les écritures déjà reçues sont conservées.");
             }
             return Err(
-                "Échange d’équipe en cours. Cliquez sur Arrêter dans le volet de départ pour demander l’arrêt.",
+                "Synchronisation en cours. Cliquez sur Arrêter dans le volet de départ pour demander l’arrêt.",
             );
+        }
+        if mode == LIBRARY {
+            return self.tickets(site.home().trim_end_matches('/'), cmd);
         }
         let mut store = Store::open(&local(self.check)?, site.home(), role())?;
         let i = win.selected(OPTION);
@@ -221,9 +245,72 @@ impl App {
         let mut refresh = false;
         let result = match mode {
             TEAM if i == 15 => store.appointments(),
+            TEAM if i == 21 => {
+                if run {
+                    let c = store.cache()?;
+                    let item = c
+                        .pending
+                        .get(text)
+                        .map(|p| &p.item)
+                        .or_else(|| c.items.get(text))
+                        .ok_or("Intervention absente.")?;
+                    item.dates()?
+                } else {
+                    format!(
+                        "Indiquez l’identifiant d’une intervention. La proposition locale est prioritaire.\r\n{}",
+                        store.appointments()
+                    )
+                }
+            }
+            TEAM if (16..=18).contains(&i) || (22..=24).contains(&i) => {
+                let help = match i {
+                    16 => {
+                        "Titre en première ligne, horaire en deuxième ligne, puis notes publiques."
+                    }
+                    17 => {
+                        "Indiquez l’identifiant seul puis cliquez sur Appliquer pour charger le formulaire. Modifiez le titre, l’horaire ou les notes puis appliquez."
+                    }
+                    22 => {
+                        "Identifiant;révision puis, sur la deuxième ligne, début initial;nouveau début;nouvelle fin;décalage début;décalage fin. Les décalages sont facultatifs."
+                    }
+                    23 | 24 => {
+                        "Identifiant;révision puis, sur la deuxième ligne, début initial de la date, par exemple 2027-01-15T09:00."
+                    }
+                    _ => "Saisissez identifiant;révision pour préparer l’annulation.",
+                };
+                if run {
+                    if self.check {
+                        return Err("Édition désactivée pendant la simulation.");
+                    }
+                    if i == 17 && team::identifier(text) {
+                        let item = store
+                            .cache()?
+                            .items
+                            .get(text)
+                            .ok_or("Intervention absente.")?;
+                        win.set(ENTRY, &item.meeting_form()?);
+                        win.status(
+                            "Formulaire chargé. Conservez la ligne identifiant et révision.",
+                        );
+                        return Ok(());
+                    }
+                    store.cache()?.meeting(i, text)?;
+                    store.save(role(), false)?;
+                    refresh = true;
+                    message =
+                        "Proposition de calendrier enregistrée. Utilisez Publier et recevoir.";
+                }
+                format!(
+                    "{help}\r\nHoraire • début;fin;fuseau;participants;décalage début;décalage fin;état\r\nSérie facultative • ajouter ;fréquence;intervalle;nombre;jours;fin. Exemple • ;weekly;1;6;1,3;\r\nExemple • 2027-01-15T09:00;2027-01-15T10:00;Europe/Paris;tech\r\nJournée entière • 2027-01-15;2027-01-16;Europe/Paris (fin exclue). Pour une heure répétée, précisez le décalage UTC en minutes. États • planned, confirmed, inProgress, done, cancelled.\r\n\r\n{}",
+                    store.appointments()
+                )
+            }
             TEAM => {
                 let help = match i {
                     1 => "Chemin absolu du dossier d’équipe autorisé.",
+                    19 | 20 => {
+                        "Hôte ; port ; base ; utilisateur. Saisissez le mot de passe seulement dans la fenêtre Windows. Cette connexion est distincte de celle des tickets."
+                    }
                     3 | 6 => "Titre en première ligne puis texte public.",
                     4 | 5 => {
                         "Numéro du ticket en première ligne, puis titre, puis commentaire ou nom du responsable."
@@ -262,7 +349,7 @@ impl App {
                             win.status("Lecture du dossier en cours.");
                             return Ok(());
                         }
-                        2 | 10 => {
+                        2 | 10 | 19 | 20 => {
                             if i == 10 {
                                 let summary = store.changes();
                                 if summary.is_empty() {
@@ -277,17 +364,44 @@ impl App {
                                             site.home(),
                                             n + 1,
                                             summary.len(),
-                                            store.folder().display()
+                                            store.destination()
                                         ),
                                     )?;
                                 }
                             }
-                            self.sync_job = Some(Job::start(
-                                site.home(),
-                                mode,
-                                store,
-                                Request::Exchange(i == 10),
-                            )?);
+                            let endpoint = if i >= 19 {
+                                Some(Endpoint::parse(text)?)
+                            } else {
+                                store.server()
+                            };
+                            if let Some(ep) = endpoint {
+                                require(role(), i == 20)?;
+                                if i >= 19 && store.cache().is_ok() {
+                                    return Err(
+                                        "Détachez le registre actuel avant de changer de serveur.",
+                                    );
+                                }
+                                if i != 10 {
+                                    approved(
+                                        win,
+                                        false,
+                                        &format!("{}\n{}\n{}", SHARING[i], site.home(), ep.label()),
+                                    )?
+                                }
+                                let secret = ep.prompt(win.hwnd)?;
+                                require(role(), i == 20)?;
+                                self.sync_job =
+                                    Some(Job::launch(site.home(), mode, move |role| {
+                                        store.exchange_server(ep, secret, i, role)
+                                    })?);
+                            } else {
+                                self.sync_job = Some(Job::start(
+                                    site.home(),
+                                    mode,
+                                    store,
+                                    Request::Exchange(i == 10),
+                                )?);
+                            }
                             win.set(SECOND, "Arrêter");
                             win.status("Échange en cours.");
                             return Ok(());
@@ -616,6 +730,229 @@ impl App {
         Ok(())
     }
 }
+pub(super) const TICKETS: &[&str] = &[
+    "État de la bibliothèque",
+    "Associer une base existante",
+    "Initialiser et associer • admin",
+    "Recevoir toutes les révisions",
+    "Préparer la fiche ouverte",
+    "Voir la proposition",
+    "Publier cette proposition",
+    "Consulter une copie",
+    "Historique et conflits",
+    "Retirer de la file",
+    "Associer le dossier d’équipe",
+];
+use crate::{central::Endpoint, document::Doc, library::Library};
+struct Exchange {
+    library: Library,
+    endpoint: Endpoint,
+    secret: zeroize::Zeroizing<String>,
+    operation: usize,
+    id: String,
+}
+impl Exchange {
+    fn run(mut self, role: impl Fn() -> Role) -> team::Result<String> {
+        require(role(), self.operation == 2)?;
+        let mut client = self.endpoint.connect(self.secret)?;
+        match self.operation {
+            1 | 2 => self
+                .library
+                .bind(&mut client, self.endpoint, self.operation == 2, role),
+            3 | 6 => self.library.sync(
+                &mut client,
+                (self.operation == 6).then_some(self.id.as_str()),
+                role,
+            ),
+            _ => Err(team::INVALID),
+        }
+    }
+}
+impl App {
+    fn tickets(&mut self, site: &str, cmd: usize) -> team::Result<()> {
+        let win = &self.win;
+        let i = win.selected(OPTION);
+        let text = win.get(ENTRY);
+        let input = text.trim();
+        let mut db = Library::open(&local(self.check)?, site, role())?;
+        let help = match i {
+            1 | 2 => {
+                "Hôte ; port ; base ; utilisateur. Entrez le mot de passe uniquement dans l’invite Windows. Connexion TLS obligatoire."
+            }
+            10 => {
+                "Utiliser le registre de l’onglet Équipe. Chaque bibliothèque locale est associée à un seul registre ou serveur."
+            }
+            3 => {
+                "Réception de toutes les révisions de ce site, avec reprise à la dernière révision enregistrée."
+            }
+            4 => {
+                "Ouvrez et relisez une fiche GLPI. Seules ses sections visibles seront préparées, sans les notes personnelles du poste."
+            }
+            6 => {
+                "Numéro de la proposition. Cliquez une première fois pour voir le contenu, puis une seconde fois pour confirmer."
+            }
+            5 | 7..=9 => "Numéro du ticket à consulter ou à retirer de la file.",
+            _ => {
+                "La bibliothèque centrale est réservée à l’équipe autorisée. Les dossiers privés restent séparés."
+            }
+        };
+        let report = if cmd != PRIMARY || i == 0 {
+            format!("{help}\r\n\r\n{}", db.overview()?)
+        } else {
+            let id = if matches!(i, 5..=9) {
+                connector::read_id(input)
+                    .map_err(|_| "Indiquez le numéro du ticket.")?
+                    .to_string()
+            } else {
+                String::new()
+            };
+            match i {
+                10 => {
+                    let site_home = self.site().ok_or("Choisissez une installation.")?;
+                    let mut store = Store::open(&local(self.check)?, site_home.home(), role())?;
+                    let identity = store.cache()?.identity.clone();
+                    if store.server().is_some() {
+                        return Err(
+                            "L’équipe utilise PostgreSQL. Associez la base des tickets ou sélectionnez un dossier d’équipe.",
+                        );
+                    }
+                    let folder = store.folder().to_owned();
+                    approved(
+                        win,
+                        self.check,
+                        &format!(
+                            "Associer la bibliothèque de {site} au dossier {} ?\nLes tickets publiés seront lisibles en clair par les personnes autorisées sur ce dossier.",
+                            folder.display()
+                        ),
+                    )?;
+                    self.sync_job = Some(Job::launch(site, LIBRARY, move |role| {
+                        db.bind_folder(folder, &identity, role)
+                    })?);
+                    win.set(SECOND, "Arrêter");
+                    win.status("Association de la bibliothèque en cours.");
+                    return Ok(());
+                }
+                1 | 2 | 3 | 6 => {
+                    require(role(), i == 2)?;
+                    if self.check {
+                        return Err("Réseau PostgreSQL désactivé pendant la simulation.");
+                    }
+                    let endpoint = if i <= 2 {
+                        Some(Endpoint::parse(input)?)
+                    } else if db.folder() {
+                        None
+                    } else {
+                        Some(db.endpoint()?)
+                    };
+                    let target = if let Some(e) = &endpoint {
+                        e.label()
+                    } else {
+                        db.destination()?
+                    };
+                    let mut msg = format!("{}\n{}\n{}", TICKETS[i], site, target);
+                    if i == 2 {
+                        msg.push_str("\nCréer les tables v1 de la bibliothèque dans le schéma public de cette base ? Aucun compte ne sera créé.")
+                    }
+                    if i == 6 {
+                        let p = db.pending(&id)?;
+                        let preview = db.preview(&id)?;
+                        let fingerprint =
+                            crate::document::hash(format!("{}\n{}\n{}", p.id, preview, p.raw));
+                        if win.get(OUTPUT) != preview
+                            || !self.publication.take().is_some_and(|(x, t)| {
+                                x == fingerprint && t.elapsed() < Duration::from_secs(120)
+                            })
+                        {
+                            self.publication = Some((fingerprint, Instant::now()));
+                            win.set(OUTPUT, &preview);
+                            if win.get(OUTPUT) != preview {
+                                self.publication = None;
+                                return Err("Aperçu incomplet. La publication est bloquée.");
+                            }
+                            win.status("Relisez toute la proposition. Cliquez à nouveau sur Appliquer pour confirmer dans les deux minutes.");
+                            return Ok(());
+                        }
+                        msg.push_str(&format!("\nPublier la proposition vérifiée du ticket #{id} pour les lecteurs autorisés de cette base ?"));
+                    }
+                    approved(win, false, &msg)?;
+                    let Some(endpoint) = endpoint else {
+                        let site_home = self.site().ok_or("Choisissez une installation.")?;
+                        let mut store = Store::open(&local(self.check)?, site_home.home(), role())?;
+                        let identity = store.cache()?.identity.clone();
+                        if !db.matches_folder(store.folder(), &identity) {
+                            return Err("Le registre d’équipe a changé. Synchronisation bloquée.");
+                        }
+                        self.sync_job = Some(Job::launch(site, LIBRARY, move |role| {
+                            db.sync_folder((i == 6).then_some(id.as_str()), role)
+                        })?);
+                        win.set(SECOND, "Arrêter");
+                        win.set(ENTRY, "");
+                        win.status("Échange du journal de tickets en cours.");
+                        return Ok(());
+                    };
+                    let secret = endpoint.prompt(win.hwnd)?;
+                    require(role(), i == 2)?;
+                    let exchange = Exchange {
+                        library: db,
+                        endpoint,
+                        secret,
+                        operation: i,
+                        id,
+                    };
+                    self.sync_job =
+                        Some(Job::launch(site, LIBRARY, move |role| exchange.run(role))?);
+                    win.set(SECOND, "Arrêter");
+                    win.set(ENTRY, "");
+                    win.status("Échange PostgreSQL en cours.");
+                    return Ok(());
+                }
+                4 => {
+                    let b = self
+                        .live()?
+                        .binding()
+                        .ok_or("Ouvrez une fiche et relisez-la.")?;
+                    let doc =
+                        Doc::capture(site, b.ticket, self.view.as_ref().ok_or("Fiche absente.")?)?;
+                    approved(
+                        win,
+                        self.check,
+                        &format!(
+                            "Préparer sur ce poste une copie partielle du ticket #{} de {site} ? La publication exige une seconde étape.",
+                            b.ticket
+                        ),
+                    )?;
+                    if self
+                        .live()?
+                        .binding()
+                        .is_none_or(|now| now.ticket != b.ticket)
+                    {
+                        return Err("Fiche modifiée. Relisez-la.");
+                    }
+                    db.stage(&doc, role)?
+                }
+                5 => db.preview(&id)?,
+                7 | 8 => db.show(&id, i == 8)?,
+                9 => {
+                    approved(
+                        win,
+                        self.check,
+                        &format!(
+                            "Supprimer la proposition locale #{id} ? Les révisions déjà reçues restent enregistrées."
+                        ),
+                    )?;
+                    db.discard(&id, role)?;
+                    db.overview()?
+                }
+                _ => return Err(team::INVALID),
+            }
+        };
+        require(role(), false)?;
+        win.set(OUTPUT, &report);
+        win.status("Bibliothèque de tickets • lecture locale.");
+        Ok(())
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

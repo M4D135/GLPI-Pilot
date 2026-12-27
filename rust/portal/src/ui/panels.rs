@@ -37,6 +37,9 @@ impl App {
     }
     pub(super) fn tools(&mut self, cmd: usize) -> Result<()> {
         let mode = self.win.selected(PANEL);
+        if mode != LIBRARY || cmd != PRIMARY || self.win.selected(OPTION) != 6 {
+            self.publication = None;
+        }
         let win = &self.win;
         if cmd == PANEL {
             crate::cartography::update(win.item(CANVAS), vec![], false);
@@ -74,6 +77,7 @@ impl App {
                         .collect::<Vec<_>>(),
                 ),
                 CASES => win.choices(OPTION, &CASE_TASKS),
+                LIBRARY => win.choices(OPTION, work::TICKETS),
                 TEAM => win.choices(OPTION, work::SHARING),
                 MAP => win.choices(OPTION, work::MAPS),
                 ADMIN => win.choices(OPTION, work::ADMIN_TASKS),
@@ -167,7 +171,7 @@ impl App {
             self.win.status(PROFILE);
             return Ok(());
         }
-        if matches!(mode, TEAM | MAP | ADMIN) {
+        if matches!(mode, TEAM | MAP | ADMIN | LIBRARY) {
             if let Err(e) = self.work(mode, cmd) {
                 let win = &self.win;
                 if mode == MAP {
