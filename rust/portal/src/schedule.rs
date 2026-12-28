@@ -38,6 +38,18 @@ pub fn local_time(seconds: i64) -> Option<NaiveDateTime> {
     let dt = DateTime::from_timestamp(seconds, 0)?;
     wall(dt.naive_utc(), &zone(dt.year())?)?.with_second(dt.second())
 }
+/// Like TimeZoneInfo.ConvertTimeToUtc, prefer the standard offset at a fold.
+/// A local time in the spring gap has no corresponding instant.
+pub fn fixed(local: NaiveDateTime) -> Result<Option<i64>, &'static str> {
+    let rules = zone(local.year()).ok_or("Fuseau Windows inaccessible.")?;
+    for bias in [rules.StandardBias, rules.DaylightBias] {
+        let utc = local + TimeDelta::minutes(i64::from(rules.Bias) + i64::from(bias));
+        if wall(utc, &rules) == Some(local) {
+            return Ok(Some(utc.and_utc().timestamp()));
+        }
+    }
+    Ok(None)
+}
 pub fn parse(input: &str) -> Result<i64, &'static str> {
     let local = calendar::parse_local(&input.trim().replace(' ', "T"))?;
     let rules = zone(local.year()).ok_or("Fuseau Windows inaccessible.")?;

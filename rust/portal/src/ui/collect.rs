@@ -1,5 +1,6 @@
 //! Single-STA collection. Each navigation is followed by a fresh check of the
 //! requested address, the Windows role and the DOM's ticket identity.
+mod planning;
 use super::*;
 use crate::{
     conversations::Query,
@@ -8,6 +9,7 @@ use crate::{
 };
 use crate::{harvest::selection, signals};
 use glpi_pilot::ticket::treatment::Section;
+pub(super) use planning::Watch;
 pub(super) const CHOICES: &[&str] = &[
     "Collecter titres et conversations",
     "Chercher un symptôme",
@@ -102,6 +104,8 @@ pub(super) const CHOICES: &[&str] = &[
     "Navigateur • inspecter la liste",
     "Navigateur • choisir le tableau",
     "Navigateur • relire uniquement ce tableau",
+    "Planification • lancer la recette…",
+    "Planification • surveiller ce relevé…",
 ];
 const INSTRUCTIONS: &str = "La collecte parcourt la liste des tickets accessibles par numéro croissant, ouvre leurs fiches et vérifie de nouveau toute la liste. Les résultats restent en mémoire jusqu’au changement de page ou à la déconnexion.";
 pub(super) const FILTER_HELP: &str = "Symptôme ; début ; fin (facultatifs). Exemple • écran bleu;2026-03-01;2026-03-31\r\nLe titre et la description utilisent la date d’ouverture. Les suivis utilisent leur propre date. Les dates absentes ne sont pas retenues quand une borne est précisée.";
@@ -113,6 +117,7 @@ enum Action {
     Reading(&'static str),
 }
 pub(super) struct Session {
+    recipe: Option<crate::workspace::automation::Policy>,
     run: Run,
     limits: Option<crate::workspace::sources::Limits>,
     pages: usize,
@@ -155,6 +160,7 @@ impl Session {
     fn new() -> Self {
         let now = Instant::now();
         Self {
+            recipe: None,
             run: Run::default(),
             limits: None,
             pages: 0,
@@ -339,6 +345,11 @@ impl App {
             self.win.set(SECOND, "Effacer");
             self.win
                 .status("Liste contrôlée. Choisissez une recherche ou les statistiques.");
+            if let Err(message) = self.finish_read() {
+                self.watch = None;
+                self.win.set(OUTPUT, message);
+                self.win.status(message);
+            }
         }
     }
     pub(super) fn agenda_source(
@@ -645,7 +656,7 @@ impl App {
     }
     pub(super) fn collect_command(&mut self, cmd: usize) -> std::result::Result<(), &'static str> {
         let op = self.win.selected(OPTION);
-        if (cmd == SECOND || cmd == PRIMARY && matches!(op, 0 | 56))
+        if (cmd == SECOND || cmd == PRIMARY && matches!(op, 0 | 56 | 93))
             && self.collection.as_ref().is_some_and(|s| s.tours.dirty())
             && !self
                 .win
@@ -671,6 +682,12 @@ impl App {
                 1..=3 => FILTER_HELP,
                 5 => signals::RULE_HELP,
                 7..=10 => signals::ACTION_HELP,
+                93 => {
+                    "Lire les titres et les conversations puis appliquer la recette enregistrée dans Sources GLPI. Seuls la qualité, les alertes et l’archivage en mémoire sont disponibles après extraction."
+                }
+                94 => {
+                    "Terminez une collecte puis activez les horaires de Sources GLPI dans ce volet. Les départs attendent la fin des heures silencieuses et le retour au premier plan. Une autre commande suspend la surveillance."
+                }
                 87..=92 => navigation::hint(op),
                 76.. => crate::analytics::business::help(op),
                 64.. => crate::harvest::records::help(op),
@@ -682,6 +699,8 @@ impl App {
             self.win.set(
                 PRIMARY,
                 match op {
+                    93 => "Exécuter…",
+                    94 => "Activer…",
                     0 | 56 => "Collecter…",
                     58 | 86 => "Prévisualiser",
                     76 | 77 | 79 => "Afficher",
@@ -708,56 +727,8 @@ impl App {
         if (87..=92).contains(&op) {
             return self.navigation(op);
         }
-        if op == 0 || op == 56 {
-            if self.sync_job.is_some() || self.transfer.is_some() || self.started.is_some() {
-                return Err("Attendez la fin de l’échange en cours.");
-            }
-            let active = policy::profile().active();
-            let limits = if self.check {
-                None
-            } else {
-                crate::workspace::sources::load(&work::local(false)?, active)?.limits(b.site.home())
-            };
-            let hint = limits.map_or_else(String::new, |v| format!("\n{}", v.describe()));
-            let instructions = if op == 56 {
-                selection::help(56)
-            } else {
-                INSTRUCTIONS
-            };
-            if !self.check&&!self.win.confirm(&format!("{}\n\n{instructions}{hint}\n\nRelancer la lecture ? Les alertes et les relevés mémorisés restent disponibles si le profil, l’entité et les colonnes sont inchangés.",b.site.home())){return Err("Collecte annulée.")}
-            if policy::blocked() || active != policy::profile().active() {
-                return Err(PROFILE);
-            }
-            let mut session = Session::new();
-            session.limits = limits;
-            if op == 56 {
-                session.run.titles_only()
-            }
-            session.revision = Some(b.current().ok_or(INTERRUPT)?);
-            if session.role == Role::User {
-                return Err(PROFILE);
-            }
-            if let Some(old) = self.collection.take()
-                && old.role == session.role
-                && old.revision == session.revision
-                && old.run.step() == Step::Done
-                && old.confirmed()
-            {
-                session.board = old.board;
-                session.history = old.history;
-                session.scope = old.scope;
-                session.schema = Some(old.run.schema());
-                session.sequence = old.sequence.checked_add(1).ok_or(INTERRUPT)?;
-            }
-            self.collection = Some(session);
-            self.publication = None;
-            self.view = None;
-            self.generation = None;
-            self.plan = None;
-            self.win.set(SECOND, "Arrêter");
-            self.win.set(OUTPUT, "Préparation de la lecture…");
-            self.win
-                .status("Lecture en cours. Arrêter ferme la session privée.");
+        if matches!(op, 0 | 56 | 93 | 94) {
+            return self.start_read(op, false);
         } else {
             let session = self
                 .collection

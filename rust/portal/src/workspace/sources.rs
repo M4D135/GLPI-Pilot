@@ -15,9 +15,21 @@ pub const ACTIONS: &[&str] = &[
     "Retirer une source…",
     "Régler la collecte…",
     "Sélectionner les sources de campagne…",
+    "Planification • consulter et préparer",
+    "Planification • enregistrer…",
+    "Planification • préparer un exemple local",
 ];
 pub fn help(op: usize) -> &'static str {
     match op {
+        7 => {
+            "Consulter les réglages et copier leur version modifiable dans la saisie. Gardez le numéro de révision devant le JSON."
+        }
+        8 => {
+            "Révision et réglages JSON. Utilisez d’abord Consulter ou Préparer un exemple. La sauvegarde seule ne lance aucune tâche."
+        }
+        9 => {
+            "Préparer une recette de lecture, qualité et alertes sans horaires silencieux. Aucun enregistrement automatique."
+        }
         6 => {
             "Révision ; identifiants séparés par des virgules. Une liste vide retire toutes les sélections. Aucune connexion ni collecte."
         }
@@ -152,7 +164,9 @@ fn label(raw: &str) -> Result<String> {
 #[derive(Default, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Catalog {
-    revision: u64,
+    #[serde(default)]
+    pub automation: automation::Policy,
+    pub revision: u64,
     selected: String,
     items: Vec<Source>,
 }
@@ -162,6 +176,16 @@ pub struct Change {
     pub host: Option<String>,
 }
 impl Catalog {
+    pub fn automation_form(&self) -> Result<String> {
+        self.form(&self.automation)
+    }
+    pub fn form(&self, p: &automation::Policy) -> Result<String> {
+        Ok(format!(
+            "{};{}",
+            self.revision,
+            serde_json::to_string(p).map_err(|_| INVALID_SOURCE)?
+        ))
+    }
     fn source(&self, id: &str) -> Result<&Source> {
         self.items.iter().find(|row| row.id == id).ok_or(MISSING)
     }
@@ -172,6 +196,9 @@ impl Catalog {
             .map(|s| s.limits)
     }
     fn validate(&self) -> Result<()> {
+        if self.automation.clone().normalize()? != self.automation {
+            return Err(INVALID_SOURCE);
+        }
         let mut ids = std::collections::BTreeSet::new();
         if self.items.len() > 100
             || !self.selected.is_empty() && self.source(&self.selected).is_err()
@@ -233,6 +260,34 @@ impl Catalog {
         out
     }
     pub fn edit(&self, op: usize, input: &str, current: &str) -> Result<Change> {
+        if op == 8 {
+            let (version, raw) = input.split_once(';').ok_or(help(op))?;
+            if version.trim().parse() != Ok(self.revision) {
+                return Err(CHANGED);
+            }
+            if input.encode_utf16().count() > 8000 {
+                return Err(help(op));
+            }
+            let p = serde_json::from_str::<automation::Policy>(raw)
+                .map_err(|_| help(op))?
+                .normalize()?;
+            if self.form(&p)?.encode_utf16().count() > 7950 {
+                return Err(help(op));
+            }
+            let prompt = format!(
+                "Enregistrer ces réglages sur ce poste ?\n{}",
+                p.summary(automation::now())?
+            );
+            let mut next = self.clone();
+            next.automation = p;
+            next.revision = next.revision.checked_add(1).ok_or(CHANGED)?;
+            next.validate()?;
+            return Ok(Change {
+                next,
+                prompt,
+                host: None,
+            });
+        }
         if input.chars().any(char::is_control) {
             return Err(INVALID_SOURCE);
         }
@@ -564,6 +619,44 @@ mod tests {
         for raw in ["0;10", "1;0", "1;100001", "5;10;12", "10;11;2;3"] {
             assert!(Limits::parse(&raw.split(';').collect::<Vec<_>>()).is_err())
         }
+    }
+    #[test]
+    fn automation_storage_is_local_versioned_and_never_arms_on_save() {
+        let root = std::env::temp_dir().join(format!("glpi-plan-{}", team::guid().unwrap()));
+        let mut c = load(&root, Role::Tech).unwrap();
+        let mut old = serde_json::to_value(&c).unwrap();
+        old.as_object_mut().unwrap().remove("automation");
+        assert!(serde_json::from_value::<Catalog>(old).unwrap() == c);
+        let mut p = serde_json::to_value(&c.automation).unwrap();
+        p["fixedTimes"] = "10:00;14:00".into();
+        p["intervalMinutes"] = 0.into();
+        p["scheduledExtraction"] = true.into();
+        let cmd = format!("0;{p}");
+        let update = c.edit(8, &cmd, "").unwrap();
+        assert!(save(&root, Role::User, &c, &update, || true).is_err());
+        assert_eq!(save(&root, Role::Tech, &c, &update, || false), Err(CHANGED));
+        save(&root, Role::Admin, &c, &update, || true).unwrap();
+        assert_eq!(save(&root, Role::Tech, &c, &update, || true), Err(CHANGED));
+        c = load(&root, Role::Tech).unwrap();
+        assert!(c.automation.scheduled_extraction);
+        assert!(c.automation_form().unwrap().starts_with("1;"));
+        assert!(
+            c.automation_form()
+                .unwrap()
+                .contains("\"intervalMinutes\":5")
+        );
+        assert!(c.edit(8, &cmd, "").is_err());
+        assert!(c.edit(8, "1;{}", "").is_err());
+        assert!(c.edit(8, &c.automation_form().unwrap(), "").is_ok());
+        p["extra"] = "unknown".into();
+        assert!(c.edit(8, &format!("1;{p}"), "").is_err());
+        assert!(
+            !std::fs::read(root.join("sources.v1"))
+                .unwrap()
+                .windows(10)
+                .any(|s| s == b"fixedTimes")
+        );
+        std::fs::remove_dir_all(root).unwrap()
     }
     #[test]
     fn private_catalog_guard_and_reopen() {

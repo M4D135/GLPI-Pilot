@@ -824,6 +824,7 @@ struct App {
     chat_edit: Option<(String, Role, String)>,
     copy_check: Option<std::thread::JoinHandle<crate::team::Result<bool>>>,
     terrain: Option<crate::atlas::draft::Draft>,
+    watch: Option<collect::Watch>,
     collection: Option<collect::Session>,
     sync_job: Option<work::Job>,
     publication: Option<(String, Instant)>,
@@ -845,6 +846,7 @@ struct App {
 }
 impl App {
     fn reset(&mut self, status: &str) {
+        self.watch = None;
         self.chat_edit = None;
         self.guides = Default::default();
         self.files = Default::default();
@@ -912,6 +914,20 @@ impl App {
                     .status("Collecte en cours. Utilisez Arrêter pour fermer la session.");
             }
             return Ok(());
+        }
+        if self.watch.take().is_some() {
+            self.win.set(PRIMARY, "Activer…");
+            if cmd == PRIMARY
+                && self.win.selected(PANEL) == COLLECT
+                && self.win.selected(OPTION) == 94
+            {
+                self.win.set(
+                    OUTPUT,
+                    "Surveillance suspendue. Le relevé reste disponible.",
+                );
+                self.win.status("Aucun lancement prévu.");
+                return Ok(());
+            }
         }
         if cmd == COPY_OUTPUT {
             self.copy_output();
@@ -1125,6 +1141,15 @@ impl App {
             self.advance_collection();
             return Ok(());
         }
+        if let Err(reason) = self.plan_tick() {
+            self.watch = None;
+            self.win.set(OUTPUT, reason);
+            self.win.set(PRIMARY, "Activer…");
+            self.win.status(reason);
+        }
+        if self.collecting() {
+            return Ok(());
+        }
         match self.browser.as_ref().and_then(Browser::take) {
             Some(Notice::Scanned(_)) => self.disconnect(),
             Some(Notice::Related(url)) => {
@@ -1185,6 +1210,7 @@ fn run_window(mut report: Option<&mut std::fs::File>) -> Result<()> {
         chat_edit: None,
         copy_check: None,
         terrain: None,
+        watch: None,
         collection: None,
         sync_job: None,
         publication: None,

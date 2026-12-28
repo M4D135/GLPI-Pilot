@@ -794,15 +794,65 @@ pub(super) fn verify(app: &mut App, file: &mut std::fs::File, step: &mut i32) ->
             )?;
             pick(app, PANEL, COLLECT)?;
             app.command(SECOND)?;
-            pick(app, OPTION, 0)?;
+            pick(app, OPTION, 93)?;
             app.command(PRIMARY)?;
             if !app.collecting() {
-                return Err("collecte non démarrée".into());
+                writeln!(file, "recette • {}", app.win.get(STATUS))?;
+                return Err("recette non démarrée".into());
+            }
+            *step = -6;
+            return Ok(false);
+        }
+        -6 if !app.collecting() => {
+            if !output.contains("Champs projetés")
+                || !output.contains("alerts")
+                || fixture::posts() != 0
+            {
+                writeln!(file, "recette • {status}")?;
+                return Err("recette incomplète".into());
+            }
+            pick(app, OPTION, 42)?;
+            app.command(PRIMARY)?;
+            if !app.win.get(OUTPUT).contains("archivé en mémoire") {
+                return Err("archivage avant répétition".into());
+            }
+            pick(app, OPTION, 94)?;
+            app.command(PRIMARY)?;
+            if app.watch.is_none() {
+                writeln!(file, "horaires • {}", app.win.get(STATUS))?;
+                return Err("armement".into());
+            }
+            app.plan_tick()?;
+            if app.collecting() {
+                return Err("départ prématuré".into());
+            }
+            app.watch.as_mut().ok_or("horaire absent")?.due = 0;
+            app.plan_tick()?;
+            if !app.collecting() {
+                return Err("échéance perdue".into());
             }
             *step = -1;
             return Ok(false);
         }
         -1 if !app.collecting() => {
+            if app
+                .watch
+                .as_ref()
+                .is_none_or(|w| w.due <= crate::workspace::automation::now())
+                || !output.contains("Champs projetés")
+                || !output.contains("Planification active")
+            {
+                writeln!(file, "départ différé • {status}")?;
+                return Err("prochaine échéance".into());
+            }
+            app.command(PRIMARY)?;
+            if app.watch.is_some() || fixture::posts() != 0 || app.collecting() {
+                return Err("suspension".into());
+            }
+            writeln!(
+                file,
+                "recipe extraction quality alerts scheduled repeat next due cancelled no POST ok"
+            )?;
             if app.collection.is_none() {
                 writeln!(file, "collecte interrompue • {status}")?;
                 return Err(FAILED.into());
@@ -840,12 +890,15 @@ pub(super) fn verify(app: &mut App, file: &mut std::fs::File, step: &mut i32) ->
                 (36, "", "null"),
                 (41, "active;percent;messagerie", "100.00 percent"),
                 (42, "", "archivé en mémoire"),
-                (43, "", "1 relevés"),
+                (43, "", "2 relevés"),
+                (44, "2", "#42"),
+                (50, "2", "1 paires chronologiques"),
                 (44, "1", "Messagerie bloquée"),
                 (45, "1;oui", "épinglé"),
                 (49, "42", "#42"),
                 (50, "", "Actifs • 1"),
                 (52, "1;active", "#42"),
+                (52, "2;active", "#42"),
             ] {
                 pick(app, OPTION, option)?;
                 app.win.set(ENTRY, input);

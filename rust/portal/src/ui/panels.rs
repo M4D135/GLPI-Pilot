@@ -143,6 +143,47 @@ impl App {
         if policy::blocked() || policy::profile().active() != role {
             return Err(PROFILE);
         }
+        if (7..=9).contains(&op) && (op != 8 || cmd != PRIMARY) {
+            use crate::workspace::automation;
+            let sample = automation::Policy::exercise();
+            let p = if op == 9 {
+                &sample
+            } else {
+                &catalog.automation
+            };
+            let summary = p.summary(automation::now())?;
+            if cmd == PRIMARY {
+                let form = if op == 9 {
+                    catalog.form(p)?
+                } else {
+                    catalog.automation_form()?
+                };
+                if !win.get(ENTRY).is_empty()
+                    && win.get(ENTRY) != form
+                    && !win.confirm("Remplacer la saisie par les réglages ?")
+                {
+                    return Err("Saisie conservée.");
+                }
+                if policy::blocked() || policy::profile().active() != role {
+                    return Err(PROFILE);
+                }
+                win.set(ENTRY, &form);
+            } else if cmd == SECOND {
+                win.set(ENTRY, "")
+            }
+            win.set(
+                OUTPUT,
+                &format!(
+                    "{}\r\n\r\n{summary}\r\n\r\n{}",
+                    sources::help(op),
+                    serde_json::to_string_pretty(p)
+                        .map_err(|_| PROFILE)?
+                        .replace('\n', "\r\n")
+                ),
+            );
+            win.status("Planification de ce poste • aucun lancement.");
+            return Ok(());
+        }
         if op == 0 || cmd != PRIMARY {
             if cmd == PANEL || cmd == SECOND {
                 win.set(ENTRY, "")
