@@ -49,6 +49,11 @@ pub(super) const SHARING: &[&str] = &[
     "Agenda • enregistrer une ressource",
     "Agenda • mon identité locale",
     "Agenda • mes rappels",
+    "Identité • voir mon choix",
+    "Identité • rechercher une personne",
+    "Identité • choisir dans la liste",
+    "Identité • créer ou retrouver",
+    "Identité • effacer mon choix",
 ];
 pub(super) const MAPS: &[&str] = &[
     "Afficher les lieux",
@@ -324,6 +329,60 @@ impl App {
         let mut message = "Lecture locale.";
         let mut refresh = false;
         let result = match mode {
+            TEAM if (41..=45).contains(&i) => {
+                if !run {
+                    crate::workspace::Roster::help(i).to_owned()
+                } else {
+                    let active = role();
+                    let mut roster = store.identity_roster(active)?;
+                    // Current identity and clear never enumerate ticket data.
+                    let source = if (42..=44).contains(&i) && self.collection.is_some() {
+                        Some(self.identity_source(site.home())?)
+                    } else {
+                        None
+                    };
+                    let people = if let Some((run, _, _, ref key)) = source {
+                        let book = store.dispatch(active, key)?;
+                        let tours = store.tours(active, key)?;
+                        roster.catalog(
+                            Some(run),
+                            book.preferred_people().chain(tours.scheduled_people()),
+                        )?
+                    } else if matches!(i, 41 | 45) {
+                        crate::workspace::People::default()
+                    } else {
+                        roster.catalog(None, std::iter::empty())?
+                    };
+                    let report = roster.identity(i, text, &people)?;
+                    if i <= 42 {
+                        report
+                    } else {
+                        if self.check {
+                            return Err("Opération annulée en simulation.");
+                        }
+                        approved(win, self.check, &format!("{}\n{report}", site.home()))?;
+                        if policy::blocked()
+                            || role() != active
+                            || win.selected(PANEL) != TEAM
+                            || win.selected(OPTION) != i
+                            || win.get(ENTRY) != input
+                            || self.site().is_none_or(|s| s.home() != site.home())
+                        {
+                            return Err("Contexte modifié. Recommencez.");
+                        }
+                        if let Some((_, page, seq, key)) = source {
+                            let (_, current, turn, scope) = self.identity_source(site.home())?;
+                            if page != current || seq != turn || scope != key {
+                                return Err("Relevé modifié. Actualisez la liste.");
+                            }
+                        }
+                        store.save_identity(active, &roster)?;
+                        message = "Identité locale enregistrée.";
+                        win.set(ENTRY, "");
+                        roster.identity(41, "", &people)?
+                    }
+                }
+            }
             TEAM if (37..=40).contains(&i) => {
                 if !run {
                     crate::workspace::Roster::help(i).to_owned()

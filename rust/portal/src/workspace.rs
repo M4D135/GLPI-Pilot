@@ -10,6 +10,7 @@ use crate::{
     team::{self, Cache, INVALID, IO, Item, Result},
 };
 use glpi_pilot::permissions::Role;
+pub(crate) use roster::People;
 pub use roster::Roster;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};

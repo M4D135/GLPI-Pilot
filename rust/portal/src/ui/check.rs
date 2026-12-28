@@ -611,6 +611,30 @@ pub(super) fn verify(app: &mut App, file: &mut std::fs::File, step: &mut i32) ->
                 return Err("agenda catalog".into());
             }
             writeln!(file, "agenda catalog verified titles no POST ok")?;
+            for (op, input, marker) in [
+                (41, "", "aucune"),
+                (42, "alice;0;1", "ALICE • Alice"),
+                (43, "0;ALICE", "annulée"),
+                (44, "0;Fictif", "annulée"),
+                (45, "0", "annulée"),
+                (41, "", "révision 0"),
+            ] {
+                pick(app, OPTION, op)?;
+                app.win.set(ENTRY, input);
+                app.command(PRIMARY)?;
+                if !app.win.get(OUTPUT).contains(marker) || fixture::posts() != 0 {
+                    writeln!(
+                        file,
+                        "identity action {op} • {}",
+                        app.win.get(OUTPUT).chars().take(180).collect::<String>()
+                    )?;
+                    return Err("identity action".into());
+                }
+            }
+            writeln!(
+                file,
+                "identity list from verified tickets, local choices cancelled no POST ok"
+            )?;
             pick(app, PANEL, DISPATCH)?;
             for (op, input, marker) in [
                 (0, "", "2 tickets distincts"),

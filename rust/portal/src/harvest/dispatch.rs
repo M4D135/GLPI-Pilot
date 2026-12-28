@@ -31,11 +31,14 @@ fn day(s: &str) -> Result<NaiveDate> {
 fn key(s: &str) -> String {
     technician_display(s).to_uppercase()
 }
-fn labels(s: &str) -> Vec<String> {
+pub(crate) fn label_parts(s: &str) -> impl Iterator<Item = &str> {
     static SEP: LazyLock<regex::Regex> =
         LazyLock::new(|| regex::Regex::new(r"(?i)[\r\n;]|\s+\|\s+|<br\s*/?>").unwrap());
-    let mut seen = HashSet::new();
     SEP.split(s)
+}
+pub(crate) fn labels(s: &str) -> Vec<String> {
+    let mut seen = HashSet::new();
+    label_parts(s)
         .map(technician_display)
         .filter(|name| {
             let clean = plain(name)
@@ -340,6 +343,18 @@ impl Book {
             name: "Répartition préparée".into(),
             proposals: BTreeMap::new(),
         }
+    }
+    pub(crate) fn preferred_people(&self) -> impl Iterator<Item = String> + '_ {
+        self.preferences.keys().cloned()
+    }
+    pub(crate) fn with_agenda(&self, person: Option<&str>) -> Self {
+        let mut view = self.clone();
+        if view.me.is_empty()
+            && let Some(label) = person
+        {
+            view.me = key(label)
+        }
+        view
     }
     fn preference(&self, who: &str) -> Preference {
         self.preferences.get(who).cloned().unwrap_or_default()

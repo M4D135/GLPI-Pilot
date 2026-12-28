@@ -149,6 +149,13 @@ pub struct Book {
     order: Vec<String>,
 }
 impl Book {
+    pub(crate) fn scheduled_people(&self) -> impl Iterator<Item = String> + '_ {
+        self.saved
+            .iter()
+            .flat_map(|t| t.stops.iter())
+            .map(|s| s.tech.clone())
+            .filter(|s| !s.is_empty())
+    }
     pub fn new(key: &str) -> Self {
         Self {
             key: key.into(),

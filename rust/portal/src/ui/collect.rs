@@ -349,6 +349,15 @@ impl App {
         }
         Ok((&s.run, revision, s.sequence))
     }
+    pub(super) fn identity_source(
+        &self,
+        home: &str,
+    ) -> crate::team::Result<(&Run, u64, u64, String)> {
+        let (run, revision, sequence) = self.agenda_source(home)?;
+        let s = self.collection.as_ref().ok_or(INTERRUPT)?;
+        let key = crate::analytics::scope(home, s.role, s.scope.as_deref().ok_or(INTERRUPT)?)?;
+        Ok((run, revision, sequence, key))
+    }
     pub(super) fn dispatch_command(&self, cmd: usize) -> std::result::Result<(), &'static str> {
         use crate::{
             analytics::{STALE, scope},
@@ -405,7 +414,19 @@ impl App {
                 .duration_since(std::time::UNIX_EPOCH)
                 .map_err(|_| STALE)?
                 .as_secs() as i64;
-            next.daily(run, op, input.trim(), &session.day, &personal, now)?
+            if matches!(op, 15..=17) {
+                let roster = open()?.identity_roster(role)?;
+                next.with_agenda(roster.personal().ok()).daily(
+                    run,
+                    op,
+                    input.trim(),
+                    &session.day,
+                    &personal,
+                    now,
+                )?
+            } else {
+                next.daily(run, op, input.trim(), &session.day, &personal, now)?
+            }
         } else {
             next.command(run, op, input.trim())?
         };

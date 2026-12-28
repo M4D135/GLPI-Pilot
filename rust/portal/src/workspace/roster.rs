@@ -1,7 +1,9 @@
 //! Per-site, per-register resource preferences. These records never enter the team outbox.
+mod identity;
 use super::*;
 use crate::document::hash;
 use chrono::{Datelike, NaiveDate};
+pub(crate) use identity::People;
 use std::collections::{BTreeMap, BTreeSet};
 const BAD: &str = "Vérifiez la ressource, le fuseau, les plages de présence et les capacités.";
 const STALE: &str = "Version des ressources modifiée. Rechargez la liste.";
@@ -186,6 +188,7 @@ impl Roster {
 impl Roster {
     pub fn help(op: usize) -> &'static str {
         match op {
+            41..=45 => identity::help(op),
             37 => {
                 "Ressources locales de ce registre. Clé facultative pour recharger la fiche dans la zone de saisie. Les plages et capacités sont déclaratives."
             }
@@ -301,6 +304,9 @@ impl Store {
     }
     pub fn roster(&self, role: Role) -> Result<Roster> {
         let (scope, path) = self.roster_path(role)?;
+        Self::read_roster(scope, path)
+    }
+    fn read_roster(scope: String, path: PathBuf) -> Result<Roster> {
         if !path.try_exists().map_err(|_| IO)? {
             return Ok(Roster {
                 scope,
