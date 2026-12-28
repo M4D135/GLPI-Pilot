@@ -67,6 +67,10 @@ pub(super) const MAPS: &[&str] = &[
     "Voir la localisation d’une ligne",
     "Aperçu des adresses et des coordonnées",
     "Copier les numéros des tickets de la page",
+    "Lire les réglages des fournisseurs",
+    "Enregistrer les fournisseurs de cette carte",
+    "Calculer les trajets routiers",
+    "Consulter la météo pour une date",
 ];
 pub(super) const ADMIN_TASKS: &[&str] = &[
     "Diagnostic local",
@@ -268,7 +272,9 @@ impl App {
             match result {
                 Ok(report) => {
                     self.win.set(OUTPUT, &report);
-                    self.win.status(if option == 26 {
+                    self.win.status(if job.panel == MAP {
+                        "Résultat du fournisseur pour la tournée locale."
+                    } else if option == 26 {
                         "Réponse locale terminée. Vérifiez la solution d’origine."
                     } else {
                         "Recherche dans les dernières révisions enregistrées sur ce poste."
@@ -788,6 +794,66 @@ impl App {
                     }
                 }
                 format!("{help}\r\n\r\n{}", store.overview())
+            }
+            MAP if (11..=14).contains(&i) => {
+                use crate::workspace::providers::{Plan, Settings};
+                let active = role();
+                let old = store.providers(active)?;
+                let valid = || {
+                    !policy::blocked()
+                        && role() == active
+                        && win.selected(PANEL) == MAP
+                        && win.selected(OPTION) == i
+                        && win.get(ENTRY) == input
+                        && self
+                            .site()
+                            .as_ref()
+                            .is_some_and(|s| s.home() == site.home())
+                };
+                if !run {
+                    match i{
+                        11=>"Cliquez pour charger les adresses et le profil dans la zone de saisie. Les valeurs vides désactivent les fournisseurs.",
+                        12=>"Modifiez le JSON lu avec la commande précédente. N’ajoutez aucun identifiant, secret, paramètre ni fragment. Enregistrer ne contacte aucun service.",
+                        13=>"La tournée enregistrée part du premier lieu. Les trajets routiers ne sont demandés qu’après accord explicite.",
+                        _=>"Indiquez le jour des visites au format AAAA-MM-JJ. Seules la date et les positions sont communiquées après confirmation."
+                    }.to_owned()
+                } else if i == 11 {
+                    let data = old.show()?;
+                    win.set(ENTRY, &data);
+                    format!("Réglages propres à ce site • aucune requête réseau.\r\n{data}")
+                } else if i == 12 {
+                    let updated = Settings::parse(text)?;
+                    let preview = format!(
+                        "Enregistrer ces fournisseurs pour ce site ?\nAvant • {}\nAprès • {}",
+                        old.show()?,
+                        updated.show()?
+                    );
+                    if !self.check && !win.confirm(&preview) {
+                        return Err("Enregistrement annulé.");
+                    }
+                    if !valid() {
+                        return Err("Site ou profil modifié. Enregistrement annulé.");
+                    }
+                    store.save_providers(role(), &old, &updated)?;
+                    "Réglages locaux enregistrés. Aucun envoi de coordonnées.".into()
+                } else {
+                    let plan = Plan::new(&old, store.atlas().stops(), (i == 14).then_some(text))?;
+                    if self.check || !win.confirm(&plan.consent()) {
+                        return Err("Autorisation annulée. Aucune coordonnée envoyée.");
+                    }
+                    if !valid() || store.providers(role())? != old {
+                        return Err("Réglages ou profil modifiés. Reprenez la demande.");
+                    }
+                    let mut job = Job::launch(site.home(), MAP, move |effective| {
+                        let _lock = store;
+                        plan.execute(|| effective() == active)
+                    })?;
+                    job.search = Some((i, input.clone()));
+                    self.sync_job = Some(job);
+                    win.set(SECOND, "Arrêter");
+                    "Demande en cours. Les informations reçues ne modifieront pas la tournée."
+                        .into()
+                }
             }
             MAP => {
                 let mut hint=match i{

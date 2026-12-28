@@ -8,6 +8,7 @@ pub mod field;
 pub mod model;
 pub mod objects;
 pub mod operations;
+pub mod providers;
 mod ratings;
 pub mod reading;
 pub mod recovery;

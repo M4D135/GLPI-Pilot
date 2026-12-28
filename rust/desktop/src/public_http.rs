@@ -1,5 +1,5 @@
-//! Public search only. The caller has already checked privacy and escaped
-//! the query. No arbitrary host, path, headers or authentication at this ABI.
+//! The public search ABI has a fixed list of endpoints. The separate Rust-only
+//! tour client reuses its cookie-free, redirect-free WinHTTP transport.
 const MAX_QUERY: usize = 2700; // 300 UTF-16 units, at most 3 UTF-8 bytes per unit, escaped.
 
 fn endpoint(provider: u32, query: &[u8]) -> Option<(&'static str, String)> {
@@ -39,7 +39,7 @@ fn endpoint(provider: u32, query: &[u8]) -> Option<(&'static str, String)> {
 }
 
 #[cfg(windows)]
-pub use native::fetch_public;
+pub use native::{fetch_public, fetch_terrain};
 #[cfg(windows)]
 mod native {
     use super::*;
@@ -82,7 +82,17 @@ mod native {
     impl Request {
         fn prepare(provider: u32, query: &[u8]) -> Option<Self> {
             let (host, path) = endpoint(provider, query)?;
-            let agent = wide("GLPI-Pilot/1.0 (https://github.com/M4D135/GLPI-Pilot)");
+            Self::connect(
+                host,
+                443,
+                true,
+                &path,
+                "GLPI-Pilot/1.0 (https://github.com/M4D135/GLPI-Pilot)",
+            )
+        }
+        fn connect(host: &str, port: u16, secure: bool, path: &str, agent: &str) -> Option<Self> {
+            let agent = wide(agent);
+            let flags = if secure { WINHTTP_FLAG_SECURE } else { 0 };
             // SAFETY: null-terminated inputs live through the synchronous calls.
             // Session and connection are retained for the entire request.
             unsafe {
@@ -97,15 +107,15 @@ mod native {
                     return None;
                 }
                 let connection =
-                    Handle::new(WinHttpConnect(session.0, wide(host).as_ptr(), 443, 0))?;
+                    Handle::new(WinHttpConnect(session.0, wide(host).as_ptr(), port, 0))?;
                 let request = Handle::new(WinHttpOpenRequest(
                     connection.0,
                     wide("GET").as_ptr(),
-                    wide(&path).as_ptr(),
+                    wide(path).as_ptr(),
                     null(),
                     null(),
                     null(),
-                    WINHTTP_FLAG_SECURE | WINHTTP_FLAG_ESCAPE_DISABLE_QUERY,
+                    flags | WINHTTP_FLAG_ESCAPE_DISABLE_QUERY,
                 ))?;
                 request.set(
                     WINHTTP_OPTION_DISABLE_FEATURE,
@@ -123,6 +133,15 @@ mod native {
         }
 
         fn read(self, output: &mut [u8], start: Instant) -> Option<usize> {
+            self.receive(output, start, LIMIT, 10)
+        }
+        fn receive(
+            self,
+            output: &mut [u8],
+            start: Instant,
+            limit: usize,
+            seconds: u64,
+        ) -> Option<usize> {
             let h = self.request.0;
             let headers = wide("Accept: application/json\r\n");
             let mut status = 0u32;
@@ -176,7 +195,7 @@ mod native {
                 return None;
             }
             let mut total = 0;
-            while total <= LIMIT && start.elapsed() < Duration::from_secs(10) {
+            while total <= limit && start.elapsed() < Duration::from_secs(seconds) {
                 let chunk = output.get_mut(total..)?;
                 let cap = chunk.len().min(16384);
                 if cap == 0 {
@@ -197,6 +216,25 @@ mod native {
         }
     }
 
+    /// Called only by the native tour planner after per-operation consent.
+    /// No browser context, credentials, cookies, redirect, body or caller headers.
+    pub fn fetch_terrain(host: &str, port: u16, secure: bool, path: &str) -> Option<Vec<u8>> {
+        if host.is_empty() || host.len()>255 || port==0 ||
+            !host.bytes().all(|c|c.is_ascii_alphanumeric()||b".-:[]".contains(&c)) ||
+            !path.starts_with('/') || path.starts_with("//") || path.len()>16_384 ||
+            !path.bytes().all(|c| c.is_ascii_graphic() && !b"\\#@".contains(&c)) ||
+            !(path.ends_with("?overview=false&steps=false&alternatives=false") && path.contains("/route/v1/")
+                || path.contains("?latitude=") && path.ends_with("&daily=weather_code,temperature_2m_min,temperature_2m_max,precipitation_probability_max")) {
+            return None;
+        }
+        const MAX: usize = 2 * 1024 * 1024;
+        let start = Instant::now();
+        let mut bytes = vec![0; MAX + 1];
+        let count = Request::connect(host, port, secure, path, "GLPI-Pilot-Terrain/1.0")?
+            .receive(&mut bytes, start, MAX, 30)?;
+        bytes.truncate(count);
+        Some(bytes)
+    }
     /// Typed entry point for the standalone client. No free-form endpoint.
     pub fn fetch_public(
         provider: u32,

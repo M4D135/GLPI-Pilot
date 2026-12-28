@@ -228,6 +228,47 @@ fn verify_tools(app: &mut App, file: &mut std::fs::File) -> Result<()> {
         "unknown map site",
     )?;
     writeln!(file, "offline tour preview missing site refused ok")?;
+    pick(app, OPTION, 11)?;
+    app.command(PRIMARY)?;
+    check(
+        app.win.get(ENTRY).contains("RoutingProfile"),
+        "tour service settings",
+    )?;
+    pick(app, OPTION, 12)?;
+    app.win.set(
+        ENTRY,
+        r#"{"RoutingEndpoint":"https://route.invalid/?q=test"}"#,
+    );
+    app.command(PRIMARY)?;
+    check(
+        app.win.get(OUTPUT).contains("HTTP(S)"),
+        "tour provider invalid",
+    )?;
+    app.win.set(ENTRY,r#"{"RoutingEndpoint":"https://route.invalid/osrm","RoutingProfile":"bike","WeatherEndpoint":"https://weather.invalid/daily"}"#);
+    app.command(PRIMARY)?;
+    check(
+        app.win.get(OUTPUT).contains("Aucun envoi"),
+        "tour provider saved",
+    )?;
+    pick(app, OPTION, 11)?;
+    app.command(PRIMARY)?;
+    check(
+        app.win.get(ENTRY).contains("bike"),
+        "tour provider reloaded",
+    )?;
+    for option in [13, 14] {
+        pick(app, OPTION, option)?;
+        app.win.set(ENTRY, "2026-10-26");
+        app.command(PRIMARY)?;
+        check(
+            app.win.get(OUTPUT).contains("Aucune coordonnée envoyée") && app.sync_job.is_none(),
+            "tour consent cancelled",
+        )?;
+    }
+    writeln!(
+        file,
+        "tour settings encrypted reload rejected query provider consent cancelled no network ok"
+    )?;
     pick(app, PANEL, TEAM)?;
     check(
         !app.win.get(OUTPUT).contains("Note locale de contrôle")
