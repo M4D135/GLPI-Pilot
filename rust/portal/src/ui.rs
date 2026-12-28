@@ -60,6 +60,7 @@ const OPTION: usize = 21;
 const ENTRY: usize = 22;
 const PRIMARY: usize = 23;
 const SECOND: usize = 24;
+const COPY_OUTPUT: usize = 25;
 const READER: usize = 0;
 const ACTIONS: usize = 1;
 const ASSIST: usize = 2;
@@ -99,7 +100,7 @@ const PANELS: [&str; 18] = [
     "Tournées • planning",
     "Techniciens • répartition",
 ];
-const CASE_TASKS: [&str; 14] = [
+const CASE_TASKS: [&str; 22] = [
     "Voir les copies",
     "Conserver la fiche ouverte",
     "Lire une copie par numéro",
@@ -114,6 +115,14 @@ const CASE_TASKS: [&str; 14] = [
     "Conserver un brouillon privé",
     "Comparer avec la fiche ouverte",
     "Préparer une relève",
+    "Copier le brouillon privé…",
+    "Passation de la copie locale",
+    "Modèles de tâches • liste",
+    "Modèles • enregistrer ou remplacer…",
+    "Modèles • retirer par nom…",
+    "Tâches • ajouter un modèle au dossier…",
+    "Tâches • cocher ou décocher par numéro…",
+    "Tâches • retirer par numéro…",
 ];
 const HELP: &str = "Indiquez le répertoire HTTPS de GLPI, puis choisissez Connexion.";
 const FAILED: &str =
@@ -390,6 +399,16 @@ impl Window {
     fn panel(&self, mode: usize) {
         unsafe {
             SendMessageW(self.item(PANEL), CB_SETCURSEL, mode, 0);
+            SendMessageW(
+                self.item(ENTRY),
+                EM_SETLIMITTEXT,
+                match mode {
+                    DISPATCH => 262144,
+                    CASES => 24000,
+                    _ => 8000,
+                },
+                0,
+            );
             for id in [SUMMARY, FILTER, LINKS, OPEN, ENTRY, OPTION, PRIMARY, SECOND] {
                 let visible = match id {
                     ENTRY => matches!(
@@ -728,6 +747,14 @@ impl Window {
                         _ => {}
                     }
                 }
+                if msg.message == WM_KEYDOWN
+                    && msg.hwnd == self.item(OUTPUT)
+                    && msg.wParam == b'C' as usize
+                    && GetKeyState(VK_CONTROL as i32) < 0
+                    && GetKeyState(VK_SHIFT as i32) < 0
+                {
+                    return COPY_OUTPUT;
+                }
                 if msg.message == WM_KEYDOWN && msg.wParam == VK_RETURN as usize {
                     for (field, cmd) in [(HOST, CONNECT), (QUERY, LIST), (NUMBER, TICKET)] {
                         if msg.hwnd == self.item(field) {
@@ -827,6 +854,10 @@ impl App {
                 self.win
                     .status("Collecte en cours. Utilisez Arrêter pour fermer la session.");
             }
+            return Ok(());
+        }
+        if cmd == COPY_OUTPUT {
+            self.copy_output();
             return Ok(());
         }
         if matches!(cmd, PANEL | OPTION | PRIMARY | SECOND) {
@@ -1062,6 +1093,7 @@ impl App {
 }
 
 mod check;
+mod clipboard;
 mod collect;
 mod metrics;
 mod panels;

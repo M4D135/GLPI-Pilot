@@ -484,6 +484,69 @@ impl App {
                             "Copies locales • modifiez les rappels et la file dans Dossiers locaux.",
                         );
                     }
+                    if mode == CASES && cmd == OPTION && option >= 16 {
+                        win.set(OUTPUT,match option{
+                            16=>"Voir les modèles personnels de ce site.",
+                            17=>"Première ligne • nom du modèle. Ensuite une tâche par ligne. Maximum 40 tâches de 500 caractères.",
+                            18=>"Indiquez le nom exact du modèle à retirer. Les tâches ajoutées aux dossiers seront conservées.",
+                            19=>"Numéro du dossier en haut et nom du modèle dans la saisie. Les tâches s’ajouteront à la liste.",
+                            _=>"Numéro du dossier en haut et numéro de tâche dans la saisie, à partir de 1. Consultez la passation pour lire la liste."
+                        });
+                        return Ok("Tâches privées de ce poste.");
+                    }
+                    if task >= 16 {
+                        let number = win.get(NUMBER);
+                        let id = if task >= 19 {
+                            Some(connector::read_id(number.trim()).map_err(
+                                |_| "Indiquez le numéro du dossier en haut de la fenêtre.",
+                            )?)
+                        } else {
+                            None
+                        };
+                        let message = desk::templates::command(
+                            site.home(),
+                            self.check,
+                            task,
+                            &text,
+                            id,
+                            |msg| {
+                                !self.check
+                                    && win.confirm(msg)
+                                    && win.selected(PANEL) == CASES
+                                    && win.selected(OPTION) == task
+                                    && win.get(NUMBER) == number
+                                    && win.get(ENTRY) == text
+                                    && self.site().is_some_and(|s| s.home() == site.home())
+                            },
+                        )?;
+                        win.set(OUTPUT, &message);
+                        return Ok("Liste privée du poste. Aucune écriture GLPI.");
+                    }
+                    if matches!(task, 14 | 15) {
+                        let number = win.get(NUMBER);
+                        let id = connector::read_id(number.trim())
+                            .map_err(|_| "Indiquez le numéro du dossier en haut de la fenêtre.")?;
+                        if task == 14 {
+                            let source = || {
+                                if win.selected(PANEL) != CASES
+                                    || win.selected(OPTION) != task
+                                    || win.get(NUMBER) != number
+                                    || self.site().is_none_or(|s| s.home() != site.home())
+                                {
+                                    return Err("Dossier modifié. Copie annulée.");
+                                }
+                                desk::personal_text(&site, self.check, id, true)
+                            };
+                            return self.copy_checked(
+                                source,
+                                &format!("le brouillon privé du dossier #{id}"),
+                            );
+                        }
+                        win.set(OUTPUT, &desk::personal_text(&site, self.check, id, false)?);
+                        return Ok(
+                            "Passation privée. Dans le texte, Ctrl+Maj+C pour copier après confirmation.",
+                        );
+                    }
                     if task == 12 || task == 13 {
                         let b = self
                             .live()?
@@ -530,7 +593,14 @@ impl App {
                                 8=>Some(Edit::Schedule(crate::schedule::parse(&text)?)),
                                 9=>Some(Edit::Queue),
                                 10=>Some(Edit::First),
-                                11 if !text.trim().is_empty()&&(self.check||win.confirm(&format!("Remplacer le brouillon privé du dossier #{id} par le texte saisi ?")))=>{focus=Some(id);Some(Edit::Draft(&text))},
+                                11=>{
+                                    let clean=desk::draft_text(&text)?;
+                                    let question=if clean.is_empty(){format!("Effacer le brouillon privé du dossier #{id} ?")}else{format!("Remplacer le brouillon privé du dossier #{id} par le texte saisi ?")};
+                                    if !self.check&&!win.confirm(&question){return Ok("Annulé.")}
+                                    if policy::blocked()||policy::profile().active()!=role||win.selected(PANEL)!=CASES||win.selected(OPTION)!=task||win.get(ENTRY)!=text
+                                        ||connector::read_id(win.get(NUMBER).trim()).ok()!=Some(id)||self.site().is_none_or(|s|s.home()!=site.home()){return Err("Dossier ou profil modifié.")}
+                                    focus=Some(id);Some(Edit::Draft(&text))
+                                },
                                 7 if !self.check&&win.confirm(&format!("Supprimer la copie locale et les notes privées du ticket #{id} de {} ?",site.home()))=>Some(Edit::Remove),
                                 _=>return Ok("Opération annulée.")
                             };

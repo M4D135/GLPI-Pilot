@@ -15,7 +15,7 @@ app.appearance	src/GlpiPilot/Runtime/PilotApplication.Foundation.cs:29	non port�
 app.bootstrap	src/GlpiPilot/Runtime/PilotApplication.Foundation.cs:24	non portée	—	Aucun équivalent autonome identifié	non	—
 app.close	src/GlpiPilot/Runtime/PilotApplication.Foundation.cs:28	portée	ui.rs	Fermeture de la fenêtre native et de la session	non	—
 app.closeReady	src/GlpiPilot/Desktop/MainForm.cs:249	non portée	—	Aucun équivalent autonome identifié	non	—
-app.copy	src/GlpiPilot/Runtime/PilotApplication.Foundation.cs:27	non portée	—	Aucun équivalent autonome identifié	non	—
+app.copy	src/GlpiPilot/Runtime/PilotApplication.Foundation.cs:27	partielle	ui/clipboard.rs	Copie confirmée du texte affiché via Ctrl+Maj+C dans le volet de lecture	non	—
 app.demo	src/GlpiPilot/Runtime/PilotApplication.Foundation.cs:25	non portée	—	Aucun équivalent autonome identifié	non	—
 app.diagnostic	src/GlpiPilot/Runtime/PilotApplication.Foundation.cs:26	partielle	ui/work.rs	Diagnostic local	non	—
 app.ready	src/GlpiPilot/Desktop/MainForm.cs:237	non portée	—	Aucun équivalent autonome identifié	non	—
@@ -463,13 +463,13 @@ workplace.actions.invalidate	src/GlpiPilot/Runtime/PilotApplication.WorkplaceAct
 workplace.actions.preview	src/GlpiPilot/Runtime/PilotApplication.WorkplaceActions.cs:40	partielle	actions.rs	Libellés, audiences et effets des six écritures	partielle	parity/actions.json • 18 triplets issus de la référence
 workplace.actions.recheck	src/GlpiPilot/Runtime/PilotApplication.WorkplaceActions.cs:50	partielle	actions.rs	Six opérations GLPI avec confirmation et relecture	non	—
 workplace.actions.review	src/GlpiPilot/Runtime/PilotApplication.WorkplaceActions.cs:49	partielle	actions.rs	Six opérations GLPI avec confirmation et relecture	non	—
-workplace.day.get	src/GlpiPilot/Runtime/PilotApplication.WorkplaceDay.cs:16	partielle	desk.rs	Synthèses des dossiers personnels	non	—
-workplace.day.handover	src/GlpiPilot/Runtime/PilotApplication.WorkplaceDay.cs:17	non portée	—	Aucun équivalent autonome identifié	non	—
-workplace.day.outages	src/GlpiPilot/Runtime/PilotApplication.WorkplaceDay.cs:18	non portée	—	Aucun équivalent autonome identifié	non	—
+workplace.day.get	src/GlpiPilot/Runtime/PilotApplication.WorkplaceDay.cs:16	partielle	harvest/dispatch/daily.rs	Vue personnelle sur les tickets visibles, épingles, file, recherche et rappels échus	non	—
+workplace.day.handover	src/GlpiPilot/Runtime/PilotApplication.WorkplaceDay.cs:17	partielle	harvest/dispatch/daily.rs	Relève des actifs affectés ou suivis, attente et échéances sur 1 à 72 heures	non	—
+workplace.day.outages	src/GlpiPilot/Runtime/PilotApplication.WorkplaceDay.cs:18	partielle	harvest/dispatch/daily.rs	Regroupements par service explicite, lieu, créneau et symptômes des titres et descriptions	non	—
 workplace.document.download	src/GlpiPilot/Runtime/PilotApplication.WorkplaceActions.cs:31	partielle	transfer.rs	Téléchargement explicite et vérifié depuis une fiche	non	—
 workplace.draft.compose	src/GlpiPilot/Runtime/PilotApplication.WorkplaceActions.cs:34	partielle	desk.rs	Dossiers privés, brouillons, rappels et file de travail	non	—
-workplace.draft.copy	src/GlpiPilot/Runtime/PilotApplication.WorkplaceActions.cs:35	non portée	—	Aucun équivalent autonome identifié	non	—
-workplace.draft.save	src/GlpiPilot/Runtime/PilotApplication.WorkplaceActions.cs:33	partielle	desk.rs	Dossiers privés, brouillons, rappels et file de travail	non	—
+workplace.draft.copy	src/GlpiPilot/Runtime/PilotApplication.WorkplaceActions.cs:35	partielle	ui/clipboard.rs	Préparation Windows et copie confirmée du brouillon privé avec relecture avant écriture	non	—
+workplace.draft.save	src/GlpiPilot/Runtime/PilotApplication.WorkplaceActions.cs:33	portée	desk.rs	Enregistrer, remplacer et effacer le brouillon privé du dossier choisi	partielle	handover.json • Dix cas de longueur UTF-16, contrôles, espaces et retours à la ligne
 workplace.enrichment.get	src/GlpiPilot/Runtime/PilotApplication.WorkplaceEnrichment.cs:12	non portée	—	Aucun équivalent autonome identifié	non	—
 workplace.enrichment.open	src/GlpiPilot/Runtime/PilotApplication.WorkplaceEnrichment.cs:15	non portée	—	Aucun équivalent autonome identifié	non	—
 workplace.enrichment.prepare	src/GlpiPilot/Runtime/PilotApplication.WorkplaceEnrichment.cs:13	non portée	—	Aucun équivalent autonome identifié	non	—
@@ -479,7 +479,7 @@ workplace.get	src/GlpiPilot/Runtime/PilotApplication.Workplace.cs:34	non portée
 workplace.overview	src/GlpiPilot/Runtime/PilotApplication.WorkplaceDay.cs:19	partielle	desk.rs	Synthèses des dossiers personnels	non	—
 workplace.overview.rows	src/GlpiPilot/Runtime/PilotApplication.WorkplaceDay.cs:20	partielle	desk.rs	Synthèses des dossiers personnels	non	—
 workplace.personal.remove	src/GlpiPilot/Runtime/PilotApplication.Workplace.cs:37	partielle	desk.rs	Dossiers privés, brouillons, rappels et file de travail	non	—
-workplace.personal.save	src/GlpiPilot/Runtime/PilotApplication.Workplace.cs:36	partielle	desk.rs	Dossiers privés, brouillons, rappels et file de travail	non	—
+workplace.personal.save	src/GlpiPilot/Runtime/PilotApplication.Workplace.cs:36	partielle	desk.rs	Épingles, notes, rappels, ajout de listes, coches et retrait de tâches du dossier local	non	—
 workplace.planning.assign	src/GlpiPilot/Runtime/PilotApplication.WorkplaceTechnicians.cs:29	partielle	harvest/dispatch.rs	Proposition par ticket actif avec durée et justification	partielle	dispatch.json • Effet des deux propositions sur les charges des trois techniciens
 workplace.planning.export	src/GlpiPilot/Runtime/PilotApplication.WorkplaceTechnicians.cs:32	partielle	harvest/dispatch/commands.rs	CSV des tickets du scénario après contrôle du relevé	non	—
 workplace.planning.get	src/GlpiPilot/Runtime/PilotApplication.WorkplaceTechnicians.cs:26	partielle	harvest/dispatch.rs	Charges du scénario et détection de données périmées	partielle	dispatch.json • Charges avant et après deux propositions
@@ -492,7 +492,7 @@ workplace.queue.add	src/GlpiPilot/Runtime/PilotApplication.Workplace.cs:39	parti
 workplace.queue.move	src/GlpiPilot/Runtime/PilotApplication.Workplace.cs:38	partielle	desk.rs	Dossiers privés, brouillons, rappels et file de travail	non	—
 workplace.relation.open	src/GlpiPilot/Runtime/PilotApplication.WorkplaceActions.cs:32	partielle	browser.rs	Ouverture contrôlée du ticket lié	non	—
 workplace.reminders.check	src/GlpiPilot/Runtime/PilotApplication.WorkplaceDay.cs:22	partielle	desk.rs	Dossiers privés, brouillons, rappels et file de travail	non	—
-workplace.scope	src/GlpiPilot/Runtime/PilotApplication.WorkplaceDay.cs:21	non portée	—	Aucun équivalent autonome identifié	non	—
+workplace.scope	src/GlpiPilot/Runtime/PilotApplication.WorkplaceDay.cs:21	partielle	harvest/dispatch/daily.rs	Identité et choix de techniciens sur un relevé vérifié	partielle	dispatch.json • Identifiants dédoublonnés et libellés de trois techniciens fictifs
 workplace.technicians.coverage	src/GlpiPilot/Runtime/PilotApplication.WorkplaceTechnicians.cs:24	partielle	harvest/dispatch.rs	Secteur, compétence et demi-journée sur un mois	partielle	dispatch.json • Noms et minutes de 16 cellules de couverture
 workplace.technicians.export	src/GlpiPilot/Runtime/PilotApplication.WorkplaceTechnicians.cs:33	partielle	harvest/dispatch/commands.rs	CSV des effectifs et charges sans notes de profil	non	—
 workplace.technicians.get	src/GlpiPilot/Runtime/PilotApplication.WorkplaceTechnicians.cs:13	partielle	harvest/dispatch.rs	Relevé dédoublonné, statuts inconnus et charges des techniciens	partielle	dispatch.json • Lignes, objectifs et affectations partagées
@@ -501,13 +501,13 @@ workplace.technicians.preference	src/GlpiPilot/Runtime/PilotApplication.Workplac
 workplace.technicians.relief	src/GlpiPilot/Runtime/PilotApplication.WorkplaceTechnicians.cs:25	partielle	harvest/dispatch/commands.rs	Simulation locale de relève avec contrôle des charges cumulées	non	—
 workplace.technicians.rows	src/GlpiPilot/Runtime/PilotApplication.WorkplaceTechnicians.cs:23	partielle	harvest/dispatch.rs	Tickets par technicien, filtres et pagination	partielle	dispatch.json • Indices et dédoublonnage par identité
 workplace.technicians.save	src/GlpiPilot/Runtime/PilotApplication.WorkplaceTechnicians.cs:15	partielle	harvest/dispatch/commands.rs	Horaires, absences, exceptions, compétences et estimations chiffrés sur le poste	non	—
-workplace.template.remove	src/GlpiPilot/Runtime/PilotApplication.Workplace.cs:41	non portée	—	Aucun équivalent autonome identifié	non	—
-workplace.template.save	src/GlpiPilot/Runtime/PilotApplication.Workplace.cs:40	non portée	—	Aucun équivalent autonome identifié	non	—
+workplace.template.remove	src/GlpiPilot/Runtime/PilotApplication.Workplace.cs:41	portée	desk/templates.rs	Suppression par nom exact sans altérer les listes personnelles	partielle	checklist.json • Retrait, second retrait et maintien des autres noms
+workplace.template.save	src/GlpiPilot/Runtime/PilotApplication.Workplace.cs:40	portée	desk/templates.rs	Enregistrement et remplacement des modèles de tâches sur le poste	partielle	checklist.json • Valeurs initiales, contrôles et états des modèles
 workplace.ticket.browser	src/GlpiPilot/Runtime/PilotApplication.WorkplaceTickets.cs:26	partielle	browser.rs	Navigation par numéro et fermeture de session	non	—
 workplace.ticket.cell	src/GlpiPilot/Runtime/PilotApplication.WorkplaceTickets.cs:17	non portée	—	Aucun équivalent autonome identifié	non	—
 workplace.ticket.close	src/GlpiPilot/Runtime/PilotApplication.WorkplaceTickets.cs:13	partielle	browser.rs	Navigation par numéro et fermeture de session	non	—
 workplace.ticket.compare	src/GlpiPilot/Runtime/PilotApplication.WorkplaceTickets.cs:21	partielle	desk.rs	Comparaison de copies locales	non	—
-workplace.ticket.handover	src/GlpiPilot/Runtime/PilotApplication.WorkplaceTickets.cs:25	non portée	—	Aucun équivalent autonome identifié	non	—
+workplace.ticket.handover	src/GlpiPilot/Runtime/PilotApplication.WorkplaceTickets.cs:25	partielle	desk.rs	Passation du dossier chiffré, tâches et rappel ou synthèse du ticket en ligne	partielle	handover.json • Texte de trois passations privées sans données de suivi
 workplace.ticket.insights	src/GlpiPilot/Runtime/PilotApplication.WorkplaceTickets.cs:20	non portée	—	Aucun équivalent autonome identifié	non	—
 workplace.ticket.intelligence	src/GlpiPilot/Runtime/PilotApplication.WorkplaceTickets.cs:23	non portée	—	Aucun équivalent autonome identifié	non	—
 workplace.ticket.links	src/GlpiPilot/Runtime/PilotApplication.WorkplaceTickets.cs:22	non portée	—	Aucun équivalent autonome identifié	non	—

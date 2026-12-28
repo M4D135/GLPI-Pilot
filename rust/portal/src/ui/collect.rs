@@ -395,7 +395,20 @@ impl App {
             report,
             form,
             export,
-        } = next.command(run, op, input.trim())?;
+        } = if op >= 15 {
+            let personal = if matches!(op, 16 | 17) {
+                crate::desk::day_items(home, self.check)?
+            } else {
+                Default::default()
+            };
+            let now = std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map_err(|_| STALE)?
+                .as_secs() as i64;
+            next.daily(run, op, input.trim(), &session.day, &personal, now)?
+        } else {
+            next.command(run, op, input.trim())?
+        };
         let changed = before != next;
         let exporting = export.is_some();
         if changed || exporting {

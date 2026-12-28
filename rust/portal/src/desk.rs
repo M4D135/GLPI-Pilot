@@ -26,9 +26,12 @@ struct Copy {
     queue: Option<u64>,
     #[serde(default)]
     draft: String,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    tasks: Vec<templates::Task>,
     reminder: Option<i64>,
     modified: i64,
 }
+pub(crate) mod templates;
 type Library = BTreeMap<u64, Copy>;
 fn now() -> i64 {
     SystemTime::now()
@@ -259,6 +262,7 @@ pub fn library(
                     pinned: false,
                     queue: None,
                     draft: String::new(),
+                    tasks: vec![],
                     reminder: None,
                     modified: 0,
                 });
@@ -299,7 +303,7 @@ pub fn library(
                         }
                     }
                     Edit::First => row.queue = Some(0),
-                    Edit::Draft(s) if s.len() <= 16_000 => row.draft = s.trim().to_owned(),
+                    Edit::Draft(s) => row.draft = draft_text(s)?,
                     Edit::Schedule(at) if at > now() => row.reminder = Some(at),
                     Edit::Schedule(_) => return Err("Choisissez une date future."),
                     Edit::Remind => row.reminder = Some(now() + 3600),
@@ -314,6 +318,82 @@ pub fn library(
     let rows = db.iter().map(|(id, r)| Row(*id, r)).collect::<Vec<_>>();
     Ok(render(&rows))
 }
+#[derive(Default, Debug)]
+pub(crate) struct DayItem {
+    pub order: Option<u64>,
+    pub pinned: bool,
+    pub reminder: Option<i64>,
+}
+pub(crate) fn day_items(site: &str, check: bool) -> Result<BTreeMap<u64, DayItem>> {
+    workspace::require(policy::profile().active(), false)?;
+    let records = open(&location(check)?, site)?;
+    Ok(records
+        .db
+        .iter()
+        .map(|(&id, c)| {
+            (
+                id,
+                DayItem {
+                    order: c.queue,
+                    pinned: c.pinned,
+                    reminder: c.reminder,
+                },
+            )
+        })
+        .collect())
+}
+pub(crate) fn draft_text(input: &str) -> Result<String> {
+    if input.encode_utf16().count() > 20_000
+        || input
+            .chars()
+            .any(|c| c.is_control() && !matches!(c, '\n' | '\r' | '\t'))
+    {
+        return Err(
+            "Brouillon invalide. Maximum 20 000 caractères UTF-16, sans caractères de contrôle hors retours et tabulations.",
+        );
+    }
+    Ok(input.replace("\r\n", "\n").trim().to_owned())
+}
+fn passation(id: u64, url: &str, c: &Copy) -> String {
+    let actions = templates::lines(&c.tasks);
+    let notes = if c.note.is_empty() {
+        "À compléter"
+    } else {
+        &c.note
+    };
+    let reminder = c
+        .reminder
+        .map(|t| {
+            format!(
+                "Rappel personnel : {}\r\n",
+                crate::schedule::show(t).trim_end()
+            )
+        })
+        .unwrap_or_default();
+    format!(
+        "PASSATION · Ticket {id}\r\n{}\r\n{url}\r\n\r\nNotes personnelles\r\n{notes}\r\n\r\nProchaines actions personnelles\r\n{actions}\r\n{reminder}\r\nResponsable de la prochaine action : à préciser\r\nLes notes, rappels et listes personnels ne sont pas publiés dans GLPI.\r\n",
+        c.title
+    )
+}
+pub(crate) fn personal_text(
+    site: &crate::site::Site,
+    check: bool,
+    id: u64,
+    draft: bool,
+) -> Result<String> {
+    workspace::require(policy::profile().active(), false)?;
+    let records = open(&location(check)?, site.home())?;
+    let c = records
+        .db
+        .get(&id)
+        .ok_or("Copie locale introuvable pour ce site.")?;
+    Ok(if draft {
+        c.draft.clone()
+    } else {
+        passation(id, &site.ticket(id), c)
+    })
+}
+
 pub struct Row<'a>(u64, &'a Copy);
 pub fn display(rows: &[Row], today: bool, id: Option<u64>) -> String {
     let mut lines = vec![
@@ -362,7 +442,13 @@ pub fn display(rows: &[Row], today: bool, id: Option<u64>) -> String {
             lines.push(format!(
                 "Notes privées{}\r\n\r\nBrouillon privé\r\n{}\r\n\r\n{}",
                 c.note, c.draft, c.text
-            ))
+            ));
+            if !c.tasks.is_empty() {
+                lines.push(format!(
+                    "Tâches personnelles\r\n{}",
+                    templates::lines(&c.tasks)
+                ))
+            }
         }
     }
     if lines.len() == 1 {
@@ -468,6 +554,52 @@ pub fn dashboard(view: &View) -> String {
 #[cfg(test)]
 mod tests {
     #[test]
+    fn handover_reference_631_excludes_drafts_and_saved_content() {
+        use super::{Copy, passation};
+        let j: serde_json::Value =
+            serde_json::from_str(include_str!("../../parity/handover.json")).unwrap();
+        for row in j["rows"].as_array().unwrap() {
+            let value = |k: &str| row[k].as_str().unwrap();
+            let id = value("Id").parse().unwrap();
+            let c = Copy {
+                title: value("Title").into(),
+                text: "COPIE_FICTIVE".into(),
+                note: value("Notes").into(),
+                pinned: true,
+                queue: Some(1),
+                draft: value("FollowupDraft").into(),
+                tasks: vec![],
+                reminder: (id == 44).then(|| crate::schedule::parse("2026-10-26 10:30").unwrap()),
+                modified: 0,
+            };
+            assert_eq!(passation(id, value("Url"), &c), value("expected"));
+        }
+    }
+    #[test]
+    fn draft_reference_631_limits_line_breaks_and_erasure() {
+        let j: serde_json::Value =
+            serde_json::from_str(include_str!("../../parity/handover.json")).unwrap();
+        for row in j["drafts"].as_array().unwrap() {
+            let i = row["i"].as_u64().unwrap() as usize;
+            let input = match i {
+                6 => "x".repeat(20000),
+                7 => "x".repeat(20001),
+                8 => "😀".repeat(10000),
+                9 => "😀".repeat(10001),
+                _ => j["samples"][i].as_str().unwrap().to_string(),
+            };
+            let actual = super::draft_text(&input).ok();
+            assert_eq!(actual.is_some(), row["accepted"], "{i}");
+            assert_eq!(
+                serde_json::json!(actual.as_ref().map(|s| s.encode_utf16().count())),
+                row["size"]
+            );
+            if i < 6 {
+                assert_eq!(serde_json::json!(actual), row["content"])
+            }
+        }
+    }
+    #[test]
     fn dpapi_corruption_is_not_a_blank_workspace() {
         let plain = b"synthetic note under windows";
         let mut cipher = super::protect(plain, true).unwrap();
@@ -495,6 +627,7 @@ mod maintenance_tests {
                 note: "note privée".into(),
                 text: "synthétique".into(),
                 draft: "brouillon".into(),
+                tasks: vec![],
                 pinned: true,
                 queue: Some(3),
                 reminder: Some(12),

@@ -29,6 +29,7 @@ pub struct Run {
     modified: Vec<String>,
     locations: Vec<String>,
     categories: Vec<String>,
+    details: Vec<[String; 3]>,
     owners: Vec<[String; 2]>,
     total: Option<usize>,
     position: usize,
@@ -43,6 +44,24 @@ pub struct Run {
     bytes: usize,
 }
 
+const SERVICE: &[&str] = &[
+    "service",
+    "service concerné",
+    "service impacté",
+    "service affecté",
+    "affected service",
+    "business service",
+];
+const DESCRIPTION: &[&str] = &["description", "contenu", "content"];
+const DUE: &[&str] = &[
+    "échéance",
+    "date d’échéance",
+    "date d'échéance",
+    "temps de résolution",
+    "time to resolve",
+    "due date",
+    "ttr",
+];
 const TECHNICIAN: &[&str] = &[
     "attribué à - technicien",
     "technicien",
@@ -203,6 +222,8 @@ impl Run {
         // Ambiguity prevents site rates only, never a title search.
         let place = location(headers).ok().flatten();
         let category = column(headers, CATEGORY).ok().flatten();
+        let details =
+            [SERVICE, DESCRIPTION, DUE].map(|names| column(headers, names).ok().flatten());
         let technician = column(headers, TECHNICIAN).ok().flatten();
         let group = column(headers, GROUP).ok().flatten();
         let modified = column(
@@ -230,6 +251,7 @@ impl Run {
                     || self.owners[i][0] != value(technician)
                     || self.owners[i][1] != value(group)
                     || self.categories[i] != value(category)
+                    || self.details[i].each_ref().map(String::as_str) != details.map(value)
                     || self.locations[i] != value(place)
                     || self.modified[i] != value(modified)
                 {
@@ -245,6 +267,7 @@ impl Run {
                 self.bytes += entry.bytes()
                     + value(modified).len()
                     + value(category).len()
+                    + details.iter().map(|&c| value(c).len()).sum::<usize>()
                     + value(place).len()
                     + value(technician).len()
                     + value(group).len();
@@ -255,6 +278,7 @@ impl Run {
                 self.owners
                     .push([value(technician).to_owned(), value(group).to_owned()]);
                 self.categories.push(value(category).to_owned());
+                self.details.push(details.map(|c| value(c).to_owned()));
                 self.locations.push(value(place).to_owned());
                 self.modified.push(value(modified).to_owned());
             }

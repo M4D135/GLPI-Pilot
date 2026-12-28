@@ -15,6 +15,10 @@ pub const CHOICES: &[&str] = &[
     "Recommander un technicien",
     "Préparer la relève",
     "Exporter le scénario CSV",
+    "Périmètre et identité",
+    "Ma journée sur le relevé",
+    "Relève des tickets actifs",
+    "Pannes possibles du jour",
 ];
 pub fn help(op: usize) -> &'static str {
     match op {
@@ -53,6 +57,18 @@ pub fn help(op: usize) -> &'static str {
         }
         13 => {
             "Révision ; clé de la personne à remplacer ; compétences facultatives. Simulez d’abord la relève. Aucune écriture réseau."
+        }
+        15 => {
+            "Identité locale et techniciens présents dans le relevé. Le choix de la personne ne change pas les droits."
+        }
+        16 => {
+            "Vue ; recherche facultative ; page à partir de 1. Vues • jour, moi, file, épingles, rappels, dossiers. Exemple • jour;VPN;1"
+        }
+        17 => {
+            "Horizon en heures (1 à 72, par défaut 12) ; page à partir de 1. Tickets actifs suivis ou affectés au technicien choisi."
+        }
+        18 => {
+            "Sur la date du relevé, regrouper les signalements par service explicite, lieu et heure. Ajoutez les colonnes Service et Date d’ouverture. La description est facultative."
         }
         _ => LOCAL,
     }

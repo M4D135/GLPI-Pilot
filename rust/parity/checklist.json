@@ -1,0 +1,605 @@
+{
+  "initial": {
+    "Intervention": [
+      "V\u00E9rifier le contexte et le contact",
+      "Pr\u00E9parer le mat\u00E9riel",
+      "V\u00E9rifier le r\u00E9sultat",
+      "Pr\u00E9parer le compte rendu"
+    ],
+    "Passation": [
+      "R\u00E9sumer le contexte",
+      "Pr\u00E9ciser la prochaine action",
+      "Identifier le relais",
+      "V\u00E9rifier les \u00E9ch\u00E9ances connues"
+    ]
+  },
+  "steps": [
+    {
+      "name": " Essai ",
+      "items": [
+        "  Lire ",
+        "",
+        "  ",
+        "Contr\u00F4ler",
+        "Lire"
+      ],
+      "accepted": true,
+      "count": 3,
+      "current": [
+        "Lire",
+        "Contr\u00F4ler",
+        "Lire"
+      ]
+    },
+    {
+      "name": "Essai",
+      "items": [
+        "Corrig\u00E9"
+      ],
+      "accepted": true,
+      "count": 3,
+      "current": [
+        "Corrig\u00E9"
+      ]
+    },
+    {
+      "name": "essai",
+      "items": [
+        "Autre"
+      ],
+      "accepted": true,
+      "count": 4,
+      "current": [
+        "Autre"
+      ]
+    },
+    {
+      "name": "Essai",
+      "items": [
+        "Interdit\tici"
+      ],
+      "accepted": false,
+      "count": 4,
+      "current": [
+        "Corrig\u00E9"
+      ]
+    },
+    {
+      "name": "Essai",
+      "items": [
+        "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+      ],
+      "accepted": true,
+      "count": 4,
+      "current": [
+        "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+      ]
+    },
+    {
+      "name": "Essai",
+      "items": [
+        "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+      ],
+      "accepted": false,
+      "count": 4,
+      "current": [
+        "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+      ]
+    },
+    {
+      "name": "Test",
+      "items": [
+        "x",
+        "x",
+        "x",
+        "x",
+        "x",
+        "x",
+        "x",
+        "x",
+        "x",
+        "x",
+        "x",
+        "x",
+        "x",
+        "x",
+        "x",
+        "x",
+        "x",
+        "x",
+        "x",
+        "x",
+        "x",
+        "x",
+        "x",
+        "x",
+        "x",
+        "x",
+        "x",
+        "x",
+        "x",
+        "x",
+        "x",
+        "x",
+        "x",
+        "x",
+        "x",
+        "x",
+        "x",
+        "x",
+        "x",
+        "x"
+      ],
+      "accepted": true,
+      "count": 5,
+      "current": [
+        "x",
+        "x",
+        "x",
+        "x",
+        "x",
+        "x",
+        "x",
+        "x",
+        "x",
+        "x",
+        "x",
+        "x",
+        "x",
+        "x",
+        "x",
+        "x",
+        "x",
+        "x",
+        "x",
+        "x",
+        "x",
+        "x",
+        "x",
+        "x",
+        "x",
+        "x",
+        "x",
+        "x",
+        "x",
+        "x",
+        "x",
+        "x",
+        "x",
+        "x",
+        "x",
+        "x",
+        "x",
+        "x",
+        "x",
+        "x"
+      ]
+    },
+    {
+      "name": "Test",
+      "items": [
+        "x",
+        "x",
+        "x",
+        "x",
+        "x",
+        "x",
+        "x",
+        "x",
+        "x",
+        "x",
+        "x",
+        "x",
+        "x",
+        "x",
+        "x",
+        "x",
+        "x",
+        "x",
+        "x",
+        "x",
+        "x",
+        "x",
+        "x",
+        "x",
+        "x",
+        "x",
+        "x",
+        "x",
+        "x",
+        "x",
+        "x",
+        "x",
+        "x",
+        "x",
+        "x",
+        "x",
+        "x",
+        "x",
+        "x",
+        "x",
+        "x"
+      ],
+      "accepted": false,
+      "count": 5,
+      "current": [
+        "x",
+        "x",
+        "x",
+        "x",
+        "x",
+        "x",
+        "x",
+        "x",
+        "x",
+        "x",
+        "x",
+        "x",
+        "x",
+        "x",
+        "x",
+        "x",
+        "x",
+        "x",
+        "x",
+        "x",
+        "x",
+        "x",
+        "x",
+        "x",
+        "x",
+        "x",
+        "x",
+        "x",
+        "x",
+        "x",
+        "x",
+        "x",
+        "x",
+        "x",
+        "x",
+        "x",
+        "x",
+        "x",
+        "x",
+        "x"
+      ]
+    },
+    {
+      "name": "",
+      "items": [
+        "x"
+      ],
+      "accepted": false,
+      "count": 5,
+      "current": null
+    },
+    {
+      "name": "Essai",
+      "items": null,
+      "accepted": true,
+      "count": 4,
+      "current": null
+    },
+    {
+      "name": "Essai",
+      "items": null,
+      "accepted": true,
+      "count": 4,
+      "current": null
+    },
+    {
+      "name": "Intervention",
+      "items": null,
+      "accepted": true,
+      "count": 3,
+      "current": null
+    },
+    {
+      "name": "Test 0",
+      "items": [
+        "V\u00E9rifier"
+      ],
+      "accepted": true,
+      "count": 4,
+      "current": [
+        "V\u00E9rifier"
+      ]
+    },
+    {
+      "name": "Test 1",
+      "items": [
+        "V\u00E9rifier"
+      ],
+      "accepted": true,
+      "count": 5,
+      "current": [
+        "V\u00E9rifier"
+      ]
+    },
+    {
+      "name": "Test 2",
+      "items": [
+        "V\u00E9rifier"
+      ],
+      "accepted": true,
+      "count": 6,
+      "current": [
+        "V\u00E9rifier"
+      ]
+    },
+    {
+      "name": "Test 3",
+      "items": [
+        "V\u00E9rifier"
+      ],
+      "accepted": true,
+      "count": 7,
+      "current": [
+        "V\u00E9rifier"
+      ]
+    },
+    {
+      "name": "Test 4",
+      "items": [
+        "V\u00E9rifier"
+      ],
+      "accepted": true,
+      "count": 8,
+      "current": [
+        "V\u00E9rifier"
+      ]
+    },
+    {
+      "name": "Test 5",
+      "items": [
+        "V\u00E9rifier"
+      ],
+      "accepted": true,
+      "count": 9,
+      "current": [
+        "V\u00E9rifier"
+      ]
+    },
+    {
+      "name": "Test 6",
+      "items": [
+        "V\u00E9rifier"
+      ],
+      "accepted": true,
+      "count": 10,
+      "current": [
+        "V\u00E9rifier"
+      ]
+    },
+    {
+      "name": "Test 7",
+      "items": [
+        "V\u00E9rifier"
+      ],
+      "accepted": true,
+      "count": 11,
+      "current": [
+        "V\u00E9rifier"
+      ]
+    },
+    {
+      "name": "Test 8",
+      "items": [
+        "V\u00E9rifier"
+      ],
+      "accepted": true,
+      "count": 12,
+      "current": [
+        "V\u00E9rifier"
+      ]
+    },
+    {
+      "name": "Test 9",
+      "items": [
+        "V\u00E9rifier"
+      ],
+      "accepted": true,
+      "count": 13,
+      "current": [
+        "V\u00E9rifier"
+      ]
+    },
+    {
+      "name": "Test 10",
+      "items": [
+        "V\u00E9rifier"
+      ],
+      "accepted": true,
+      "count": 14,
+      "current": [
+        "V\u00E9rifier"
+      ]
+    },
+    {
+      "name": "Test 11",
+      "items": [
+        "V\u00E9rifier"
+      ],
+      "accepted": true,
+      "count": 15,
+      "current": [
+        "V\u00E9rifier"
+      ]
+    },
+    {
+      "name": "Test 12",
+      "items": [
+        "V\u00E9rifier"
+      ],
+      "accepted": true,
+      "count": 16,
+      "current": [
+        "V\u00E9rifier"
+      ]
+    },
+    {
+      "name": "Test 13",
+      "items": [
+        "V\u00E9rifier"
+      ],
+      "accepted": true,
+      "count": 17,
+      "current": [
+        "V\u00E9rifier"
+      ]
+    },
+    {
+      "name": "Test 14",
+      "items": [
+        "V\u00E9rifier"
+      ],
+      "accepted": true,
+      "count": 18,
+      "current": [
+        "V\u00E9rifier"
+      ]
+    },
+    {
+      "name": "Test 15",
+      "items": [
+        "V\u00E9rifier"
+      ],
+      "accepted": true,
+      "count": 19,
+      "current": [
+        "V\u00E9rifier"
+      ]
+    },
+    {
+      "name": "Test 16",
+      "items": [
+        "V\u00E9rifier"
+      ],
+      "accepted": true,
+      "count": 20,
+      "current": [
+        "V\u00E9rifier"
+      ]
+    },
+    {
+      "name": "Test 17",
+      "items": [
+        "V\u00E9rifier"
+      ],
+      "accepted": true,
+      "count": 21,
+      "current": [
+        "V\u00E9rifier"
+      ]
+    },
+    {
+      "name": "Test 18",
+      "items": [
+        "V\u00E9rifier"
+      ],
+      "accepted": true,
+      "count": 22,
+      "current": [
+        "V\u00E9rifier"
+      ]
+    },
+    {
+      "name": "Test 19",
+      "items": [
+        "V\u00E9rifier"
+      ],
+      "accepted": true,
+      "count": 23,
+      "current": [
+        "V\u00E9rifier"
+      ]
+    },
+    {
+      "name": "Test 20",
+      "items": [
+        "V\u00E9rifier"
+      ],
+      "accepted": true,
+      "count": 24,
+      "current": [
+        "V\u00E9rifier"
+      ]
+    },
+    {
+      "name": "Test 21",
+      "items": [
+        "V\u00E9rifier"
+      ],
+      "accepted": true,
+      "count": 25,
+      "current": [
+        "V\u00E9rifier"
+      ]
+    },
+    {
+      "name": "Test 22",
+      "items": [
+        "V\u00E9rifier"
+      ],
+      "accepted": true,
+      "count": 26,
+      "current": [
+        "V\u00E9rifier"
+      ]
+    },
+    {
+      "name": "Test 23",
+      "items": [
+        "V\u00E9rifier"
+      ],
+      "accepted": true,
+      "count": 27,
+      "current": [
+        "V\u00E9rifier"
+      ]
+    },
+    {
+      "name": "Test 24",
+      "items": [
+        "V\u00E9rifier"
+      ],
+      "accepted": true,
+      "count": 28,
+      "current": [
+        "V\u00E9rifier"
+      ]
+    },
+    {
+      "name": "Test 25",
+      "items": [
+        "V\u00E9rifier"
+      ],
+      "accepted": true,
+      "count": 29,
+      "current": [
+        "V\u00E9rifier"
+      ]
+    },
+    {
+      "name": "Test 26",
+      "items": [
+        "V\u00E9rifier"
+      ],
+      "accepted": true,
+      "count": 30,
+      "current": [
+        "V\u00E9rifier"
+      ]
+    },
+    {
+      "name": "Test 27",
+      "items": [
+        "V\u00E9rifier"
+      ],
+      "accepted": false,
+      "count": 30,
+      "current": null
+    }
+  ]
+}

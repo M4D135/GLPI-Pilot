@@ -1,0 +1,98 @@
+{
+  "rows": [
+    {
+      "Id": "42",
+      "Title": "R\u00E9seau",
+      "Url": "https://glpi.example/front/ticket.form.php?id=42",
+      "Notes": "",
+      "FollowupDraft": "",
+      "expected": "PASSATION \u00B7 Ticket 42\r\nR\u00E9seau\r\nhttps://glpi.example/front/ticket.form.php?id=42\r\n\r\nNotes personnelles\r\n\u00C0 compl\u00E9ter\r\n\r\nProchaines actions personnelles\r\n\u00C0 compl\u00E9ter\r\n\r\nResponsable de la prochaine action : \u00E0 pr\u00E9ciser\r\nLes notes, rappels et listes personnels ne sont pas publi\u00E9s dans GLPI.\r\n"
+    },
+    {
+      "Id": "43",
+      "Title": "Mat\u00E9riel",
+      "Url": "https://glpi.example/front/ticket.form.php?id=43",
+      "Notes": "Intervention le matin\r\nTester sur place",
+      "FollowupDraft": "Exclure ce brouillon",
+      "expected": "PASSATION \u00B7 Ticket 43\r\nMat\u00E9riel\r\nhttps://glpi.example/front/ticket.form.php?id=43\r\n\r\nNotes personnelles\r\nIntervention le matin\r\nTester sur place\r\n\r\nProchaines actions personnelles\r\n\u00C0 compl\u00E9ter\r\n\r\nResponsable de la prochaine action : \u00E0 pr\u00E9ciser\r\nLes notes, rappels et listes personnels ne sont pas publi\u00E9s dans GLPI.\r\n"
+    },
+    {
+      "Id": "44",
+      "Title": "Pr\u00EAt",
+      "Url": "https://glpi.example/front/ticket.form.php?id=44",
+      "Notes": "",
+      "FollowupDraft": "",
+      "expected": "PASSATION \u00B7 Ticket 44\r\nPr\u00EAt\r\nhttps://glpi.example/front/ticket.form.php?id=44\r\n\r\nNotes personnelles\r\n\u00C0 compl\u00E9ter\r\n\r\nProchaines actions personnelles\r\n\u00C0 compl\u00E9ter\r\nRappel personnel : 26/10/2026 10:30\r\n\r\nResponsable de la prochaine action : \u00E0 pr\u00E9ciser\r\nLes notes, rappels et listes personnels ne sont pas publi\u00E9s dans GLPI.\r\n"
+    }
+  ],
+  "samples": [
+    "",
+    "  \t\r\n ",
+    " Ligne 1\r\nLigne 2\tfin ",
+    "Non\u0001admis",
+    "Essai\rseul",
+    "\u00C9quipe \uD83D\uDE00"
+  ],
+  "drafts": [
+    {
+      "i": 0,
+      "accepted": true,
+      "size": 0,
+      "content": ""
+    },
+    {
+      "i": 1,
+      "accepted": true,
+      "size": 0,
+      "content": ""
+    },
+    {
+      "i": 2,
+      "accepted": true,
+      "size": 19,
+      "content": "Ligne 1\nLigne 2\tfin"
+    },
+    {
+      "i": 3,
+      "accepted": false,
+      "size": null,
+      "content": null
+    },
+    {
+      "i": 4,
+      "accepted": true,
+      "size": 10,
+      "content": "Essai\rseul"
+    },
+    {
+      "i": 5,
+      "accepted": true,
+      "size": 9,
+      "content": "\u00C9quipe \uD83D\uDE00"
+    },
+    {
+      "i": 6,
+      "accepted": true,
+      "size": 20000,
+      "content": null
+    },
+    {
+      "i": 7,
+      "accepted": false,
+      "size": null,
+      "content": null
+    },
+    {
+      "i": 8,
+      "accepted": true,
+      "size": 20000,
+      "content": null
+    },
+    {
+      "i": 9,
+      "accepted": false,
+      "size": null,
+      "content": null
+    }
+  ]
+}

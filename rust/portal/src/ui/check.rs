@@ -143,6 +143,86 @@ fn verify_tools(app: &mut App, file: &mut std::fs::File) -> Result<()> {
         app.win.get(OUTPUT).contains("Proposition de relève"),
         "local draft",
     )?;
+    pick(app, OPTION, 16)?;
+    app.command(PRIMARY)?;
+    check(
+        app.win.get(OUTPUT).contains("Passation • 4 tâches"),
+        "templates",
+    )?;
+    for (n, value) in [
+        (17, "Essai\r\nInventaire"),
+        (18, "Passation"),
+        (19, "Intervention"),
+    ] {
+        pick(app, OPTION, n)?;
+        app.win.set(ENTRY, value);
+        app.command(PRIMARY)?;
+        check(
+            app.win.get(STATUS).contains("Opération annulée"),
+            "templates cancelled",
+        )?;
+    }
+    check(
+        app.check && app.site().is_some_and(|s| s.home() == fixture::HOME),
+        "fixture templates",
+    )?;
+    let task = |op, input: &str| {
+        desk::templates::command(fixture::HOME, true, op, input, Some(42), |_| true)
+    };
+    check(
+        task(17, "Essai\r\nInventaire")?.contains("Essai • 1 tâche"),
+        "save fixture template",
+    )?;
+    check(
+        task(19, "Essai")?.contains("[ ] Inventaire"),
+        "add fixture tasks",
+    )?;
+    check(
+        task(20, "1")?.contains("[x] Inventaire"),
+        "toggle fixture task",
+    )?;
+    check(
+        !task(18, "Essai")?.contains("Inventaire"),
+        "remove fixture template",
+    )?;
+    writeln!(
+        file,
+        "templates and checklist cancellations, encrypted persistence, apply, toggle, remove ok"
+    )?;
+    for value in ["", "é".repeat(20_000).as_str(), "Proposition de relève"] {
+        pick(app, OPTION, 11)?;
+        app.win.set(ENTRY, value);
+        app.command(PRIMARY)?;
+        let stored = desk::personal_text(&app.site().ok_or("site")?, true, 42, true)?;
+        check(stored == value, "private draft erase limit and restore")?;
+    }
+    writeln!(
+        file,
+        "draft erased, 20000 UTF16 units stored and reopened, restored ok"
+    )?;
+    pick(app, OPTION, 14)?;
+    app.command(PRIMARY)?;
+    check(
+        app.win.get(STATUS).contains("Copie annulée"),
+        "private draft cancelled",
+    )?;
+    pick(app, OPTION, 15)?;
+    app.command(PRIMARY)?;
+    check(
+        app.win.get(OUTPUT).contains("PASSATION · Ticket 42")
+            && app.win.get(OUTPUT).contains("[x] Inventaire")
+            && !app.win.get(OUTPUT).contains("Proposition de relève"),
+        "handover",
+    )?;
+    app.command(COPY_OUTPUT)?;
+    check(
+        app.win.get(STATUS).contains("Copie annulée"),
+        "output copy cancelled",
+    )?;
+    writeln!(
+        file,
+        "private handover excludes draft, WinRT text prepared, roaming/history disabled, clipboard untouched ok"
+    )?;
     pick(app, OPTION, 12)?;
     app.command(PRIMARY)?;
     check(app.win.get(OUTPUT).contains("Aucun écart"), "case diff")?;
@@ -432,6 +512,10 @@ pub(super) fn verify(app: &mut App, file: &mut std::fs::File, step: &mut i32) ->
                 (5, "2026-10-26;2;Nord", "Après-midi"),
                 (9, "0;2026-10-26;Test", "Opération annulée"),
                 (8, "", "Définissez la date"),
+                (15, "", "ALICE • Alice"),
+                (16, "jour", "Ma journée"),
+                (17, "12", "Relève"),
+                (18, "", "service explicite"),
             ] {
                 pick(app, OPTION, op)?;
                 app.win.set(ENTRY, input);
@@ -447,7 +531,7 @@ pub(super) fn verify(app: &mut App, file: &mut std::fs::File, step: &mut i32) ->
             }
             writeln!(
                 file,
-                "dispatch roster shared ticket preference coverage cancelled plan no POST ok"
+                "dispatch roster shared ticket preference coverage cancelled plan day handover outages no POST ok"
             )?;
             pick(app, PANEL, TOURS)?;
             for (op, input, marker) in [

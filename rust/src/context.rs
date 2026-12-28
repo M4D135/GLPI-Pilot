@@ -32,7 +32,7 @@ patterns! {
     OTHER_TASK = r"\b(?:profsvc|signatures? outlook|dossier (?:des? |de la )?signatures?|microsoft\\signatures|licence (?:office|microsoft)|adobe reader|exclusions? (?:de l'|de |d')?(?:antivirus|avast))\b";
 }
 
-/// WordRoots.Plain works on decomposed UTF-16 code units. A surrogate pair is kept as-is.
+/// Canonical display label. Preserve accents and punctuation in participant identities.
 pub fn technician_display(value: &str) -> String {
     value
         .nfc()
@@ -41,6 +41,7 @@ pub fn technician_display(value: &str) -> String {
         .collect::<Vec<_>>()
         .join(" ")
 }
+/// WordRoots.Plain works on decomposed UTF-16 code units. A surrogate pair is kept as-is.
 pub fn plain(text: &str) -> String {
     static NON_SPACING: LazyLock<Regex> =
         LazyLock::new(|| Regex::new(r"[\p{Mn}&&\x{0000}-\x{FFFF}]").unwrap());
