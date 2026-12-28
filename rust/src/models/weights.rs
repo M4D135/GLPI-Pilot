@@ -367,6 +367,62 @@ fn scan(root: &Path, catalogue: &[Model]) -> Result<Installation, &'static str> 
     ))
 }
 
+/// Inventory of known files only. It never accepts a path from the UI.
+pub fn sizes(id: &str) -> Result<Vec<(&'static str, u64)>, &'static str> {
+    let model = MODELS
+        .iter()
+        .find(|m| m.id == id)
+        .ok_or("Modèle absent du catalogue.")?;
+    Ok(model
+        .files
+        .iter()
+        .map(|f| (f.name.as_str(), f.bytes))
+        .collect())
+}
+#[cfg(test)]
+mod equipment {
+    use super::*;
+    use serde_json::{Value, json};
+    #[test]
+    fn model_choices_reference_631_on_ten_workstations() {
+        let data: Value =
+            serde_json::from_str(include_str!("../../parity/equipment.json")).unwrap();
+        let models = data["choices"].as_array().unwrap();
+        assert_eq!(models.len(), 11);
+        for m in data["machines"].as_array().unwrap() {
+            let memory = crate::models::Memory {
+                total: m["total"].as_u64().unwrap(),
+                available: m["free"].as_u64().unwrap(),
+            };
+            let rows = memory.catalogue();
+            let advised = rows
+                .iter()
+                .find(|r| r.recommended)
+                .map_or("", |r| r.id.as_str());
+            assert_eq!(advised, m["advice"]);
+            for (i, c) in models.iter().enumerate() {
+                let id = c["id"].as_str().unwrap();
+                let row = rows.iter().find(|r| r.id == id).unwrap();
+                assert_eq!(row.trial, c["trial"]);
+                assert_eq!(row.fit, m["fit"][i]);
+                assert_eq!(json!(crate::models::memory_need(id)), c["ram"]);
+                let parts = sizes(id).unwrap();
+                assert_eq!(parts.iter().map(|p| p.1).sum::<u64>(), c["bytes"]);
+                assert_eq!(
+                    json!(
+                        parts
+                            .iter()
+                            .map(|(name, bytes)| json!({"name":name,"bytes":bytes}))
+                            .collect::<Vec<_>>()
+                    ),
+                    c["files"]
+                );
+            }
+        }
+        assert!(sizes("../model").is_err());
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

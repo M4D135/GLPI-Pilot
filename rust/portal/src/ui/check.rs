@@ -492,6 +492,25 @@ fn verify_tools(app: &mut App, file: &mut std::fs::File) -> Result<()> {
     check(app.win.get(OUTPUT).contains("15/01/2098 12:45"), "calendar")?;
     writeln!(file, "schedule queue draft comparison ok")?;
     pick(app, PANEL, ASSIST)?;
+    for (n, value, expected) in [
+        (48, "", "Modèle effectif"),
+        (49, "qwen3.8-4b-distill", "2783446304 octets"),
+        (49, "..\\absent", "absent du catalogue"),
+        (50, "qwen3.8-4b-distill", "désactivé pendant la simulation"),
+        (51, "", "désactivé pendant la simulation"),
+    ] {
+        pick(app, OPTION, n)?;
+        app.win.set(ENTRY, value);
+        app.command(PRIMARY)?;
+        check(
+            app.win.get(OUTPUT).contains(expected),
+            "inventaire des modèles",
+        )?
+    }
+    writeln!(
+        file,
+        "model inventory memory sizes choice blocked in demo no download ok"
+    )?;
     pick(app, OPTION, 14)?;
     app.command(PRIMARY)?;
     check(app.win.get(OUTPUT).contains("Révision 0"), "journal empty")?;
@@ -1470,7 +1489,7 @@ pub(super) fn verify(app: &mut App, file: &mut std::fs::File, step: &mut i32) ->
             {
                 return Err("bench granted to user".into());
             }
-            for op in 37..=47 {
+            for op in 37..=51 {
                 pick(app, OPTION, op)?;
                 app.command(PRIMARY)?;
                 if !app.win.get(OUTPUT).is_empty()

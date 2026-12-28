@@ -15,7 +15,7 @@ use std::{
     thread::JoinHandle,
 };
 
-fn pack() -> Result<PathBuf, &'static str> {
+pub(crate) fn pack() -> Result<PathBuf, &'static str> {
     use std::path::{Component, Prefix};
     let exe = std::env::current_exe().map_err(|_| "Emplacement du client inconnu.")?;
     if !matches!(exe.components().next(),Some(Component::Prefix(p)) if matches!(p.kind(), Prefix::Disk(_)|Prefix::VerbatimDisk(_)))
@@ -34,14 +34,7 @@ fn pack() -> Result<PathBuf, &'static str> {
 }
 #[cfg(windows)]
 fn selected_model(path: &std::path::Path) -> Result<String, &'static str> {
-    let inv = weights::installation(path)?;
-    if inv.selected_installed {
-        Ok(inv.selected_id)
-    } else if let [id] = inv.installed.as_slice() {
-        Ok(id.to_owned())
-    } else {
-        Err("Installez ou sélectionnez un modèle complet dans Relais.")
-    }
+    crate::workspace::model::selected(path)
 }
 
 #[cfg(windows)]
@@ -95,10 +88,14 @@ pub fn inventory() -> String {
     let models = pack()
         .and_then(|p| weights::installation(&p))
         .map_or_else(str::to_owned, |s| {
+            #[cfg(windows)]
+            let id = crate::workspace::model::effective(&s).unwrap_or_else(str::to_owned);
+            #[cfg(not(windows))]
+            let id = s.selected_id;
             format!(
                 "Modèles détectés • {}\r\nSélection • {}\r\nIncomplets • {}",
                 s.installed.join(", "),
-                s.selected_id,
+                id,
                 s.incomplete.join(", ")
             )
         });

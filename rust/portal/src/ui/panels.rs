@@ -123,6 +123,85 @@ impl App {
         });
         Ok(())
     }
+    fn model_command(
+        &self,
+        cmd: usize,
+        op: usize,
+        role: Role,
+        raw: &str,
+    ) -> crate::team::Result<()> {
+        use crate::workspace::{model as m, require};
+        use glpi_pilot::models::weights;
+        require(role, false)?;
+        let win = &self.win;
+        let guard = || {
+            !policy::blocked()
+                && policy::profile().active() == role
+                && win.selected(PANEL) == ASSIST
+                && win.selected(OPTION) == op
+                && win.get(ENTRY) == raw
+        };
+        if !guard() {
+            return Err(PROFILE);
+        }
+        win.set(PRIMARY, if op >= 50 { "Appliquer…" } else { "Afficher" });
+        if cmd != PRIMARY {
+            win.set(OUTPUT, m::help(op));
+            win.status("Moteur Relais • aucun téléchargement.");
+            return Ok(());
+        }
+        let base = work::local(self.check)?;
+        let id = raw.trim();
+        let output = if op == 49 {
+            m::size(id)?
+        } else {
+            let inventory = || match crate::assistant::pack() {
+                Ok(root) => weights::installation(&root),
+                Err(_) => Ok(weights::Installation::from_inventory(vec![], vec![], None)),
+            };
+            let inv = inventory()?;
+            if op >= 50 {
+                if self.check {
+                    return Err("Choix du moteur désactivé pendant la simulation.");
+                }
+                if self.guide_pending()
+                    || self.files.pending()
+                    || self.assistant.busy()
+                    || self.sync_job.is_some()
+                {
+                    return Err("Terminez d’abord la génération ou la synchronisation.");
+                }
+                let target = match op {
+                    50 => Some(id),
+                    51 if id.is_empty() => None,
+                    _ => return Err("Videz la saisie avant de rétablir le choix du pack."),
+                };
+                let current = m::Choice::load(&base)?;
+                let (next, prompt) = current.prepare(role, target, &inv)?;
+                if !guard() || !win.confirm(&prompt) {
+                    return Err("Sélection inchangée.");
+                }
+                let valid = || {
+                    guard()
+                        && inventory().is_ok_and(|new| {
+                            new.installed == inv.installed && new.selected_id == inv.selected_id
+                        })
+                };
+                current.apply(&base, role, &next, valid)?;
+            }
+            m::status(&base, &inv)?
+        };
+        if !guard() {
+            return Err(PROFILE);
+        }
+        win.set(OUTPUT, &output);
+        win.status(if op >= 50 {
+            "Préférence du compte enregistrée. Aucun téléchargement."
+        } else {
+            "Inventaire local. Aucune modification."
+        });
+        Ok(())
+    }
     fn operations_command(&self, cmd: usize, op: usize, role: Role) -> crate::team::Result<()> {
         use crate::workspace::operations::Log;
         let win = &self.win;
@@ -354,6 +433,7 @@ impl App {
                         proposals::ACTIONS,
                         bench::GENERATED,
                         assessment::ACTIONS,
+                        crate::workspace::model::ACTIONS,
                     ]
                     .concat(),
                 ),
@@ -408,7 +488,7 @@ impl App {
                 return Ok(());
             }
         }
-        if mode != ASSIST || option < 37 || role == Role::User || cmd == SECOND {
+        if mode != ASSIST || !(37..=47).contains(&option) || role == Role::User || cmd == SECOND {
             self.assessment = Default::default();
         }
         if mode == COLLECT && matches!(cmd, OPTION | PANEL) {
@@ -438,6 +518,13 @@ impl App {
                 }
                 win.set(OUTPUT, "");
                 win.status("Cette commande nécessite un profil technique disponible.");
+                return Ok(());
+            }
+            if option >= 48 {
+                if let Err(message) = self.model_command(cmd, option, role, &text) {
+                    win.set(OUTPUT, message);
+                    win.status(message)
+                }
                 return Ok(());
             }
             if option >= 37 {

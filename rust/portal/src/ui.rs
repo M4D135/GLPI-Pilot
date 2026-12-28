@@ -1293,6 +1293,9 @@ mod guides;
 mod lists;
 mod metrics;
 mod navigation;
+pub(crate) fn model_base() -> crate::team::Result<std::path::PathBuf> {
+    work::local(std::env::args_os().nth(1).is_some())
+}
 mod panels;
 mod proposals;
 mod screens;
