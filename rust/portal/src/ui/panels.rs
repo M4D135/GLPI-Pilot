@@ -409,7 +409,14 @@ impl App {
                 EnableWindow(win.item(ENTRY), 1);
             }
             match mode {
-                ACTIONS => win.choices(OPTION, &actions::KINDS.map(|k| k.operation())),
+                ACTIONS => win.choices(
+                    OPTION,
+                    &[
+                        actions::KINDS.map(|k| k.operation()).as_slice(),
+                        &["Créer un ticket"],
+                    ]
+                    .concat(),
+                ),
                 ASSIST => win.choices(
                     OPTION,
                     &[
@@ -498,6 +505,39 @@ impl App {
         }
         if mode != ASSIST || !(37..=47).contains(&option) || role == Role::User || cmd == SECOND {
             self.assessment = Default::default();
+        }
+        if mode == ACTIONS && matches!(cmd, OPTION | PANEL) {
+            let creation = option == actions::KINDS.len();
+            unsafe {
+                SendMessageW(
+                    win.item(ENTRY),
+                    EM_SETLIMITTEXT,
+                    if creation { 32768 } else { 8000 },
+                    0,
+                );
+            }
+            win.set(
+                PRIMARY,
+                if !creation
+                    || self
+                        .browser
+                        .as_ref()
+                        .and_then(Browser::create_binding)
+                        .is_some()
+                {
+                    "Aperçu…"
+                } else {
+                    "Ouvrir le formulaire"
+                },
+            );
+            win.set(
+                SECOND,
+                if creation {
+                    "Journal…"
+                } else {
+                    "Relire les choix"
+                },
+            );
         }
         if mode == COLLECT && matches!(cmd, OPTION | PANEL) {
             let limit = if matches!(option, 102 | 103) {
@@ -943,6 +983,66 @@ impl App {
         }
         let result = (|| -> std::result::Result<&'static str, &'static str> {
             match mode {
+                ACTIONS if option == actions::KINDS.len() => {
+                    use crate::creation::{self, Draft};
+                    if cmd == OPTION {
+                        win.set(ENTRY, "");
+                        win.set(OUTPUT, "")
+                    }
+                    if role == Role::User {
+                        return Err(PROFILE);
+                    }
+                    let b = self
+                        .browser
+                        .as_ref()
+                        .ok_or("Connectez-vous au portail GLPI.")?;
+                    if b.create_binding().is_none() {
+                        let help = "Ouvrez d’abord le formulaire vierge. La navigation effacera la saisie.";
+                        win.set(OUTPUT, help);
+                        if cmd == PRIMARY && (text.is_empty() || (!self.check && win.confirm(help)))
+                        {
+                            b.go(&b.site.create())
+                                .map_err(|_| "Ouverture du formulaire refusée.")?;
+                            return Ok("Chargement…");
+                        }
+                        return Ok(help);
+                    }
+                    match cmd {
+                        SECOND => {
+                            win.set(
+                                OUTPUT,
+                                &creation::journal(b, self.check, |s| {
+                                    !self.check && win.confirm(s)
+                                })?,
+                            );
+                            return Ok("Journal local des créations.");
+                        }
+                        PRIMARY => {
+                            let proposal = Draft::prepare(b, &text, self.check)?;
+                            let yes = !self.check && win.confirm(&proposal.message);
+                            if yes && win.get(ENTRY) != text {
+                                return Err("Saisie modifiée. Recommencez.");
+                            }
+                            let result = proposal.send(b, self.check, yes);
+                            match result {
+                                Ok(message) => {
+                                    win.set(OUTPUT, &message);
+                                    if yes {
+                                        win.set(ENTRY, "");
+                                        return Ok("Création vérifiée.");
+                                    }
+                                    return Ok(creation::CANCEL);
+                                }
+                                Err(e) => {
+                                    win.set(OUTPUT, e);
+                                    return Err(e);
+                                }
+                            }
+                        }
+                        _ => win.set(OUTPUT, creation::HELP),
+                    }
+                    return Ok("Titre sur la première ligne, puis description.");
+                }
                 ACTIONS => {
                     let b = self.live()?;
                     let kind = *actions::KINDS.get(option).ok_or("Action invalide.")?;

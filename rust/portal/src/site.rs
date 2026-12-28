@@ -78,6 +78,10 @@ impl Site {
             connector::search_pairs(SearchMode::Recent, 0, &criteria).join("&")
         )
     }
+    #[cfg(windows)]
+    pub fn create(&self) -> String {
+        format!("{}front/ticket.form.php", self.home())
+    }
     pub fn ticket(&self, id: u64) -> String {
         format!("{}front/ticket.form.php?id={id}", self.home())
     }

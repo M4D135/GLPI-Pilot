@@ -429,15 +429,23 @@ impl Browser {
     }
 
     pub fn binding(&self) -> Option<glpi_pilot::ticket::actions::Binding> {
+        self.bound(false)
+    }
+    pub fn create_binding(&self) -> Option<glpi_pilot::ticket::actions::Binding> {
+        self.bound(true)
+    }
+    fn bound(&self, creation: bool) -> Option<glpi_pilot::ticket::actions::Binding> {
         let revision = self.current()?;
         let state = self.state.borrow();
         let uri = state.ready.as_ref()?;
-        let Page::Ticket(ticket) = self.site.classify(uri)? else {
-            return None;
-        };
-        if *uri != self.site.ticket(ticket) || state.pending.is_some() {
+        if state.pending.is_some() {
             return None;
         }
+        let ticket = match (creation, self.site.classify(uri)?) {
+            (true, Page::Portal) if *uri == self.site.create() => 0,
+            (false, Page::Ticket(id)) if *uri == self.site.ticket(id) => id,
+            _ => return None,
+        };
         Some(glpi_pilot::ticket::actions::Binding {
             installation: self.site.home().into(),
             ticket,
@@ -453,7 +461,13 @@ impl Browser {
     /// Called only from the outer native command loop, never a COM callback.
     /// No browser messages or remote debugging listener are enabled.
     pub fn evaluate(&self, expression: String) -> Option<serde_json::Value> {
-        let binding = self.binding()?;
+        self.evaluate_bound(expression, false)
+    }
+    pub fn create_evaluate(&self, expression: String) -> Option<serde_json::Value> {
+        self.evaluate_bound(expression, true)
+    }
+    fn evaluate_bound(&self, expression: String, creation: bool) -> Option<serde_json::Value> {
+        let binding = self.bound(creation)?;
         let (tx, rx) = mpsc::channel();
         let params = HSTRING::from(
             serde_json::json!({"expression":expression,"returnByValue":true,
@@ -481,7 +495,7 @@ impl Browser {
         .ok()?;
         let raw = rx.try_recv().ok()?;
         let result = serde_json::from_str::<serde_json::Value>(&raw).ok()?;
-        if result.get("exceptionDetails").is_some() || self.binding()? != binding {
+        if result.get("exceptionDetails").is_some() || self.bound(creation)? != binding {
             return None;
         }
         result.pointer("/result/value").cloned()

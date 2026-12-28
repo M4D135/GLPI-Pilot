@@ -1503,12 +1503,107 @@ pub(super) fn verify(app: &mut App, file: &mut std::fs::File, step: &mut i32) ->
         }
         11 if status.starts_with("Terminez la connexion") && output.is_empty() => {
             writeln!(file, "authentication required ok")?;
+            if fixture::posts() != 8 {
+                return Err("navigation replay".into());
+            }
+            pick(app, PANEL, ACTIONS)?;
+            pick(app, OPTION, actions::KINDS.len())?;
+            app.command(PRIMARY)?;
+            *step = -10;
+            return Ok(false);
+        }
+        -10 if app
+            .browser
+            .as_ref()
+            .and_then(Browser::create_binding)
+            .is_some() =>
+        {
+            use crate::creation::{self, Draft};
+            *step = 11;
+            if app.win.selected(PANEL) != ACTIONS || !app.win.get(OUTPUT).contains("première ligne")
+            {
+                return Err("écran de création".into());
+            }
+            let input = "Création isolée\r\nLigne 1\r\nÉcran";
+            app.win.set(ENTRY, input);
+            app.command(PRIMARY)?;
+            if app.win.get(STATUS) != creation::CANCEL
+                || fixture::posts() != 8
+                || app.win.get(ENTRY) != input
+            {
+                writeln!(file, "cancel {}", app.win.get(STATUS))?;
+                return Err("aperçu sans accord".into());
+            }
+            let b = app.browser.as_ref().ok_or(FAILED)?;
+            if b.binding().is_some() {
+                return Err("création vue comme édition".into());
+            }
+            for (name, old, new) in [
+                ("newprofile", "2", "3"),
+                ("active_entity", "0", "2"),
+                ("_users_id_requester", "7", "8"),
+                ("name", "", "Autre"),
+                ("urgency", "3", "4"),
+            ] {
+                let draft = Draft::prepare(b, input, true)?;
+                let set = |s: &str| {
+                    b.create_evaluate(format!(
+                        "document.getElementsByName('{name}')[0].value='{s}'"
+                    ))
+                };
+                set(new).ok_or(FAILED)?;
+                if draft.send(b, true, true).is_ok() || fixture::posts() != 8 {
+                    return Err("aperçu périmé".into());
+                }
+                set(old).ok_or(FAILED)?;
+            }
+            let stale = Draft::prepare(b, input, true)?;
+            let proposal = Draft::prepare(b, input, true)?;
+            if !proposal.message.contains("Demandeur • 7") || proposal.message.contains("factice")
+            {
+                return Err("valeurs du formulaire".into());
+            }
+            let sent = proposal.send(b, true, true);
+            writeln!(
+                file,
+                "creation POST {} receipt read {} verified {}",
+                fixture::posts(),
+                fixture::receipt_read(),
+                sent.is_ok()
+            )?;
+            let sent = sent?;
+            if !sent.contains("#9001")
+                || fixture::posts() != 9
+                || stale.send(b, true, true).is_ok()
+                || fixture::posts() != 9
+            {
+                return Err("création unique".into());
+            }
+            for (title, count) in [("Titre différent", 10), ("Sans réponse", 11)] {
+                let q = format!("{title}\r\nLigne 1\r\nÉcran");
+                let uncertain = Draft::prepare(b, &q, true)?.send(b, true, true);
+                if uncertain != Err(creation::UNKNOWN)
+                    || Draft::prepare(b, &q, true).is_ok()
+                    || fixture::posts() != count
+                {
+                    return Err("création incertaine".into());
+                }
+                let journal = creation::journal(b, true, |_| true)?;
+                if !journal.contains("contrôlé") || journal.contains(title) {
+                    return Err("journal de création".into());
+                }
+            }
+            writeln!(
+                file,
+                "creation cancel profile entity defaults stale duplicate refused receipt reread mismatched and unavailable no replay ok"
+            )?;
+
             app.command(CONNECT)?;
             if app.browser.is_some() || app.view.is_some() {
                 return Err(FAILED.into());
             }
             writeln!(file, "disconnect ok")?;
-            if fixture::posts() != 8 {
+            if fixture::posts() != 11 {
                 return Err("navigation replay".into());
             }
             pick(app, PANEL, CASES)?;
@@ -1630,7 +1725,7 @@ pub(super) fn verify(app: &mut App, file: &mut std::fs::File, step: &mut i32) ->
         }
         13 if app.assistant.started() => {
             app.command(PRIMARY)?;
-            if app.assistant.busy() || fixture::posts() != 8 {
+            if app.assistant.busy() || fixture::posts() != 11 {
                 return Err("model cancellation".into());
             }
             writeln!(file, "local generation cancel no POST ok")?;
@@ -1639,7 +1734,9 @@ pub(super) fn verify(app: &mut App, file: &mut std::fs::File, step: &mut i32) ->
             app.command(PRIMARY)?;
         }
         14 if app.ocr.is_none() => {
-            if !app.win.get(ENTRY).contains("4257") || app.assistant.busy() || fixture::posts() != 8
+            if !app.win.get(ENTRY).contains("4257")
+                || app.assistant.busy()
+                || fixture::posts() != 11
             {
                 writeln!(file, "OCR issue {status}")?;
                 return Err("OCR".into());
@@ -1696,7 +1793,7 @@ pub(super) fn verify(app: &mut App, file: &mut std::fs::File, step: &mut i32) ->
             if !output.contains("Proposition à vérifier")
                 || !output.contains("Source •")
                 || !output.contains("QWERTY")
-                || fixture::posts() != 8
+                || fixture::posts() != 11
             {
                 writeln!(file, "technical response issue {status}")?;
                 return Err("technical generation".into());
@@ -1721,7 +1818,7 @@ pub(super) fn verify(app: &mut App, file: &mut std::fs::File, step: &mut i32) ->
             if !output.contains("Proposition à vérifier")
                 || !output.contains("Source locale • #42 • R7")
                 || !output.contains("Le clavier a été rebranché.")
-                || fixture::posts() != 8
+                || fixture::posts() != 11
             {
                 writeln!(file, "library solution issue {status}")?;
                 return Err("solution generation".into());
@@ -1737,7 +1834,7 @@ pub(super) fn verify(app: &mut App, file: &mut std::fs::File, step: &mut i32) ->
             if !output.contains("Proposition locale à vérifier")
                 || !output.contains("Extrait original")
                 || !output.contains("Le clavier de test est configure en AZERTY.")
-                || fixture::posts() != 8
+                || fixture::posts() != 11
             {
                 writeln!(file, "guide generation issue {status}")?;
                 return Err("guide generation".into());
@@ -1760,7 +1857,7 @@ pub(super) fn verify(app: &mut App, file: &mut std::fs::File, step: &mut i32) ->
                 .ok_or(FAILED)?
                 .join()
                 .map_err(|_| FAILED)??;
-            if policy::blocked() || app.win.selected(PANEL) != FILES || fixture::posts() != 8 {
+            if policy::blocked() || app.win.selected(PANEL) != FILES || fixture::posts() != 11 {
                 return Err("copy role".into());
             }
             writeln!(file, "copy proposal model accepted {used}")?;

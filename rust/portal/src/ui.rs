@@ -1269,6 +1269,21 @@ impl App {
             }
             None => (),
             Some(Notice::Clear(msg)) => self.reset(msg),
+            Some(Notice::Loaded(Page::Portal))
+                if self
+                    .browser
+                    .as_ref()
+                    .and_then(Browser::create_binding)
+                    .is_some() =>
+            {
+                self.reset("Formulaire de création.");
+                self.win.panel(ACTIONS);
+                self.tools(PANEL)?;
+                unsafe {
+                    SendMessageW(self.win.item(OPTION), CB_SETCURSEL, actions::KINDS.len(), 0);
+                }
+                self.tools(OPTION)?;
+            }
             Some(Notice::Loaded(Page::Portal)) => self.reset(
                 "Connectez-vous dans le portail, puis ouvrez les tickets ou une fiche par numéro.",
             ),

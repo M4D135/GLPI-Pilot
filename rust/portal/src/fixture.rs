@@ -7,8 +7,12 @@ use windows::{
 
 pub const HOME: &str = "https://glpi.invalid/support/";
 thread_local! {
+    static READ:std::cell::Cell<bool>=const{std::cell::Cell::new(false)};
     static POSTS:std::cell::Cell<u32>=const{std::cell::Cell::new(0)};
     static UPDATED:std::cell::RefCell<Option<String>>=const{std::cell::RefCell::new(None)};
+}
+pub fn receipt_read() -> bool {
+    READ.get()
 }
 pub fn posts() -> u32 {
     POSTS.get()
@@ -21,6 +25,17 @@ fn write_result(uri: &str, data: &[u8]) -> Option<String> {
     };
     let path = uri.strip_prefix(HOME)?.strip_prefix("front/")?;
     if path == "ticket.form.php" {
+        if field("id")? == "0" {
+            if field("add")? == "ok"
+                && field("_glpi_csrf_token")? == "factice"
+                && field("_users_id_requester")? == "7"
+                && field("content")? == "Ligne 1\r\nÉcran"
+                && matches!(field("name")?, "Création isolée" | "Titre différent")
+            {
+                return Some(RECEIPT.to_owned());
+            }
+            return None;
+        }
         if field("id")? != "42" || field("update")? != "save" {
             return None;
         }
@@ -78,8 +93,14 @@ pub fn install(web: &ICoreWebView2, env: ICoreWebView2Environment) -> windows::c
                     let response=write_result(&uri,data);
                     let ok=response.is_some();
                     UPDATED.set(response);
-                    if data.windows(b"Sans relecture".len()).any(|x|x==b"Sans relecture"){(200,"accepted".into())}else if !ok{(503,"unknown".into())}else{(200,"done".into())}
-                }else if uri==format!("{HOME}front/ticket.form.php?id=42")&&UPDATED.with(|v|v.borrow().is_some()){
+                    if ok && uri==format!("{HOME}front/ticket.form.php") && UPDATED.with(|v|v.borrow().as_deref()==Some(RECEIPT)){
+                        (201,r#"<div class="alert-success"><a href="ticket.form.php?id=9001">créé</a></div>"#.into())
+                    }else if data.windows(b"Sans relecture".len()).any(|x|x==b"Sans relecture"){(200,"accepted".into())}else if !ok{(503,"unknown".into())}else{(200,"done".into())}
+                }else if UPDATED.with(|v|v.borrow().as_ref().is_some_and(|html| {
+                      let id=if html==RECEIPT{9001}else{42};
+                      uri==format!("{HOME}front/ticket.form.php?id={id}")
+                    })){
+                    if uri.ends_with("?id=9001"){READ.set(true)}
                     (200,UPDATED.take().unwrap())
                 }else{let(code,html)=response(&uri);(code,html.to_owned())};
                 let binary=uri==format!("{HOME}front/document.send.php?docid=8&tickets_id=42");
@@ -117,6 +138,7 @@ fn response(uri: &str) -> (i32, &'static str) {
         ),
         "front/document.send.php?docid=8&tickets_id=42" => (200, "%PDF-1.6\nfixture\n%%EOF"),
         "front/document.send.php?docid=10&tickets_id=42" => (200, "<html>Login</html>"),
+        "front/ticket.form.php" => (200, CREATE),
         "front/ticket.form.php?id=75" => (
             200,
             r#"<input type="hidden" name="active_entity" value="0"><input type="hidden" name="newprofile" value="2"><form id="itil-form" name="form"><input type="hidden" name="id" value="75"><div class="form-field"><label>Titre</label><div class="field-container"><input name="name" value="Poste ouvert"></div></div></form>"#,
@@ -131,6 +153,20 @@ fn response(uri: &str) -> (i32, &'static str) {
         _ => (404, "<h1>Page inconnue</h1>"),
     }
 }
+const CREATE: &str = r#"<!doctype html><meta charset="utf-8">
+<input type="hidden" name="active_entity" value="0"><input type="hidden" name="newprofile" value="2">
+<form method="post" action="ticket.form.php">
+<input type="hidden" name="_glpi_csrf_token" value="factice">
+<input type="hidden" name="id" value="0"><input type="hidden" name="_users_id_requester" value="7">
+<input type="hidden" name="urgency" value="3">
+<input type="text" name="name" required><textarea name="content" required></textarea>
+<button type="submit" name="add" value="ok">Créer</button>
+</form>"#;
+const RECEIPT: &str = r#"<!doctype html><meta charset="utf-8">
+<input type="hidden" name="active_entity" value="0"><input type="hidden" name="newprofile" value="2">
+<form id="itil-form"><input name="id" value="9001"><input name="name" value="Création isolée">
+<textarea name="content">Ligne 1
+Écran</textarea></form>"#;
 const DETAIL: &str = r#"<!doctype html><meta charset="utf-8"><input type="hidden" name="active_entity" value="0"><input type="hidden" name="newprofile" value="2">
 <h1>Messagerie bloquée</h1>
 <form id="itil-form" name="form">

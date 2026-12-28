@@ -48,6 +48,8 @@ mod browser;
 #[cfg(any(windows, test))]
 mod conversations;
 #[cfg(windows)]
+mod creation;
+#[cfg(windows)]
 mod fixture;
 #[cfg(any(windows, test))]
 mod guidance;

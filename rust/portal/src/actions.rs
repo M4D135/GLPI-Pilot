@@ -102,7 +102,7 @@ fn inspect(browser: &Browser, kind: Kind) -> Result<(Binding, Candidate)> {
         },
     ))
 }
-fn log(b: &Binding, check: bool) -> Result<Journal> {
+pub(crate) fn log(b: &Binding, check: bool) -> Result<Journal> {
     let dir = if check {
         std::env::current_dir()
             .map_err(|_| JOURNAL)?
@@ -182,7 +182,7 @@ pub struct Proposal {
     reference: String,
     pub message: String,
 }
-fn safe_preview(s: &str) -> bool {
+pub(crate) fn safe_preview(s: &str) -> bool {
     s.chars().count() <= 1600
         && s.lines().count() <= 24
         && !s
