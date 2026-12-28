@@ -87,6 +87,7 @@ impl App {
                 CASES => win.choices(OPTION, &CASE_TASKS),
                 LIBRARY => win.choices(OPTION, work::TICKETS),
                 COLLECT => win.choices(OPTION, collect::CHOICES),
+                TOURS => win.choices(OPTION, crate::harvest::tours::CHOICES),
                 TEAM => win.choices(OPTION, work::SHARING),
                 MAP => win.choices(OPTION, work::MAPS),
                 ADMIN => win.choices(OPTION, work::ADMIN_TASKS),
@@ -256,6 +257,13 @@ impl App {
         if role == Role::User {
             self.disconnect();
             self.win.status(PROFILE);
+            return Ok(());
+        }
+        if mode == TOURS {
+            if let Err(e) = self.tour_command(cmd) {
+                self.win.set(OUTPUT, e);
+                self.win.status(e)
+            }
             return Ok(());
         }
         if mode == COLLECT {

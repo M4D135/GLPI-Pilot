@@ -3,6 +3,8 @@
 use crate::conversations::{Entry, Query};
 pub mod records;
 pub mod selection;
+#[cfg(windows)]
+pub mod tours;
 use glpi_pilot::{connector, ticket::treatment::Section};
 type Result<T> = std::result::Result<T, &'static str>;
 const DRIFT: &str =

@@ -90,6 +90,37 @@ impl Store {
             _lock: lock,
         })
     }
+    pub fn tours(&self, role: Role, key: &str) -> Result<crate::harvest::tours::Book> {
+        require(role, false)?;
+        if key.len() != 64 || !key.bytes().all(|c| c.is_ascii_hexdigit()) {
+            return Err(INVALID);
+        }
+        let path = self.root.join(format!("tours-{key}.v1"));
+        let book = if path.try_exists().map_err(|_| IO)? {
+            decode(&path)?
+        } else {
+            crate::harvest::tours::Book::new(key)
+        };
+        book.validate(key)?;
+        Ok(book)
+    }
+    pub fn save_tours(
+        &self,
+        role: Role,
+        before: &crate::harvest::tours::Book,
+        mut next: crate::harvest::tours::Book,
+    ) -> Result<()> {
+        if self.tours(role, &before.key)? != *before || next.revision != before.revision {
+            return Err(crate::analytics::STALE);
+        }
+        next.revision = before.revision.checked_add(1).ok_or(INVALID)?;
+        next.validate(&before.key)?;
+        team::write(
+            &self.root.join(format!("tours-{}.v1", before.key)),
+            &sealed(&next)?,
+            before.revision != 0,
+        )
+    }
     pub fn records(&self, role: Role, key: &str) -> Result<crate::harvest::records::Settings> {
         require(role, false)?;
         if key.len() != 64 || !key.bytes().all(|c| c.is_ascii_hexdigit()) {

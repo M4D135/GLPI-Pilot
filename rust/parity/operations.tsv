@@ -397,38 +397,38 @@ terrain.review.detail	src/GlpiPilot/Runtime/PilotApplication.Terrain.cs:41	non p
 terrain.review.list	src/GlpiPilot/Runtime/PilotApplication.Terrain.cs:40	non portée	—	Aucun équivalent autonome identifié	non	—
 terrain.services.get	src/GlpiPilot/Runtime/PilotApplication.TerrainTours.cs:58	non portée	—	Aucun équivalent autonome identifié	non	—
 terrain.services.save	src/GlpiPilot/Runtime/PilotApplication.TerrainTours.cs:59	non portée	—	Aucun équivalent autonome identifié	non	—
-terrain.tours.allocate	src/GlpiPilot/Runtime/PilotApplication.TerrainTours.cs:47	non portée	—	Aucun équivalent autonome identifié	non	—
-terrain.tours.basket	src/GlpiPilot/Runtime/PilotApplication.TerrainTours.cs:33	non portée	—	Aucun équivalent autonome identifié	non	—
-terrain.tours.calculate	src/GlpiPilot/Runtime/PilotApplication.TerrainTours.cs:44	partielle	atlas.rs	Étapes manuelles et distances à vol d’oiseau	non	—
-terrain.tours.capacity	src/GlpiPilot/Runtime/PilotApplication.TerrainTours.cs:46	non portée	—	Aucun équivalent autonome identifié	non	—
-terrain.tours.compare	src/GlpiPilot/Runtime/PilotApplication.TerrainTours.cs:48	non portée	—	Aucun équivalent autonome identifié	non	—
-terrain.tours.create	src/GlpiPilot/Runtime/PilotApplication.TerrainTours.cs:35	partielle	atlas.rs	Étapes manuelles et distances à vol d’oiseau	non	—
-terrain.tours.createFromSearch	src/GlpiPilot/Runtime/PilotApplication.TerrainTours.cs:36	non portée	—	Aucun équivalent autonome identifié	non	—
-terrain.tours.day	src/GlpiPilot/Runtime/PilotApplication.TerrainTours.cs:53	non portée	—	Aucun équivalent autonome identifié	non	—
-terrain.tours.delay	src/GlpiPilot/Runtime/PilotApplication.TerrainTours.cs:56	non portée	—	Aucun équivalent autonome identifié	non	—
-terrain.tours.delete	src/GlpiPilot/Runtime/PilotApplication.TerrainTours.cs:51	non portée	—	Aucun équivalent autonome identifié	non	—
-terrain.tours.departure	src/GlpiPilot/Runtime/PilotApplication.TerrainTours.cs:57	non portée	—	Aucun équivalent autonome identifié	non	—
-terrain.tours.duplicate	src/GlpiPilot/Runtime/PilotApplication.TerrainTours.cs:50	non portée	—	Aucun équivalent autonome identifié	non	—
-terrain.tours.edit	src/GlpiPilot/Runtime/PilotApplication.TerrainTours.cs:38	non portée	—	Aucun équivalent autonome identifié	non	—
-terrain.tours.export	src/GlpiPilot/Runtime/PilotApplication.TerrainTours.cs:55	non portée	—	Aucun équivalent autonome identifié	non	—
-terrain.tours.list	src/GlpiPilot/Runtime/PilotApplication.TerrainTours.cs:28	non portée	—	Aucun équivalent autonome identifié	non	—
-terrain.tours.move	src/GlpiPilot/Runtime/PilotApplication.TerrainTours.cs:41	non portée	—	Aucun équivalent autonome identifié	non	—
-terrain.tours.open	src/GlpiPilot/Runtime/PilotApplication.TerrainTours.cs:37	partielle	atlas.rs	Étapes manuelles et distances à vol d’oiseau	non	—
-terrain.tours.point	src/GlpiPilot/Runtime/PilotApplication.TerrainTours.cs:54	non portée	—	Aucun équivalent autonome identifié	non	—
-terrain.tours.projection	src/GlpiPilot/Runtime/PilotApplication.TerrainTours.cs:29	non portée	—	Aucun équivalent autonome identifié	non	—
-terrain.tours.projectionExport	src/GlpiPilot/Runtime/PilotApplication.TerrainTours.cs:32	non portée	—	Aucun équivalent autonome identifié	non	—
-terrain.tours.projectionMove	src/GlpiPilot/Runtime/PilotApplication.TerrainTours.cs:30	non portée	—	Aucun équivalent autonome identifié	non	—
-terrain.tours.projectionSave	src/GlpiPilot/Runtime/PilotApplication.TerrainTours.cs:31	non portée	—	Aucun équivalent autonome identifié	non	—
-terrain.tours.proximity	src/GlpiPilot/Runtime/PilotApplication.TerrainTours.cs:42	partielle	atlas.rs	Étapes manuelles et distances à vol d’oiseau	non	—
-terrain.tours.rebuild	src/GlpiPilot/Runtime/PilotApplication.TerrainTours.cs:43	non portée	—	Aucun équivalent autonome identifié	non	—
-terrain.tours.reconciliation	src/GlpiPilot/Runtime/PilotApplication.TerrainTours.cs:45	non portée	—	Aucun équivalent autonome identifié	non	—
+terrain.tours.allocate	src/GlpiPilot/Runtime/PilotApplication.TerrainTours.cs:47	partielle	harvest/tours/commands.rs	Équilibrage de la charge et répartition locale sur 31 jours au plus	partielle	tours.json • Affectations de trois étapes entre deux techniciens avec Distribute
+terrain.tours.basket	src/GlpiPilot/Runtime/PilotApplication.TerrainTours.cs:33	partielle	harvest/tours/commands.rs	Filtrage du relevé et affichage des tickets sélectionnés	non	—
+terrain.tours.calculate	src/GlpiPilot/Runtime/PilotApplication.TerrainTours.cs:44	partielle	harvest/tours/commands.rs	Arrivées, attentes, fenêtres, trajets et retour par jour et technicien	partielle	tours.json • Heures et charge par journée sur deux jours
+terrain.tours.capacity	src/GlpiPilot/Runtime/PilotApplication.TerrainTours.cs:46	partielle	harvest/tours/commands.rs	Durée restante par personne et journée selon la plage saisie	non	—
+terrain.tours.compare	src/GlpiPilot/Runtime/PilotApplication.TerrainTours.cs:48	partielle	harvest/tours/commands.rs	Comparaison des charges du brouillon et d’une version enregistrée	non	—
+terrain.tours.create	src/GlpiPilot/Runtime/PilotApplication.TerrainTours.cs:35	partielle	harvest/tours/commands.rs	Regroupement des tickets du panier par repère vérifié	partielle	tours.json • Regroupement et dédoublonnage des numéros sur trois lieux
+terrain.tours.createFromSearch	src/GlpiPilot/Runtime/PilotApplication.TerrainTours.cs:36	partielle	harvest/tours/commands.rs	Création personnalisée depuis un filtre du relevé vérifié	non	—
+terrain.tours.day	src/GlpiPilot/Runtime/PilotApplication.TerrainTours.cs:53	partielle	harvest/tours/commands.rs	Interventions enregistrées du jour par technicien	partielle	tours.json • Numéros de tickets par jour sur trois dates
+terrain.tours.delay	src/GlpiPilot/Runtime/PilotApplication.TerrainTours.cs:56	partielle	harvest/tours/commands.rs	Décalage des visites du même groupe sans mutation	partielle	tours.json • Six retards de 5 à 1 440 minutes et effet sur l’attente
+terrain.tours.delete	src/GlpiPilot/Runtime/PilotApplication.TerrainTours.cs:51	partielle	harvest/tours/commands.rs	Retrait sur confirmation dans le contexte actif	non	—
+terrain.tours.departure	src/GlpiPilot/Runtime/PilotApplication.TerrainTours.cs:57	partielle	harvest/tours/commands.rs	Contrôle des changements depuis le dernier briefing HTML de la session	non	—
+terrain.tours.duplicate	src/GlpiPilot/Runtime/PilotApplication.TerrainTours.cs:50	partielle	harvest/tours/commands.rs	Copie locale sans transitions antérieures	partielle	tours.json • Retour au brouillon, nouvel identifiant et historique vide
+terrain.tours.edit	src/GlpiPilot/Runtime/PilotApplication.TerrainTours.cs:38	partielle	harvest/tours/commands.rs	Nom, horaires, minutes de retour	non	—
+terrain.tours.export	src/GlpiPilot/Runtime/PilotApplication.TerrainTours.cs:55	partielle	harvest/tours/commands.rs	Calendrier ICS, briefing HTML inerte et CSV sur confirmation	partielle	tours.json • Six conversions UTC et refus aux changements d’heure
+terrain.tours.list	src/GlpiPilot/Runtime/PilotApplication.TerrainTours.cs:28	partielle	harvest/tours/commands.rs	Tournées locales du contexte, par pages de 50	non	—
+terrain.tours.move	src/GlpiPilot/Runtime/PilotApplication.TerrainTours.cs:41	partielle	harvest/tours/commands.rs	Échange de deux étapes voisines sans franchir un verrou	partielle	tours.json • Six mouvements avec limites et verrous
+terrain.tours.open	src/GlpiPilot/Runtime/PilotApplication.TerrainTours.cs:37	partielle	harvest/tours/commands.rs	Ouverture par identifiant sur le même contexte	non	—
+terrain.tours.point	src/GlpiPilot/Runtime/PilotApplication.TerrainTours.cs:54	partielle	harvest/tours/commands.rs	Recherche exacte et unique dans le référentiel local	non	—
+terrain.tours.projection	src/GlpiPilot/Runtime/PilotApplication.TerrainTours.cs:29	partielle	harvest/tours/commands.rs	Regroupement par lieu exact avec compteur des lieux absents ou ambigus	non	—
+terrain.tours.projectionExport	src/GlpiPilot/Runtime/PilotApplication.TerrainTours.cs:32	partielle	harvest/tours/commands.rs	CSV de la projection avec neutralisation des formules	non	—
+terrain.tours.projectionMove	src/GlpiPilot/Runtime/PilotApplication.TerrainTours.cs:30	partielle	harvest/tours/commands.rs	Déplacement adjacent dans la projection active	non	—
+terrain.tours.projectionSave	src/GlpiPilot/Runtime/PilotApplication.TerrainTours.cs:31	partielle	harvest/tours/commands.rs	Ordre local des lieux protégé avec DPAPI	non	—
+terrain.tours.proximity	src/GlpiPilot/Runtime/PilotApplication.TerrainTours.cs:42	partielle	harvest/tours/commands.rs	Ordre local à vol d’oiseau si toutes les étapes sont libres et géolocalisées	non	—
+terrain.tours.rebuild	src/GlpiPilot/Runtime/PilotApplication.TerrainTours.cs:43	partielle	harvest/tours/commands.rs	Actualisation avec retrait explicite des absents ou terminés hors verrous	non	—
+terrain.tours.reconciliation	src/GlpiPilot/Runtime/PilotApplication.TerrainTours.cs:45	partielle	harvest/tours/commands.rs	Détection des absences, changements de lieu, statut, titre et affectation	non	—
 terrain.tours.route	src/GlpiPilot/Runtime/PilotApplication.TerrainTours.cs:60	non portée	—	Aucun équivalent autonome identifié	non	—
-terrain.tours.save	src/GlpiPilot/Runtime/PilotApplication.TerrainTours.cs:49	non portée	—	Aucun équivalent autonome identifié	non	—
-terrain.tours.select	src/GlpiPilot/Runtime/PilotApplication.TerrainTours.cs:34	non portée	—	Aucun équivalent autonome identifié	non	—
-terrain.tours.state	src/GlpiPilot/Runtime/PilotApplication.TerrainTours.cs:27	non portée	—	Aucun équivalent autonome identifié	non	—
-terrain.tours.stopEdit	src/GlpiPilot/Runtime/PilotApplication.TerrainTours.cs:40	non portée	—	Aucun équivalent autonome identifié	non	—
-terrain.tours.stops	src/GlpiPilot/Runtime/PilotApplication.TerrainTours.cs:39	non portée	—	Aucun équivalent autonome identifié	non	—
-terrain.tours.transition	src/GlpiPilot/Runtime/PilotApplication.TerrainTours.cs:52	non portée	—	Aucun équivalent autonome identifié	non	—
+terrain.tours.save	src/GlpiPilot/Runtime/PilotApplication.TerrainTours.cs:49	partielle	harvest/tours/commands.rs	Sauvegarde locale chiffrée avec contrôle de révision et de carte	non	—
+terrain.tours.select	src/GlpiPilot/Runtime/PilotApplication.TerrainTours.cs:34	partielle	harvest/tours/commands.rs	Sélection, retrait et vidage par numéro, au plus 2 000 tickets	non	—
+terrain.tours.state	src/GlpiPilot/Runtime/PilotApplication.TerrainTours.cs:27	partielle	harvest/tours/commands.rs	Brouillon, version et sélection du relevé vérifié	non	—
+terrain.tours.stopEdit	src/GlpiPilot/Runtime/PilotApplication.TerrainTours.cs:40	partielle	harvest/tours/commands.rs	Durées, affectation, date, horaires, verrouillage	partielle	tours.json • Bornes des durées et trajets sur cinq valeurs
+terrain.tours.stops	src/GlpiPilot/Runtime/PilotApplication.TerrainTours.cs:39	partielle	harvest/tours/commands.rs	Détail des étapes et des tickets par lieu	non	—
+terrain.tours.transition	src/GlpiPilot/Runtime/PilotApplication.TerrainTours.cs:52	partielle	harvest/tours/commands.rs	Brouillon, prête, effectuée et historique des motifs	partielle	tours.json • Huit changements acceptés ou refusés avec dates et motifs
 terrain.tours.weather	src/GlpiPilot/Runtime/PilotApplication.TerrainTours.cs:61	non portée	—	Aucun équivalent autonome identifié	non	—
 trial.copy	src/GlpiPilot/Runtime/PilotApplication.Trial.cs:98	non portée	—	Aucun équivalent autonome identifié	non	—
 trial.erase	src/GlpiPilot/Runtime/PilotApplication.Trial.cs:107	non portée	—	Aucun équivalent autonome identifié	non	—

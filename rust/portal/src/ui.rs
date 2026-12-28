@@ -77,7 +77,8 @@ const ADMIN: usize = 13;
 const CANVAS: usize = 25;
 const LIBRARY: usize = 14;
 const COLLECT: usize = 15;
-const PANELS: [&str; 16] = [
+const TOURS: usize = 16;
+const PANELS: [&str; 17] = [
     "Lecture",
     "Actions GLPI",
     "Assistant",
@@ -94,6 +95,7 @@ const PANELS: [&str; 16] = [
     "Administration",
     "Tickets • PostgreSQL et dossier",
     "Collecte et conversations",
+    "Tournées • planning",
 ];
 const CASE_TASKS: [&str; 14] = [
     "Voir les copies",
@@ -399,6 +401,7 @@ impl Window {
                             | ADMIN
                             | LIBRARY
                             | COLLECT
+                            | TOURS
                     ),
                     OPTION => matches!(
                         mode,
@@ -411,6 +414,7 @@ impl Window {
                             | ADMIN
                             | LIBRARY
                             | COLLECT
+                            | TOURS
                     ),
                     PRIMARY => mode != READER,
                     SECOND => matches!(
@@ -425,6 +429,7 @@ impl Window {
                             | ADMIN
                             | LIBRARY
                             | COLLECT
+                            | TOURS
                     ),
                     _ => mode == READER,
                 };
@@ -437,6 +442,7 @@ impl Window {
             ANALYSIS => ("Préparer", "Calculer"),
             TEAM | ADMIN | LIBRARY => ("Appliquer…", "Actualiser"),
             COLLECT => ("Collecter…", "Effacer"),
+            TOURS => ("Appliquer…", "État"),
             MAP => ("Afficher / valider", "Tous les lieux"),
             CASES => ("Appliquer", "Liste"),
             DAY | BOARD | AGENDA | QUEUE => ("Actualiser", ""),
@@ -641,12 +647,21 @@ impl Window {
             }
             let compose = matches!(
                 mode,
-                ACTIONS | ASSIST | CASES | ANALYSIS | TEAM | MAP | ADMIN | LIBRARY | COLLECT
+                ACTIONS
+                    | ASSIST
+                    | CASES
+                    | ANALYSIS
+                    | TEAM
+                    | MAP
+                    | ADMIN
+                    | LIBRARY
+                    | COLLECT
+                    | TOURS
             );
             let start = match mode {
                 READER => 216,
                 ACTIONS | ASSIST | CASES | PROFILE_VIEW | TEAM | MAP | ADMIN | LIBRARY
-                | COLLECT => 177,
+                | COLLECT | TOURS => 177,
                 _ => 140,
             };
             let bottom = if compose { h - 183 } else { h - 93 };
@@ -656,7 +671,17 @@ impl Window {
             place(ENTRY, x, h - 175, pane, 81);
             let two = matches!(
                 mode,
-                ACTIONS | ASSIST | CASES | LOG | ANALYSIS | TEAM | MAP | ADMIN | LIBRARY | COLLECT
+                ACTIONS
+                    | ASSIST
+                    | CASES
+                    | LOG
+                    | ANALYSIS
+                    | TEAM
+                    | MAP
+                    | ADMIN
+                    | LIBRARY
+                    | COLLECT
+                    | TOURS
             );
             place(
                 PRIMARY,

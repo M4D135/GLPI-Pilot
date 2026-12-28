@@ -98,6 +98,7 @@ enum Action {
 pub(super) struct Session {
     run: Run,
     selection: Option<selection::Plan>,
+    tours: crate::harvest::tours::Desk,
     sequence: u64,
     history: crate::history::History,
     captured: u64,
@@ -137,6 +138,7 @@ impl Session {
         Self {
             run: Run::default(),
             selection: None,
+            tours: Default::default(),
             sequence: 1,
             history: crate::history::History::default(),
             captured: 0,
@@ -314,8 +316,151 @@ impl App {
                 .status("Liste contrôlée. Choisissez une recherche ou les statistiques.");
         }
     }
+    pub(super) fn tour_command(&mut self, cmd: usize) -> std::result::Result<(), &'static str> {
+        use crate::{
+            analytics::{STALE, scope},
+            harvest::tours,
+            team,
+            workspace::Store,
+        };
+        let win = &self.win;
+        let op = if cmd == SECOND {
+            0
+        } else {
+            win.selected(OPTION)
+        };
+        if !matches!(cmd, PRIMARY | SECOND) {
+            win.set(OUTPUT, tours::help(op));
+            win.set(
+                PRIMARY,
+                match op {
+                    0..=2 | 8 | 12..=14 | 16 | 18 | 23 | 24 | 30 => "Afficher",
+                    19 => "Enregistrer…",
+                    25 | 29 | 33 | 34 => "Exporter…",
+                    _ => "Appliquer",
+                },
+            );
+            win.status("Tournées locales. Commencez par Collecte et conversations.");
+            return Ok(());
+        }
+        let b = self
+            .browser
+            .as_ref()
+            .ok_or("Connectez-vous et terminez un relevé de tickets.")?;
+        let session = self
+            .collection
+            .as_mut()
+            .ok_or("Lancez une collecte des titres ou des conversations.")?;
+        if self.check && b.site.home() != fixture::HOME
+            || !session.confirmed()
+            || session.run.step() != Step::Done
+            || session.role == Role::User
+            || self.sync_job.is_some()
+            || self.transfer.is_some()
+            || self.started.is_some()
+        {
+            return Err(INTERRUPT);
+        }
+        let role = session.role;
+        let revision = session.revision.ok_or(STALE)?;
+        let key = scope(b.site.home(), role, session.scope.as_deref().ok_or(STALE)?)?;
+        let open = || {
+            if policy::blocked()
+                || policy::profile().active() != role
+                || b.current() != Some(revision)
+            {
+                return Err(STALE);
+            }
+            Store::open(&work::local(self.check)?, b.site.home(), role)
+        };
+        let store = open()?;
+        let before = store.tours(role, &key)?;
+        let atlas = store.atlas().clone();
+        drop(store);
+        let mut next = before.clone();
+        let mut desk = session.tours.clone();
+        let input = win.get(ENTRY);
+        let tours::Outcome {
+            report,
+            export,
+            confirm,
+        } = desk.command(
+            &session.run,
+            &atlas,
+            &mut next,
+            op,
+            input.trim(),
+            &metrics::day(),
+        )?;
+        let changed = next != before;
+        let exporting = export.is_some();
+        let ext = match op {
+            33 => "ics",
+            34 => "html",
+            _ => "csv",
+        };
+        if changed {
+            next.validate(&key)?;
+            desk.advance(before.revision)?
+        }
+        if changed || exporting || confirm && !(self.check && op == 32) {
+            let action = if let Some((file, _)) = &export {
+                metrics::file_path(file, ext)?;
+                format!("Exporter en clair vers un nouveau fichier ?\n{file}")
+            } else if changed {
+                "Confirmer la modification enregistrée sur ce poste ?".into()
+            } else {
+                "Confirmer la modification du brouillon local ?".into()
+            };
+            let prompt = format!(
+                "{action}\n{}\n{}",
+                tours::CHOICES[op],
+                report.lines().take(10).collect::<Vec<_>>().join("\n")
+            );
+            if self.check
+                || prompt.len() > 4600
+                || prompt
+                    .chars()
+                    .any(|c| matches!(c,'\0'|'\u{202a}'..='\u{202e}'|'\u{2066}'..='\u{2069}'))
+                || !win.confirm(&prompt)
+            {
+                return Err("Opération annulée. Aucune modification.");
+            }
+        }
+        let store = open()?;
+        if store.atlas() != &atlas
+            || store.tours(role, &key)? != before
+            || win.get(ENTRY) != input
+            || win.selected(PANEL) != TOURS
+        {
+            return Err(STALE);
+        }
+        if let Some((file, bytes)) = export {
+            team::write(metrics::file_path(&file, ext)?, &bytes, false)?;
+        } else if changed {
+            store.save_tours(role, &before, next)?
+        }
+        session.tours = desk;
+        win.set(OUTPUT, &report);
+        win.status(if exporting {
+            "Fichier enregistré sur ce poste."
+        } else if session.tours.dirty() {
+            "Brouillon modifié. Enregistrez avant de quitter le relevé."
+        } else {
+            "Planning local. Aucune réservation ni écriture GLPI."
+        });
+        Ok(())
+    }
     pub(super) fn collect_command(&mut self, cmd: usize) -> std::result::Result<(), &'static str> {
         let op = self.win.selected(OPTION);
+        if (cmd == SECOND || cmd == PRIMARY && matches!(op, 0 | 56))
+            && self.collection.as_ref().is_some_and(|s| s.tours.dirty())
+            && !self
+                .win
+                .confirm("Abandonner la tournée non enregistrée en quittant ce relevé ?")
+        {
+            return Err("Brouillon conservé.");
+        }
         if cmd == SECOND {
             self.collection = None;
             self.win.set(ENTRY, "");

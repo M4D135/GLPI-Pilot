@@ -90,8 +90,12 @@ pub(super) fn day() -> String {
 fn path(raw: &str) -> Result<&Path> {
     file_path(raw, "json")
 }
-fn file_path<'a>(raw: &'a str, extension: &str) -> Result<&'a Path> {
-    let error = if extension == "csv" { help(53) } else { FILE };
+pub(super) fn file_path<'a>(raw: &'a str, extension: &str) -> Result<&'a Path> {
+    let error = match extension {
+        "csv" => help(53),
+        "ics" | "html" => "Chemin absolu avec l’extension attendue sur un disque local.",
+        _ => FILE,
+    };
     let p = Path::new(raw);
     let Some(Component::Prefix(prefix)) = p.components().next() else {
         return Err(FILE);

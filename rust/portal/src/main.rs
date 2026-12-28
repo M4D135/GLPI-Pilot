@@ -13,6 +13,8 @@ mod desk;
 #[cfg(windows)]
 mod document;
 #[cfg(windows)]
+mod ical;
+#[cfg(windows)]
 mod library;
 #[cfg(windows)]
 mod ocr;

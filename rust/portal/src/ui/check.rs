@@ -370,6 +370,48 @@ pub(super) fn verify(app: &mut App, file: &mut std::fs::File, step: &mut i32) ->
                 file,
                 "records list cell quality basket cancelled views no POST ok"
             )?;
+            {
+                let base = work::local(true)?;
+                let mut st = crate::workspace::Store::open(&base, fixture::HOME, Role::Tech)?;
+                st.edit().enter("PAR;Paris;48.85;2.35")?;
+                st.save(Role::Tech, false)?;
+            }
+            pick(app, PANEL, TOURS)?;
+            for (op, input, marker) in [
+                (2, "Messagerie", "#42"),
+                (3, "42,42", "1 ticket"),
+                (26, "", "Paris"),
+                (4, "Essai;2026-10-26;Alice", "ALICE"),
+                (9, "1;Alice;2026-10-26;45;15;09:00;10:00;non", "45 min"),
+                (12, "", "09:45"),
+                (13, "1;45", "RETARD"),
+                (12, "", "09:45"),
+                (16, "", "0 écarts"),
+                (19, "", "Opération annulée"),
+                (32, "", "Fermer le brouillon"),
+                (1, "", "0 tournées"),
+            ] {
+                pick(app, OPTION, op)?;
+                app.win.set(ENTRY, input);
+                app.command(PRIMARY)?;
+                if !app.win.get(OUTPUT).contains(marker) {
+                    writeln!(
+                        file,
+                        "tournées {op} • {} • {}",
+                        app.win.get(STATUS),
+                        app.win.get(OUTPUT).chars().take(180).collect::<String>()
+                    )?;
+                    return Err("tours".into());
+                }
+            }
+            if fixture::posts() != 0 {
+                return Err("tours POST".into());
+            }
+            writeln!(
+                file,
+                "tours selection preview delay unchanged cancelled save and clear no POST ok"
+            )?;
+            pick(app, PANEL, COLLECT)?;
             app.command(SECOND)?;
             pick(app, OPTION, 0)?;
             app.command(PRIMARY)?;
