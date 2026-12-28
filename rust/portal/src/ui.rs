@@ -527,7 +527,7 @@ impl Window {
             FILES => ("Appliquer…", "Effacer"),
             SOURCES => ("Appliquer…", "Actualiser"),
             STUDY => ("Appliquer…", "Suspendre"),
-            LISTS => ("Appliquer…", "Tout effacer"),
+            LISTS => ("Appliquer…", "Fermer les vues"),
             TOURS | DISPATCH => ("Appliquer…", "État"),
             MAP => ("Afficher / valider", "Tous les lieux"),
             CASES => ("Appliquer", "Liste"),

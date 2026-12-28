@@ -1,5 +1,6 @@
 //! Separate, transient local views. No imported row can become a verified GLPI entry.
 use super::*;
+mod retained;
 use crate::{
     codec,
     team::{self, Result as Local},
@@ -46,9 +47,25 @@ pub(super) const CHOICES: &[&str] = &[
     "Démonstration • rechercher un symptôme",
     "Démonstration • rechercher dans les suivis",
     "Démonstration • statistiques par statut",
+    "Hors connexion • état",
+    "Hors connexion • conserver la liste…",
+    "Hors connexion • restaurer…",
+    "Hors connexion • effacer les copies…",
 ];
 fn help(n: usize) -> &'static str {
     match n {
+        22 => {
+            "Vérifier la dernière liste importée conservée par ce profil Windows. Les simulations sont exclues."
+        }
+        23 => {
+            "Conserver en local toutes les lignes du fichier et les correspondances, sans panier ni filtre. Les données sont chiffrées pour ce compte Windows."
+        }
+        24 => {
+            "Recharger la dernière copie vérifiable, sans accès au fichier d’origine ni à GLPI. Le panier en cours sera vidé."
+        }
+        25 => {
+            "Retirer les deux générations du cache de ce profil. La liste déjà ouverte et son fichier d’origine restent intacts."
+        }
         0 | 1 => {
             "Laissez vide pour choisir un CSV, TSV, TXT ou XLSX, ou indiquez son chemin absolu. La simulation possède son propre panier. Quitter ce volet efface les listes du volet."
         }
@@ -191,6 +208,7 @@ impl Pending {
         );
         let indices = (0..table.rows().len()).collect();
         let view = View {
+            name,
             tasks: None,
             table,
             description,
@@ -220,6 +238,7 @@ impl Pending {
     }
 }
 struct View {
+    name: String,
     tasks: Option<[String; 6]>,
     table: List,
     description: String,
@@ -234,6 +253,7 @@ impl View {
         let exercise = glpi_pilot::copies::lists::demo::create(day)?;
         let indices = (0..exercise.table.rows().len()).collect();
         Ok(Self {
+            name: String::new(),
             table: exercise.table,
             description: format!(
                 "Démonstration • 60 tickets fictifs • 6 techniciens • {today}\r\nDonnées d’exercice en mémoire, sans accès GLPI."
@@ -534,7 +554,10 @@ impl App {
         if cmd == SECOND {
             *lists = Lists::default();
             win.set(ENTRY, "");
-            win.set(OUTPUT, "Listes, simulation et paniers effacés.");
+            win.set(
+                OUTPUT,
+                "Vues et paniers effacés. Cache hors connexion inchangé.",
+            );
             win.status("Volet réinitialisé.");
             return Ok(());
         }
@@ -674,6 +697,52 @@ impl App {
                 output
             }
             18..=21 => lists.view()?.demo_report(op, input)?,
+            22..=25 => {
+                if lists.simulation.is_some() {
+                    return Err(retained::SIM);
+                }
+                let cache = retained::Cache::open(&work::local(self.check)?, role)?;
+                let confirm = |msg: &str| -> Local<()> {
+                    if !self.check && !win.confirm(msg) {
+                        return Err("Opération annulée.");
+                    }
+                    if guard() { Ok(()) } else { Err(EXPIRED) }
+                };
+                match op {
+                    22 => cache.state()?,
+                    23 => {
+                        let v = lists.file.as_ref().ok_or(MISSING)?;
+                        confirm(&format!(
+                            "Conserver les {} lignes de {} sur ce poste, y compris les lignes hors sélection ?\nCette copie chiffrée remplace le dernier relevé importé. Ne conservez aucun fichier sensible.",
+                            v.table.rows().len(),
+                            v.name
+                        ))?;
+                        cache.save(v, guard)?;
+                        cache.state()?
+                    }
+                    24 => {
+                        let copy = cache.load()?;
+                        confirm(&format!(
+                            "{}\nRemplacer la liste affichée et son panier par cette copie ?",
+                            copy.label()
+                        ))?;
+                        let restored = copy.open()?;
+                        let page = restored.page(0)?;
+                        if !guard() {
+                            return Err(EXPIRED);
+                        }
+                        lists.file = Some(restored);
+                        page
+                    }
+                    _ => {
+                        confirm(
+                            "Effacer les deux copies hors connexion de ce profil ? Le fichier original et la vue en mémoire restent intacts.",
+                        )?;
+                        cache.clear(guard)?;
+                        "Copies hors connexion effacées.".into()
+                    }
+                }
+            }
             _ => lists.read(op, input)?,
         };
         if !guard() {
@@ -685,7 +754,7 @@ impl App {
         win.status(if lists.simulation.is_some() {
             "Simulation isolée • aucun accès aux fiches."
         } else {
-            "Liste privée • effacée en quittant ce volet."
+            "La vue se ferme en quittant ce volet. Les copies hors connexion sont séparées."
         });
         Ok(())
     }

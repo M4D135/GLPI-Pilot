@@ -349,9 +349,15 @@ fn verify_tools(app: &mut App, file: &mut std::fs::File) -> Result<()> {
         (7, "2", "hors sélection"),
         (8, "1;3", "Trois"),
         (16, "", "1 renseignées"),
+        (22, "", "Aucune liste conservée"),
+        (23, "", "2 ligne(s)"),
         (1, file_name, "Simulation"),
         (2, "", "panier 0"),
         (4, "", "Quittez la simulation"),
+        (22, "", "Quittez la simulation"),
+        (23, "", "Quittez la simulation"),
+        (24, "", "Quittez la simulation"),
+        (25, "", "Quittez la simulation"),
         (9, "1", "panier 1"),
         (10, "", "41 | Signal"),
         (11, "", "panier 0"),
@@ -377,6 +383,11 @@ fn verify_tools(app: &mut App, file: &mut std::fs::File) -> Result<()> {
         (15, "", "Choix annulé"),
         (4, "", "Panier effacé"),
         (6, "", "Ouvrez d’abord"),
+        (24, "", "panier 0"),
+        (12, "", "configured • Ordre"),
+        (25, "", "Copies hors connexion effacées"),
+        (24, "", "Aucune liste conservée"),
+        (8, "2;2", "Note"),
     ] {
         pick(app, OPTION, op)?;
         if op != 14 || !line.is_empty() {
@@ -398,6 +409,10 @@ fn verify_tools(app: &mut App, file: &mut std::fs::File) -> Result<()> {
     writeln!(
         file,
         "60 demo tickets timelines query stats and private basket restore no POST ok"
+    )?;
+    writeln!(
+        file,
+        "retained file reload full list mapping empty basket simulated access refused clear ok"
     )?;
     writeln!(file, "offline map tour admin team privacy ok")?;
     pick(app, PANEL, CASES)?;

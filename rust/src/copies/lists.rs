@@ -131,6 +131,28 @@ impl List {
             basket: BTreeSet::new(),
         })
     }
+    /// Restore the exact rectangular values of a previously parsed list.
+    /// Saved baskets and active filters are never imported.
+    pub fn from_snapshot(headers: Vec<String>, rows: Vec<Vec<String>>) -> Result<Self> {
+        if headers.is_empty()
+            || headers.len() > 256
+            || rows.len() > 100_000
+            || rows.len().saturating_mul(headers.len()) > 1_000_000
+            || rows.iter().any(|r| {
+                r.len() != headers.len()
+                    || r.iter()
+                        .any(|v| v.contains('\0') || v.encode_utf16().count() > 32767)
+            })
+        {
+            return Err(BAD);
+        }
+        let original = headers.clone();
+        let data = Self::new(headers, rows)?;
+        if data.headers != original {
+            return Err(BAD);
+        }
+        Ok(data)
+    }
     pub fn rows(&self) -> &[Vec<String>] {
         &self.rows
     }
