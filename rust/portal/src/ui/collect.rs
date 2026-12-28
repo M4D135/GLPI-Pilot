@@ -143,6 +143,9 @@ pub(super) struct Session {
     revision: Option<u64>,
 }
 impl Session {
+    pub(super) fn dirty(&self) -> bool {
+        self.tours.dirty() || self.material.dirty()
+    }
     fn confirmed(&self) -> bool {
         let Some(scope) = self.scope.as_ref() else {
             return false;
@@ -786,10 +789,7 @@ impl App {
     pub(super) fn collect_command(&mut self, cmd: usize) -> std::result::Result<(), &'static str> {
         let op = self.win.selected(OPTION);
         if (cmd == SECOND || cmd == PRIMARY && matches!(op, 0 | 56 | 93))
-            && self
-                .collection
-                .as_ref()
-                .is_some_and(|s| s.tours.dirty() || s.material.dirty())
+            && self.collection.as_ref().is_some_and(Session::dirty)
             && !self.win.confirm(
                 "Abandonner le brouillon de tournée ou de préparation en quittant ce relevé ?",
             )

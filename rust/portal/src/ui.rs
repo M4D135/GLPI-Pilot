@@ -26,7 +26,7 @@ use windows_sys::{
         Graphics::Gdi::*,
         System::{LibraryLoader::GetModuleHandleW, RemoteDesktop::*},
         UI::{
-            Controls::{Dialogs::*, EM_SETCUEBANNER, EM_SETLIMITTEXT},
+            Controls::{Dialogs::*, EM_GETMODIFY, EM_SETCUEBANNER, EM_SETLIMITTEXT},
             HiDpi::*,
             Input::KeyboardAndMouse::*,
             WindowsAndMessaging::*,
@@ -48,6 +48,7 @@ const OUTPUT: usize = 9;
 const STATUS: usize = 10;
 const RESIZE: usize = 11;
 const QUIT: usize = 12;
+const END_LOOP: usize = 26;
 const HOME: usize = 13;
 const LOGO: usize = 14;
 const SUMMARY: usize = 15;
@@ -173,6 +174,7 @@ unsafe extern "system" fn proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> 
                 }
                 return 0;
             }
+            WM_SYSCOMMAND if wp & 0xfff0 == screens::CHOOSE => screens::CHOOSE,
             WM_SIZE => RESIZE,
             WM_CLOSE => QUIT,
             WM_DPICHANGED => {
@@ -368,18 +370,39 @@ impl Window {
             SendMessageW(win.item(ENTRY), EM_SETLIMITTEXT, 8000, 0);
             win.mode(0);
             win.panel(READER);
+            win.screen_menu()?;
+            let zoom = !check && win.restore_screen().unwrap_or(false);
             win.layout(None)?;
             if WTSRegisterSessionNotification(hwnd, NOTIFY_FOR_THIS_SESSION) == 0
                 || SetTimer(hwnd, 1, 120, None) == 0
             {
                 return Err(FAILED.into());
             }
-            ShowWindow(hwnd, if check { SW_SHOWNOACTIVATE } else { SW_SHOW });
+            ShowWindow(
+                hwnd,
+                if check {
+                    SW_SHOWNOACTIVATE
+                } else if zoom {
+                    SW_SHOWMAXIMIZED
+                } else {
+                    SW_SHOW
+                },
+            );
             if !check {
                 SetFocus(win.item(HOST));
             }
             Ok(win)
         }
+    }
+    fn editing(&self) -> bool {
+        let focus = unsafe { GetFocus() };
+        [HOST, QUERY, NUMBER, FILTER, ENTRY]
+            .into_iter()
+            .any(|id| focus == self.item(id))
+            || self.modified()
+    }
+    fn modified(&self) -> bool {
+        unsafe { SendMessageW(self.item(ENTRY), EM_GETMODIFY, 0, 0) != 0 }
     }
     fn item(&self, id: usize) -> HWND {
         unsafe { GetDlgItem(self.hwnd, id as i32) }
@@ -790,7 +813,7 @@ impl Window {
             let mut msg = MSG::default();
             loop {
                 if GetMessageW(&mut msg, null_mut(), 0, 0) <= 0 {
-                    return QUIT;
+                    return END_LOOP;
                 }
                 if msg.hwnd == self.hwnd {
                     match msg.message {
@@ -856,6 +879,45 @@ struct App {
     next_policy: Instant,
 }
 impl App {
+    fn allow_close(&self, confirm: impl FnOnce(&str) -> bool) -> bool {
+        if self.sync_job.is_some()
+            || self.guide_pending()
+            || self.files.pending()
+            || self.transfer.is_some()
+        {
+            self.win.status(
+                "Un échange ou un enregistrement est en cours. Terminez-le avant de fermer.",
+            );
+            return false;
+        }
+        let busy = self.collecting()
+            || self.assistant.busy()
+            || self.ocr.is_some()
+            || self.watch.is_some();
+        let draft = self.win.modified()
+            || self
+                .collection
+                .as_ref()
+                .is_some_and(collect::Session::dirty)
+            || self.chat_edit.is_some()
+            || self.configuration.is_some()
+            || self.terrain.is_some()
+            || self.lists.active()
+            || self.files.active()
+            || self.guides.active();
+        if !busy && !draft {
+            return true;
+        }
+        if policy::blocked() {
+            return false;
+        }
+        let message = if busy {
+            "Quitter GLPI-Pilot et interrompre les traitements de la fenêtre ? Les modifications non enregistrées seront perdues."
+        } else {
+            "Quitter GLPI-Pilot et abandonner les modifications non enregistrées ?"
+        };
+        confirm(message) && !policy::blocked()
+    }
     fn reset(&mut self, status: &str) {
         self.assessment = Default::default();
         self.configuration = None;
@@ -909,6 +971,12 @@ impl App {
         }
     }
     fn command(&mut self, cmd: usize) -> Result<()> {
+        if cmd == screens::CHOOSE {
+            if let Err(message) = self.win.pick_screen() {
+                self.win.status(message)
+            }
+            return Ok(());
+        }
         if cmd == RESIZE {
             return self.win.layout(self.browser.as_ref());
         }
@@ -1227,6 +1295,7 @@ mod metrics;
 mod navigation;
 mod panels;
 mod proposals;
+mod screens;
 mod work;
 fn run_window(mut report: Option<&mut std::fs::File>) -> Result<()> {
     let check = report.is_some();
@@ -1266,6 +1335,11 @@ fn run_window(mut report: Option<&mut std::fs::File>) -> Result<()> {
     app.win.set(OUTPUT,"La session est temporaire.\r\n\r\nLes actions que vous effectuez dans le portail restent réelles.\r\n\r\nLes documents téléchargés à votre demande restent sur ce poste après la déconnexion.");
     if let Some(file) = &mut report {
         writeln!(file, "win32 ok")?;
+        let count = app.win.screen_check()?;
+        writeln!(
+            file,
+            "screen list stale refused own window reposition and placement reread ok • {count}"
+        )?;
         app.win.set(HOST, fixture::HOME);
         app.command(CONNECT)?;
         writeln!(file, "webview2 private ok")?;
@@ -1278,16 +1352,31 @@ fn run_window(mut report: Option<&mut std::fs::File>) -> Result<()> {
             app.disconnect();
             app.win.status("Session interrompue. Reconnectez-vous.");
         }
-        if event != QUIT && policy::blocked() {
+        if !matches!(event, QUIT | END_LOOP) && policy::blocked() {
             continue;
         }
         match event {
-            QUIT => {
+            QUIT | END_LOOP => {
                 if check {
                     return Err("Interruption".into());
-                } else {
-                    return Ok(());
                 }
+                if event == QUIT {
+                    if !app.allow_close(|message| app.win.confirm(message)) {
+                        continue;
+                    }
+                    if app.win.save_screen().is_err()
+                        && !policy::blocked()
+                        && !app
+                            .win
+                            .confirm("Position de la fenêtre non enregistrée. Fermer quand même ?")
+                    {
+                        continue;
+                    }
+                    if app.collecting() {
+                        app.cancel_read()
+                    }
+                }
+                return Ok(());
             }
             TICK => app.tick()?,
             cmd => {

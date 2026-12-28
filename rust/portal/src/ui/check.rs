@@ -1047,6 +1047,25 @@ pub(super) fn verify(app: &mut App, file: &mut std::fs::File, step: &mut i32) ->
                 return Err("départ prématuré".into());
             }
             app.watch.as_mut().ok_or("horaire absent")?.due = 0;
+            use windows_sys::Win32::UI::Controls::EM_SETMODIFY;
+            unsafe {
+                SendMessageW(app.win.item(ENTRY), EM_SETMODIFY, 1, 0);
+            }
+            app.plan_tick()?;
+            if app.collecting()
+                || !app.win.editing()
+                || app.allow_close(|_| false)
+                || !app.allow_close(|_| true)
+            {
+                return Err("fermeture ou édition non protégée".into());
+            }
+            unsafe {
+                SendMessageW(app.win.item(ENTRY), EM_SETMODIFY, 0, 0);
+            }
+            writeln!(
+                file,
+                "editor blocked scheduled read and close decision checked ok"
+            )?;
             app.plan_tick()?;
             if !app.collecting() {
                 return Err("échéance perdue".into());

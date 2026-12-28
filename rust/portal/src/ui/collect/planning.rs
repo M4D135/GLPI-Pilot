@@ -102,6 +102,7 @@ impl App {
             return Err(CANCEL);
         }
         if now < w.due
+            || self.win.editing()
             || w.policy.quiet(now)?
             || self.started.is_some()
             || self.transfer.is_some()

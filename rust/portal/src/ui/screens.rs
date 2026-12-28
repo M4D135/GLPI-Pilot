@@ -1,0 +1,363 @@
+//! Alt+Space opens the Windows system menu. Only our own top-level
+//! window is moved. Device IDs never come from page content.
+use super::*;
+use crate::{team, workspace};
+use serde::{Deserialize, Serialize};
+type Outcome<T> = team::Result<T>;
+pub(super) const CHOOSE: usize = 0x1af0;
+const UNAVAILABLE: &str = "Écran indisponible. Actualisez la liste des écrans.";
+const FAILED_MOVE: &str = "Windows n’a pas confirmé le déplacement.";
+const BAD: &str = "Placement de la fenêtre invalide.";
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Serialize, Deserialize)]
+struct Area(i32, i32, i32, i32);
+impl Area {
+    fn new(r: RECT) -> Option<Self> {
+        let width = r.right.checked_sub(r.left)?;
+        let height = r.bottom.checked_sub(r.top)?;
+        (width > 0 && height > 0).then_some(Self(r.left, r.top, width, height))
+    }
+    fn intersects(self, other: Self) -> bool {
+        self.0 < other.0.saturating_add(other.2)
+            && other.0 < self.0.saturating_add(self.2)
+            && self.1 < other.1.saturating_add(other.3)
+            && other.1 < self.1.saturating_add(self.3)
+    }
+    fn fit(self, area: Self) -> Self {
+        let w = self.2.max(800).min(area.2);
+        let h = self.3.max(560).min(area.3);
+        Self(
+            self.0.clamp(area.0, area.0 + (area.2 - w)),
+            self.1.clamp(area.1, area.1 + (area.3 - h)),
+            w,
+            h,
+        )
+    }
+}
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct Screen {
+    name: String,
+    primary: bool,
+    work: Area,
+    bounds: Area,
+}
+impl Screen {
+    fn caption(&self, index: usize) -> String {
+        format!(
+            "Écran {index}{}    {} × {}    {}",
+            if self.primary { " • principal" } else { "" },
+            self.work.2,
+            self.work.3,
+            self.name.replace('&', "&&")
+        )
+    }
+}
+fn info(handle: HMONITOR) -> Option<Screen> {
+    let mut m = MONITORINFOEXW::default();
+    m.monitorInfo.cbSize = std::mem::size_of::<MONITORINFOEXW>() as u32;
+    // SAFETY: MONITORINFOEXW starts with MONITORINFO and cbSize covers the device field.
+    if unsafe { GetMonitorInfoW(handle, (&raw mut m).cast()) } == 0 {
+        return None;
+    }
+    let end = m.szDevice.iter().position(|v| *v == 0)?;
+    let name = String::from_utf16(&m.szDevice[..end]).ok()?;
+    if name.is_empty() {
+        return None;
+    }
+    Some(Screen {
+        name,
+        primary: m.monitorInfo.dwFlags & MONITORINFOF_PRIMARY != 0,
+        work: Area::new(m.monitorInfo.rcWork)?,
+        bounds: Area::new(m.monitorInfo.rcMonitor)?,
+    })
+}
+unsafe extern "system" fn visit(handle: HMONITOR, _: HDC, _: *mut RECT, arg: LPARAM) -> i32 {
+    let Some(s) = info(handle) else { return 0 };
+    // SAFETY: EnumDisplayMonitors invokes this callback synchronously on the caller thread.
+    unsafe { (&mut *(arg as *mut Vec<Screen>)).push(s) }
+    1
+}
+fn screens() -> Outcome<Vec<Screen>> {
+    let mut list = Vec::<Screen>::new();
+    if unsafe { EnumDisplayMonitors(null_mut(), null(), Some(visit), (&raw mut list) as LPARAM) }
+        == 0
+        || list.is_empty()
+        || list
+            .iter()
+            .enumerate()
+            .any(|(i, s)| list[..i].iter().any(|t| t.name == s.name))
+    {
+        return Err(UNAVAILABLE);
+    }
+    Ok(list)
+}
+
+#[derive(Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Placement {
+    screen: String,
+    area: Area,
+    maximized: bool,
+}
+impl Placement {
+    fn capture(hwnd: HWND) -> Outcome<Self> {
+        let screen = info(unsafe { MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST) })
+            .ok_or(UNAVAILABLE)?;
+        let mut place = WINDOWPLACEMENT {
+            length: std::mem::size_of::<WINDOWPLACEMENT>() as u32,
+            ..Default::default()
+        };
+        if unsafe { GetWindowPlacement(hwnd, &mut place) } == 0 {
+            return Err(FAILED_MOVE);
+        }
+        let maximized = unsafe { IsZoomed(hwnd) != 0 };
+        let iconic = unsafe { IsIconic(hwnd) != 0 };
+        let area = if maximized || iconic {
+            // WINDOWPLACEMENT uses workspace coordinates for a standard overlapped window.
+            let mut r = Area::new(place.rcNormalPosition).ok_or(BAD)?;
+            r.0 =
+                r.0.saturating_add(screen.work.0.saturating_sub(screen.bounds.0));
+            r.1 =
+                r.1.saturating_add(screen.work.1.saturating_sub(screen.bounds.1));
+            r
+        } else {
+            let mut r = RECT::default();
+            if unsafe { GetWindowRect(hwnd, &mut r) } == 0 {
+                return Err(BAD);
+            }
+            Area::new(r).ok_or(BAD)?
+        };
+        Ok(Self {
+            screen: screen.name,
+            area,
+            maximized: maximized || iconic && place.flags & WPF_RESTORETOMAXIMIZED != 0,
+        })
+    }
+    fn restored(&self, list: &[Screen]) -> Outcome<Area> {
+        let selected = list
+            .iter()
+            .find(|s| s.work.intersects(self.area))
+            .or_else(|| list.iter().find(|s| s.name == self.screen))
+            .or_else(|| list.iter().find(|s| s.primary))
+            .or_else(|| list.first())
+            .ok_or(UNAVAILABLE)?;
+        Ok(self.area.fit(selected.work))
+    }
+    fn load(base: &std::path::Path) -> Outcome<Self> {
+        let path = base.join("placement.v1");
+        let p: Self = workspace::unseal(&team::read(&path, 65536)?)?;
+        if p.screen.len() > 128 || p.area.2 <= 0 || p.area.3 <= 0 {
+            return Err(BAD);
+        }
+        Ok(p)
+    }
+    fn save(&self, base: &std::path::Path) -> Outcome<()> {
+        team::make_local(base)?;
+        team::directory(base)?;
+        team::write(&base.join("placement.v1"), &workspace::sealed(self)?, true)
+    }
+}
+fn apply(hwnd: HWND, r: Area) -> Outcome<()> {
+    if unsafe {
+        SetWindowPos(
+            hwnd,
+            null_mut(),
+            r.0,
+            r.1,
+            r.2,
+            r.3,
+            SWP_NOZORDER | SWP_NOACTIVATE,
+        )
+    } == 0
+    {
+        return Err(FAILED_MOVE);
+    }
+    Ok(())
+}
+fn relocate(hwnd: HWND, requested: &Screen) -> Outcome<()> {
+    let list = screens()?;
+    if !list.contains(requested) || policy::blocked() {
+        return Err(UNAVAILABLE);
+    }
+    if unsafe { IsZoomed(hwnd) != 0 || IsIconic(hwnd) != 0 } {
+        unsafe {
+            ShowWindow(hwnd, SW_RESTORE);
+        }
+    }
+    let fit = Placement::capture(hwnd)?.area.fit(requested.work);
+    apply(hwnd, fit)?;
+    // A cross-DPI move can adjust the size synchronously (WM_DPICHANGED).
+    let current = Placement::capture(hwnd)?;
+    if current.screen != requested.name {
+        return Err(FAILED_MOVE);
+    }
+    if !requested.work.intersects(current.area) {
+        return Err(FAILED_MOVE);
+    }
+    if current.area != fit {
+        apply(hwnd, current.area.fit(requested.work))?;
+    }
+    Ok(())
+}
+struct Menu(HMENU);
+impl Drop for Menu {
+    fn drop(&mut self) {
+        unsafe {
+            DestroyMenu(self.0);
+        }
+    }
+}
+impl Window {
+    pub(super) fn screen_menu(&self) -> Outcome<()> {
+        // The system owns this menu. Our transient popup is dropped separately.
+        let menu = unsafe { GetSystemMenu(self.hwnd, 0) };
+        if menu.is_null()
+            || unsafe { AppendMenuW(menu, MF_STRING, CHOOSE, w!("Déplacer vers un écran…")) } == 0
+        {
+            return Err(UNAVAILABLE);
+        }
+        Ok(())
+    }
+    pub(super) fn pick_screen(&self) -> Outcome<()> {
+        let list = screens()?;
+        let menu = unsafe { CreatePopupMenu() };
+        if menu.is_null() {
+            return Err(UNAVAILABLE);
+        }
+        let menu = Menu(menu);
+        let id = Placement::capture(self.hwnd)?.screen;
+        for (i, s) in list.iter().enumerate() {
+            let flags = if s.name == id {
+                MF_CHECKED
+            } else {
+                MF_UNCHECKED
+            };
+            if unsafe {
+                AppendMenuW(
+                    menu.0,
+                    flags | MF_STRING,
+                    i + 1,
+                    wide(&s.caption(i + 1)).as_ptr(),
+                )
+            } == 0
+            {
+                return Err(UNAVAILABLE);
+            }
+        }
+        let mut rect = RECT::default();
+        if unsafe { GetWindowRect(self.hwnd, &mut rect) } == 0 {
+            return Err(UNAVAILABLE);
+        }
+        let result = unsafe {
+            TrackPopupMenu(
+                menu.0,
+                TPM_RETURNCMD | TPM_NONOTIFY,
+                rect.left + 20,
+                rect.top + 34,
+                0,
+                self.hwnd,
+                null(),
+            )
+        };
+        if result == 0 {
+            return Ok(());
+        }
+        if unsafe { GetForegroundWindow() != self.hwnd } {
+            return Err(UNAVAILABLE);
+        }
+        let s = list
+            .get((result as usize).wrapping_sub(1))
+            .ok_or(UNAVAILABLE)?;
+        relocate(self.hwnd, s)?;
+        self.status("Fenêtre déplacée. Position enregistrée à la fermeture.");
+        Ok(())
+    }
+    pub(super) fn restore_screen(&self) -> Outcome<bool> {
+        let placement = Placement::load(&work::local(false)?)?;
+        apply(self.hwnd, placement.restored(&screens()?)?)?;
+        Ok(placement.maximized)
+    }
+    pub(super) fn save_screen(&self) -> Outcome<()> {
+        Placement::capture(self.hwnd)?.save(&work::local(false)?)
+    }
+    pub(super) fn screen_check(&self) -> Outcome<usize> {
+        let list = screens()?;
+        let before = Placement::capture(self.hwnd)?;
+        let s = list
+            .iter()
+            .find(|s| s.name == before.screen)
+            .ok_or(UNAVAILABLE)?;
+        let mut stale = s.clone();
+        stale.name.push_str("-absent");
+        if relocate(self.hwnd, &stale).is_ok() {
+            return Err(FAILED_MOVE);
+        }
+        relocate(self.hwnd, s)?;
+        let current = Placement::capture(self.hwnd)?;
+        if current.screen != before.screen || !s.work.intersects(current.area) {
+            return Err(FAILED_MOVE);
+        }
+        let base = work::local(true)?;
+        current.save(&base)?;
+        let read = Placement::load(&base)?;
+        if read.screen != current.screen
+            || read.area != current.area
+            || read.maximized != current.maximized
+        {
+            return Err(FAILED_MOVE);
+        }
+        Ok(list.len())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn screens_compare_631_pinned_fit() {
+        #[derive(Deserialize)]
+        struct Vector {
+            bounds: Area,
+            area: Area,
+            fit: Area,
+        }
+        let cases: Vec<Vector> =
+            serde_json::from_str(include_str!("../../../parity/screens.json")).unwrap();
+        assert_eq!(cases.len(), 72);
+        for case in cases {
+            assert_eq!(case.bounds.fit(case.area), case.fit)
+        }
+    }
+    #[test]
+    fn screens_detached_or_swapped_monitor() {
+        let a = Area(0, 0, 1800, 1020);
+        let b = Area(-1600, 0, 1600, 860);
+        let list = [
+            Screen {
+                name: "A".into(),
+                work: a,
+                bounds: a,
+                primary: true,
+            },
+            Screen {
+                name: "B".into(),
+                work: b,
+                bounds: b,
+                primary: false,
+            },
+        ];
+        let mut p = Placement {
+            screen: "B".into(),
+            area: Area(-1600, 0, 950, 650),
+            maximized: false,
+        };
+        assert_eq!(p.restored(&list), Ok(p.area));
+        assert_eq!(p.restored(&list[..1]), Ok(Area(0, 0, 950, 650)));
+        p.area = Area(2800, 0, 960, 810);
+        assert_eq!(p.restored(&list), Ok(Area(-960, 0, 960, 810)));
+        p.screen = "C".into();
+        assert_eq!(p.restored(&list), Ok(Area(840, 0, 960, 810)));
+        p.area = Area(-200, 0, 960, 810);
+        assert_eq!(p.restored(&list), Ok(Area(0, 0, 960, 810)));
+        assert_eq!(p.restored(&[]), Err(UNAVAILABLE));
+    }
+}

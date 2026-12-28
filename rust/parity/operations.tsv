@@ -14,7 +14,7 @@ alerts.snooze	src/GlpiPilot/Runtime/PilotApplication.Automation.cs:37	partielle	
 app.appearance	src/GlpiPilot/Runtime/PilotApplication.Foundation.cs:29	non portée	—	Aucun équivalent autonome identifié	non	—
 app.bootstrap	src/GlpiPilot/Runtime/PilotApplication.Foundation.cs:24	non portée	—	Aucun équivalent autonome identifié	non	—
 app.close	src/GlpiPilot/Runtime/PilotApplication.Foundation.cs:28	portée	ui.rs	Fermeture de la fenêtre native et de la session	non	—
-app.closeReady	src/GlpiPilot/Desktop/MainForm.cs:249	non portée	—	Aucun équivalent autonome identifié	non	—
+app.closeReady	src/GlpiPilot/Desktop/MainForm.cs:249	partielle	ui.rs	Confirmation locale avant abandon, fermeture différée en cours de sauvegarde. Sans le pont de fermeture asynchrone	non	—
 app.copy	src/GlpiPilot/Runtime/PilotApplication.Foundation.cs:27	partielle	ui/clipboard.rs	Copie confirmée du texte affiché via Ctrl+Maj+C dans le volet de lecture	non	—
 app.demo	src/GlpiPilot/Runtime/PilotApplication.Foundation.cs:25	non portée	—	Aucun équivalent autonome identifié	non	—
 app.diagnostic	src/GlpiPilot/Runtime/PilotApplication.Foundation.cs:26	partielle	ui/work.rs	Diagnostic local	non	—
@@ -137,9 +137,9 @@ history.open	src/GlpiPilot/Runtime/PilotApplication.Analytics.History.cs:16	part
 history.protect	src/GlpiPilot/Runtime/PilotApplication.Analytics.History.cs:19	partielle	history.rs	Épinglage contre l’éviction en mémoire uniquement	non	—
 history.ticket	src/GlpiPilot/Runtime/PilotApplication.Analytics.History.cs:26	partielle	history.rs	Suivi d’un identifiant dans les relevés de session	non	—
 host.assist	src/GlpiPilot/Desktop/MainForm.cs:262	non portée	—	Aucun équivalent autonome identifié	non	—
-host.editor	src/GlpiPilot/Desktop/MainForm.cs:261	non portée	—	Aucun équivalent autonome identifié	non	—
-host.screen	src/GlpiPilot/Desktop/MainForm.cs:258	non portée	—	Aucun équivalent autonome identifié	non	—
-host.screens	src/GlpiPilot/Desktop/MainForm.cs:257	non portée	—	Aucun équivalent autonome identifié	non	—
+host.editor	src/GlpiPilot/Desktop/MainForm.cs:261	partielle	ui.rs	État des saisies natives pris en compte pour différer la lecture planifiée. Hors services automatiques C#	non	—
+host.screen	src/GlpiPilot/Desktop/MainForm.cs:258	portée	ui/screens.rs	Déplacement après relecture de l’écran, retour au mode normal et restauration locale du placement	partielle	screens.json 72 placements sur six zones selon MainForm.Fit 6.3.1
+host.screens	src/GlpiPilot/Desktop/MainForm.cs:257	portée	ui/screens.rs	Menu système Windows avec identifiant, zone de travail et écran principal détectés à la demande	non	—
 identity.clear	src/GlpiPilot/Runtime/PilotApplication.Identity.cs:19	portée	workspace/roster/identity.rs	Retrait du seul choix personnel après confirmation et contrôle de révision, ressource et affectations intactes	non	—
 identity.create	src/GlpiPilot/Runtime/PilotApplication.Identity.cs:18	partielle	workspace/roster/identity.rs	Création ou réutilisation d’un nom unique en NFC, retrait et ambiguïté refusés, fuseau par défaut	partielle	identity.json • construction de clés et séparation des personnes, hors mutation du calendrier
 identity.get	src/GlpiPilot/Runtime/PilotApplication.Identity.cs:16	partielle	workspace/roster/identity.rs	Choix actuel sans lecture des tickets, catalogue des ressources, du relevé vérifié et des plannings avec pagination	partielle	identity.json • séparation, clés et 144 recherches sur les libellés, hors ordre de tri et état du registre

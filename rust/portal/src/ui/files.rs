@@ -54,6 +54,9 @@ pub(super) struct Files {
     preview: Option<(String, String)>,
 }
 impl Files {
+    pub(super) fn pending(&self) -> bool {
+        self.job.is_some()
+    }
     pub(super) fn active(&self) -> bool {
         self.owner.is_some()
     }
