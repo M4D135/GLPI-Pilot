@@ -77,6 +77,20 @@ pub fn answer_guide(
         hit.display()
     ))
 }
+#[cfg(windows)]
+pub fn assist_copy(
+    question: &str,
+    outline: Option<&str>,
+    cancelled: impl Fn() -> bool,
+) -> Result<String, &'static str> {
+    let root = pack()?;
+    let id = selected_model(&root)?;
+    let (_, answer, _, ()) =
+        crate::process::generate(&AtomicBool::new(false), cancelled, |pipe, stop| {
+            local::prepare_copy(&root, &id, pipe, stop, question, outline)
+        })?;
+    Ok(answer)
+}
 pub fn inventory() -> String {
     let models = pack()
         .and_then(|p| weights::installation(&p))
@@ -89,7 +103,7 @@ pub fn inventory() -> String {
             )
         });
     format!(
-        "{} fiches de dépannage • recherche locale\r\n{models}\r\n\r\nLa génération vérifie chaque fichier avant démarrage. Le moteur local reçoit votre question et la fiche de dépannage ou la solution publique choisie. Dans le volet Guides, il reçoit uniquement la question et l’extrait confirmé. Le chat sur fiche peut inclure les préférences techniques du site. Aucun envoi vers GLPI.",
+        "{} fiches de dépannage • recherche locale\r\n{models}\r\n\r\nLa génération vérifie chaque fichier avant démarrage. Le moteur local reçoit votre question et la fiche de dépannage ou la solution publique choisie. Dans le volet Guides, il reçoit uniquement la question et l’extrait confirmé. Pour les copies, seuls la consigne, les titres de colonnes et le nombre de lignes sont utiles. Le chat sur fiche peut inclure les préférences techniques du site. Aucun envoi vers GLPI.",
         sheets::all().len()
     )
 }

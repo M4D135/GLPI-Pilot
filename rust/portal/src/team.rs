@@ -329,11 +329,22 @@ pub fn exclusive(path: &Path) -> Result<File> {
     Ok(file)
 }
 pub fn write(path: &Path, data: &[u8], replace: bool) -> Result<()> {
+    if data.len() > MAX {
+        return Err(INVALID);
+    }
+    write_checked(path, data, replace, || Ok(()))
+}
+pub(super) fn write_checked(
+    path: &Path,
+    data: &[u8],
+    replace: bool,
+    check: impl FnOnce() -> Result<()>,
+) -> Result<()> {
     use std::os::windows::ffi::OsStrExt;
     use windows_sys::Win32::Storage::FileSystem::{
         MOVEFILE_REPLACE_EXISTING, MOVEFILE_WRITE_THROUGH, MoveFileExW,
     };
-    if data.len() > MAX {
+    if data.len() > MAX * 4 {
         return Err(INVALID);
     }
     directory(path.parent().ok_or(IO)?)?;
@@ -355,6 +366,10 @@ pub fn write(path: &Path, data: &[u8], replace: bool) -> Result<()> {
         } else {
             0
         };
+    if let Err(e) = check() {
+        let _ = fs::remove_file(tmp);
+        return Err(e);
+    }
     if flushed.is_err()
         || unsafe { MoveFileExW(wide(&tmp).as_ptr(), wide(path).as_ptr(), flags) } == 0
     {

@@ -6,13 +6,13 @@ La matrice `operations.tsv` reprend dans l’ordre les 537 entrées de `operatio
 
 | État du portage | Nombre | Critère |
 | --- | ---: | --- |
-| Portée | 11 | Le client autonome réalise la fonction ciblée dans son interface. |
-| Partielle | 298 | Le code indiqué couvre une partie du besoin ou un périmètre plus étroit. |
-| Non portée | 228 | Aucun équivalent opérationnel du client autonome n’a été identifié dans cette revue. |
+| Portée | 13 | Le client autonome réalise la fonction ciblée dans son interface. |
+| Partielle | 302 | Le code indiqué couvre une partie du besoin ou un périmètre plus étroit. |
+| Non portée | 222 | Aucun équivalent opérationnel du client autonome n’a été identifié dans cette revue. |
 
 La correspondance est une revue fonctionnelle conservatrice. Les 537 noms de commandes du pont JavaScript sont présents dans le dépôt. Leur présence, les tests de routage ou les ressources de la fenêtre d’origine ne démontrent pas que le gestionnaire Windows a été réécrit. Un calcul réutilisable dans la DLL hybride peut être disponible sans que son écran soit raccordé. Les fonctions de l’application historique, les ressources graphiques, les permissions, l’apprentissage manuel et OpenCode restent à leur emplacement d’origine.
 
-La colonne de comparaison est indépendante de celle du portage. 95 opérations ont des comparaisons partielles avec les sorties de référence. Trois ont une preuve d’interopérabilité ciblée issue du rapport Windows de la révision `1d937b9`. Les 439 autres ne disposent pas ici de preuve croisée attribuable à l’opération. Aucune ligne ne certifie toute la parité, y compris les erreurs, les profils et le rendu de l’écran.
+La colonne de comparaison est indépendante de celle du portage. 98 opérations ont des comparaisons partielles avec les sorties de référence. Trois ont une preuve d’interopérabilité ciblée issue du rapport Windows de la révision `1d937b9`. Les 436 autres ne disposent pas ici de preuve croisée attribuable à l’opération. Aucune ligne ne certifie toute la parité, y compris les erreurs, les profils et le rendu de l’écran.
 
 - [Tournées et planning](TOURNEES.md) documente la portée locale, les horaires et les comparaisons de `tours.json`.
 - [Agenda et ressources](AGENDA.md) précise les calculs comparés, les contrôles de tournée et la portée locale des préférences.
@@ -25,6 +25,7 @@ La colonne de comparaison est indépendante de celle du portage. 95 opérations 
 - [Référentiel et détection](TERRAIN.md) précise les scénarios d’import, les localisations et les protections du brouillon.
 - [Diffusion et mises à jour des sites](DIFFUSION.md) détaille les comparaisons de manifestes et la relecture du CSV dans les deux sens.
 - [Guides Relais du poste](GUIDES.md) documente la gestion des versions, la recherche locale, les comparaisons 6.3.1 et les contrôles OCR sur PDF.
+- [Copies de fichiers](FILES.md) décrit les limites du volet, les précautions de masquage et les comparaisons de `files.json`.
 - [Relevé et vues](RELEVE.md) détaille les huit champs, les changements de structure, le panier et la référence CSV de `records.json`.
 - [Sélection, index et solutions](INDEXATION.md) décrit les parcours natifs et les comparaisons de `index.json`.
 - [Effectifs, requêtes, tableaux et historique](ANALYSES.md) décrit les limites du client et les sorties de référence de `analytics.json`.

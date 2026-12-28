@@ -9,9 +9,13 @@ mod cartography;
 #[cfg(windows)]
 mod central;
 #[cfg(windows)]
+mod codec;
+#[cfg(windows)]
 mod desk;
 #[cfg(windows)]
 mod document;
+#[cfg(windows)]
+mod files;
 #[cfg(windows)]
 mod guides;
 #[cfg(windows)]

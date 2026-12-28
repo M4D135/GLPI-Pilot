@@ -41,6 +41,20 @@ fn verify_tools(app: &mut App, file: &mut std::fs::File) -> Result<()> {
         st.edit().enter("LYO;Lyon;45.76;4.83")?;
         st.save(Role::Tech, false)?;
     }
+    pick(app, PANEL, FILES)?;
+    for index in 0..files::CHOICES.len() {
+        pick(app, OPTION, index)?;
+        app.command(PRIMARY)?;
+        check(
+            app.win.selected(OPTION) == index && app.win.get(OUTPUT) == crate::files::DEMO,
+            "copies demo",
+        )?;
+    }
+    app.verify_copy()?;
+    writeln!(
+        file,
+        "copy controls protected, synthetic mask and expired preview ok"
+    )?;
     pick(app, PANEL, GUIDES)?;
     check(
         app.win
@@ -1072,6 +1086,28 @@ pub(super) fn verify(app: &mut App, file: &mut std::fs::File, step: &mut i32) ->
             writeln!(
                 file,
                 "local guide generation and verified original no POST ok"
+            )?;
+            pick(app, PANEL, FILES)?;
+            app.copy_check = Some(app.verify_copy_model()?);
+        }
+        18 if app
+            .copy_check
+            .as_ref()
+            .is_some_and(std::thread::JoinHandle::is_finished) =>
+        {
+            let used = app
+                .copy_check
+                .take()
+                .ok_or(FAILED)?
+                .join()
+                .map_err(|_| FAILED)??;
+            if policy::blocked() || app.win.selected(PANEL) != FILES || fixture::posts() != 8 {
+                return Err("copy role".into());
+            }
+            writeln!(file, "copy proposal model accepted {used}")?;
+            writeln!(
+                file,
+                "local copy suggestion headers only mask retained no POST ok"
             )?;
             return Ok(true);
         }

@@ -81,7 +81,8 @@ const COLLECT: usize = 15;
 const TOURS: usize = 16;
 const DISPATCH: usize = 17;
 const GUIDES: usize = 18;
-const PANELS: [&str; 19] = [
+const FILES: usize = 19;
+const PANELS: [&str; 20] = [
     "Lecture",
     "Actions GLPI",
     "Assistant",
@@ -101,6 +102,7 @@ const PANELS: [&str; 19] = [
     "Tournées • planning",
     "Techniciens • répartition",
     "Relais • guides du poste",
+    "Relais • copies de fichiers",
 ];
 const CASE_TASKS: [&str; 22] = [
     "Voir les copies",
@@ -406,6 +408,7 @@ impl Window {
                 EM_SETLIMITTEXT,
                 match mode {
                     DISPATCH | GUIDES => 262144,
+                    FILES => glpi_pilot::copies::LIMIT,
                     CASES => 24000,
                     _ => 8000,
                 },
@@ -427,6 +430,7 @@ impl Window {
                             | TOURS
                             | DISPATCH
                             | GUIDES
+                            | FILES
                     ),
                     OPTION => matches!(
                         mode,
@@ -442,6 +446,7 @@ impl Window {
                             | TOURS
                             | DISPATCH
                             | GUIDES
+                            | FILES
                     ),
                     PRIMARY => mode != READER,
                     SECOND => matches!(
@@ -459,6 +464,7 @@ impl Window {
                             | TOURS
                             | DISPATCH
                             | GUIDES
+                            | FILES
                     ),
                     _ => mode == READER,
                 };
@@ -472,6 +478,7 @@ impl Window {
             TEAM | ADMIN | LIBRARY => ("Appliquer…", "Actualiser"),
             COLLECT => ("Collecter…", "Effacer"),
             GUIDES => ("Appliquer…", "Arrêter"),
+            FILES => ("Appliquer…", "Effacer"),
             TOURS | DISPATCH => ("Appliquer…", "État"),
             MAP => ("Afficher / valider", "Tous les lieux"),
             CASES => ("Appliquer", "Liste"),
@@ -700,11 +707,12 @@ impl Window {
                     | TOURS
                     | DISPATCH
                     | GUIDES
+                    | FILES
             );
             let start = match mode {
                 READER => 216,
                 ACTIONS | ASSIST | CASES | PROFILE_VIEW | TEAM | MAP | ADMIN | LIBRARY
-                | COLLECT | TOURS | DISPATCH | GUIDES => 177,
+                | COLLECT | TOURS | DISPATCH | GUIDES | FILES => 177,
                 _ => 140,
             };
             let bottom = if compose { h - 183 } else { h - 93 };
@@ -727,6 +735,7 @@ impl Window {
                     | TOURS
                     | DISPATCH
                     | GUIDES
+                    | FILES
             );
             place(
                 PRIMARY,
@@ -795,6 +804,8 @@ impl Window {
 }
 struct App {
     guides: guides::Guides,
+    files: files::Files,
+    copy_check: Option<std::thread::JoinHandle<crate::team::Result<bool>>>,
     terrain: Option<crate::atlas::draft::Draft>,
     collection: Option<collect::Session>,
     sync_job: Option<work::Job>,
@@ -818,6 +829,7 @@ struct App {
 impl App {
     fn reset(&mut self, status: &str) {
         self.guides = Default::default();
+        self.files = Default::default();
         self.collection = None;
         self.transfer = None;
         self.generation = None;
@@ -1004,6 +1016,14 @@ impl App {
     }
     fn tick(&mut self) -> Result<()> {
         self.poll_sync();
+        if let Err(e) = self.files_tick() {
+            self.files = Default::default();
+            if self.win.selected(PANEL) == FILES {
+                self.win.set(OUTPUT, e);
+                self.win.set(ENTRY, "");
+                self.win.status(e)
+            }
+        }
         if let Err(e) = self.guides_tick() {
             self.guides = Default::default();
             self.win.set(OUTPUT, e);
@@ -1053,6 +1073,7 @@ impl App {
                     | TEAM
                     | ADMIN
                     | GUIDES
+                    | FILES
                     | LIBRARY
             ))
             && self.next_policy <= Instant::now()
@@ -1130,6 +1151,7 @@ mod bench;
 mod check;
 mod clipboard;
 mod collect;
+mod files;
 mod guides;
 mod metrics;
 mod panels;
@@ -1139,6 +1161,8 @@ fn run_window(mut report: Option<&mut std::fs::File>) -> Result<()> {
     let check = report.is_some();
     let mut app = App {
         guides: Default::default(),
+        files: Default::default(),
+        copy_check: None,
         terrain: None,
         collection: None,
         sync_job: None,

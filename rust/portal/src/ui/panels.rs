@@ -130,6 +130,11 @@ impl App {
         }
         let win = &self.win;
         if cmd == PANEL {
+            if mode != FILES && self.files.active() {
+                self.files = Default::default();
+                win.set(ENTRY, "");
+                win.set(OUTPUT, "")
+            }
             if mode != GUIDES && self.guides.active() {
                 self.guides = Default::default();
                 win.set(ENTRY, "");
@@ -190,6 +195,7 @@ impl App {
                 LIBRARY => win.choices(OPTION, work::TICKETS),
                 COLLECT => win.choices(OPTION, collect::CHOICES),
                 GUIDES => win.choices(OPTION, guides::CHOICES),
+                FILES => win.choices(OPTION, files::CHOICES),
                 DISPATCH => win.choices(OPTION, crate::harvest::dispatch::CHOICES),
                 TOURS => win.choices(OPTION, crate::harvest::tours::CHOICES),
                 TEAM => win.choices(OPTION, work::SHARING),
@@ -462,6 +468,13 @@ impl App {
         if role == Role::User {
             self.disconnect();
             self.win.status(PROFILE);
+            return Ok(());
+        }
+        if mode == FILES {
+            if let Err(e) = self.files_command(cmd) {
+                self.win.set(OUTPUT, e);
+                self.win.status(e)
+            }
             return Ok(());
         }
         if mode == GUIDES {

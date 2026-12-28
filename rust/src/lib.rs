@@ -6,6 +6,7 @@ pub mod calendar;
 pub mod collection;
 pub mod connector;
 pub mod context;
+pub mod copies;
 pub mod day;
 pub mod decoding;
 pub mod desktop;

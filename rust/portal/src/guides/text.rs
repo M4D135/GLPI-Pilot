@@ -22,45 +22,7 @@ pub(super) fn format(name: &str) -> Result<String> {
         }
     }
 }
-fn decode(b: &[u8]) -> Option<String> {
-    for (bom, be) in [([255, 254, 0, 0], false), ([0, 0, 254, 255], true)] {
-        if let Some(raw) = b.strip_prefix(&bom) {
-            if !raw.len().is_multiple_of(4) {
-                return None;
-            }
-            return raw
-                .chunks_exact(4)
-                .map(|p| {
-                    let word = p.try_into().ok()?;
-                    char::from_u32(if be {
-                        u32::from_be_bytes(word)
-                    } else {
-                        u32::from_le_bytes(word)
-                    })
-                })
-                .collect();
-        }
-    }
-    for (bom, be) in [([255, 254], false), ([254, 255], true)] {
-        if let Some(raw) = b.strip_prefix(&bom) {
-            if !raw.len().is_multiple_of(2) {
-                return None;
-            }
-            return char::decode_utf16(raw.chunks_exact(2).map(|p| {
-                if be {
-                    u16::from_be_bytes([p[0], p[1]])
-                } else {
-                    u16::from_le_bytes([p[0], p[1]])
-                }
-            }))
-            .collect::<std::result::Result<String, _>>()
-            .ok();
-        }
-    }
-    std::str::from_utf8(b.strip_prefix(&[239, 187, 191]).unwrap_or(b))
-        .ok()
-        .map(str::to_owned)
-}
+use crate::codec::{decode, legacy};
 const MAX: usize = 900;
 fn add(parts: &mut Vec<Part>, start: usize, last: usize, s: &str) -> Result<()> {
     let mut body = s.trim();
@@ -110,23 +72,9 @@ pub(super) fn extract(bytes: &[u8]) -> Result<(Vec<Part>, bool)> {
     if bytes.is_empty() || bytes.len() > 16_000_004 {
         return Err(BAD);
     }
-    let decoded = decode(bytes);
+    let decoded = decode(bytes, true);
     let fallback = decoded.is_none();
-    let body = decoded.unwrap_or_else(|| {
-        let table: Vec<char> = "€\u{81}‚ƒ„…†‡ˆ‰Š‹Œ\u{8d}Ž\u{8f}\u{90}‘’“”•–—˜™š›œ\u{9d}žŸ"
-            .chars()
-            .collect();
-        bytes
-            .iter()
-            .map(|&b| {
-                if (128..160).contains(&b) {
-                    table[(b - 128) as usize]
-                } else {
-                    char::from(b)
-                }
-            })
-            .collect()
-    });
+    let body = decoded.unwrap_or_else(|| legacy(bytes));
     let count = body.encode_utf16().count();
     if count > 4_000_000
         || body.contains('\0')

@@ -302,14 +302,14 @@ relais.documents.read	src/GlpiPilot/Runtime/PilotApplication.RelaisDocuments.cs:
 relais.documents.remove	src/GlpiPilot/Runtime/PilotApplication.RelaisDocuments.cs:181	partielle	guides.rs	Retrait transactionnel de la source et de son index	partielle	guides.json • contenu après retrait et absence lors du second retrait
 relais.documents.status	src/GlpiPilot/Runtime/PilotApplication.RelaisDocuments.cs:42	partielle	guides.rs	Guides du poste, quotas, provenance et état de l’index lexical	partielle	guides.json • cinq états du catalogue et métadonnées
 relais.documents.versions	src/GlpiPilot/Runtime/PilotApplication.RelaisDocuments.cs:139	portée	guides.rs	Écarts par empreinte, aperçu et remplacement confirmé entre deux éditions	partielle	guides.json • états des éditions après remplacement, répétition refusée et réactivation
-relais.files.assist	src/GlpiPilot/Runtime/PilotApplication.RelaisWork.cs:18	non portée	—	Aucun équivalent autonome identifié	non	—
+relais.files.assist	src/GlpiPilot/Runtime/PilotApplication.RelaisWork.cs:18	partielle	ui/files.rs	Rédaction locale et suggestion à partir des en-têtes seuls, repli sur la détection locale	non	—
 relais.files.browse	src/GlpiPilot/Runtime/PilotApplication.RelaisWork.cs:32	non portée	—	Aucun équivalent autonome identifié	non	—
-relais.files.clear	src/GlpiPilot/Runtime/PilotApplication.RelaisFiles.cs:91	non portée	—	Aucun équivalent autonome identifié	non	—
-relais.files.folder	src/GlpiPilot/Runtime/PilotApplication.RelaisFiles.cs:82	non portée	—	Aucun équivalent autonome identifié	non	—
+relais.files.clear	src/GlpiPilot/Runtime/PilotApplication.RelaisFiles.cs:91	portée	ui/files.rs	Effacement de la sélection courante, arrêt de sa proposition et invalidation des autorisations	non	—
+relais.files.folder	src/GlpiPilot/Runtime/PilotApplication.RelaisFiles.cs:82	portée	ui/files.rs	Ouverture du dossier de la dernière copie du volet, session et durée contrôlées	non	—
 relais.files.link	src/GlpiPilot/Runtime/PilotApplication.RelaisWork.cs:21	non portée	—	Aucun équivalent autonome identifié	non	—
-relais.files.load	src/GlpiPilot/Runtime/PilotApplication.RelaisFiles.cs:79	non portée	—	Aucun équivalent autonome identifié	non	—
-relais.files.preview	src/GlpiPilot/Runtime/PilotApplication.RelaisFiles.cs:80	non portée	—	Aucun équivalent autonome identifié	non	—
-relais.files.save	src/GlpiPilot/Runtime/PilotApplication.RelaisFiles.cs:81	non portée	—	Aucun équivalent autonome identifié	non	—
+relais.files.load	src/GlpiPilot/Runtime/PilotApplication.RelaisFiles.cs:79	partielle	ui/files.rs	Sélecteur du poste et texte collé, CSV/TSV/TXT/LOG/Markdown sur disque fixe	partielle	files.json • 23 lectures et erreurs de format
+relais.files.preview	src/GlpiPilot/Runtime/PilotApplication.RelaisFiles.cs:80	partielle	files.rs	Aperçu de cinq lignes, vingt colonnes, plan validé et invalidation, quatre formats texte	partielle	files.json • 64 aperçus et détections
+relais.files.save	src/GlpiPilot/Runtime/PilotApplication.RelaisFiles.cs:81	partielle	files.rs	Copie confirmée, sans remplacement, contrôles de session avant le déplacement	partielle	files.json • 256 exports comparés octet pour octet
 relais.files.web	src/GlpiPilot/Runtime/PilotApplication.RelaisWork.cs:19	non portée	—	Aucun équivalent autonome identifié	non	—
 relais.generation.status	src/GlpiPilot/Runtime/PilotApplication.RelaisChat.cs:46	partielle	assistant.rs	État de la génération en cours	non	—
 relais.graphics.status	src/GlpiPilot/Runtime/PilotApplication.RelaisGraphics.cs:15	non portée	—	Aucun équivalent autonome identifié	non	—

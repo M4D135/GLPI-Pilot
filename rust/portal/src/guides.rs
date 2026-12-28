@@ -41,6 +41,18 @@ fn check_scope(actual: Role, expected: Role) -> Result<()> {
     Ok(())
 }
 pub fn local_read(path: &Path, limit: usize) -> Result<Vec<u8>> {
+    validate(path)?;
+    let meta = path.symlink_metadata().map_err(|_| BAD)?;
+    if !meta.is_file()
+        || meta.len() == 0
+        || meta.len() > limit as u64
+        || meta.file_attributes() & (0x400 | 0x1000 | 0x40000 | 0x400000) != 0
+    {
+        return Err(BAD);
+    }
+    team::read(path, limit)
+}
+pub(super) fn validate(path: &Path) -> Result<()> {
     use windows_sys::Win32::Storage::FileSystem::GetDriveTypeW;
     let Some(Component::Prefix(prefix)) = path.components().next() else {
         return Err(BAD);
@@ -80,16 +92,19 @@ pub fn local_read(path: &Path, limit: usize) -> Result<Vec<u8>> {
             return Err(BAD);
         }
     }
-    team::directory(path.parent().ok_or(BAD)?)?;
-    let meta = path.symlink_metadata().map_err(|_| BAD)?;
-    if !meta.is_file()
-        || meta.len() == 0
-        || meta.len() > limit as u64
-        || meta.file_attributes() & (0x400 | 0x1000 | 0x40000 | 0x400000) != 0
+    for dir in path
+        .ancestors()
+        .skip(1)
+        .collect::<Vec<_>>()
+        .into_iter()
+        .rev()
     {
-        return Err(BAD);
+        let meta = dir.symlink_metadata().map_err(|_| BAD)?;
+        if !meta.is_dir() || meta.file_attributes() & (0x400 | 0x1000 | 0x40000 | 0x400000) != 0 {
+            return Err(BAD);
+        }
     }
-    team::read(path, limit)
+    Ok(())
 }
 #[derive(Clone, Debug)]
 pub struct Part {
