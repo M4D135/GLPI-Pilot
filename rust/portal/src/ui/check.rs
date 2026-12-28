@@ -348,6 +348,21 @@ fn verify_tools(app: &mut App, file: &mut std::fs::File) -> Result<()> {
         (5, "", "Liste privée"),
         (10, "", "42 | Note"),
         (12, "", "configured • Ordre"),
+        (18, "1", "Ouvrez d’abord la démonstration"),
+        (17, "", "60 tickets fictifs"),
+        (18, "4", "Solution •"),
+        (19, "minutes", "60 ticket(s) sur 60"),
+        (20, "diagnostic", "60 ticket(s) sur 60"),
+        (20, "minutes", "\r\n10 ticket(s) sur 60 • 10 passage(s)"),
+        (20, "durée", "\r\n0 ticket(s) sur 60 • 0 passage(s)"),
+        (21, "", "Clos • 10"),
+        (9, "3,4", "panier 2"),
+        (10, "", "2 sélectionnée"),
+        (21, "", "2 ticket(s) sur 2"),
+        (5, "", "Liste privée"),
+        (10, "", "42 | Note"),
+        (12, "", "configured • Ordre"),
+        (18, "4", "Ouvrez d’abord la démonstration"),
         (15, "C:\\Temp\\selection-locale.xlsx", "Export annulé"),
         (15, "", "Choix annulé"),
         (4, "", "Panier effacé"),
@@ -369,6 +384,10 @@ fn verify_tools(app: &mut App, file: &mut std::fs::File) -> Result<()> {
     writeln!(
         file,
         "file preview cancellation mapping stale basket simulation exit restore no POST ok"
+    )?;
+    writeln!(
+        file,
+        "60 demo tickets timelines query stats and private basket restore no POST ok"
     )?;
     writeln!(file, "offline map tour admin team privacy ok")?;
     pick(app, PANEL, CASES)?;

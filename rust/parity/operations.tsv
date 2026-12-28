@@ -16,7 +16,7 @@ app.bootstrap	src/GlpiPilot/Runtime/PilotApplication.Foundation.cs:24	non porté
 app.close	src/GlpiPilot/Runtime/PilotApplication.Foundation.cs:28	portée	ui.rs	Fermeture de la fenêtre native et de la session	non	—
 app.closeReady	src/GlpiPilot/Desktop/MainForm.cs:249	partielle	ui.rs	Confirmation locale avant abandon, fermeture différée en cours de sauvegarde. Sans le pont de fermeture asynchrone	non	—
 app.copy	src/GlpiPilot/Runtime/PilotApplication.Foundation.cs:27	partielle	ui/clipboard.rs	Copie confirmée du texte affiché via Ctrl+Maj+C dans le volet de lecture	non	—
-app.demo	src/GlpiPilot/Runtime/PilotApplication.Foundation.cs:25	non portée	—	Aucun équivalent autonome identifié	non	—
+app.demo	src/GlpiPilot/Runtime/PilotApplication.Foundation.cs:25	partielle	ui/lists.rs	60 tickets fictifs en mémoire, fiches, conversations, symptômes, dates, panier et statistiques. Hors simulation générale du poste	partielle	demo.json 1 380 cellules de la liste, six tâches et six auteurs au calendrier imposé
 app.diagnostic	src/GlpiPilot/Runtime/PilotApplication.Foundation.cs:26	partielle	ui/work.rs	Diagnostic local	non	—
 app.ready	src/GlpiPilot/Desktop/MainForm.cs:237	non portée	—	Aucun équivalent autonome identifié	non	—
 assistant.ask	src/GlpiPilot/Runtime/PilotApplication.Assistant.cs:27	partielle	assistant.rs	Avertissement avant génération, consigne demandeur et brouillon écrit local	partielle	alerts.json • première alerte par profil sur référence 6.3.1

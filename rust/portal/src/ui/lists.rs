@@ -17,6 +17,7 @@ use std::{
     path::{Path, PathBuf},
 };
 use zeroize::Zeroizing;
+const NO_DEMO: &str = "Ouvrez d’abord la démonstration de 60 tickets fictifs.";
 const EXPIRED: &str = "Aperçu absent, expiré ou modifié. Recommencez la préparation.";
 const MISSING: &str = "Ouvrez d’abord une liste ou une simulation dans ce volet.";
 const BAD: &str =
@@ -40,6 +41,11 @@ pub(super) const CHOICES: &[&str] = &[
     "Appliquer à cette liste…",
     "Exporter la sélection CSV ou Excel…",
     "Qualité des colonnes",
+    "Démonstration • 60 tickets fictifs",
+    "Démonstration • fiche et conversation",
+    "Démonstration • rechercher un symptôme",
+    "Démonstration • rechercher dans les suivis",
+    "Démonstration • statistiques par statut",
 ];
 fn help(n: usize) -> &'static str {
     match n {
@@ -73,6 +79,11 @@ fn help(n: usize) -> &'static str {
         }
         15 => {
             "Laissez vide pour choisir le fichier ou saisissez un nouveau chemin .csv ou .xlsx. Exporte toute la sélection, y compris les pages non affichées. Les cellules ne sont pas anonymisées."
+        }
+        17 => "Ouvrir les 60 tickets fictifs. Quittez la simulation pour revenir à votre liste.",
+        18 => "Numéro fictif de 1 à 60. Fiche complète avec suivis, tâche et solution disponible.",
+        19..=21 => {
+            "Sur la sélection fictive active. Symptôme ; début ; fin (facultatifs). Dates AAAA-MM-JJ."
         }
         _ => "Présence des valeurs et nombre de valeurs distinctes par colonne dans la sélection.",
     }
@@ -180,6 +191,7 @@ impl Pending {
         );
         let indices = (0..table.rows().len()).collect();
         let view = View {
+            tasks: None,
             table,
             description,
             indices,
@@ -208,12 +220,113 @@ impl Pending {
     }
 }
 struct View {
+    tasks: Option<[String; 6]>,
     table: List,
     description: String,
     indices: Vec<usize>,
     map: Overrides,
     only: bool,
 }
+
+impl View {
+    fn demo(today: &str) -> Local<Self> {
+        let day = today.parse().map_err(|_| BAD)?;
+        let exercise = glpi_pilot::copies::lists::demo::create(day)?;
+        let indices = (0..exercise.table.rows().len()).collect();
+        Ok(Self {
+            table: exercise.table,
+            description: format!(
+                "Démonstration • 60 tickets fictifs • 6 techniciens • {today}\r\nDonnées d’exercice en mémoire, sans accès GLPI."
+            ),
+            indices,
+            map: Overrides::new(),
+            only: false,
+            tasks: Some(exercise.tasks),
+        })
+    }
+    fn conversation(&self, index: usize) -> Local<glpi_pilot::ticket::treatment::Section> {
+        let tasks = self.tasks.as_ref().ok_or(NO_DEMO)?;
+        let r = self
+            .table
+            .rows()
+            .get(index)
+            .ok_or("Choisissez un numéro de 1 à 60.")?;
+        let mut lines = Vec::new();
+        let mut add = |kind: &str, date: &str, who: &str, text: &str| {
+            lines.push(
+                [kind, date, who, text, "", "Publique"]
+                    .map(String::from)
+                    .to_vec(),
+            )
+        };
+        add("Suivi", &r[4], &r[6], &r[18]);
+        add(
+            "Suivi",
+            &r[4],
+            &r[9],
+            "Diagnostic d'exercice : symptôme reproduit sur le matériel fictif ; vérifications préparées.",
+        );
+        add(
+            "Tâche",
+            &r[3],
+            &r[9],
+            &format!("{} Durée fictive : 30 minutes.", tasks[index % 6]),
+        );
+        if !r[22].is_empty() {
+            add("Solution", &r[20], &r[9], &r[22])
+        }
+        Ok(glpi_pilot::ticket::treatment::Section {
+            name: "Traitement fictif".into(),
+            kind: "timeline".into(),
+            headers: [
+                "Type",
+                "Date",
+                "Auteur",
+                "Contenu",
+                "Informations",
+                "Visibilité",
+            ]
+            .map(String::from)
+            .to_vec(),
+            rows: lines,
+        })
+    }
+    fn demo_report(&self, op: usize, input: &str) -> Local<String> {
+        if self.tasks.is_none() {
+            return Err(NO_DEMO);
+        }
+        let mut out = format!("{}\r\n\r\n", self.description);
+        if op == 18 {
+            let index = number(input)?;
+            let section = self.conversation(index)?;
+            let row = &self.table.rows()[index];
+            for (field, cell) in self.table.headers.iter().zip(row) {
+                if !cell.is_empty() {
+                    let _ = write!(out, "{field} • {}\r\n", cell.replace('\n', ", "));
+                }
+            }
+            for line in section.rows {
+                let _ = write!(
+                    out,
+                    "\r\n{} • {} • {}\r\n{}\r\n",
+                    line[0], line[1], line[2], line[3]
+                );
+            }
+        } else {
+            let mut query = crate::conversations::Query::parse(input, op == 20, op == 21)?;
+            for &i in &self.indices {
+                let row = &self.table.rows()[i];
+                let mut item =
+                    crate::conversations::Entry::new((i + 1) as u64, &row[1], &row[4], &row[2])?;
+                item.read_sections(&[self.conversation(i)?], false);
+                query.visit(&item)
+            }
+            out.push_str(&query.report());
+        }
+        Ok(out)
+    }
+}
+
 impl View {
     fn search(&mut self, query: &str, only: bool) -> Local<()> {
         self.indices = self.table.search(query, only)?;
@@ -544,6 +657,23 @@ impl App {
                 })?;
                 format!("{} ligne(s) exportées.", view.indices.len())
             }
+            17 => {
+                if lists.simulation.is_some()
+                    && !self.check
+                    && !win
+                        .confirm("Remplacer la simulation et son panier par les tickets fictifs ?")
+                {
+                    return Err("Simulation conservée.");
+                }
+                if !guard() {
+                    return Err(EXPIRED);
+                }
+                let view = View::demo(&metrics::day())?;
+                let output = view.page(0)?;
+                lists.simulation = Some(view);
+                output
+            }
+            18..=21 => lists.view()?.demo_report(op, input)?,
             _ => lists.read(op, input)?,
         };
         if !guard() {
@@ -563,6 +693,54 @@ impl App {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn demo_public_conversations_include_dates_solutions_and_scope() {
+        let mut v = View::demo("2024-03-01").unwrap();
+        assert_eq!(v.conversation(0).unwrap().rows.len(), 3);
+        assert!(v.demo_report(18, "0").is_err());
+        assert!(v.demo_report(18, "61").is_err());
+        assert!(v.demo_report(18, "4").unwrap().contains("Solution •"));
+        assert!(!v.demo_report(18, "1").unwrap().contains("Solution •"));
+        let all = v.demo_report(21, "").unwrap();
+        assert!(
+            all.contains("\r\n60 ticket(s) sur 60 • 260 passage(s)") && all.contains("Clos • 10")
+        );
+        let only = v
+            .demo_report(20, "diagnostic;2024-02-27;2024-02-27")
+            .unwrap();
+        assert!(
+            only.contains("\r\n2 ticket(s) sur 60")
+                && only.contains("#1 •")
+                && only.contains("#31 •")
+        );
+        assert!(
+            v.demo_report(19, "minutes;2024-02-29;2024-02-29")
+                .unwrap()
+                .contains("\r\n30 ticket(s) sur 60")
+        );
+        assert!(
+            v.demo_report(20, "minutes")
+                .unwrap()
+                .contains("\r\n10 ticket(s) sur 60 • 10 passage(s)")
+        );
+        assert!(
+            v.demo_report(20, "durée")
+                .unwrap()
+                .contains("\r\n0 ticket(s) sur 60 • 0 passage(s)")
+        );
+        assert!(v.demo_report(19, ";2024-02-30;").is_err());
+        v.table.add(&[1, 2]).unwrap();
+        v.search("", true).unwrap();
+        assert!(
+            v.demo_report(21, "")
+                .unwrap()
+                .contains("\r\n2 ticket(s) sur 2")
+        );
+        v.tasks = None;
+        assert_eq!(v.demo_report(18, "1"), Err(NO_DEMO));
+        assert_eq!(v.demo_report(20, ""), Err(NO_DEMO));
+    }
+
     use base64::{Engine, engine::general_purpose::STANDARD};
     #[test]
     fn lists_strict_csv_vs_published() {

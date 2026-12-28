@@ -1,6 +1,7 @@
 //! File lists stay distinct from verified portal records and the assistant library.
 use super::{BAD, EMPTY, LIMIT, Result, Rows, TOO_LARGE, Table, column};
 use std::collections::BTreeSet;
+pub mod demo;
 pub mod mapping;
 
 const AMBIGUOUS: &str =

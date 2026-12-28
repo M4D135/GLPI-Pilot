@@ -1,0 +1,79 @@
+{
+  "technicians": [
+    "Alex Exemple",
+    "Camille Exemple",
+    "Robin Exemple",
+    "Nora Exemple",
+    "Sacha Exemple",
+    "Lou Exemple"
+  ],
+  "cases": [
+    [
+      "Imprimante en attente",
+      "Impression",
+      "Les documents restent dans la file de l'imprimante fictive IMPR-DEMO. Le poste voisin imprime normalement.",
+      "Contrôler la file et réaliser une page de test.",
+      "File de démonstration vidée et pilote fictif réinstallé ; page de contrôle validée."
+    ],
+    [
+      "Connexion réseau intermittente",
+      "Réseau > Connexion",
+      "Le poste de formation perd sa connexion quelques minutes après l'ouverture de session. Aucun incident réel n'est représenté.",
+      "Comparer câble et prise sur le banc de formation.",
+      "Câble de démonstration remplacé ; trois essais de connexion sont concluants."
+    ],
+    [
+      "Préparer un poste d'accueil",
+      "Poste de travail > Installation",
+      "Un nouveau poste fictif doit être préparé avec les applications de formation et les raccourcis du site.",
+      "Installer le profil de formation et vérifier les applications.",
+      "Poste fictif préparé, contrôlé et remis au demandeur de démonstration."
+    ],
+    [
+      "Application de formation indisponible",
+      "Poste de travail > Logiciel",
+      "L'application fictive Atelier ne s'ouvre plus. Le message d'exercice indique une configuration utilisateur absente.",
+      "Recréer la configuration sur la copie de formation.",
+      "Configuration fictive régénérée ; ouverture et sauvegarde d'un document d'exercice vérifiées."
+    ],
+    [
+      "Écran externe non détecté",
+      "Poste de travail > Matériel",
+      "Le second écran du bureau fictif reste noir après raccordement. L'écran intégré est opérationnel.",
+      "Vérifier alimentation, raccordement et profil d'affichage.",
+      "Entrée vidéo de démonstration corrigée et double affichage confirmé."
+    ],
+    [
+      "Accès au dossier de formation",
+      "Accès > Dossier partagé",
+      "Le demandeur fictif ne peut pas ouvrir le dossier d'exercices. L'accès attendu concerne uniquement l'environnement de formation.",
+      "Vérifier le groupe fictif et refaire le test d'accès.",
+      "Groupe de formation corrigé ; lecture du document d'exercice confirmée."
+    ]
+  ],
+  "headers": [
+    "ID",
+    "Titre",
+    "Statut",
+    "Dernière modification",
+    "Date d'ouverture",
+    "Priorité",
+    "Demandeur - Demandeur",
+    "Attribué à - Technicien",
+    "Catégorie",
+    "Suivis - Rédacteur",
+    "Tâches - Rédacteur",
+    "TTR + Progression",
+    "Statistiques - Délai de prise en compte",
+    "Type",
+    "Attribué à - Groupe de techniciens",
+    "Âge (jours)",
+    "Nombre de groupes",
+    "Nombre de rédacteurs",
+    "Description",
+    "Lieu",
+    "Date de résolution",
+    "Échéance",
+    "Solution"
+  ]
+}
