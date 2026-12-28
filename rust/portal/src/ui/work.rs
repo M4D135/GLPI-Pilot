@@ -92,6 +92,13 @@ pub(super) const ADMIN_TASKS: &[&str] = &[
     "Référentiel • exporter le brouillon",
     "Référentiel • ajouter une règle de ville",
     "Référentiel • configurer la détection",
+    "Diffusion • choisir le dossier par manifeste",
+    "Diffusion • enregistrer ou détacher le dossier",
+    "Diffusion • rechercher une version",
+    "Diffusion • préparer les sites en local",
+    "Diffusion • comparer le correctif des sites",
+    "Diffusion • parcourir les modifications",
+    "Diffusion • appliquer le correctif des sites",
 ];
 fn role() -> Role {
     policy::profile().active()
@@ -814,9 +821,42 @@ impl App {
                 cartography::update(win.item(CANVAS), rows, ordered);
                 lines.join("\r\n\r\n")
             }
-            ADMIN if (14..=29).contains(&i) => {
+            ADMIN if i == 30 && run => {
+                if self.check {
+                    return Err("Diffusion désactivée pendant la simulation.");
+                }
+                let file = win.pick_input(true).ok_or("Choix annulé.")?;
+                require(role(), true)?;
+                if !matches!(
+                    file.file_name().and_then(|s| s.to_str()),
+                    Some("SHA256SUMS.txt" | "GLPI-Pilot-Sites.sha256")
+                ) {
+                    return Err(team::INVALID);
+                }
+                let path = file.parent().ok_or(team::INVALID)?;
+                atlas::draft::patch::valid_source(path)?;
+                win.set(ENTRY, path.to_str().ok_or(team::INVALID)?);
+                format!(
+                    "Dossier proposé • {}\r\nSélectionnez « enregistrer ou détacher le dossier » pour le conserver.",
+                    path.display()
+                )
+            }
+            ADMIN if (14..=36).contains(&i) => {
                 if !run {
-                    atlas::draft::help(i).to_owned()
+                    if i >= 30 {
+                        let path = store.distribution(role())?;
+                        format!(
+                            "{}\r\nDossier enregistré • {}",
+                            atlas::draft::help(i),
+                            if path.as_os_str().is_empty() {
+                                "aucun".into()
+                            } else {
+                                path.display().to_string()
+                            }
+                        )
+                    } else {
+                        atlas::draft::help(i).to_owned()
+                    }
                 } else {
                     if self.check {
                         return Err("Administration désactivée pendant la simulation.");
@@ -868,7 +908,11 @@ impl App {
                         },
                     )?;
                     refresh = true;
-                    message = "Référentiel local. Les modifications du brouillon restent en mémoire jusqu’à l’application.";
+                    message = if i >= 30 {
+                        "Diffusion • aucune installation du client."
+                    } else {
+                        "Référentiel local. Les modifications du brouillon restent en mémoire jusqu’à l’application."
+                    };
                     response
                 }
             }

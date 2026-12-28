@@ -233,6 +233,32 @@ impl Store {
         team::write(&self.root.join("vocabulary.v1"), &sealed(words)?, true)
     }
     // Separate from the shared journal, its backups, and the original updater.
+    pub fn distribution(&self, role: Role) -> Result<PathBuf> {
+        require(role, true)?;
+        let file = self.root.join("distribution.v1");
+        if !file.try_exists().map_err(|_| IO)? {
+            return Ok(PathBuf::new());
+        }
+        let (site, path): (String, PathBuf) = unseal(&team::read(&file, 32768)?)?;
+        if site != self.data.site {
+            return Err(INVALID);
+        }
+        if !path.as_os_str().is_empty() {
+            crate::atlas::draft::patch::valid_source(&path)?;
+        }
+        Ok(path)
+    }
+    pub fn set_distribution(&self, role: Role, path: &Path) -> Result<()> {
+        require(role, true)?;
+        if !path.as_os_str().is_empty() {
+            crate::atlas::draft::patch::valid_source(path)?;
+        }
+        team::write(
+            &self.root.join("distribution.v1"),
+            &sealed(&(&self.data.site, path))?,
+            true,
+        )
+    }
     pub fn update_policy(&self, role: Role) -> Result<crate::update::Policy> {
         require(role, true)?;
         let p = self.root.join("update-policy.v1");

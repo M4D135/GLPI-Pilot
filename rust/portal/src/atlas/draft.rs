@@ -284,6 +284,9 @@ impl Catalog {
             return Err(BAD);
         }
         let rows = csv(text.trim_start_matches('\u{feff}'))?;
+        self.merge_rows(&rows)
+    }
+    fn merge_rows(&self, rows: &[Vec<String>]) -> Result<(Self, Vec<Change>)> {
         let header = rows.first().ok_or(BAD)?;
         let mut indices = [None; 22];
         for (i, s) in header.iter().enumerate() {
@@ -754,7 +757,9 @@ impl Matcher<'_> {
     }
 }
 
+pub(crate) mod patch;
 pub struct Draft {
+    patch: Option<patch::Patch>,
     site: String,
     version: u64,
     base: Atlas,
@@ -907,6 +912,7 @@ impl Draft {
             base: store.atlas().clone(),
             book: store.atlas().catalog.clone(),
             sequence: 0,
+            patch: None,
             import: None,
             review: None,
         }
@@ -953,6 +959,7 @@ impl Draft {
     fn replace(&mut self, new: Catalog) -> Result<String> {
         new.validate()?;
         self.sequence = self.sequence.checked_add(1).ok_or(BAD)?;
+        self.patch = None;
         self.book = new;
         self.import = None;
         self.review = None;
@@ -1019,6 +1026,7 @@ impl Draft {
         }
         draft.check(store)?;
         match action {
+            31..=36 => draft.distribution(action, text, store, role, &approve),
             14 => Ok(draft.state()),
             15 => {
                 let (q, n) = text.rsplit_once(';').unwrap_or((text, ""));
@@ -1213,6 +1221,25 @@ pub fn help(i: usize) -> &'static str {
         }
         29 => {
             "Actif (oui/non);colonne de titre (vide pour automatique);colonne de lieu (facultative);priorité (titre/lieu). Exemple • oui;Titre;Localisation;lieu"
+        }
+        30 => {
+            "Choisissez le manifeste SHA256SUMS.txt ou GLPI-Pilot-Sites.sha256. Le chemin proposé reste à enregistrer."
+        }
+        31 => {
+            "Chemin absolu du dossier de diffusion. Saisie vide pour le détacher après confirmation."
+        }
+        32 => {
+            "Édition recherchée • PROD-LIGHT, PROD ou correctif. Lecture seule, aucune installation."
+        }
+        33 => {
+            "Dossier local de préparation. Crée un sous-dossier contenant le CSV v1 et son empreinte."
+        }
+        34 => {
+            "Comparer le correctif des sites du dossier enregistré aux données locales. Abandonnez ou appliquez le brouillon avant la comparaison."
+        }
+        35 => "Numéro de page du comparatif. Le code est valable 30 minutes.",
+        36 => {
+            "Code affiché par le comparatif. Nouvelle vérification avant la sauvegarde et l’application."
         }
         _ => BAD,
     }

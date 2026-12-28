@@ -522,14 +522,25 @@ impl Window {
         }
     }
     fn picture(&self) -> Option<std::path::PathBuf> {
+        self.pick_input(false)
+    }
+    fn pick_input(&self, manifest: bool) -> Option<std::path::PathBuf> {
         let mut name = vec![0u16; 32768];
         let mut dialog = OPENFILENAMEW {
             lStructSize: size_of::<OPENFILENAMEW>() as u32,
             hwndOwner: self.hwnd,
             lpstrFile: name.as_mut_ptr(),
             nMaxFile: name.len() as u32,
-            lpstrTitle: w!("Lire une capture avec la reconnaissance de texte Windows"),
-            lpstrFilter: w!("Images\0*.png;*.jpg;*.jpeg;*.bmp\0\0"),
+            lpstrTitle: if manifest {
+                w!("Choisir le manifeste du dossier de diffusion")
+            } else {
+                w!("Lire une capture avec la reconnaissance de texte Windows")
+            },
+            lpstrFilter: if manifest {
+                w!("Manifestes\0SHA256SUMS.txt;GLPI-Pilot-Sites.sha256\0\0")
+            } else {
+                w!("Images\0*.png;*.jpg;*.jpeg;*.bmp\0\0")
+            },
             Flags: OFN_PATHMUSTEXIST | OFN_NOCHANGEDIR | OFN_NODEREFERENCELINKS | OFN_FILEMUSTEXIST,
             ..Default::default()
         };

@@ -2,7 +2,7 @@ opération	source C#	portage natif	source Rust	périmètre identifié	comparaiso
 admin.local.preview	src/GlpiPilot/Runtime/PilotApplication.Administration.cs:13	partielle	workspace.rs	Diagnostic et réinitialisation des données locales par volet	non	—
 admin.local.reset	src/GlpiPilot/Runtime/PilotApplication.Administration.cs:21	partielle	workspace.rs	Diagnostic et réinitialisation des données locales par volet	non	—
 admin.postgres.prepare	src/GlpiPilot/Runtime/PilotApplication.Administration.cs:35	partielle	central.rs	Initialisation de la bibliothèque v1 et du registre partagé	interopérabilité	roundtrip-ordered.log • lecture via les deux clients
-admin.sites.export	src/GlpiPilot/Runtime/PilotApplication.SitePatches.cs:87	non portée	—	Aucun équivalent autonome identifié	non	—
+admin.sites.export	src/GlpiPilot/Runtime/PilotApplication.SitePatches.cs:87	partielle	atlas/draft/patch.rs	Préparation sur disque local du CSV v1 et de son manifeste, avec relecture	partielle	patch.json • réimport C# du CSV Rust, trois lignes de 21 champs
 alerts.acknowledge	src/GlpiPilot/Runtime/PilotApplication.Automation.cs:36	partielle	signals.rs	Prise en compte de l’incident actif de la session	partielle	alerts.json • état et historique de prise en compte
 alerts.evaluate	src/GlpiPilot/Runtime/PilotApplication.Automation.cs:35	partielle	signals.rs	Évaluer la collecte contrôlée en valeur, variation ou pourcentage	partielle	alerts.json • 20 étapes du journal, seuils et suspensions
 alerts.get	src/GlpiPilot/Runtime/PilotApplication.Automation.cs:30	partielle	signals.rs	Lire règles, incidents et dernière suspension de la session	partielle	alerts.json • projection des états et du journal
@@ -446,13 +446,13 @@ update.policy	src/GlpiPilot/Runtime/PilotApplication.TerrainUpdate.cs:20	partiel
 update.prepareLocal	src/GlpiPilot/Runtime/PilotApplication.TerrainUpdate.cs:27	non portée	—	Aucun équivalent autonome identifié	non	—
 update.prepareRollback	src/GlpiPilot/Runtime/PilotApplication.TerrainUpdate.cs:28	non portée	—	Aucun équivalent autonome identifié	non	—
 update.selectArchive	src/GlpiPilot/Runtime/PilotApplication.TerrainUpdate.cs:26	non portée	—	Aucun équivalent autonome identifié	non	—
-update.shared.find	src/GlpiPilot/Runtime/PilotApplication.SharedUpdates.cs:37	non portée	—	Aucun équivalent autonome identifié	non	—
-update.shared.pick	src/GlpiPilot/Runtime/PilotApplication.SharedUpdates.cs:23	non portée	—	Aucun équivalent autonome identifié	non	—
+update.shared.find	src/GlpiPilot/Runtime/PilotApplication.SharedUpdates.cs:37	partielle	atlas/draft/patch.rs	Sélection de la version la plus récente pour une édition explicitement choisie, sans installation	partielle	patch.json • neuf inventaires avec succès et refus
+update.shared.pick	src/GlpiPilot/Runtime/PilotApplication.SharedUpdates.cs:23	partielle	ui/work.rs	Choix du dossier par sélection d’un manifeste Windows existant	non	—
 update.shared.prepare	src/GlpiPilot/Runtime/PilotApplication.SharedUpdates.cs:45	non portée	—	Aucun équivalent autonome identifié	non	—
-update.shared.save	src/GlpiPilot/Runtime/PilotApplication.SharedUpdates.cs:29	non portée	—	Aucun équivalent autonome identifié	non	—
-update.sites.apply	src/GlpiPilot/Runtime/PilotApplication.SitePatches.cs:54	non portée	—	Aucun équivalent autonome identifié	non	—
-update.sites.page	src/GlpiPilot/Runtime/PilotApplication.SitePatches.cs:53	non portée	—	Aucun équivalent autonome identifié	non	—
-update.sites.preview	src/GlpiPilot/Runtime/PilotApplication.SitePatches.cs:23	non portée	—	Aucun équivalent autonome identifié	non	—
+update.shared.save	src/GlpiPilot/Runtime/PilotApplication.SharedUpdates.cs:29	partielle	workspace.rs	Réglage chiffré par site, détachement et invalidation du comparatif	non	—
+update.sites.apply	src/GlpiPilot/Runtime/PilotApplication.SitePatches.cs:54	partielle	atlas/draft/patch.rs	Relecture des octets et du manifeste après confirmation, sauvegarde et mise à jour locale	partielle	patch.json • état du dictionnaire après fermeture et réouverture
+update.sites.page	src/GlpiPilot/Runtime/PilotApplication.SitePatches.cs:53	partielle	atlas/draft/patch.rs	Changements paginés avec totaux, code du comparatif et expiration	non	—
+update.sites.preview	src/GlpiPilot/Runtime/PilotApplication.SitePatches.cs:23	partielle	atlas/draft/patch.rs	Comparaison v1 des sites, villes et bâtiments, vérification de l’empreinte et écarts champ par champ	partielle	patch.json • lecture du CSV C# et valeurs de la fusion
 update.state	src/GlpiPilot/Runtime/PilotApplication.TerrainUpdate.cs:19	partielle	ui/work.rs	Consulter la règle de signature par site et son effet sur les paquets non signés	non	—
 workplace.actions.adapter.remove	src/GlpiPilot/Runtime/PilotApplication.WorkplaceActions.cs:39	non portée	—	Aucun équivalent autonome identifié	non	—
 workplace.actions.adapter.save	src/GlpiPilot/Runtime/PilotApplication.WorkplaceActions.cs:38	non portée	—	Aucun équivalent autonome identifié	non	—

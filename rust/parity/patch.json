@@ -1,0 +1,140 @@
+{
+  "body": "77u/IlR5cGUiOyJJZCI7IlZpbGxlSWQiOyJOb20iOyJBbGlhcyI7IkNvZGVQb3N0YWwiOyJSZWdpb24iOyJEZXBhcnRlbWVudCI7IlNlY3RldXIiOyJBZHJlc3NlIjsiTGF0aXR1ZGUiOyJMb25naXR1ZGUiOyJFeGNsdXNpb25zIjsiUmVnbGVzIjsiVGVycml0b2lyZSI7IlNpdGVJZCI7IkV0YWdlIjsiT3V2ZXJ0dXJlcyI7IkZlcm1ldHVyZXMiOyJDb250YWN0IjsiTWF0ZXJpZWwiDQoiVmlsbGUiOyJhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYSI7IiI7IlJpdmnDqHJlIjsifmdscGktbGlzdC12MTpXeUpjZFRBd01rSkRiM1Z5SWl3aVIyRnlaU0pkIjsiIjsiIjsiIjsiIjsiIjsiNDguMjUiOyJ+Z2xwaS10ZXh0LXYxOkxUSXVOUT09IjsifmdscGktbGlzdC12MTpXeUpEWVc1aGJDSmQiOyJbXSI7IiI7IiI7IiI7IiI7In5nbHBpLWxpc3QtdjE6VzEwPSI7IiI7IiINCiJTaXRlIjsiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmIiOyJhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYSI7In5nbHBpLXRleHQtdjE6UUVGMFpXeHBaWEk9IjsifmdscGktbGlzdC12MTpXeUpJWVd4c0lsMD0iOyIiOyIiOyIiOyIiOyJ+Z2xwaS10ZXh0LXYxOkoxQnNZV05sIjsiIjsiIjsifmdscGktbGlzdC12MTpXMTA9IjsiIjsiIjsiIjsiIjsiW10iOyJ+Z2xwaS1saXN0LXYxOld5SXlNREkyTFRFeUxUSTRJbDA9IjsifmdscGktdGV4dC12MTpQVVpKUTFSSlJnPT0iOyJQb3N0ZSINCiJCw6J0aW1lbnQiOyJjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjYyI7IiI7IkJ1cmVhdSI7In5nbHBpLWxpc3QtdjE6VzEwPSI7IiI7IiI7IiI7IiI7IiI7IiI7IiI7In5nbHBpLWxpc3QtdjE6VzEwPSI7IiI7IiI7ImJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiIjsiMSI7IiI7In5nbHBpLWxpc3QtdjE6VzEwPSI7IiI7IiINCg==",
+  "manifest": "E813C8DCF2A9BEFE6D5B1556A8FC3C79F073464ADDB13188FB5350E394DB8D16  GLPI-Pilot-Sites-v1.csv\r\n",
+  "Name": "GLPI-Pilot-Sites-v1.csv",
+  "Sha256": "e813c8dcf2a9befe6d5b1556a8fc3c79f073464addb13188fb5350e394db8d16",
+  "Bytes": 931,
+  "rows": [
+    [
+      "Ville",
+      "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "",
+      "Rivi\u00E8re",
+      "\u002BCour | Gare",
+      "",
+      "",
+      "",
+      "",
+      "",
+      "48.25",
+      "-2.5",
+      "Canal",
+      "[]",
+      "",
+      "",
+      "",
+      "",
+      "",
+      "",
+      ""
+    ],
+    [
+      "Site",
+      "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "@Atelier",
+      "Hall",
+      "",
+      "",
+      "",
+      "",
+      "\u0027Place",
+      "",
+      "",
+      "",
+      "",
+      "",
+      "",
+      "",
+      "[]",
+      "2026-12-28",
+      "=FICTIF",
+      "Poste"
+    ],
+    [
+      "B\u00E2timent",
+      "cccccccccccccccccccccccccccccccc",
+      "",
+      "Bureau",
+      "",
+      "",
+      "",
+      "",
+      "",
+      "",
+      "",
+      "",
+      "",
+      "",
+      "",
+      "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "1",
+      "",
+      "",
+      "",
+      ""
+    ]
+  ],
+  "files": [
+    "GLPI-Pilot_6.3.9_PROD-LIGHT_Windows-x64.zip",
+    "GLPI-Pilot_6.3.10_PROD-LIGHT_Windows-x64.zip",
+    "GLPI-Pilot_6.4.0_PROD_Windows-x64.zip",
+    "GLPI-Pilot_6.3.0-vers-6.3.1_Windows-x64.zip"
+  ],
+  "groups": [
+    {
+      "edition": "PROD-LIGHT",
+      "listing": "E813C8DCF2A9BEFE6D5B1556A8FC3C79F073464ADDB13188FB5350E394DB8D16  GLPI-Pilot_6.3.9_PROD-LIGHT_Windows-x64.zip\r\nE813C8DCF2A9BEFE6D5B1556A8FC3C79F073464ADDB13188FB5350E394DB8D16  GLPI-Pilot_6.3.10_PROD-LIGHT_Windows-x64.zip\r\nE813C8DCF2A9BEFE6D5B1556A8FC3C79F073464ADDB13188FB5350E394DB8D16  GLPI-Pilot_6.4.0_PROD_Windows-x64.zip\r\nE813C8DCF2A9BEFE6D5B1556A8FC3C79F073464ADDB13188FB5350E394DB8D16  GLPI-Pilot_6.3.0-vers-6.3.1_Windows-x64.zip\r\n",
+      "found": "GLPI-Pilot_6.3.10_PROD-LIGHT_Windows-x64.zip",
+      "version": "6.3.10"
+    },
+    {
+      "edition": "PROD",
+      "listing": "E813C8DCF2A9BEFE6D5B1556A8FC3C79F073464ADDB13188FB5350E394DB8D16  GLPI-Pilot_6.3.9_PROD-LIGHT_Windows-x64.zip\r\nE813C8DCF2A9BEFE6D5B1556A8FC3C79F073464ADDB13188FB5350E394DB8D16  GLPI-Pilot_6.3.10_PROD-LIGHT_Windows-x64.zip\r\nE813C8DCF2A9BEFE6D5B1556A8FC3C79F073464ADDB13188FB5350E394DB8D16  GLPI-Pilot_6.4.0_PROD_Windows-x64.zip\r\nE813C8DCF2A9BEFE6D5B1556A8FC3C79F073464ADDB13188FB5350E394DB8D16  GLPI-Pilot_6.3.0-vers-6.3.1_Windows-x64.zip\r\n",
+      "found": "GLPI-Pilot_6.4.0_PROD_Windows-x64.zip",
+      "version": "6.4.0"
+    },
+    {
+      "edition": "correctif",
+      "listing": "E813C8DCF2A9BEFE6D5B1556A8FC3C79F073464ADDB13188FB5350E394DB8D16  GLPI-Pilot_6.3.9_PROD-LIGHT_Windows-x64.zip\r\nE813C8DCF2A9BEFE6D5B1556A8FC3C79F073464ADDB13188FB5350E394DB8D16  GLPI-Pilot_6.3.10_PROD-LIGHT_Windows-x64.zip\r\nE813C8DCF2A9BEFE6D5B1556A8FC3C79F073464ADDB13188FB5350E394DB8D16  GLPI-Pilot_6.4.0_PROD_Windows-x64.zip\r\nE813C8DCF2A9BEFE6D5B1556A8FC3C79F073464ADDB13188FB5350E394DB8D16  GLPI-Pilot_6.3.0-vers-6.3.1_Windows-x64.zip\r\n",
+      "found": "GLPI-Pilot_6.3.0-vers-6.3.1_Windows-x64.zip",
+      "version": "6.3.1"
+    },
+    {
+      "edition": "PROD",
+      "listing": "E813C8DCF2A9BEFE6D5B1556A8FC3C79F073464ADDB13188FB5350E394DB8D16  GLPI-Pilot_6.3.9_PROD-LIGHT_Windows-x64.zip\r\n",
+      "found": null,
+      "version": null
+    },
+    {
+      "edition": "PROD-LIGHT",
+      "listing": "E813C8DCF2A9BEFE6D5B1556A8FC3C79F073464ADDB13188FB5350E394DB8D16  GLPI-Pilot_6.4.0_PROD_Windows-x64.zip\r\n",
+      "found": null,
+      "version": null
+    },
+    {
+      "edition": "PROD-LIGHT",
+      "listing": "E813C8DCF2A9BEFE6D5B1556A8FC3C79F073464ADDB13188FB5350E394DB8D16  GLPI-Pilot_6.3.10_PROD-LIGHT_Windows-x64.zip\r\nE813C8DCF2A9BEFE6D5B1556A8FC3C79F073464ADDB13188FB5350E394DB8D16  GLPI-Pilot_6.3.10_PROD-LIGHT_Windows-x64.zip\r\n",
+      "found": null,
+      "version": null
+    },
+    {
+      "edition": "PROD",
+      "listing": "E813C8DCF2A9BEFE6D5B1556A8FC3C79F073464ADDB13188FB5350E394DB8D16  GLPI-Pilot_6.4.0_PROD_Windows-x64.zip\r\nE813C8DCF2A9BEFE6D5B1556A8FC3C79F073464ADDB13188FB5350E394DB8D16  ../intrus\r\n",
+      "found": null,
+      "version": null
+    },
+    {
+      "edition": "PROD-LIGHT",
+      "listing": "E813C8DCF2A9BEFE6D5B1556A8FC3C79F073464ADDB13188FB5350E394DB8D16  GLPI-Pilot_6.3.9_PROD-LIGHT_Windows-x64.zip\r\nE813C8DCF2A9BEFE6D5B1556A8FC3C79F073464ADDB13188FB5350E394DB8D16  GLPI-Pilot_6.4.0_PROD-LIGHT_Windows-x64.zip\r\n",
+      "found": null,
+      "version": null
+    },
+    {
+      "edition": "correctif",
+      "listing": "E813C8DCF2A9BEFE6D5B1556A8FC3C79F073464ADDB13188FB5350E394DB8D16  GLPI-Pilot_6.3.0-vers-6.3.1_Windows-x64.zip\r\nE813C8DCF2A9BEFE6D5B1556A8FC3C79F073464ADDB13188FB5350E394DB8D16  GLPI-Pilot_6.2.0-vers-6.3.1_Windows-x64.zip\r\n",
+      "found": null,
+      "version": null
+    }
+  ]
+}
