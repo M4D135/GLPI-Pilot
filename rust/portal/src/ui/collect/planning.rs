@@ -250,7 +250,26 @@ impl App {
         let (Some(s), Some(b)) = (&mut self.collection, &self.browser) else {
             return Err(CANCEL);
         };
-        let mut output = if let Some(p) = s.recipe.take() {
+        let mut output = if let Some(batch) = s.enrichment.take() {
+            let key =
+                crate::analytics::scope(b.site.home(), s.role, s.scope.as_deref().ok_or(CANCEL)?)?;
+            let store =
+                crate::workspace::Store::open(&work::local(self.check)?, b.site.home(), s.role)?;
+            let check = || {
+                if !policy::blocked()
+                    && s.role == policy::profile().active()
+                    && s.confirmed()
+                    && s.revision.is_some()
+                    && s.revision == b.current()
+                {
+                    Ok(())
+                } else {
+                    Err(CANCEL)
+                }
+            };
+            check()?;
+            batch.finish(&store, s.role, &key, check)?
+        } else if let Some(p) = s.recipe.take() {
             s.finish_recipe(b, p)?
         } else {
             s.run.status()

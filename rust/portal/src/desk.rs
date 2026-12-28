@@ -31,6 +31,21 @@ struct Copy {
     reminder: Option<i64>,
     modified: i64,
 }
+impl Copy {
+    fn reference(id: u64) -> Self {
+        Copy {
+            title: format!("Ticket #{id}"),
+            text: String::new(),
+            note: String::new(),
+            pinned: false,
+            queue: None,
+            draft: String::new(),
+            tasks: vec![],
+            reminder: None,
+            modified: now(),
+        }
+    }
+}
 pub(crate) mod templates;
 type Library = BTreeMap<u64, Copy>;
 fn now() -> i64 {
@@ -224,6 +239,7 @@ fn administer(
 }
 pub enum Edit<'a> {
     Save(&'a View),
+    Remember,
     Note(&'a str),
     Pin,
     Remind,
@@ -250,22 +266,18 @@ pub fn library(
     } = open(&location(check)?, site)?;
     if let Some((id, op)) = change {
         match op {
+            Edit::Remember => {
+                if id == 0 {
+                    return Err(FAILED);
+                }
+                db.entry(id).or_insert_with(|| Copy::reference(id));
+            }
             Edit::Save(view) => {
                 let text = view.render("", 0);
                 if text.len() > 512 * 1024 {
                     return Err("Fiche trop volumineuse pour une copie locale.");
                 }
-                let row = db.entry(id).or_insert_with(|| Copy {
-                    title: String::new(),
-                    text: String::new(),
-                    note: String::new(),
-                    pinned: false,
-                    queue: None,
-                    draft: String::new(),
-                    tasks: vec![],
-                    reminder: None,
-                    modified: 0,
-                });
+                let row = db.entry(id).or_insert_with(|| Copy::reference(id));
                 row.title = view.title.clone();
                 row.text = text;
                 row.modified = now();

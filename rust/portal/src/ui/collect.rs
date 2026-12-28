@@ -121,6 +121,7 @@ pub(super) struct Session {
     log: Option<operations::Log>,
     recipe: Option<crate::workspace::automation::Policy>,
     material: crate::workspace::field::Editor,
+    enrichment: Option<crate::workspace::enrichment::Batch>,
     run: Run,
     limits: Option<crate::workspace::sources::Limits>,
     pages: usize,
@@ -170,6 +171,7 @@ impl Session {
             log: None,
             recipe: None,
             material: Default::default(),
+            enrichment: None,
             run: Run::default(),
             limits: None,
             pages: 0,
@@ -264,6 +266,9 @@ impl Session {
                             self.fields = view.sections
                         }
                         self.run.detail(id, &self.fields, limited || self.limited)?;
+                        if let Some(batch) = &mut self.enrichment {
+                            batch.observe(id, &self.fields, limited || self.limited)?;
+                        }
                         self.fields.clear();
                         self.limited = false;
                     }
@@ -791,6 +796,107 @@ impl App {
         });
         Ok(())
     }
+    fn queue_command(&mut self, op: usize) -> crate::team::Result<()> {
+        use crate::workspace::{Store, enrichment as q};
+        let b = self.browser.as_ref().ok_or(INTERRUPT)?;
+        let home = b.site.home();
+        let (run, revision, _, scope) = self.identity_source(home)?;
+        let role = policy::profile().active();
+        let check = || {
+            if !policy::blocked()
+                && policy::profile().active() == role
+                && b.current() == Some(revision)
+            {
+                Ok(())
+            } else {
+                Err(INTERRUPT)
+            }
+        };
+        let base = work::local(self.check)?;
+        let open = || Store::open(&base, home, role);
+        let before = open()?.enrichment(role, &scope)?;
+        let text = self.win.get(ENTRY);
+        let value = text.trim();
+        let report = match op {
+            120 | 122 => {
+                let next = if op == 120 {
+                    before.prepare(value, run)?
+                } else {
+                    before.edit(value)?
+                };
+                let msg = if op == 120 {
+                    "Remplacer la file et ses résultats par cette sélection chiffrée sur le poste ?"
+                } else if value.ends_with(";réinitialiser") {
+                    "Confirmez la réinitialisation des résultats de la file."
+                } else {
+                    "Enregistrer ces changements dans la file de lecture ?"
+                };
+                if !self.check
+                    && !self.win.confirm(&format!(
+                        "{msg}\n{}\n{}",
+                        home,
+                        next.report(0)?.lines().next().unwrap_or_default()
+                    ))
+                {
+                    return Err("Modification annulée.");
+                }
+                check()?;
+                open()?
+                    .save_enrichment(role, &before, next, check)?
+                    .report(0)?
+            }
+            121 => before.report(if value.is_empty() {
+                0
+            } else {
+                value.parse().map_err(|_| q::hint(121))?
+            })?,
+            123 => {
+                let batch = before.start(value, run)?;
+                let plan = run.targeted(&batch.ids)?;
+                let prompt = run.confirm_plan(Some(&plan))?;
+                if !self.check&&!self.win.confirm(&format!("{prompt}\nLes résultats seront enregistrés sur le poste après relecture de la liste.")){return Err("Lecture annulée.")}
+                check()?;
+                if open()?.enrichment(role, &scope)? != before {
+                    return Err(INTERRUPT);
+                }
+                let log = operations::Log::open(&base, home, role)?.start()?;
+                let s = self.collection.as_mut().ok_or(INTERRUPT)?;
+                if let Err(message) = s.run.start_plan(Some(&plan)) {
+                    log.finish(State::Invalid, None)?;
+                    return Err(message);
+                }
+                s.enrichment = Some(batch);
+                s.log = Some(log);
+                s.phase = Action::Navigate;
+                s.due = Instant::now();
+                s.deadline = s.due + Duration::from_secs(30);
+                self.win.set(SECOND, "Arrêter");
+                self.win.set(OUTPUT, "Lecture de la file…");
+                return Ok(());
+            }
+            124 => {
+                let id = before.member(value)?;
+                if !run.entries().iter().any(|e| e.id == id) {
+                    return Err(INTERRUPT);
+                }
+                if self.check||!self.win.confirm(&format!("Conserver la référence #{id} de {home} dans les dossiers privés, sans remplacer une copie existante ?")){return Err("Conservation annulée.")}
+                check()?;
+                let store = open()?;
+                if store.enrichment(role, &scope)? != before {
+                    return Err(INTERRUPT);
+                }
+                desk::library(home, self.check, Some((id, Edit::Remember)), |_| {
+                    format!("Ticket #{id} • référence conservée dans les dossiers privés.")
+                })?
+            }
+            _ => return Err(INTERRUPT),
+        };
+        check()?;
+        self.win.set(OUTPUT, &report);
+        self.win
+            .status("File locale de cette collecte. Aucune écriture GLPI.");
+        Ok(())
+    }
     fn object_command(&self, op: usize) -> crate::team::Result<()> {
         use crate::workspace::{Store, objects as obj};
         let b = self.browser.as_ref().ok_or(INTERRUPT)?;
@@ -934,6 +1040,7 @@ impl App {
                 109..=111 => signals::storage::hint(op),
                 112 | 113 => crate::history::matching::hint(op),
                 114..=119 => crate::workspace::objects::hint(op),
+                120..=124 => crate::workspace::enrichment::hint(op),
                 87..=92 => navigation::hint(op),
                 76.. => crate::analytics::business::help(op),
                 64.. => crate::harvest::records::help(op),
@@ -945,6 +1052,11 @@ impl App {
             self.win.set(
                 PRIMARY,
                 match op {
+                    120 => "Préparer…",
+                    121 => "Afficher",
+                    122 => "Modifier…",
+                    123 => "Lire…",
+                    124 => "Conserver…",
                     114 | 117 => "Afficher",
                     115 => "Ouvrir",
                     116 => "Archiver…",
@@ -979,6 +1091,9 @@ impl App {
             .ok_or("Connectez-vous d’abord à GLPI.")?;
         if self.check && b.site.home() != fixture::HOME {
             return Err(INTERRUPT);
+        }
+        if (120..=124).contains(&op) {
+            return self.queue_command(op);
         }
         if (114..=119).contains(&op) {
             return self.object_command(op);

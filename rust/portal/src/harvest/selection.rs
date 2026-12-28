@@ -315,6 +315,44 @@ impl Run {
         }
         out
     }
+    #[cfg(windows)]
+    pub(crate) fn unread(
+        &self,
+        ids: impl Iterator<Item = u64>,
+    ) -> Result<impl Iterator<Item = u64>> {
+        if !self.done || !self.titles_only {
+            return Err("Lancez une collecte des titres seuls avant la lecture ciblée.");
+        }
+        let source: std::collections::BTreeMap<_, _> = self
+            .entries
+            .iter()
+            .zip(&self.received)
+            .map(|(e, read)| (e.id, *read))
+            .collect();
+        let mut available = Vec::new();
+        for id in ids {
+            if !*source.get(&id).ok_or(
+                "La file contient un ticket absent du relevé. Retirez-le ou changez de sélection.",
+            )? {
+                available.push(id)
+            }
+        }
+        Ok(available.into_iter())
+    }
+    #[cfg(windows)]
+    pub fn targeted(&self, ids: &[u64]) -> Result<Plan> {
+        let rows = ids
+            .iter()
+            .map(|&id| self.entries.iter().position(|e| e.id == id).ok_or(EMPTY))
+            .collect::<Result<Vec<_>>>()?;
+        let p = Plan {
+            rows,
+            unknown: 0,
+            criteria: "File de lecture ciblée".into(),
+        };
+        self.confirm_plan(Some(&p))?;
+        Ok(p)
+    }
     pub fn confirm_plan(&self, p: Option<&Plan>) -> Result<String> {
         let p = p.ok_or(EMPTY)?;
         let count = p.rows.iter().filter(|&&i| !self.received[i]).count();

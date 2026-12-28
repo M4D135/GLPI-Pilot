@@ -1111,6 +1111,54 @@ pub(super) fn verify(app: &mut App, file: &mut std::fs::File, step: &mut i32) ->
                 "tours selection preview delay unchanged cancelled save and clear no POST ok"
             )?;
             pick(app, PANEL, COLLECT)?;
+            for (op, input, expected) in [
+                (120, "File HP;2;75,42,75", "0/2 lus"),
+                (121, "", "1 • #75"),
+                (122, "1;priorité;42", "1 • #42"),
+                (122, "1;limite;1", "Cette file a changé"),
+                (122, "2;limite;1", "révision 3"),
+                (124, "75", "Conservation annulée"),
+                (123, "2", "Cette file a changé"),
+            ] {
+                pick(app, OPTION, op)?;
+                app.win.set(ENTRY, input);
+                app.command(PRIMARY)?;
+                if !app.win.get(OUTPUT).contains(expected) || fixture::posts() != 0 {
+                    writeln!(file, "queue {op} {}", app.win.get(STATUS))?;
+                    return Err("file de lecture".into());
+                }
+            }
+            pick(app, OPTION, 123)?;
+            app.win.set(ENTRY, "3");
+            app.command(PRIMARY)?;
+            if !app.collecting() {
+                return Err("démarrage de la file".into());
+            }
+            *step = -12;
+            return Ok(false);
+        }
+        -12 if !app.collecting() => {
+            pick(app, OPTION, 121)?;
+            app.win.set(ENTRY, "");
+            app.command(PRIMARY)?;
+            let report = app.win.get(OUTPUT);
+            if !report.contains("1/2 lus")
+                || !report.contains("#75 • Lu")
+                || !report.contains("#42 • À lire")
+            {
+                writeln!(file, "queue finish {status} {}", app.win.get(STATUS))?;
+                return Err("file sans relecture".into());
+            }
+            pick(app, OPTION, 123)?;
+            app.win.set(ENTRY, "4");
+            app.command(PRIMARY)?;
+            if !app.win.get(OUTPUT).contains("Aucune fiche restante") || fixture::posts() != 0 {
+                return Err("relecture indue".into());
+            }
+            writeln!(
+                file,
+                "enrichment queue encrypted reload priority stale denied targeted receipt no replay no POST ok"
+            )?;
             app.command(SECOND)?;
             pick(app, OPTION, 93)?;
             app.command(PRIMARY)?;

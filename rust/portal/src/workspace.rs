@@ -3,6 +3,7 @@
 pub mod assessment;
 pub mod automation;
 pub mod chat;
+pub mod enrichment;
 pub mod field;
 pub mod model;
 pub mod objects;
