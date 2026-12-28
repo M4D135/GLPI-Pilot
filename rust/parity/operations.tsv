@@ -193,9 +193,9 @@ library.sync	src/GlpiPilot/Runtime/PilotApplication.Library.cs:48	partielle	cent
 library.tick	src/GlpiPilot/Runtime/PilotApplication.Library.cs:49	non portée	—	Aucun équivalent autonome identifié	non	—
 library.ticket	src/GlpiPilot/Runtime/PilotApplication.Library.cs:37	partielle	library.rs	Consultation de la réplique locale des tickets et de leurs versions	non	—
 library.tickets.total	src/GlpiPilot/Runtime/PilotApplication.TicketSearchIndex.cs:35	partielle	library.rs	Consultation de la réplique locale des tickets et de leurs versions	non	—
-mapping.get	src/GlpiPilot/Runtime/PilotApplication.Foundation.cs:51	non portée	—	Aucun équivalent autonome identifié	non	—
-mapping.preview	src/GlpiPilot/Runtime/PilotApplication.Foundation.cs:52	non portée	—	Aucun équivalent autonome identifié	non	—
-mapping.save	src/GlpiPilot/Runtime/PilotApplication.Foundation.cs:53	non portée	—	Aucun équivalent autonome identifié	non	—
+mapping.get	src/GlpiPilot/Runtime/PilotApplication.Foundation.cs:51	partielle	ui/lists.rs	Rôles, intitulés et colonnes des fichiers locaux, détection des doublons et des espaces de noms	partielle	lists.json • 33 rôles et 147 alias, résolution de 12 jeux de colonnes
+mapping.preview	src/GlpiPilot/Runtime/PilotApplication.Foundation.cs:52	partielle	ui/lists.rs	Aperçu de six exemples par rôle d’un fichier, sans modification du portail	partielle	lists.json • 396 décisions sur les index, états et libellés, hors valeurs interprétées
+mapping.save	src/GlpiPilot/Runtime/PilotApplication.Foundation.cs:53	partielle	ui/lists.rs	Affectation au seul fichier courant après aperçu de cinq minutes, sans modification de la configuration active	non	—
 maps.preview	src/GlpiPilot/Runtime/PilotApplication.Maps.cs:19	non portée	—	Aucun équivalent autonome identifié	non	—
 maps.tiles	src/GlpiPilot/Runtime/PilotApplication.Maps.cs:20	non portée	—	Aucun équivalent autonome identifié	non	—
 maps.workspace.copyIds	src/GlpiPilot/Runtime/PilotApplication.MapWorkspace.cs:39	non portée	—	Aucun équivalent autonome identifié	non	—
@@ -237,21 +237,21 @@ queries.results.export	src/GlpiPilot/Runtime/PilotApplication.Analytics.Queries.
 queries.rows	src/GlpiPilot/Runtime/PilotApplication.Analytics.Queries.cs:29	partielle	analysis.rs	Questions locales et résultats sur la page ouverte	non	—
 queries.save	src/GlpiPilot/Runtime/PilotApplication.Analytics.Queries.cs:31	partielle	queries.rs	Comptage ou part sur huit cohortes avec filtre de titre	partielle	analytics.json • Validation des bases de requête
 queries.widget.add	src/GlpiPilot/Runtime/PilotApplication.Analytics.Queries.cs:36	partielle	queries.rs	Lier une requête locale à un indicateur du tableau actif	non	—
-records.basket	src/GlpiPilot/Runtime/PilotApplication.Foundation.cs:50	partielle	harvest/records.rs	Ajout par numéro, dédoublonnage, consultation et vidage par contexte	partielle	records.json • Ajout de quatre numéros avec répétitions, indices présents et vidage
-records.cell	src/GlpiPilot/Runtime/PilotApplication.Foundation.cs:45	partielle	harvest/records.rs	Consultation par numéro et champ, interprétation des dates et du statut	non	—
+records.basket	src/GlpiPilot/Runtime/PilotApplication.Foundation.cs:50	partielle	ui/lists.rs	Panier par indice pour les fichiers et simulations, par numéro pour les relevés du portail dans harvest/records.rs	partielle	records.json • Ajout de quatre numéros avec répétitions, indices présents et vidage
+records.cell	src/GlpiPilot/Runtime/PilotApplication.Foundation.cs:45	partielle	ui/lists.rs	Valeur complète et rôle par ligne et colonne du fichier, en plus des champs du relevé vérifié dans harvest/records.rs	non	—
 records.columns	src/GlpiPilot/Runtime/PilotApplication.Foundation.cs:46	partielle	harvest/records.rs	Ordre et visibilité des huit colonnes de la projection	non	—
 records.divergences	src/GlpiPilot/Runtime/PilotApplication.Foundation.cs:61	non portée	—	Aucun équivalent autonome identifié	non	—
 records.divergences.export	src/GlpiPilot/Runtime/PilotApplication.Foundation.cs:62	non portée	—	Aucun équivalent autonome identifié	non	—
-records.export	src/GlpiPilot/Runtime/PilotApplication.Foundation.cs:44	partielle	harvest/records.rs	CSV local des colonnes affichées avec filtre ou panier, sans classeur Excel	partielle	records.json • Égalité binaire du CSV des quatre lignes fictives
-records.file.close	src/GlpiPilot/Runtime/PilotApplication.Foundation.cs:40	non portée	—	Aucun équivalent autonome identifié	non	—
-records.import	src/GlpiPilot/Runtime/PilotApplication.Foundation.cs:39	non portée	—	Aucun équivalent autonome identifié	non	—
-records.list	src/GlpiPilot/Runtime/PilotApplication.Foundation.cs:43	partielle	harvest/records.rs	Huit champs vérifiés, recherche multicolonne et pages de 50	partielle	records.json • 12 recherches et ordre des indices
-records.quality	src/GlpiPilot/Runtime/PilotApplication.Foundation.cs:60	partielle	harvest/records.rs	Présences, absences, erreurs de date et de statut, diversité plafonnée	partielle	records.json • 4 compteurs par champ sur 8 champs fictifs
+records.export	src/GlpiPilot/Runtime/PilotApplication.Foundation.cs:44	partielle	ui/lists.rs	Sélection locale CSV ou XLSX des lignes du fichier et CSV des colonnes affichées du portail dans harvest/records.rs	partielle	records.json • Égalité binaire du CSV des quatre lignes fictives du relevé
+records.file.close	src/GlpiPilot/Runtime/PilotApplication.Foundation.cs:40	portée	ui/lists.rs	Fermeture de la liste locale, abandon de la sélection, effacement du panier et conservation de la source GLPI	non	—
+records.import	src/GlpiPilot/Runtime/PilotApplication.Foundation.cs:39	partielle	ui/lists.rs	Sélection temporaire CSV, TXT, TSV et première feuille visible XLSX après contrôle de contenu et réouverture	partielle	lists.json • neuf listes et six refus du lecteur C#
+records.list	src/GlpiPilot/Runtime/PilotApplication.Foundation.cs:43	partielle	ui/lists.rs	Recherche, panier et pages de 25 lignes par fichier ou pages de 50 pour les relevés vérifiés dans harvest/records.rs	partielle	records.json • 12 recherches et ordre des indices du relevé vérifié
+records.quality	src/GlpiPilot/Runtime/PilotApplication.Foundation.cs:60	partielle	ui/lists.rs	Valeurs présentes, absentes et distinctes du fichier, contrôles des dates et du statut du portail dans harvest/records.rs	partielle	records.json • 4 compteurs par champ sur 8 champs fictifs du relevé vérifié
 records.removeView	src/GlpiPilot/Runtime/PilotApplication.Foundation.cs:49	partielle	harvest/records.rs	Retrait par nom dans la structure courante après confirmation	partielle	records.json • Nombre de vues après retrait
 records.saveView	src/GlpiPilot/Runtime/PilotApplication.Foundation.cs:48	partielle	harvest/records.rs	Recherche nommée, colonnes et remplacement par nom, sans tri composé	partielle	records.json • Création, remplacement de la recherche et quatre limites de saisie
 records.schema	src/GlpiPilot/Runtime/PilotApplication.Foundation.cs:38	partielle	harvest/records.rs	Référence locale sur accord, ajouts, retraits et permutations avec doublons	partielle	records.json • 6 changements de structure, sans suggestion de renommage
-records.test.exit	src/GlpiPilot/Runtime/PilotApplication.Foundation.cs:42	non portée	—	Aucun équivalent autonome identifié	non	—
-records.test.import	src/GlpiPilot/Runtime/PilotApplication.Foundation.cs:41	non portée	—	Aucun équivalent autonome identifié	non	—
+records.test.exit	src/GlpiPilot/Runtime/PilotApplication.Foundation.cs:42	portée	ui/lists.rs	Fermeture de la simulation locale et restitution de la liste, des filtres, des correspondances et du panier précédents	non	—
+records.test.import	src/GlpiPilot/Runtime/PilotApplication.Foundation.cs:41	partielle	ui/lists.rs	Simulation locale avec lecture séparée, panier et correspondances indépendants des données actives	partielle	lists.json • même lecteur CSV, neuf listes et six refus
 records.views	src/GlpiPilot/Runtime/PilotApplication.Foundation.cs:47	partielle	harvest/records.rs	Catalogue par contexte et empreinte des en-têtes, réouverture sur données actuelles	partielle	records.json • Empreinte, présence après création et absence sous autre structure
 relais.agent.adopt	src/GlpiPilot/Runtime/PilotApplication.RelaisAgent.cs:324	non portée	—	Aucun équivalent autonome identifié	non	—
 relais.agent.ask	src/GlpiPilot/Runtime/PilotApplication.RelaisAgent.cs:364	non portée	—	Aucun équivalent autonome identifié	non	—

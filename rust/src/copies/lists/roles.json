@@ -1,0 +1,347 @@
+[
+  {
+    "key": "id",
+    "label": "Identifiant du ticket",
+    "aliases": [
+      "ID",
+      "Identifiant",
+      "Ticket ID",
+      "ID du ticket",
+      "Numéro du ticket"
+    ]
+  },
+  {
+    "key": "title",
+    "label": "Titre",
+    "aliases": [
+      "Titre",
+      "Title",
+      "Objet",
+      "Sujet",
+      "Ticket title"
+    ]
+  },
+  {
+    "key": "status",
+    "label": "Statut",
+    "aliases": [
+      "Statut",
+      "Status",
+      "État",
+      "État du ticket"
+    ]
+  },
+  {
+    "key": "priority",
+    "label": "Priorité",
+    "aliases": [
+      "Priorité",
+      "Priority"
+    ]
+  },
+  {
+    "key": "urgency",
+    "label": "Urgence",
+    "aliases": [
+      "Urgence",
+      "Urgency",
+      "Niveau d'urgence"
+    ]
+  },
+  {
+    "key": "impact",
+    "label": "Impact",
+    "aliases": [
+      "Impact",
+      "Niveau d'impact"
+    ]
+  },
+  {
+    "key": "type",
+    "label": "Type",
+    "aliases": [
+      "Type",
+      "Type de ticket",
+      "Ticket type"
+    ]
+  },
+  {
+    "key": "created",
+    "label": "Date d’ouverture",
+    "aliases": [
+      "Date d'ouverture",
+      "Date d’ouverture",
+      "Date d'ouverture du ticket",
+      "Ouverture",
+      "Date de création",
+      "Opening date",
+      "Creation date",
+      "Created",
+      "Created at"
+    ]
+  },
+  {
+    "key": "updated",
+    "label": "Dernière modification",
+    "aliases": [
+      "Dernière modification",
+      "Dernière modif",
+      "Date de modification",
+      "Date de dernière modification",
+      "Last update",
+      "Last modification",
+      "Modification date",
+      "Updated at"
+    ]
+  },
+  {
+    "key": "resolved",
+    "label": "Date de résolution",
+    "aliases": [
+      "Date de résolution",
+      "Date de resolution",
+      "Resolution date",
+      "Date de solution",
+      "Solved date",
+      "Solved at",
+      "Resolved at"
+    ]
+  },
+  {
+    "key": "closed",
+    "label": "Date de clôture",
+    "aliases": [
+      "Date de clôture",
+      "Closing date",
+      "Closed date",
+      "Closed at"
+    ]
+  },
+  {
+    "key": "due",
+    "label": "Échéance de résolution",
+    "aliases": [
+      "Temps de résolution",
+      "Date limite de résolution",
+      "Échéance de résolution",
+      "Échéance",
+      "Time to resolve",
+      "Resolution due date",
+      "Due date",
+      "Date d'échéance",
+      "TTR"
+    ]
+  },
+  {
+    "key": "assignee",
+    "label": "Technicien attribué",
+    "aliases": [
+      "Attribué à - Technicien",
+      "Attribué à - Techniciens",
+      "Assigned to - Technician",
+      "Assigned to - Technicians",
+      "Technicien",
+      "Techniciens",
+      "Assigned technician",
+      "Assignee"
+    ]
+  },
+  {
+    "key": "group",
+    "label": "Groupe attribué",
+    "aliases": [
+      "Attribué à - Groupe de techniciens",
+      "Attribué à - Groupes de techniciens",
+      "Attribué à - Groupe",
+      "Assigned to - Technician group",
+      "Assigned to - Group",
+      "Groupe de techniciens",
+      "Groupe attribué",
+      "Groupe",
+      "Assignment group"
+    ]
+  },
+  {
+    "key": "requester",
+    "label": "Demandeur",
+    "aliases": [
+      "Demandeur",
+      "Demandeur - Demandeur",
+      "Demandeur - Utilisateur",
+      "Demandeurs",
+      "Requester",
+      "Requester - Requester",
+      "Requester - User"
+    ]
+  },
+  {
+    "key": "category",
+    "label": "Catégorie",
+    "aliases": [
+      "Catégorie",
+      "Catégorie ITIL",
+      "Category",
+      "ITIL category"
+    ]
+  },
+  {
+    "key": "entity",
+    "label": "Entité",
+    "aliases": [
+      "Entité",
+      "Entités",
+      "Entity",
+      "Entities"
+    ]
+  },
+  {
+    "key": "location",
+    "label": "Lieu",
+    "aliases": [
+      "Lieu",
+      "Localisation",
+      "Location"
+    ]
+  },
+  {
+    "key": "city",
+    "label": "Ville",
+    "aliases": [
+      "Ville",
+      "City",
+      "Town"
+    ]
+  },
+  {
+    "key": "postal",
+    "label": "Code postal",
+    "aliases": [
+      "Code postal",
+      "Postal code",
+      "Postcode",
+      "ZIP code"
+    ]
+  },
+  {
+    "key": "source",
+    "label": "Origine de la demande",
+    "aliases": [
+      "Source de la demande",
+      "Origine de la demande",
+      "Source de demande",
+      "Request source",
+      "Source"
+    ]
+  },
+  {
+    "key": "updatedBy",
+    "label": "Dernière modification par",
+    "aliases": [
+      "Dernière modification par",
+      "Last update by",
+      "Last edited by",
+      "Updated by"
+    ]
+  },
+  {
+    "key": "satisfaction",
+    "label": "Note de satisfaction",
+    "aliases": [
+      "Satisfaction",
+      "Note de satisfaction",
+      "Satisfaction score",
+      "Satisfaction - Note"
+    ]
+  },
+  {
+    "key": "satisfaction-invited",
+    "label": "Invitation à l’enquête de satisfaction",
+    "aliases": [
+      "Date d'envoi de l'enquête",
+      "Enquête envoyée",
+      "Satisfaction - Date d'envoi",
+      "Survey sent"
+    ]
+  },
+  {
+    "key": "solution",
+    "label": "Solution",
+    "aliases": [
+      "Solution",
+      "Solution - Description",
+      "Solutions - Description",
+      "Solution description"
+    ]
+  },
+  {
+    "key": "followupAuthor",
+    "label": "Rédacteur de suivi · source",
+    "aliases": [
+      "Suivis - Rédacteur",
+      "Suivi - Rédacteur",
+      "Suivis - Rédacteurs",
+      "Suivis - Auteur"
+    ]
+  },
+  {
+    "key": "taskAuthor",
+    "label": "Rédacteur de tâche · source",
+    "aliases": [
+      "Tâches - Rédacteur",
+      "Tâche - Rédacteur",
+      "Tâches - Rédacteurs",
+      "Tâches - Auteur"
+    ]
+  },
+  {
+    "key": "ttrProgress",
+    "label": "TTR et progression · source",
+    "aliases": [
+      "TTR + Progression",
+      "TTR - Progression"
+    ]
+  },
+  {
+    "key": "takeIntoAccount",
+    "label": "Délai de prise en compte · source",
+    "aliases": [
+      "Statistiques - Délai de prise en compte",
+      "Délai de prise en compte",
+      "Délai prise en compte"
+    ]
+  },
+  {
+    "key": "reportedAge",
+    "label": "Âge déclaré · source",
+    "aliases": [
+      "Âge (jours)",
+      "Âge en jours",
+      "Âge"
+    ]
+  },
+  {
+    "key": "reportedGroupCount",
+    "label": "Nombre de groupes déclaré · source",
+    "aliases": [
+      "Nombre de groupes",
+      "Nb groupes"
+    ]
+  },
+  {
+    "key": "reportedAuthorCount",
+    "label": "Nombre de rédacteurs déclaré · source",
+    "aliases": [
+      "Nombre de rédacteurs",
+      "Nb rédacteurs"
+    ]
+  },
+  {
+    "key": "description",
+    "label": "Description du ticket",
+    "aliases": [
+      "Description",
+      "Description du ticket",
+      "Ticket description"
+    ]
+  }
+]

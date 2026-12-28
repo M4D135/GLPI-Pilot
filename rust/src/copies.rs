@@ -1,4 +1,5 @@
 //! Bounded value-only copy of an explicitly selected local text file.
+pub mod lists;
 pub mod office;
 mod privacy;
 type Result<T> = std::result::Result<T, &'static str>;

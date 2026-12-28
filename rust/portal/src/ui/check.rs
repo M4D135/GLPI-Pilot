@@ -305,6 +305,62 @@ fn verify_tools(app: &mut App, file: &mut std::fs::File) -> Result<()> {
         file,
         "portable configuration before after stale file refused backup restore no POST ok"
     )?;
+    pick(app, PANEL, LISTS)?;
+    let sample = work::local(true)?.join("tickets.csv");
+    crate::team::write(
+        &sample,
+        b"ID;Titre;Ordre;\r\n41;Signal;Trois;\r\n42;Note;Un;\r\n",
+        false,
+    )?;
+    let file_name = sample.to_str().ok_or("répertoire fictif")?;
+    for (op, line, expected) in [
+        (0, "C:\\Temp\\exterieur.csv", "extérieur refusé"),
+        (0, file_name, "Aperçu avant ouverture"),
+        (3, "", "Sélection annulée"),
+        (2, "", "expiré"),
+        (0, file_name, "Aperçu avant ouverture"),
+        (2, "", "Liste privée"),
+        (9, "2,2", "panier 1"),
+        (12, "", "Identifiant du ticket"),
+        (13, r#"{"title":"Ordre"}"#, "configured • Ordre"),
+        (14, "{}", "expiré"),
+        (13, r#"{"title":"Ordre"}"#, "configured • Ordre"),
+        (14, "", "Correspondances appliquées"),
+        (14, "", "expiré"),
+        (6, "Signal", "1 sélectionnée"),
+        (7, "2", "hors sélection"),
+        (8, "1;3", "Trois"),
+        (16, "", "1 renseignées"),
+        (1, file_name, "Simulation"),
+        (2, "", "panier 0"),
+        (4, "", "Quittez la simulation"),
+        (9, "1", "panier 1"),
+        (10, "", "41 | Signal"),
+        (11, "", "panier 0"),
+        (5, "", "Liste privée"),
+        (10, "", "42 | Note"),
+        (12, "", "configured • Ordre"),
+        (15, "C:\\Temp\\selection-locale.xlsx", "Export annulé"),
+        (4, "", "Panier effacé"),
+        (6, "", "Ouvrez d’abord"),
+    ] {
+        pick(app, OPTION, op)?;
+        if op != 14 || !line.is_empty() {
+            app.win.set(ENTRY, line)
+        }
+        app.command(PRIMARY)?;
+        if !app.win.get(OUTPUT).contains(expected)
+            || app.win.get(HOST) != original_host
+            || fixture::posts() != 0
+        {
+            writeln!(file, "lists {op} • {}", app.win.get(STATUS))?;
+            return Err("listes locales".into());
+        }
+    }
+    writeln!(
+        file,
+        "file preview cancellation mapping stale basket simulation exit restore no POST ok"
+    )?;
     writeln!(file, "offline map tour admin team privacy ok")?;
     pick(app, PANEL, CASES)?;
     pick(app, OPTION, 8)?;

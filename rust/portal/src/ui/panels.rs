@@ -239,6 +239,11 @@ impl App {
         }
         let win = &self.win;
         if cmd == PANEL {
+            if mode != LISTS && self.lists.active() {
+                self.lists = Default::default();
+                win.set(ENTRY, "");
+                win.set(OUTPUT, "")
+            }
             if mode != FILES && self.files.active() {
                 self.files = Default::default();
                 win.set(ENTRY, "");
@@ -310,6 +315,7 @@ impl App {
                 ),
                 GUIDES => win.choices(OPTION, guides::CHOICES),
                 FILES => win.choices(OPTION, files::CHOICES),
+                LISTS => win.choices(OPTION, lists::CHOICES),
                 SOURCES => win.choices(OPTION, crate::workspace::sources::ACTIONS),
                 DISPATCH => win.choices(OPTION, crate::harvest::dispatch::CHOICES),
                 TOURS => win.choices(OPTION, crate::harvest::tours::CHOICES),
@@ -650,6 +656,17 @@ impl App {
         if role == Role::User {
             self.disconnect();
             self.win.status(PROFILE);
+            return Ok(());
+        }
+        if mode == LISTS {
+            if let Err(e) = self.lists_command(cmd, option, role) {
+                if policy::blocked() || policy::profile().active() != role {
+                    self.lists = Default::default();
+                    self.win.set(ENTRY, "")
+                }
+                self.win.set(OUTPUT, e);
+                self.win.status(e)
+            }
             return Ok(());
         }
         if mode == SOURCES {

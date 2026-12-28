@@ -83,7 +83,8 @@ const DISPATCH: usize = 17;
 const GUIDES: usize = 18;
 const FILES: usize = 19;
 const SOURCES: usize = 20;
-const PANELS: [&str; 21] = [
+const LISTS: usize = 21;
+const PANELS: [&str; 22] = [
     "Lecture",
     "Actions GLPI",
     "Assistant",
@@ -105,6 +106,7 @@ const PANELS: [&str; 21] = [
     "Relais • guides du poste",
     "Relais • copies de fichiers",
     "Sources GLPI",
+    "Listes locales et simulations",
 ];
 const CASE_TASKS: [&str; 30] = [
     "Voir les copies",
@@ -417,7 +419,7 @@ impl Window {
                 self.item(ENTRY),
                 EM_SETLIMITTEXT,
                 match mode {
-                    DISPATCH | GUIDES | SOURCES => 262144,
+                    DISPATCH | GUIDES | SOURCES | LISTS => 262144,
                     FILES => glpi_pilot::copies::LIMIT,
                     CASES => 24000,
                     _ => 8000,
@@ -442,6 +444,7 @@ impl Window {
                             | GUIDES
                             | FILES
                             | SOURCES
+                            | LISTS
                     ),
                     OPTION => matches!(
                         mode,
@@ -459,6 +462,7 @@ impl Window {
                             | GUIDES
                             | FILES
                             | SOURCES
+                            | LISTS
                     ),
                     PRIMARY => mode != READER,
                     SECOND => matches!(
@@ -478,6 +482,7 @@ impl Window {
                             | GUIDES
                             | FILES
                             | SOURCES
+                            | LISTS
                     ),
                     _ => mode == READER,
                 };
@@ -493,6 +498,7 @@ impl Window {
             GUIDES => ("Appliquer…", "Arrêter"),
             FILES => ("Appliquer…", "Effacer"),
             SOURCES => ("Appliquer…", "Actualiser"),
+            LISTS => ("Appliquer…", "Tout effacer"),
             TOURS | DISPATCH => ("Appliquer…", "État"),
             MAP => ("Afficher / valider", "Tous les lieux"),
             CASES => ("Appliquer", "Liste"),
@@ -723,11 +729,12 @@ impl Window {
                     | GUIDES
                     | FILES
                     | SOURCES
+                    | LISTS
             );
             let start = match mode {
                 READER => 216,
                 ACTIONS | ASSIST | CASES | PROFILE_VIEW | TEAM | MAP | ADMIN | LIBRARY
-                | COLLECT | TOURS | DISPATCH | GUIDES | FILES | SOURCES => 177,
+                | COLLECT | TOURS | DISPATCH | GUIDES | FILES | SOURCES | LISTS => 177,
                 _ => 140,
             };
             let bottom = if compose { h - 183 } else { h - 93 };
@@ -752,6 +759,7 @@ impl Window {
                     | GUIDES
                     | FILES
                     | SOURCES
+                    | LISTS
             );
             place(
                 PRIMARY,
@@ -821,6 +829,7 @@ impl Window {
 struct App {
     guides: guides::Guides,
     files: files::Files,
+    lists: lists::Lists,
     chat_edit: Option<(String, Role, String)>,
     copy_check: Option<std::thread::JoinHandle<crate::team::Result<bool>>>,
     terrain: Option<crate::atlas::draft::Draft>,
@@ -854,6 +863,7 @@ impl App {
         self.chat_edit = None;
         self.guides = Default::default();
         self.files = Default::default();
+        self.lists = Default::default();
         self.collection = None;
         self.transfer = None;
         self.generation = None;
@@ -1118,6 +1128,7 @@ impl App {
                     | GUIDES
                     | FILES
                     | SOURCES
+                    | LISTS
                     | LIBRARY
             ))
             && self.next_policy <= Instant::now()
@@ -1208,6 +1219,7 @@ mod collect;
 mod configuration;
 mod files;
 mod guides;
+mod lists;
 mod metrics;
 mod navigation;
 mod panels;
@@ -1218,6 +1230,7 @@ fn run_window(mut report: Option<&mut std::fs::File>) -> Result<()> {
     let mut app = App {
         guides: Default::default(),
         files: Default::default(),
+        lists: Default::default(),
         chat_edit: None,
         copy_check: None,
         terrain: None,
