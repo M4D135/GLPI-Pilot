@@ -286,6 +286,7 @@ impl App {
                         bench::ACTIONS,
                         proposals::ACTIONS,
                         bench::GENERATED,
+                        assessment::ACTIONS,
                     ]
                     .concat(),
                 ),
@@ -336,6 +337,9 @@ impl App {
                 return Ok(());
             }
         }
+        if mode != ASSIST || option < 37 || role == Role::User || cmd == SECOND {
+            self.assessment = Default::default();
+        }
         if mode == ASSIST && matches!(cmd, OPTION | PANEL) {
             let limit = if role != Role::User && matches!(option, 12 | 13) {
                 131072
@@ -353,6 +357,13 @@ impl App {
                 }
                 win.set(OUTPUT, "");
                 win.status("Cette commande nécessite un profil technique disponible.");
+                return Ok(());
+            }
+            if option >= 37 {
+                if let Err(e) = self.assessment_command(cmd, option, role, &text) {
+                    self.win.set(OUTPUT, e);
+                    self.win.status(e)
+                }
                 return Ok(());
             }
             if (31..=34).contains(&option) {

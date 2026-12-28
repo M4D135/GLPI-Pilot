@@ -430,17 +430,17 @@ terrain.tours.stopEdit	src/GlpiPilot/Runtime/PilotApplication.TerrainTours.cs:40
 terrain.tours.stops	src/GlpiPilot/Runtime/PilotApplication.TerrainTours.cs:39	partielle	harvest/tours/commands.rs	Détail des étapes et des tickets par lieu	non	—
 terrain.tours.transition	src/GlpiPilot/Runtime/PilotApplication.TerrainTours.cs:52	partielle	harvest/tours/commands.rs	Brouillon, prête, effectuée et historique des motifs	partielle	tours.json • Huit changements acceptés ou refusés avec dates et motifs
 terrain.tours.weather	src/GlpiPilot/Runtime/PilotApplication.TerrainTours.cs:61	non portée	—	Aucun équivalent autonome identifié	non	—
-trial.copy	src/GlpiPilot/Runtime/PilotApplication.Trial.cs:98	non portée	—	Aucun équivalent autonome identifié	non	—
-trial.erase	src/GlpiPilot/Runtime/PilotApplication.Trial.cs:107	non portée	—	Aucun équivalent autonome identifié	non	—
-trial.finish	src/GlpiPilot/Runtime/PilotApplication.Trial.cs:66	non portée	—	Aucun équivalent autonome identifié	non	—
-trial.grade	src/GlpiPilot/Runtime/PilotApplication.Trial.cs:78	non portée	—	Aucun équivalent autonome identifié	non	—
-trial.item	src/GlpiPilot/Runtime/PilotApplication.Trial.cs:77	non portée	—	Aucun équivalent autonome identifié	non	—
-trial.pause	src/GlpiPilot/Runtime/PilotApplication.Trial.cs:65	non portée	—	Aucun équivalent autonome identifié	non	—
-trial.report	src/GlpiPilot/Runtime/PilotApplication.Trial.cs:89	non portée	—	Aucun équivalent autonome identifié	non	—
-trial.resume	src/GlpiPilot/Runtime/PilotApplication.Trial.cs:53	non portée	—	Aucun équivalent autonome identifié	non	—
-trial.save	src/GlpiPilot/Runtime/PilotApplication.Trial.cs:99	non portée	—	Aucun équivalent autonome identifié	non	—
-trial.start	src/GlpiPilot/Runtime/PilotApplication.Trial.cs:39	non portée	—	Aucun équivalent autonome identifié	non	—
-trial.state	src/GlpiPilot/Runtime/PilotApplication.Trial.cs:38	non portée	—	Aucun équivalent autonome identifié	non	—
+trial.copy	src/GlpiPilot/Runtime/PilotApplication.Trial.cs:98	portée	ui/assessment.rs	Copie Windows du rapport déjà lu avec nouvelle validation de la révision, du site et du profil	non	—
+trial.erase	src/GlpiPilot/Runtime/PilotApplication.Trial.cs:107	portée	ui/assessment.rs	Effacement confirmé des séries privées du site, en préservant le journal manuel et les exports	non	—
+trial.finish	src/GlpiPilot/Runtime/PilotApplication.Trial.cs:66	portée	ui/assessment.rs	Arrêter et clore la série du site, même incomplète, en conservant ses résultats	non	—
+trial.grade	src/GlpiPilot/Runtime/PilotApplication.Trial.cs:78	portée	workspace/assessment.rs	Correction, annulation et restauration du verdict calculé sur une question jouée sans apprentissage	partielle	assessment.json • 160 corrections et causes dans le modèle de référence
+trial.item	src/GlpiPilot/Runtime/PilotApplication.Trial.cs:77	partielle	workspace/assessment.rs	Détail privé par identifiant, question, réponse, cause, verdict calculé et correction, sans toutes les traces du moteur	partielle	assessment.json • verdicts et causes sur 40 réponses synthétiques
+trial.pause	src/GlpiPilot/Runtime/PilotApplication.Trial.cs:65	portée	ui/assessment.rs	Suspendre la progression après la dernière réponse enregistrée et à la sortie du volet	non	—
+trial.report	src/GlpiPilot/Runtime/PilotApplication.Trial.cs:89	partielle	workspace/assessment.rs	Rapport à vocabulaire fermé et compteurs de la série précédente, sans diagnostic complet de la machine	partielle	assessment.json • deux groupes de totaux du rapport 6.3.1 sans texte privé
+trial.resume	src/GlpiPilot/Runtime/PilotApplication.Trial.cs:53	partielle	workspace/assessment.rs	Reprendre à la question suivante après contrôle de la version, de la bibliothèque et des questions, sans identification du modèle	non	—
+trial.save	src/GlpiPilot/Runtime/PilotApplication.Trial.cs:99	partielle	ui/assessment.rs	Enregistrement explicite du dernier rapport lu au format JSON local sans écrasement, sans sélecteur de destination	non	—
+trial.start	src/GlpiPilot/Runtime/PilotApplication.Trial.cs:39	partielle	workspace/assessment.rs	Séries courtes et complètes sur fiches et solutions publiques avec exclusions, sans modèle ni accès direct à GLPI	partielle	assessment.json • deux tirages sans tickets, ordre, proportions et messages inventés
+trial.state	src/GlpiPilot/Runtime/PilotApplication.Trial.cs:38	partielle	workspace/assessment.rs	État, progression, date, reprises et verdicts par site, sans estimation du temps restant	non	—
 update.install	src/GlpiPilot/Runtime/PilotApplication.TerrainUpdate.cs:29	non portée	—	Aucun équivalent autonome identifié	non	—
 update.policy	src/GlpiPilot/Runtime/PilotApplication.TerrainUpdate.cs:20	partielle	update.rs	Politique de signature native par site, réservée à l’administration, sans installation	partielle	alerts.json • validation et 64 décisions de confiance
 update.prepareLocal	src/GlpiPilot/Runtime/PilotApplication.TerrainUpdate.cs:27	non portée	—	Aucun équivalent autonome identifié	non	—

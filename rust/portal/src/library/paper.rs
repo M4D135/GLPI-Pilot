@@ -440,7 +440,14 @@ pub(crate) struct Paper {
     pub setting: Option<(usize, usize)>,
 }
 impl Library {
-    fn paper_version(&self) -> String {
+    pub fn assessment(&self, n: usize, role: impl Fn() -> Role) -> Result<Option<Paper>> {
+        match self.paper(Some((n, 1)), role) {
+            Ok(p) => Ok(Some(p)),
+            Err(EMPTY) => Ok(None),
+            Err(e) => Err(e),
+        }
+    }
+    pub fn paper_version(&self) -> String {
         hash(format!(
             "{}\n{}\n{}\n{}",
             self.state.site, self.state.identity, self.state.anchor, self.state.cursor
@@ -510,7 +517,72 @@ impl Library {
         })
     }
 }
+type AssessmentMark = (&'static str, &'static str, &'static str);
 impl Paper {
+    pub fn assess(
+        &self,
+        i: usize,
+        db: &Library,
+        role: impl Fn() -> Role,
+    ) -> Result<(String, AssessmentMark)> {
+        self.check(db)?;
+        let current = role();
+        require(current, false)?;
+        let q = self.items.get(i).ok_or(BAD)?;
+        if !q.exam() {
+            return Err(BAD);
+        }
+        let trace = db.search_past(&q.question, |id| q.hidden(id), || role() == current)?;
+        if role() != current {
+            return Err(IO);
+        }
+        let hidden = trace
+            .candidates
+            .iter()
+            .chain(&trace.read)
+            .chain(&trace.cited)
+            .any(|s| q.hidden(s));
+        let answer = words(&trace.answer);
+        let covered = q
+            .remedy
+            .iter()
+            .filter(|(k, _)| answer.contains(*k))
+            .map(|(_, v)| v)
+            .sum::<f64>();
+        let correct = trace.cited.iter().any(|id| q.precedents.contains(id))
+            || covered >= 0.5 * q.remedy.values().sum::<f64>();
+        let grade = if hidden {
+            ("nul", "aucune", "sans-objet")
+        } else if correct {
+            ("reussi", "aucune", "premier")
+        } else if q.precedents.is_empty() && trace.refused {
+            ("reussi", "aucune", "aucun-cas")
+        } else if q.precedents.is_empty() {
+            ("a-relire", "discutable", "absent")
+        } else if trace.candidates.iter().any(|id| q.precedents.contains(id)) {
+            ("echec", "classement", "absent")
+        } else {
+            ("echec", "recherche", "absent")
+        };
+        let shown = if hidden {
+            "Réponse masquée • question annulée.".into()
+        } else if trace.refused {
+            "Aucun précédent public suffisamment proche.".into()
+        } else {
+            trace.answer
+        };
+        Ok((
+            format!(
+                "Ticket masqué • #{}\r\nCopies masquées • {}\r\nPrécédents • {}\r\n{}",
+                q.source,
+                q.copies.len(),
+                q.precedents.len(),
+                shown
+            ),
+            grade,
+        ))
+    }
+
     pub fn check(&self, db: &Library) -> Result<()> {
         if db.paper_version() != self.version {
             return Err("Bibliothèque modifiée. Recréez la série.");

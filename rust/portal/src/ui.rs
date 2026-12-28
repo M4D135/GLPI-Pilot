@@ -831,6 +831,7 @@ struct App {
     outcome: Option<(u64, &'static str)>,
     plan: Option<crate::analysis::Plan>,
     assistant: Assistant,
+    assessment: assessment::Desk,
     bench: bench::Bench,
     suggestions: proposals::Proposals,
     ocr: Option<std::thread::JoinHandle<crate::ocr::Output>>,
@@ -846,6 +847,7 @@ struct App {
 }
 impl App {
     fn reset(&mut self, status: &str) {
+        self.assessment = Default::default();
         self.watch = None;
         self.chat_edit = None;
         self.guides = Default::default();
@@ -1050,6 +1052,11 @@ impl App {
     }
     fn tick(&mut self) -> Result<()> {
         self.poll_sync();
+        if let Err(e) = self.assessment_step(false) {
+            self.assessment = Default::default();
+            self.win.set(OUTPUT, e);
+            self.win.status(e)
+        }
         if let Err(e) = self.files_tick() {
             self.files = Default::default();
             if self.win.selected(PANEL) == FILES {
@@ -1191,6 +1198,7 @@ impl App {
     }
 }
 
+mod assessment;
 mod bench;
 mod check;
 mod clipboard;
@@ -1218,6 +1226,7 @@ fn run_window(mut report: Option<&mut std::fs::File>) -> Result<()> {
         plan: None,
         ocr: None,
         assistant: Assistant::default(),
+        assessment: Default::default(),
         bench: bench::Bench::default(),
         suggestions: proposals::Proposals::default(),
         generation: None,

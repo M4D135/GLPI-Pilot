@@ -405,6 +405,45 @@ fn verify_tools(app: &mut App, file: &mut std::fs::File) -> Result<()> {
         "journal preserved",
     )?;
     writeln!(file, "trial status and cancellation no recording ok")?;
+    for (op, line, expected) in [
+        (37, "", "Aucune épreuve"),
+        (38, "courte", "en cours"),
+        (39, "", "en pause"),
+        (42, "S01", "imprimante"),
+        (44, "", "glpi-epreuve-locale/1"),
+        (45, "", "Copie annulée"),
+        (46, r"C:\Temp\examen-fictif.json", "Export annulé"),
+        (43, "2;S01;partiel", "correction manuelle"),
+        (45, "", "Affichez d’abord"),
+        (40, "", "en cours"),
+        (41, "", "terminée"),
+        (44, "", "glpi-epreuve-locale/1"),
+        (47, "5", "a changé"),
+        (47, "6", "Aucune épreuve"),
+    ] {
+        pick(app, OPTION, op)?;
+        app.win.set(ENTRY, line);
+        app.command(PRIMARY)?;
+        if !app.win.get(OUTPUT).contains(expected) || fixture::posts() != 0 {
+            writeln!(file, "assessment {op} • {}", app.win.get(STATUS))?;
+            return Err("épreuve du poste".into());
+        }
+        if op == 44
+            && ["imprimante", "Zorbélia", "VPN"]
+                .iter()
+                .any(|s| app.win.get(OUTPUT).contains(s))
+        {
+            return Err("texte privé du rapport".into());
+        }
+        if op == 38 || op == 40 {
+            app.assessment_step(true)?
+        }
+    }
+    writeln!(
+        file,
+        "private assessment pause resume grade invalidates report copy save cancelled erase stale no POST ok"
+    )?;
+
     for (op, input, marker) in [
         (35, "", "Aucune solution publique"),
         (36, "0;2", "Nombre de questions"),
@@ -1196,6 +1235,15 @@ pub(super) fn verify(app: &mut App, file: &mut std::fs::File, step: &mut i32) ->
             if !app.win.get(OUTPUT).is_empty() || !app.win.get(STATUS).contains("profil technique")
             {
                 return Err("bench granted to user".into());
+            }
+            for op in 37..=47 {
+                pick(app, OPTION, op)?;
+                app.command(PRIMARY)?;
+                if !app.win.get(OUTPUT).is_empty()
+                    || !app.win.get(STATUS).contains("profil technique")
+                {
+                    return Err("épreuve accessible au demandeur".into());
+                }
             }
             writeln!(file, "trial and bench access denied for user ok")?;
             if !app.check_ai {
