@@ -177,6 +177,14 @@ impl Chat {
             user: self.user.normalized()?,
         })
     }
+    pub(crate) fn restored(&self, saved: &Self) -> Result<Self> {
+        if self.site != saved.site || saved.normalized()? != *saved {
+            return Err(CHANGED);
+        }
+        let mut config = saved.configuration();
+        config.revision = self.revision;
+        self.edit(&serde_json::to_string(&config).map_err(|_| INVALID_CHAT)?)
+    }
     pub fn edit(&self, input: &str) -> Result<Self> {
         #[derive(Deserialize)]
         #[serde(deny_unknown_fields)]
@@ -288,6 +296,15 @@ impl Store {
         load_chat(&self.root, &self.data.site)
     }
     pub fn save_chat(&self, role: Role, old: &Chat, next: &Chat) -> Result<()> {
+        self.save_chat_if(role, old, next, || true)
+    }
+    pub(super) fn save_chat_if(
+        &self,
+        role: Role,
+        old: &Chat,
+        next: &Chat,
+        guard: impl FnOnce() -> bool,
+    ) -> Result<()> {
         if &self.chat(role)? != old
             || next.site != old.site
             || old.revision.checked_add(1) != Some(next.revision)
@@ -295,7 +312,12 @@ impl Store {
         {
             return Err(CHANGED);
         }
-        team::write(&self.root.join("chat-tech.v1"), &sealed(next)?, true)
+        team::write_checked(
+            &self.root.join("chat-tech.v1"),
+            &sealed(next)?,
+            true,
+            || if guard() { Ok(()) } else { Err(CHANGED) },
+        )
     }
 }
 #[cfg(test)]

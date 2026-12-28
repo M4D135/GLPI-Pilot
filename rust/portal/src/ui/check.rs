@@ -229,6 +229,24 @@ fn verify_tools(app: &mut App, file: &mut std::fs::File) -> Result<()> {
             "admin ceiling",
         )?;
     }
+    pick(app, PANEL, ADMIN)?;
+    for index in 37..=41 {
+        pick(app, OPTION, index)?;
+        app.command(PRIMARY)?;
+        let report = app.win.get(OUTPUT);
+        let status = app.win.get(STATUS);
+        check(
+            [report, status].iter().any(|line| {
+                line.contains("Profil insuffisant")
+                    || line.contains("désactivées pendant la simulation")
+            }),
+            "backup permission",
+        )?;
+    }
+    writeln!(
+        file,
+        "backup commands denied outside authorized admin use no export ok"
+    )?;
     writeln!(file, "offline map tour admin team privacy ok")?;
     pick(app, PANEL, CASES)?;
     pick(app, OPTION, 8)?;

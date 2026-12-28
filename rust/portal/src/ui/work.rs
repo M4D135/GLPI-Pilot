@@ -104,6 +104,11 @@ pub(super) const ADMIN_TASKS: &[&str] = &[
     "Diffusion • comparer le correctif des sites",
     "Diffusion • parcourir les modifications",
     "Diffusion • appliquer le correctif des sites",
+    "Sauvegardes • lister",
+    "Sauvegardes • créer…",
+    "Sauvegardes • comparer",
+    "Sauvegardes • reprendre les contributions…",
+    "Sauvegardes • rétablir les profils de chat…",
 ];
 fn role() -> Role {
     policy::profile().active()
@@ -879,6 +884,40 @@ impl App {
                 }
                 cartography::update(win.item(CANVAS), rows, ordered);
                 lines.join("\r\n\r\n")
+            }
+            ADMIN if (37..=41).contains(&i) => {
+                if !run {
+                    crate::workspace::recovery::help(i).to_owned()
+                } else if self.check {
+                    return Err("Sauvegardes désactivées pendant la simulation.");
+                } else {
+                    let guard = || {
+                        !policy::blocked()
+                            && role() == Role::Admin
+                            && win.selected(PANEL) == ADMIN
+                            && win.selected(OPTION) == i
+                            && win.get(ENTRY) == input
+                            && self.site().is_some_and(|s| s.home() == site.home())
+                    };
+                    let result = store.recovery(
+                        role(),
+                        i,
+                        text,
+                        |msg| guard() && win.confirm(msg),
+                        guard,
+                    )?;
+                    if !guard() {
+                        return Err(PROFILE);
+                    }
+                    if matches!(i, 38 | 40 | 41) {
+                        refresh = true;
+                        message = "Opération locale terminée. Aucun envoi."
+                    }
+                    if i == 41 {
+                        self.chat_edit = None
+                    }
+                    result
+                }
             }
             ADMIN if i == 30 && run => {
                 if self.check {

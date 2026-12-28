@@ -160,7 +160,7 @@ impl Item {
             m.start_local, m.end_local, m.time_zone_id, self.title, self.id, self.central_revision
         ))
     }
-    fn validate(&self) -> Result<()> {
+    pub(crate) fn validate(&self) -> Result<()> {
         if self.format != 1
             || !identifier(&self.id)
             || self.title.trim().is_empty()
@@ -197,7 +197,21 @@ impl Item {
         }
         Ok(())
     }
-    fn same(&self, b: &Self) -> bool {
+    pub(crate) fn fresh_from(&mut self, old: Option<&Self>) -> Result<()> {
+        if !self.writable()
+            || self.deleted
+            || old.is_some_and(|x| x.id != self.id || x.kind != self.kind)
+        {
+            return Err(INVALID);
+        }
+        self.created_at = old.map_or_else(stamp, |x| x.created_at.clone());
+        self.central_revision = old.map_or(0, |x| x.central_revision);
+        self.revision = old.map_or(0, |x| x.revision);
+        self.pending = false;
+        self.conflicts = 0;
+        self.validate()
+    }
+    pub(crate) fn same(&self, b: &Self) -> bool {
         self.id == b.id
             && self.kind == b.kind
             && self.title == b.title

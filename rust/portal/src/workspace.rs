@@ -3,6 +3,7 @@
 pub mod chat;
 mod ratings;
 pub mod reading;
+pub mod recovery;
 mod roster;
 pub mod trial;
 use crate::{

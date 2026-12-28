@@ -30,11 +30,11 @@ automation.get	src/GlpiPilot/Runtime/PilotApplication.Automation.cs:20	non port�
 automation.recipe	src/GlpiPilot/Runtime/PilotApplication.Automation.cs:28	non portée	—	Aucun équivalent autonome identifié	non	—
 automation.save	src/GlpiPilot/Runtime/PilotApplication.Automation.cs:27	non portée	—	Aucun équivalent autonome identifié	non	—
 automation.tick	src/GlpiPilot/Runtime/PilotApplication.Automation.cs:29	non portée	—	Aucun équivalent autonome identifié	non	—
-backup.create	src/GlpiPilot/Runtime/PilotApplication.Backups.cs:11	partielle	workspace.rs	Sauvegardes des dossiers et repères	non	—
-backup.list	src/GlpiPilot/Runtime/PilotApplication.Backups.cs:10	non portée	—	Aucun équivalent autonome identifié	non	—
-backup.preview	src/GlpiPilot/Runtime/PilotApplication.Backups.cs:18	non portée	—	Aucun équivalent autonome identifié	non	—
-backup.restore	src/GlpiPilot/Runtime/PilotApplication.Backups.cs:31	partielle	workspace.rs	Sauvegardes des dossiers et repères	non	—
-backup.settings	src/GlpiPilot/Runtime/PilotApplication.Backups.cs:44	non portée	—	Aucun équivalent autonome identifié	non	—
+backup.create	src/GlpiPilot/Runtime/PilotApplication.Backups.cs:11	partielle	workspace/recovery.rs	Sauvegarde chiffrée des contributions compatibles et des profils de chat en complément des dossiers et repères	non	—
+backup.list	src/GlpiPilot/Runtime/PilotApplication.Backups.cs:10	partielle	workspace/recovery.rs	Inventaire local par site avec date, taille, nombre de contributions et détection de registre incompatible	non	—
+backup.preview	src/GlpiPilot/Runtime/PilotApplication.Backups.cs:18	partielle	workspace/recovery.rs	Aperçu par catégorie, protection des conflits et changements en attente, code de reprise lié au contenu et aux réglages	partielle	backup.json • Plan 6.3.1 des ajouts, retraits, modifications et entrées inchangées sur cinq contributions
+backup.restore	src/GlpiPilot/Runtime/PilotApplication.Backups.cs:31	partielle	workspace/recovery.rs	Sélection par catégorie, sauvegarde préalable, nouvelle proposition dans la file ordinaire sans envoi	partielle	backup.json • Comparaison des identifiants, du compte repris et du plan projeté, hors publication et conflits
+backup.settings	src/GlpiPilot/Runtime/PilotApplication.Backups.cs:44	partielle	workspace/recovery.rs	Reprise séparée des deux profils de chat avec confirmation et nouvelle révision, hors paramètres globaux	non	—
 cache.clear	src/GlpiPilot/Runtime/PilotApplication.SourceCache.cs:25	non portée	—	Aucun équivalent autonome identifié	non	—
 cache.restore	src/GlpiPilot/Runtime/PilotApplication.SourceCache.cs:19	non portée	—	Aucun équivalent autonome identifié	non	—
 cache.state	src/GlpiPilot/Runtime/PilotApplication.SourceCache.cs:18	non portée	—	Aucun équivalent autonome identifié	non	—
