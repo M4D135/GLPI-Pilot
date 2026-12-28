@@ -32,6 +32,21 @@ patterns! {
     OTHER_TASK = r"\b(?:profsvc|signatures? outlook|dossier (?:des? |de la )?signatures?|microsoft\\signatures|licence (?:office|microsoft)|adobe reader|exclusions? (?:de l'|de |d')?(?:antivirus|avast))\b";
 }
 
+/// RelaisMemoryRules.Fold uses compatibility decomposition before matching.
+pub fn memory_key(text: &str) -> String {
+    static SKIP: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"[\p{Mn}\p{Cf}]").unwrap());
+    let source = text.nfkd().collect::<String>();
+    let mut result = String::new();
+    for c in SKIP.replace_all(&source, "").chars() {
+        if c.len_utf16() == 1 && (c.is_alphabetic() || c.is_numeric()) {
+            result.extend(c.to_lowercase());
+        } else if !result.is_empty() && !result.ends_with(' ') {
+            result.push(' ')
+        }
+    }
+    result.truncate(result.trim_end().len());
+    result
+}
 /// Canonical display label. Preserve accents and punctuation in participant identities.
 pub fn technician_display(value: &str) -> String {
     value

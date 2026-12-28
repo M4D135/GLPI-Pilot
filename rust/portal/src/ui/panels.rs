@@ -168,6 +168,7 @@ impl App {
                         ][..],
                         crate::workspace::trial::ACTIONS,
                         bench::ACTIONS,
+                        proposals::ACTIONS,
                     ]
                     .concat(),
                 ),
@@ -209,6 +210,13 @@ impl App {
             if role == Role::User || self.assistant.busy() || self.ocr.is_some() {
                 win.set(OUTPUT, "");
                 win.status("Cette commande nécessite un profil technique disponible.");
+                return Ok(());
+            }
+            if option >= 31 {
+                if let Err(message) = self.proposals(cmd, option, role, &text) {
+                    self.win.set(OUTPUT, message);
+                    self.win.status(message)
+                }
                 return Ok(());
             }
             if option >= 24 {

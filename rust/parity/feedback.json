@@ -1,0 +1,104 @@
+{
+  "cases": [
+    {
+      "q": "D\u00E9connexion R\u00C9SEAU ?",
+      "fold": "deconnexion reseau",
+      "accepted": true
+    },
+    {
+      "q": "deconnexion--reseau",
+      "fold": "deconnexion reseau",
+      "accepted": true
+    },
+    {
+      "q": "Wi-Fi 5 GHz",
+      "fold": "wi fi 5 ghz",
+      "accepted": true
+    },
+    {
+      "q": "V\uFF30\uFF2E lent",
+      "fold": "vpn lent",
+      "accepted": true
+    },
+    {
+      "q": "o\uFB03ce",
+      "fold": "office",
+      "accepted": true
+    },
+    {
+      "q": "   Tableau\u200B   absent ",
+      "fold": "tableau absent",
+      "accepted": true
+    },
+    {
+      "q": "Retour d\u2019impression",
+      "fold": "retour d impression",
+      "accepted": true
+    },
+    {
+      "q": "",
+      "fold": "",
+      "accepted": false
+    },
+    {
+      "q": "---",
+      "fold": "",
+      "accepted": false
+    },
+    {
+      "q": "Erreur 502 / serveur",
+      "fold": "erreur 502 serveur",
+      "accepted": true
+    }
+  ],
+  "steps": [
+    {
+      "target": "T1",
+      "question": "VPN lent",
+      "works": true,
+      "known": false,
+      "total": 1,
+      "positive": 1
+    },
+    {
+      "target": "T1",
+      "question": "vpn lent !",
+      "works": true,
+      "known": true,
+      "total": 1,
+      "positive": 1
+    },
+    {
+      "target": "T1",
+      "question": "VPN LENT",
+      "works": false,
+      "known": false,
+      "total": 1,
+      "positive": 0
+    },
+    {
+      "target": "T2",
+      "question": "vpn lent",
+      "works": true,
+      "known": false,
+      "total": 2,
+      "positive": 1
+    },
+    {
+      "target": "T1",
+      "question": "Plus de r\u00E9seau",
+      "works": false,
+      "known": false,
+      "total": 3,
+      "positive": 1
+    },
+    {
+      "target": "T1",
+      "question": "vpn lent",
+      "works": true,
+      "known": false,
+      "total": 3,
+      "positive": 2
+    }
+  ]
+}

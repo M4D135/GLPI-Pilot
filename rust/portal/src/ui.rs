@@ -782,6 +782,7 @@ struct App {
     plan: Option<crate::analysis::Plan>,
     assistant: Assistant,
     bench: bench::Bench,
+    suggestions: proposals::Proposals,
     ocr: Option<std::thread::JoinHandle<crate::ocr::Output>>,
     generation: Option<u64>,
     check_ai: bool,
@@ -817,6 +818,7 @@ impl App {
         self.ocr = None;
         self.assistant = Assistant::default();
         self.bench = bench::Bench::default();
+        self.suggestions = proposals::Proposals::default();
         self.reset(HELP);
         self.win.set(QUERY, "");
         self.win.set(FILTER, "");
@@ -1100,6 +1102,7 @@ mod clipboard;
 mod collect;
 mod metrics;
 mod panels;
+mod proposals;
 mod work;
 fn run_window(mut report: Option<&mut std::fs::File>) -> Result<()> {
     let check = report.is_some();
@@ -1112,6 +1115,7 @@ fn run_window(mut report: Option<&mut std::fs::File>) -> Result<()> {
         ocr: None,
         assistant: Assistant::default(),
         bench: bench::Bench::default(),
+        suggestions: proposals::Proposals::default(),
         generation: None,
         check_ai: std::env::args_os()
             .nth(1)

@@ -242,6 +242,31 @@ fn verify_tools(app: &mut App, file: &mut std::fs::File) -> Result<()> {
         app.win.get(OUTPUT).contains("Essai inchangé"),
         "journal cancelled",
     )?;
+    pick(app, OPTION, 31)?;
+    app.win.set(ENTRY, "RPV;réseau privé virtuel");
+    app.command(PRIMARY)?;
+    let listing = app.win.get(OUTPUT);
+    let id = listing
+        .lines()
+        .nth(1)
+        .and_then(|s| s.split_once(" • "))
+        .ok_or("propose")?
+        .0;
+    pick(app, OPTION, 33)?;
+    app.win.set(ENTRY, id);
+    app.command(PRIMARY)?;
+    check(
+        app.win.get(STATUS).contains("Aucun apprentissage"),
+        "accept cancelled",
+    )?;
+    pick(app, OPTION, 34)?;
+    app.win.set(ENTRY, id);
+    app.command(PRIMARY)?;
+    check(app.win.get(OUTPUT).contains("0 propositions"), "dismiss")?;
+    writeln!(
+        file,
+        "manual proposal cancelled then dismissed without learning ok"
+    )?;
     pick(app, OPTION, 14)?;
     app.command(PRIMARY)?;
     check(

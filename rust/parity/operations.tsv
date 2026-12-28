@@ -333,13 +333,13 @@ relais.kbza.operation	src/GlpiPilot/Runtime/PilotApplication.RelaisKbza.cs:78	no
 relais.kbza.status	src/GlpiPilot/Runtime/PilotApplication.RelaisKbza.cs:50	non portée	—	Aucun équivalent autonome identifié	non	—
 relais.memory.clear.preview	src/GlpiPilot/Runtime/PilotApplication.RelaisMemory.cs:61	partielle	vocabulary.rs	Aperçu de toutes les définitions locales concernées sans effacement	non	—
 relais.memory.correct	src/GlpiPilot/Runtime/PilotApplication.RelaisMemory.cs:59	partielle	vocabulary.rs	Remplacement explicite du sens d’un mot local existant	partielle	conversation.json • Cinq corrections fictives, texte ou refus
-relais.memory.dismiss	src/GlpiPilot/Runtime/PilotApplication.RelaisMemory.cs:57	non portée	—	Aucun équivalent autonome identifié	non	—
+relais.memory.dismiss	src/GlpiPilot/Runtime/PilotApplication.RelaisMemory.cs:57	portée	ui/proposals.rs	Rejet par identifiant de la définition proposée dans la fenêtre sans modifier la mémoire conservée	non	—
 relais.memory.export	src/GlpiPilot/Runtime/PilotApplication.RelaisMemory.cs:64	partielle	vocabulary.rs	Export texte du vocabulaire technique du site, sans historique ni auteur	non	—
-relais.memory.feedback	src/GlpiPilot/Runtime/PilotApplication.RelaisMemory.cs:58	non portée	—	Aucun équivalent autonome identifié	non	—
-relais.memory.forget	src/GlpiPilot/Runtime/PilotApplication.RelaisMemory.cs:63	partielle	ui/panels.rs	Retrait local de la définition après confirmation, sans propagation	non	—
-relais.memory.forget.preview	src/GlpiPilot/Runtime/PilotApplication.RelaisMemory.cs:60	partielle	ui/panels.rs	Aperçu de la définition sélectionnée avant oubli	non	—
-relais.memory.list	src/GlpiPilot/Runtime/PilotApplication.RelaisMemory.cs:55	partielle	vocabulary.rs	Vocabulaire technique du site dans le profil Windows, hors mémoire demandeur	non	—
-relais.memory.save	src/GlpiPilot/Runtime/PilotApplication.RelaisMemory.cs:56	partielle	vocabulary.rs	Définition manuelle courte, aperçu et accord explicite, stockage local par site	partielle	alerts.json • six entrées, normalisation et refus
+relais.memory.feedback	src/GlpiPilot/Runtime/PilotApplication.RelaisMemory.cs:58	partielle	workspace/ratings.rs	Avis local confirmé sur une solution publique unique, empreinte de révision et de question, correction et retrait	partielle	feedback.json • Dix normalisations et six transitions selon les règles de la référence
+relais.memory.forget	src/GlpiPilot/Runtime/PilotApplication.RelaisMemory.cs:63	partielle	vocabulary.rs	Oubli individuel confirmé pour une définition locale ou un avis lié à une solution publique	non	—
+relais.memory.forget.preview	src/GlpiPilot/Runtime/PilotApplication.RelaisMemory.cs:60	partielle	vocabulary.rs	Aperçu de la définition ou de la révision, de la question et de l’avis avant retrait	non	—
+relais.memory.list	src/GlpiPilot/Runtime/PilotApplication.RelaisMemory.cs:55	partielle	vocabulary.rs	Mots du site, propositions protégées en attente et consultation de l’avis d’une solution	non	—
+relais.memory.save	src/GlpiPilot/Runtime/PilotApplication.RelaisMemory.cs:56	partielle	vocabulary.rs	Définition immédiate ou en attente avec confirmation technique, expiration et contrôle de site	partielle	alerts.json • six entrées, normalisation et refus
 relais.model.removal.plan	src/GlpiPilot/Runtime/PilotApplication.RelaisAgent.cs:275	non portée	—	Aucun équivalent autonome identifié	non	—
 relais.model.remove	src/GlpiPilot/Runtime/PilotApplication.RelaisAgent.cs:288	non portée	—	Aucun équivalent autonome identifié	non	—
 relais.observed.forget	src/GlpiPilot/Runtime/PilotApplication.RelaisAgent.cs:158	non portée	—	Aucun équivalent autonome identifié	non	—

@@ -48,6 +48,7 @@ struct Match {
     solution: Option<String>,
 }
 pub const ASK_HELP: &str = "Numéro d’un ticket résolu ; question de 600 caractères maximum. Une solution publique unique de 500 caractères maximum est requise.";
+#[derive(PartialEq, Eq)]
 pub struct Evidence {
     pub number: u64,
     pub revision: i64,
@@ -275,6 +276,25 @@ mod tests {
         assert!(db.evidence(n, Role::User).is_err());
         let source = db.evidence(n, Role::Tech).unwrap();
         assert!(source.preview("Exemple").contains("Intervention effectuée"));
+        {
+            let store =
+                crate::workspace::Store::open(&dir, "https://fixture.example/glpi", Role::Tech)
+                    .unwrap();
+            let original = store.ratings(Role::Tech).unwrap();
+            let mut rating = original.clone();
+            rating
+                .rate(&source, "Incident réseau", Some(false))
+                .unwrap();
+            store.save_ratings(Role::Tech, &original, &rating).unwrap();
+            assert!(
+                store
+                    .ratings(Role::Tech)
+                    .unwrap()
+                    .status(&db.evidence(n, Role::Tech).unwrap(), "INCIDENT RESEAU")
+                    .unwrap()
+                    .contains("sans effet")
+            );
+        }
         assert!(
             source
                 .answer("Exemple", Role::Tech, &|| Role::User)

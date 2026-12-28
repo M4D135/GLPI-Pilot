@@ -972,6 +972,10 @@ pub(super) const TICKETS: &[&str] = &[
     "Bibliothèque • précédents résolus",
     "Bibliothèque • état de l’assistant local",
     "Bibliothèque • interroger une solution",
+    "Solution • a fonctionné…",
+    "Solution • sans effet…",
+    "Solution • consulter mon avis",
+    "Solution • oublier mon avis…",
 ];
 use crate::{central::Endpoint, document::Doc, library::Library};
 struct Exchange {
@@ -1052,6 +1056,9 @@ impl App {
             24 => crate::library::resolution::HELP,
             25 => "Installation active et modèles locaux détectés.",
             26 => crate::library::resolution::ASK_HELP,
+            27..=30 => {
+                "Ticket résolu ; question évaluée. La solution publique de la révision reçue doit être unique. Aucun texte enregistré dans les avis."
+            }
             _ => {
                 "La bibliothèque centrale est réservée à l’équipe autorisée. Les dossiers privés restent séparés."
             }
@@ -1131,6 +1138,54 @@ impl App {
                     }
                 }
                 23 => db.configure_index(input, role)?,
+                27..=30 => {
+                    let active = role();
+                    let (number, q) = input.split_once(';').ok_or(help)?;
+                    let ticket = connector::read_id(number.trim()).map_err(|_| help)?;
+                    let source = db.evidence(ticket, active)?;
+                    let store = Store::open(&local(self.check)?, site, active)?;
+                    let before = store.ratings(active)?;
+                    let previous = before.status(&source, q.trim())?;
+                    if i == 29 {
+                        format!("Ticket #{ticket} • R{}\r\n{previous}", source.revision)
+                    } else {
+                        let mut next = before.clone();
+                        let value = match i {
+                            27 => Some(true),
+                            28 => Some(false),
+                            _ => None,
+                        };
+                        if next.rate(&source, q.trim(), value)? {
+                            let action = match value {
+                                Some(true) => "Marquer comme utile",
+                                Some(false) => "Marquer comme sans effet",
+                                None => "Retirer l’avis",
+                            };
+                            let prompt = format!(
+                                "{action} sur ce poste ?\n{previous}\n{site}\n#{ticket} • R{} • {}\n{}\nQuestion • {}",
+                                source.revision,
+                                source.title,
+                                source.solution,
+                                q.trim()
+                            );
+                            approved(win, self.check, &prompt)?;
+                            if policy::blocked()
+                                || role() != active
+                                || win.selected(PANEL) != LIBRARY
+                                || win.selected(OPTION) != i
+                                || win.get(ENTRY) != text
+                                || self.site().is_none_or(|s| s.home() != site)
+                                || db.evidence(ticket, active)? != source
+                            {
+                                return Err(PROFILE);
+                            }
+                            store.save_ratings(active, &before, &next)?;
+                            next.status(&source, q.trim())?
+                        } else {
+                            format!("Avis inchangé. {previous}")
+                        }
+                    }
+                }
                 26 => {
                     let active = role();
                     let (number, q) = input.split_once(';').ok_or(help)?;
@@ -1150,7 +1205,15 @@ impl App {
                     if self.assistant.busy() || self.ocr.is_some() {
                         return Err("Une question est déjà en cours.");
                     }
-                    approved(win, self.check, &source.preview(q))?;
+                    let opinion = Store::open(&local(self.check)?, site, active)?
+                        .ratings(active)?
+                        .status(&source, q)
+                        .unwrap_or_default();
+                    approved(
+                        win,
+                        self.check,
+                        &format!("{}\n{opinion}", source.preview(q)),
+                    )?;
                     if role() != active || policy::blocked() || win.get(ENTRY) != text {
                         return Err(PROFILE);
                     }
