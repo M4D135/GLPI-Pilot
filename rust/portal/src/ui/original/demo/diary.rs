@@ -1,6 +1,6 @@
 //! Calendar in the isolated exercise. Dates are wall times in Europe/Paris.
 //! The seed is fixed at creation, while the upcoming/past boundary follows the clock.
-use super::{BAD, BTreeSet, Demo, Local, Value, catalog, json, technicians};
+use super::{BAD, BTreeSet, Demo, Local, Value, catalog, json};
 use chrono::{DateTime, Datelike, Days, NaiveDate, NaiveDateTime, TimeDelta, Utc, Weekday};
 use chrono_tz::Europe::Paris;
 use glpi_pilot::calendar::{self, Recurrence, format_local, resolve_local};
@@ -122,11 +122,11 @@ fn summary(items: &[Visit]) -> calendar::CalendarSummary {
 }
 fn resources(d: &Demo) -> Vec<Value> {
     let periods=(1..=5).flat_map(|day|[(540,720),(780,1020)].map(|(start,end)|json!({"day":day,"startMinute":start,"endMinute":end,"capacityMinutes":end-start}))).collect::<Vec<_>>();
-    technicians(&d.table).into_iter().map(|(key,label)|json!({"key":key,"label":label,"timeZoneId":"Europe/Paris","teamKeys":[],"active":true,"workPeriods":periods,"capacityDays":[],"capacityKnown":true})).collect()
+    d.seed_people.iter().map(|(key,label)|json!({"key":key,"label":label,"timeZoneId":"Europe/Paris","teamKeys":[],"active":true,"workPeriods":periods,"capacityDays":[],"capacityKnown":true})).collect()
 }
 impl Demo {
     fn visits(&self) -> Local<Vec<Visit>> {
-        let people = technicians(&self.table).into_iter().collect::<Vec<_>>();
+        let people = self.seed_people.iter().collect::<Vec<_>>();
         if people.len() != 6 || self.table.rows().len() < 6 {
             return Err(ERR_TABLE);
         }
@@ -134,7 +134,7 @@ impl Demo {
         let mut out = Vec::new();
         for index in 0..=6 {
             let absence = index == 6;
-            let (person, name) = &people[if absence { 1 } else { index }];
+            let (person, name) = people[if absence { 1 } else { index }];
             let row = (!absence).then_some(index);
             let title = if absence {
                 format!("Démonstration · formation de {name}")

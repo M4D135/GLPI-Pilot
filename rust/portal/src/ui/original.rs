@@ -45,6 +45,7 @@ static OPS: LazyLock<Vec<&str>> = LazyLock::new(|| {
     list.extend_from_slice(home::OPS);
     list.extend_from_slice(demo::OPS);
     list.extend_from_slice(demo::READER_OPS);
+    list.extend_from_slice(demo::FORM_OPS);
     list.sort_unstable();
     list.dedup();
     list
@@ -262,6 +263,7 @@ impl Host {
             return Err("Commande indisponible pendant la démonstration.");
         }
         if demo::READER_OPS.contains(&op)
+            || demo::FORM_OPS.contains(&op)
             || op.starts_with("records.") && op != "records.test.exit"
             || op.starts_with("calendar.") && op != "calendar.summary"
             || matches!(
@@ -273,13 +275,17 @@ impl Host {
             ) && self.demo.is_some()
         {
             let session = self.current();
-            return self.demo.as_mut().ok_or("Aucun relevé chargé.")?.read(
+            let result = self.demo.as_mut().ok_or("Aucun relevé chargé.")?.read(
                 op,
                 args,
                 &session,
                 &self.settings.value,
                 self.revision,
-            );
+            )?;
+            if op == "workplace.actions.confirm" {
+                self.revision += 1;
+            }
+            return Ok(result);
         }
         Ok(match op {
             "app.demo" | "records.test.exit" => return self.switch_exercise(op == "app.demo"),
@@ -443,6 +449,9 @@ impl Host {
                     }
                     if answer.is_ok() {
                         match op.as_str() {
+                            "workplace.actions.confirm" => {
+                                event(web, "session.changed", self.current())?;
+                            }
                             "app.demo" | "records.test.exit" => {
                                 event(web, "session.changed", self.current())?;
                                 event(

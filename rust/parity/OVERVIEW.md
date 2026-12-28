@@ -40,6 +40,8 @@ La sonde utilise le 1er mars 2024 et les données de [démonstration](DEMO.md). 
 
 La sonde reprend le code de modification du dossier avant la validation par `WorkplaceStore`. Elle reproduit l’envoi de dates vides par l’interface et compare la présence de l’accusé du rappel sans figer son horodatage. Le test des onglets réutilise les seize ouvertures de [dossiers.json](DOSSIERS.md) et compare l’ordre des identifiants, indépendamment des clés privées de chaque exercice. L’enregistrement sur disque et les copies hors connexion ne font pas partie de cette expérience en mémoire.
 
+Les [actions assistées](FORMS.md) s’essaient à partir de la fiche sans envoi à GLPI.
+
 ## Périmètre vérifié
 
 Suivre la [procédure de contrôle de la fenêtre](ORIGINAL.md) sans puis avec le pack Relais. Le contrôle parcourt les écrans dans la WebView2 du client Windows et conserve les captures. Il ne compare pas automatiquement tous les pixels à une exécution parallèle du client C#.

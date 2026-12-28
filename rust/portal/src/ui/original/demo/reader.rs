@@ -30,7 +30,7 @@ pub(super) struct Reader {
     opened: Vec<usize>,
     recent: Vec<usize>,
     active: Option<usize>,
-    personal: BTreeMap<usize, Value>,
+    pub(super) personal: BTreeMap<usize, Value>,
 }
 fn text<'a>(args: &'a Value, k: &str, n: usize) -> Local<&'a str> {
     match args.get(k) {
@@ -103,7 +103,7 @@ impl Demo {
         }
         Ok(i)
     }
-    fn sections(&self, i: usize) -> Local<[Section; 2]> {
+    pub(super) fn sections(&self, i: usize) -> Local<[Section; 2]> {
         let r = &self.table.rows()[i];
         let fields = Section {
             name: "Fiche du ticket fictif".into(),
@@ -129,9 +129,15 @@ impl Demo {
             history.rows.rotate_right(1);
             history.rows[0][2] = "Auteur absent du champ exporté".into();
         }
+        if let Some(rows) = self.actions.history.get(&i) {
+            history.rows.clone_from(rows);
+        }
         Ok([fields, history])
     }
-    fn stamp(&self) -> String {
+    fn stamp(&self, i: usize) -> String {
+        if let Some(stamp) = self.actions.stamps.get(&i) {
+            return stamp.clone();
+        }
         self.opened.format("%Y-%m-%dT%H:%M:%S").to_string()
     }
     fn ticket(&self, i: usize, revision: u64) -> Local<Value> {
@@ -141,8 +147,8 @@ impl Demo {
         let detail=sections.iter().enumerate().map(|(n,s)|json!({"key":TABS[n],"tabKey":TABS[n],"name":s.name,"kind":s.kind,"rows":s.rows.len(),"index":n,"complete":true})).collect::<Vec<_>>();
         let summary = sections[0].rows.clone();
         Ok(
-            json!({"simulated":true,"readAt":self.stamp(),"listedNumber":r[0],"rowIndex":i,"revision":revision,"title":r[1],"loaded":true,"personal":self.reader.personal.get(&i).ok_or(WRONG)?,
-            "canRead":true,"readReason":"","cache":{"hasContent":true,"readAt":self.stamp(),"autoRead":false},
+            json!({"simulated":true,"readAt":self.stamp(i),"listedNumber":r[0],"rowIndex":i,"revision":revision,"title":r[1],"loaded":true,"personal":self.reader.personal.get(&i).ok_or(WRONG)?,
+            "canRead":true,"readReason":"","cache":{"hasContent":true,"readAt":self.stamp(i),"autoRead":false},
             "sections":detail,"tabs":tabs,"summary":summary,"warnings":[],"unread":null}),
         )
     }
@@ -183,6 +189,7 @@ impl Demo {
                 self.reader.personal.remove(&index);
                 self.reader.recent.retain(|&i| i != index);
             }
+            self.actions.leave(index);
             self.reader.opened.retain(|&i| i != index);
             if self.reader.active == Some(index) {
                 self.reader.active = self.reader.opened.last().copied()
@@ -194,7 +201,7 @@ impl Demo {
             let r = &self.table.rows()[i];
             let key = self.key(i);
             let start = super::personal::position(&json!({}))?;
-            self.reader.personal.entry(i).or_insert_with(||json!({"key":key,"id":r[0],"title":r[1],"url":"","pinned":false,"offline":false,"notes":"","queueOrder":null,"reminderAt":null,"snoozedUntil":null,"snoozeReason":"","checklist":[],"reminderContact":"","reminderZone":"","reminderAcknowledgedAt":null,"readingPosition":start}));
+            self.reader.personal.entry(i).or_insert_with(||json!({"key":key,"id":r[0],"title":r[1],"url":"","pinned":false,"offline":false,"notes":"","queueOrder":null,"reminderAt":null,"snoozedUntil":null,"snoozeReason":"","checklist":[],"reminderContact":"","reminderZone":"","reminderAcknowledgedAt":null,"readingPosition":start,"followupDraft":"","lastActionReceipt":""}));
             if !self.reader.opened.contains(&i) {
                 if self.reader.opened.len() >= 12 {
                     let oldest = self
@@ -256,7 +263,7 @@ impl Demo {
                 let sections = self.sections(i)?;
                 let s = sections.get(n).ok_or("Rubrique inconnue.")?;
                 if op == "workplace.ticket.cell" {
-                    if args["readAt"] != self.stamp() {
+                    if args["readAt"] != self.stamp(i) {
                         return Err(OLD);
                     }
                     let col = index(args, "columnIndex")?;
@@ -270,7 +277,7 @@ impl Demo {
                 if op != "workplace.ticket.section" {
                     return Err(BAD);
                 }
-                section_page(s, n, args, &self.stamp())
+                section_page(s, n, args, &self.stamp(i))
             }
         }
     }

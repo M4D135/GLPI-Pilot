@@ -249,9 +249,51 @@ impl Check {
                     f,
                     "original exercise note without reminder saved and reopened on ticket 4 ok"
                 )?;
-                web.probe("document.querySelector('.tickets-back').click()");
+                web.probe("[...document.querySelectorAll('button')].find(b=>b.textContent.trim()==='Actions assistées').click()");
             }
             28 => {
+                if web.probe(
+                    "!!document.querySelector('.tickets-tool-modal[open] .work-action-status')",
+                ) != Some(json!(true))
+                {
+                    return Ok(());
+                }
+                web.probe("[...document.querySelectorAll('.tickets-tool-modal button')].find(b=>b.textContent.trim()==='Relire les formulaires simulés').click()");
+            }
+            29 => {
+                if web.probe("document.querySelector('option[value=simulation-priority]')?.parentElement.options.length===7")!=Some(json!(true)){return Ok(())}
+                web.probe("(()=>{const pick=document.querySelector('option[value=simulation-priority]').parentElement;pick.value='simulation-priority';pick.dispatchEvent(new Event('change',{bubbles:true}));document.querySelector('.ticket-action-settings').open=true;document.querySelector('.ticket-action-settings button').click()})()");
+            }
+            30 => {
+                if web.probe("[...document.querySelectorAll('.tickets-tool-modal select')].some(s=>s.value==='2'&&s.options.length===6)")!=Some(json!(true)){return Ok(())}
+                web.capture("formulaires.png")?;
+                web.probe("(()=>{const ctl=[...document.querySelectorAll('.tickets-tool-modal select')].find(s=>s.value==='2'&&s.options.length===6);ctl.value='6';ctl.dispatchEvent(new Event('change',{bubbles:true}));[...document.querySelectorAll('.tickets-tool-modal button')].find(b=>b.textContent.includes('Prévisualiser')).click()})()");
+            }
+            31 => {
+                if web.probe("document.querySelector('.work-write-plan')?.innerText.includes('Majeure')&&document.querySelector('.work-write-plan')?.innerText.includes('Basse')")!=Some(json!(true)){return Ok(())}
+                web.capture("apercu.png")?;
+                web.probe("[...document.querySelectorAll('dialog[open] .modal-actions button')].find(b=>b.textContent.includes('Appliquer au ticket simulé 4')).click()");
+            }
+            32 => {
+                if web.probe("document.querySelector('.work-action-status')?.innerText.includes('Modification simulée appliquée')&&!!document.querySelector('.work-receipt')")!=Some(json!(true)){return Ok(())}
+                web.probe("[...document.querySelectorAll('.ticket-action-settings button')].find(b=>b.textContent.includes('Oublier')).click()");
+            }
+            33 => {
+                if web.probe("!!document.querySelector('.work-receipt')&&!document.querySelector('.tickets-tool-modal option[value=simulation-priority]')")!=Some(json!(true)){return Ok(())}
+                web.probe(
+                    "document.querySelector('.tickets-tool-modal .modal-heading button').click()",
+                );
+            }
+            34 => {
+                if web.probe("!document.querySelector('.tickets-tool-modal[open]')&&document.querySelector('.tickets-source-facts')?.innerText.includes('Majeure')")!=Some(json!(true)){return Ok(())}
+                writeln!(
+                    f,
+                    "original exercise seven forms save preview confirmation priority re-read remove no POST ok"
+                )?;
+                web.probe("document.querySelector('.tickets-back').click()");
+            }
+
+            35 => {
                 if web.probe("!!document.querySelector('.tickets-workspace[data-view=list] .tickets-resume-card')&&document.querySelector('.tickets-record-grid')?.dataset.total==='10'")!=Some(json!(true)){return Ok(())}
                 writeln!(
                     f,
@@ -259,20 +301,20 @@ impl Check {
                 )?;
                 web.probe("document.querySelector('.nav-item[data-page=home]').click()");
             }
-            29 => {
+            36 => {
                 if web.probe("document.querySelector('[data-metric-kind=active] .metric-value')?.textContent==='40'")!=Some(json!(true)){return Ok(())}
                 web.probe("document.querySelector('[data-metric-kind=active]').click()");
             }
-            30 => {
+            37 => {
                 if web.probe("document.querySelector('.tickets-record-grid')?.dataset.total==='40'&&document.querySelectorAll('.tickets-record-grid tbody tr').length===40")!=Some(json!(true)){return Ok(())}
                 web.capture("actifs.png")?;
                 web.probe("document.querySelector('.nav-item[data-page=home]').click()");
             }
-            31 => {
+            38 => {
                 if web.probe("[...document.querySelectorAll('.home-agenda-item')].some(e=>e.innerText.includes('Application de formation indisponible'))")!=Some(json!(true)){return Ok(())}
                 web.probe("[...document.querySelectorAll('.home-agenda-item')].find(e=>e.innerText.includes('Application de formation indisponible')).querySelector('button').click()");
             }
-            32 => {
+            39 => {
                 if web.probe("!!document.querySelector('.calendar-event')&&document.querySelector('.calendar-editor-body [name=title]')?.value.includes('Application de formation indisponible')&&document.querySelector('.calendar-ticket-chips')?.textContent.includes('#4')&&!document.querySelector('.calendar-message.danger')")!=Some(json!(true)){return Ok(())}
                 web.capture("planning.png")?;
                 writeln!(
@@ -281,7 +323,7 @@ impl Check {
                 )?;
                 web.probe("document.querySelector('.local-test-banner button').click()");
             }
-            33 => {
+            40 => {
                 if host.demo.is_some()||web.probe("!!document.querySelector('.home-workspace')&&document.querySelector('.local-test-banner').hidden&&!document.body.innerText.includes('cas fictif')")!=Some(json!(true)){return Ok(())}
                 writeln!(f, "original exercise exit restored empty source ok")?;
                 host.close(web)?;

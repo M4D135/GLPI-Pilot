@@ -1,5 +1,7 @@
 //! The exercise owns its table, basket and selections. No portal or private store is opened.
 mod catalog;
+mod forms;
+pub(super) use forms::OPS as FORM_OPS;
 mod diary;
 mod personal;
 mod reader;
@@ -54,6 +56,8 @@ pub(super) struct Demo {
     table: List,
     tasks: [String; 6],
     reader: reader::Reader,
+    actions: forms::Actions,
+    seed_people: BTreeMap<String, String>,
     instance: String,
     opened: NaiveDateTime,
     selection: Option<Selection>,
@@ -64,7 +68,9 @@ fn now() -> Local<NaiveDateTime> {
     crate::schedule::local_time(utc.timestamp()).ok_or("Date locale indisponible.")
 }
 fn time(s: &str) -> Local<NaiveDateTime> {
-    NaiveDateTime::parse_from_str(s, "%d/%m/%Y %H:%M").map_err(|_| BAD)
+    NaiveDateTime::parse_from_str(s, "%d/%m/%Y %H:%M")
+        .or_else(|_| NaiveDateTime::parse_from_str(s, "%d/%m/%Y %H:%M:%S"))
+        .map_err(|_| BAD)
 }
 fn technicians(table: &List) -> BTreeMap<String, String> {
     table
@@ -125,6 +131,8 @@ impl Demo {
         }
         Ok(Self {
             previous,
+            actions: Default::default(),
+            seed_people: technicians(&table),
             table,
             tasks,
             opened,
@@ -153,6 +161,9 @@ impl Demo {
         settings: &Value,
         revision: u64,
     ) -> Local<Value> {
+        if FORM_OPS.contains(&op) {
+            return self.form(op, args, revision);
+        }
         if READER_OPS.contains(&op) {
             return self.ticket_op(op, args, revision);
         }
