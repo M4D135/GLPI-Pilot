@@ -59,6 +59,14 @@ impl Entry {
             .map(|p| p.text.chars().take(500).collect())
     }
     #[cfg(windows)]
+    pub(crate) fn description(&self) -> &str {
+        self.body
+            .iter()
+            .find(|p| p.kind == "Description initiale")
+            .or_else(|| self.body.iter().find(|p| p.kind == "Description"))
+            .map_or("", |p| p.text.as_str())
+    }
+    #[cfg(windows)]
     pub(crate) fn single_solution(&self) -> Option<&str> {
         if self.limited || self.hidden != 0 {
             return None;

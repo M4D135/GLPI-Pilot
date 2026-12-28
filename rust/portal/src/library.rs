@@ -2,6 +2,7 @@
 //! candidate and cursor commits together. Outbox UUIDs survive acknowledgements lost in transit.
 mod folder;
 pub mod index;
+pub mod paper;
 pub mod resolution;
 use crate::{
     central::{self, Endpoint, Proposal},

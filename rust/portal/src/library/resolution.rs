@@ -37,6 +37,9 @@ fn terms(text: &str) -> Vec<Word> {
         })
         .collect()
 }
+pub(super) fn words(text: &str) -> std::collections::BTreeSet<String> {
+    terms(text).into_iter().map(|w| w.key).collect()
+}
 struct Match {
     key: String,
     id: String,

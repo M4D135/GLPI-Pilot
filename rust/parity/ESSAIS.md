@@ -13,9 +13,9 @@ Les essais sont isolés par site et compte Windows sous DPAPI. Un seul peut êtr
 
 ## Banc hors ligne
 
-Charger les quinze questions de démarrage ou un fichier JSON du banc, puis démarrer sur le jeu entier ou sur le rang d’une question autonome. Avancer manuellement. Les suites réutilisent l’assistant isolé de la question précédente. Une question exigeant une lecture directe de GLPI est signalée comme ignorée. Terminer le passage pour pouvoir exporter les états de traitement. Le bilan ne mesure pas la justesse des réponses.
+Charger les quinze questions de démarrage ou un fichier JSON du banc, puis démarrer sur le jeu entier ou sur le rang d’une question autonome. Avancer manuellement. Les suites réutilisent l’assistant isolé de la question précédente. Une question exigeant une lecture directe de GLPI est signalée comme ignorée. Terminer le passage pour pouvoir exporter les états de traitement. Le bilan de ces deux modes ne mesure pas la justesse des réponses. Le [banc sur tickets résolus](PAPER.md) propose des modes distincts avec notation.
 
-Le jeu chargé, les réponses et le bilan restent en mémoire jusqu’au remplacement, à la déconnexion ou à la fermeture de l’application. Le banc exerce ici la recherche sur fiches locales. Les interrogations GLPI en direct, les archives ZIP, la calibration, le chronométrage détaillé par composant, la notation des attentes et la génération de jeux d’examen ne sont pas couvertes. Le lecteur de JSON strict ne reprend pas les extensions avec commentaires et virgules finales.
+Le jeu chargé, les réponses et le bilan restent en mémoire jusqu’au remplacement, à la déconnexion ou à la fermeture de l’application. Le banc exerce ici la recherche sur fiches locales. Les interrogations GLPI en direct, les archives ZIP, la calibration, le chronométrage détaillé par composant, la notation des attentes arbitraires du JSON ne sont pas couverts. Le lecteur de JSON strict ne reprend pas les extensions avec commentaires et virgules finales.
 
 ## Référence et reproduction
 

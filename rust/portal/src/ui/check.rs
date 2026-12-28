@@ -320,6 +320,9 @@ fn verify_tools(app: &mut App, file: &mut std::fs::File) -> Result<()> {
     )?;
     writeln!(file, "trial status and cancellation no recording ok")?;
     for (op, input, marker) in [
+        (35, "", "Aucune solution publique"),
+        (36, "0;2", "Nombre de questions"),
+        (36, "4;1", "Aucune solution publique"),
         (24, "", "15 questions"),
         (27, "6", "autonome"),
         (27, "1", "Passage ouvert"),
@@ -334,6 +337,10 @@ fn verify_tools(app: &mut App, file: &mut std::fs::File) -> Result<()> {
             return Err("bench".into());
         }
     }
+    writeln!(
+        file,
+        "history and exam empty library, invalid count and bank recovery ok"
+    )?;
     writeln!(
         file,
         "starter 15 questions, linked selection rejected, local bench and finish ok"

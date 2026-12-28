@@ -179,6 +179,7 @@ impl App {
                         crate::workspace::trial::ACTIONS,
                         bench::ACTIONS,
                         proposals::ACTIONS,
+                        bench::GENERATED,
                     ]
                     .concat(),
                 ),
@@ -247,7 +248,7 @@ impl App {
                 win.status("Cette commande nécessite un profil technique disponible.");
                 return Ok(());
             }
-            if option >= 31 {
+            if (31..=34).contains(&option) {
                 if let Err(message) = self.proposals(cmd, option, role, &text) {
                     self.win.set(OUTPUT, message);
                     self.win.status(message)

@@ -2,8 +2,38 @@
 //! inert input until a technical operator advances a run explicitly.
 use super::*;
 use crate::analytics::Result as Local;
+use crate::library::{
+    Library,
+    paper::{Paper, totals},
+};
 use serde_json::{Value, json};
 use std::collections::BTreeSet;
+pub const GENERATED: &[&str] = &[
+    "Banc • historique des solutions",
+    "Banc • examen sur les tickets résolus",
+];
+const PRIVATE: &str = "Banc privé sur les solutions publiques locales. Aucune connexion externe.";
+fn active() -> Role {
+    if policy::blocked() {
+        Role::User
+    } else {
+        policy::profile().active()
+    }
+}
+fn setting(input: &str) -> Local<(usize, usize)> {
+    const HELP: &str = "Nombre de questions de 1 à 60 et numéro de 1 à 9999. Exemple • 20;1";
+    if input.trim().is_empty() {
+        return Ok((20, 1));
+    }
+    let (a, b) = input.split_once(';').unwrap_or((input, "1"));
+    let n = a.trim().parse::<usize>().map_err(|_| HELP)?;
+    let index = b.trim().parse::<usize>().map_err(|_| HELP)?;
+    if (1..=60).contains(&n) && (1..=9999).contains(&index) {
+        Ok((n, index))
+    } else {
+        Err(HELP)
+    }
+}
 const TYPE: &str = "glpi-aipilot-banc-questions/1";
 const BAD: &str = "Fichier de questions non pris en charge ou valeur invalide.";
 const LOST: &str = "Essai absent ou périmètre modifié. Rechargez les questions.";
@@ -27,7 +57,7 @@ fn help(op: usize) -> &'static str {
         }
         26 => "Chemin complet d’un nouveau fichier .json pour le modèle du banc.",
         27 => {
-            "Laissez vide pour le jeu complet ou saisissez le numéro d’une question autonome à partir de 1. Moteur des fiches locales uniquement."
+            "Laissez vide pour le jeu complet ou saisissez le numéro d’une question autonome à partir de 1. Jeux générés sur les tickets publics, autres jeux sur les fiches locales."
         }
         28 => {
             "Traiter uniquement la question suivante. Une question nécessitant GLPI sera ignorée et signalée."
@@ -35,6 +65,12 @@ fn help(op: usize) -> &'static str {
         29 => "Clore la série même incomplète. Les réponses et textes privés sont exclus du bilan.",
         30 => {
             "Chemin complet d’un nouveau fichier .json pour le bilan par étape, sans texte privé."
+        }
+        35 => {
+            "Créer jusqu’à 200 questions à partir des titres de tickets résolus, en répartissant les catégories. Aucun envoi."
+        }
+        36 => {
+            "Questions ; numéro d’examen. Par défaut 20;1. Les copies identifiées et les tickets du même numéro ou postérieurs sont exclus de la recherche."
         }
         _ => BAD,
     }
@@ -208,6 +244,8 @@ pub(super) struct Bench {
     site: String,
     role: Option<Role>,
     questions: Vec<Question>,
+    paper: Option<Paper>,
+    marks: Vec<Value>,
     order: Vec<usize>,
     results: Vec<&'static str>,
     running: bool,
@@ -215,6 +253,92 @@ pub(super) struct Bench {
     assistant: Assistant,
 }
 impl Bench {
+    fn note(&self) -> &'static str {
+        if self.paper.is_some() { PRIVATE } else { LOCAL }
+    }
+    fn generate(&mut self, site: &str, role: Role, paper: Paper) -> Local<String> {
+        crate::workspace::require(role, false)?;
+        if self.running {
+            return Err(RUNNING);
+        }
+        let questions = paper
+            .items
+            .iter()
+            .map(|item| Question {
+                query: item.question.clone(),
+                linked: false,
+                online: false,
+            })
+            .collect::<Vec<_>>();
+        let count = questions.len();
+        if count == 0 {
+            return Err(BAD);
+        }
+        let title = paper
+            .setting
+            .map_or_else(|| "Historique".to_owned(), |(_, n)| format!("Examen {n}"));
+        *self = Self {
+            site: site.into(),
+            role: Some(role),
+            paper: Some(paper),
+            questions,
+            ..Default::default()
+        };
+        Ok(format!(
+            "{title} • {count} questions en mémoire. Choisissez Démarrer.\r\n{PRIVATE}"
+        ))
+    }
+    fn score(&self) -> String {
+        match self.paper.as_ref() {
+            Some(p) if p.setting.is_some() => {
+                let t = totals(&self.marks);
+                let note = t["note"]
+                    .as_u64()
+                    .map_or_else(|| "indisponible".to_string(), |n| format!("{n}/100"));
+                format!(
+                    "Examen • {} question(s) comptée(s) • note {note}",
+                    t["comptees"]
+                )
+            }
+            Some(_) => format!(
+                "Historique • {} citations attendues sur {} étapes.",
+                self.marks
+                    .iter()
+                    .filter(|v| v["citationAttendue"] == true)
+                    .count(),
+                self.marks.len()
+            ),
+            None => LOCAL.into(),
+        }
+    }
+    fn next_paper(&mut self, db: &Library, current: impl Fn() -> Role) -> Local<String> {
+        let active = current();
+        if !self.running || self.role != Some(active) {
+            return Err(FIRST);
+        }
+        let n = self.results.len();
+        let Some(&i) = self.order.get(n) else {
+            return Ok("Série traitée. Choisissez Terminer et résumer.".into());
+        };
+        let (answer, mark) = self.paper.as_ref().ok_or(FIRST)?.step(i, db, || {
+            if current() == active {
+                active
+            } else {
+                Role::User
+            }
+        })?;
+        if self.role != Some(current()) {
+            return Err(LOST);
+        }
+        self.marks.push(mark);
+        self.results.push("traitee");
+        Ok(format!(
+            "Question {} sur {} • position {}\r\n{PRIVATE}\r\n\r\n{answer}",
+            n + 1,
+            self.order.len(),
+            i + 1
+        ))
+    }
     fn load(&mut self, site: &str, role: Role, bytes: &[u8]) -> Local<String> {
         crate::workspace::require(role, false)?;
         if self.running {
@@ -259,16 +383,18 @@ impl Bench {
         }
         self.order = indices;
         self.results.clear();
+        self.marks.clear();
         self.assistant = Assistant::default();
         self.running = true;
         self.finished = false;
         Ok(format!(
-            "Passage ouvert • {} questions. Choisissez Question suivante.\r\n{LOCAL}",
-            self.order.len()
+            "Passage ouvert • {} questions. Choisissez Question suivante.\r\n{}",
+            self.order.len(),
+            self.note()
         ))
     }
     fn next(&mut self, role: Role) -> Local<String> {
-        if !self.running || self.role != Some(role) {
+        if self.paper.is_some() || !self.running || self.role != Some(role) {
             return Err(FIRST);
         }
         let n = self.results.len();
@@ -319,20 +445,28 @@ impl Bench {
         self.finished = true;
         self.assistant = Assistant::default();
         Ok(format!(
-            "Passage terminé. {} questions traitées sur {} prévues, {} étapes parcourues.\r\n{LOCAL}",
+            "Passage terminé. {} questions traitées sur {} prévues, {} étapes parcourues.\r\n{}",
             self.results.iter().filter(|v| **v == "traitee").count(),
             self.order.len(),
-            self.results.len()
+            self.results.len(),
+            self.score()
         ))
     }
     fn export(&self) -> Local<Vec<u8>> {
         if !self.finished {
             return Err("Terminez d’abord le passage.");
         }
-        crate::analytics::bytes(
-            &json!({"format":"glpi-pilot-banc-local/1","textesInclus":false,"prevues":self.order.len(),"etapes":self.results}),
-            65536,
-        )
+        let mut report = json!({"format":"glpi-pilot-banc-local/1","textesInclus":false,"prevues":self.order.len(),"etapes":self.results});
+        if let Some(p) = &self.paper {
+            if let Some((_, n)) = p.setting {
+                report["examen"] = json!(n);
+                report["totaux"] = totals(&self.marks);
+            } else {
+                report["historique"] = json!(true);
+            }
+            report["evaluations"] = json!(&self.marks);
+        }
+        crate::analytics::bytes(&report, 65536)
     }
 }
 impl App {
@@ -365,10 +499,30 @@ impl App {
             return Err(STALE);
         }
         let text = input.trim();
-        if op >= 27 {
+        if (27..=30).contains(&op) {
             self.bench.check(site.home(), role)?
         }
+        let db = || Library::open(&work::local(self.check)?, site.home(), role);
         let result = match op {
+            35 | 36 => {
+                if self.bench.running {
+                    return Err(RUNNING);
+                }
+                let options = if op == 35 {
+                    if !text.is_empty() {
+                        return Err(BAD);
+                    }
+                    None
+                } else {
+                    Some(setting(text)?)
+                };
+                let paper =
+                    db()?.paper(options, || if active() == role { role } else { Role::User })?;
+                if active() != role {
+                    return Err(STALE);
+                }
+                self.bench.generate(site.home(), role, paper)?
+            }
             24 => self.bench.load(site.home(), role, template().as_bytes())?,
             25 => {
                 if self.check {
@@ -404,19 +558,84 @@ impl App {
                 team::write(file, &bytes, false)?;
                 "Fichier enregistré sur ce poste.".into()
             }
-            27 => self.bench.start(text)?,
+            27 => {
+                if let Some(p) = &self.bench.paper {
+                    p.check(&db()?)?;
+                }
+                self.bench.start(text)?
+            }
+            28 if self.bench.paper.is_some() => self.bench.next_paper(&db()?, active)?,
             28 => self.bench.next(role)?,
             29 => self.bench.finish()?,
             _ => return Err(BAD),
         };
+        if active() != role {
+            return Err(STALE);
+        }
         win.set(OUTPUT, &result);
-        win.status(LOCAL);
+        win.status(self.bench.note());
         Ok(())
     }
 }
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn paper_lifecycle_requires_review_and_excludes_private_data() {
+        assert_eq!(setting(""), Ok((20, 1)));
+        for bad in ["12;1;2", "0", "61;2", "4;10000", "-1;3"] {
+            assert!(setting(bad).is_err())
+        }
+        let mut b = Bench::default();
+        let dir = std::env::temp_dir().join(format!("glpi-banc-{}", crate::team::guid().unwrap()));
+        let site = "https://fixture.example/glpi";
+        let tech = || Role::Tech;
+        let mut db = Library::open(&dir, site, tech()).unwrap();
+        for n in [12, 104, 105] {
+            crate::library::paper::tests::insert(&mut db, n, 5)
+        }
+        for config in [None, Some((4, 1))] {
+            let paper = db.paper(config, tech).unwrap();
+            b.generate(site, tech(), paper).unwrap();
+            assert!(b.check(site, Role::User).is_err());
+            assert!(b.check("autre", Role::Tech).is_err());
+            b.start("").unwrap();
+            assert!(b.next_paper(&db, || Role::User).is_err());
+            assert!(b.next(tech()).is_err());
+            assert!(b.export().is_err());
+            assert!(
+                b.generate(site, tech(), db.paper(config, tech).unwrap())
+                    .is_err()
+            );
+            for _ in 0..3 {
+                b.next_paper(&db, tech).unwrap();
+            }
+            b.finish().unwrap();
+            let raw = String::from_utf8(b.export().unwrap()).unwrap();
+            assert!(
+                !raw.contains("Atlas")
+                    && !raw.contains("Intervention")
+                    && !raw.contains("fixture")
+                    && !raw.contains("105")
+            );
+            let export: Value = serde_json::from_str(&raw).unwrap();
+            assert_eq!(export["evaluations"].as_array().unwrap().len(), 3);
+            if config.is_some() {
+                assert_eq!(export["totaux"]["note"], 100)
+            } else {
+                assert!(
+                    export["evaluations"]
+                        .as_array()
+                        .unwrap()
+                        .iter()
+                        .any(|r| r["citationAttendue"] == true)
+                );
+            }
+        }
+        drop(db);
+        std::fs::remove_dir_all(dir).unwrap()
+    }
     #[test]
     fn reference_631_template_bytes_and_bank_acceptance() {
         let j: Value = serde_json::from_str(include_str!("../../../parity/bank.json")).unwrap();

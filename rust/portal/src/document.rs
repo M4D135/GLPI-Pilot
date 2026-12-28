@@ -25,7 +25,7 @@ pub struct Seed {
     pub(crate) status_code: Option<i32>,
     pub(crate) category: String,
     pub last_modified_raw: String,
-    last_modified_at: Option<String>,
+    pub(crate) last_modified_at: Option<String>,
     last_modified_reliable: bool,
     last_modified_precision: String,
     observed_at: String,
