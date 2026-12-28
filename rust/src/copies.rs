@@ -104,7 +104,7 @@ impl Rows {
         self.data.push(row);
         Ok(())
     }
-    fn read(&mut self, input: &str, sep: Option<char>) -> Result<()> {
+    fn read(&mut self, input: &str, sep: Option<char>, keep_quoted_empty: bool) -> Result<()> {
         let mut chars = input.chars().peekable();
         let mut value = String::new();
         let mut fields = Vec::new();
@@ -124,9 +124,14 @@ impl Rows {
                     return Err(TOO_LARGE);
                 }
                 fields.push(std::mem::take(&mut value));
+                let quoted = closed;
                 closed = false;
                 if Some(c) != sep {
-                    if sep.is_none() || fields.len() > 1 || !fields[0].is_empty() {
+                    if (keep_quoted_empty && quoted)
+                        || sep.is_none()
+                        || fields.len() > 1
+                        || !fields[0].is_empty()
+                    {
                         self.push(std::mem::take(&mut fields))?
                     }
                     fields.clear();
@@ -148,7 +153,7 @@ impl Rows {
         if inside {
             return Err(BAD);
         }
-        if !fields.is_empty() || !value.is_empty() {
+        if (keep_quoted_empty && closed) || !fields.is_empty() || !value.is_empty() {
             fields.push(value);
             self.push(fields)?;
         }
@@ -171,7 +176,7 @@ impl Table {
         let (sep, start) = delimiter(body, ext);
         let tabular = sep.is_some();
         let mut rows = Rows::default();
-        rows.read(&body[start..], sep)?;
+        rows.read(&body[start..], sep, false)?;
         let mut warnings = vec![];
         if legacy {
             warnings.push("Texte lu en Windows-1252. Vérifiez les accents.")

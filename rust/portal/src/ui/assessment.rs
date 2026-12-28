@@ -46,7 +46,7 @@ fn help(op: usize) -> &'static str {
         }
         45 => "Seul le rapport déjà lu est copié après confirmation.",
         46 => {
-            "Chemin complet vers un nouveau fichier JSON sur le disque local. Affichez le rapport avant d’enregistrer."
+            "Laissez vide pour choisir le fichier JSON ou indiquez un nouveau chemin local. Affichez le rapport avant d’enregistrer."
         }
         47 => {
             "Révision affichée. Effacer uniquement les épreuves privées du site. Les exports et le journal manuel restent intacts."
@@ -257,6 +257,11 @@ impl App {
                     return Ok(());
                 }
                 let text = source()?;
+                let choice = files::Selection::Report.path(&self.win, line, self.check)?;
+                if !valid() {
+                    return Err(CHANGED);
+                }
+                let line = choice.as_str();
                 let path = metrics::file_path(line, "json")?;
                 if self.check
                     || !self.win.confirm(&format!(

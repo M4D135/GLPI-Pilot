@@ -44,7 +44,7 @@ pub(super) const CHOICES: &[&str] = &[
 fn help(n: usize) -> &'static str {
     match n {
         0 | 1 => {
-            "Chemin absolu du CSV, TSV, TXT ou XLSX sur le poste. La simulation possède son propre panier. Quitter ce volet efface les listes du volet."
+            "Laissez vide pour choisir un CSV, TSV, TXT ou XLSX, ou indiquez son chemin absolu. La simulation possède son propre panier. Quitter ce volet efface les listes du volet."
         }
         2 => {
             "Ouvrir après vérification du fichier. La sélection est valable vingt minutes. Les fiches du portail restent séparées."
@@ -72,7 +72,7 @@ fn help(n: usize) -> &'static str {
             "Appliquer le dernier aperçu de correspondances à cette liste uniquement. Les données d’origine restent intactes."
         }
         15 => {
-            "Nouveau chemin absolu .csv ou .xlsx. Exporte toute la sélection, y compris les pages non affichées. Les cellules ne sont pas anonymisées."
+            "Laissez vide pour choisir le fichier ou saisissez un nouveau chemin .csv ou .xlsx. Exporte toute la sélection, y compris les pages non affichées. Les cellules ne sont pas anonymisées."
         }
         _ => "Présence des valeurs et nombre de valeurs distinctes par colonne dans la sélection.",
     }
@@ -194,8 +194,12 @@ impl Pending {
             view,
         })
     }
+    fn current(&self, now: Instant) -> bool {
+        now.checked_duration_since(self.since)
+            .is_some_and(|t| t < Duration::from_secs(1200))
+    }
     fn check(&self) -> Local<()> {
-        if self.since.elapsed() >= Duration::from_secs(1200)
+        if !self.current(Instant::now())
             || <[u8; 32]>::from(Sha256::digest(&*bytes(&self.path)?)) != self.digest
         {
             return Err(EXPIRED);
@@ -342,7 +346,7 @@ impl Lists {
         self.proposal = None;
         let item = self.pending.take().ok_or(EXPIRED)?;
         item.check()?;
-        if !guard() {
+        if !guard() || !item.current(Instant::now()) {
             return Err(EXPIRED);
         }
         if item.simulation {
@@ -450,7 +454,11 @@ impl App {
         let result = match op {
             0 | 1 => {
                 lists.pending = None;
-                let path = Path::new(input);
+                let choice = files::Selection::LoadList.path(win, input, self.check)?;
+                if !guard() {
+                    return Err(EXPIRED);
+                }
+                let path = Path::new(&choice);
                 if self.check && path != work::local(true)?.join("tickets.csv") {
                     return Err("Fichier extérieur refusé pendant le contrôle.");
                 }
@@ -511,6 +519,11 @@ impl App {
                 format!("Correspondances appliquées\r\n{}", view.mapping(&view.map))
             }
             15 => {
+                let choice = files::Selection::ExportList.path(win, input, self.check)?;
+                if !guard() {
+                    return Err(EXPIRED);
+                }
+                let input = choice.as_str();
                 let ext = Path::new(input)
                     .extension()
                     .and_then(|s| s.to_str())
@@ -579,6 +592,9 @@ mod tests {
             pending: Some(load(false)),
             ..Default::default()
         };
+        let pending = l.pending.as_ref().unwrap();
+        assert!(pending.current(pending.since + Duration::from_secs(1199)));
+        assert!(!pending.current(pending.since + Duration::from_secs(1200)));
         l.open(|| true).unwrap();
         l.read(9, "2").unwrap();
         l.pending = Some(load(true));

@@ -515,7 +515,7 @@ pub fn help(op: usize) -> &'static str {
             "Saisir de 1 à 200 numéros de tickets préparés, séparés par des virgules. La dernière sélection affichée sert à l’export."
         }
         107 => {
-            "Nouveau chemin HTML sur disque local pour le dernier aperçu. Le fichier contient les titres et les notes en clair."
+            "Laissez vide pour choisir le fichier HTML ou donnez un nouveau chemin local. Le fichier contient les titres et les notes en clair."
         }
         _ => {
             "Confirmer que vous avez demandé l’impression du dernier aperçu. Cette commande note la demande sans lancer l’imprimante."

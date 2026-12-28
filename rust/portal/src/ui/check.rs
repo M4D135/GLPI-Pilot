@@ -281,6 +281,8 @@ fn verify_tools(app: &mut App, file: &mut std::fs::File) -> Result<()> {
         (12, "", "1 sur 30"),
         (13, "1", "Restaurer la révision 1"),
         (17, "", "révision 3"),
+        (14, "", "Choix annulé"),
+        (15, "", "Choix annulé"),
         (14, file_name, "Opération annulée"),
     ] {
         pick(app, OPTION, op)?;
@@ -315,6 +317,8 @@ fn verify_tools(app: &mut App, file: &mut std::fs::File) -> Result<()> {
     let file_name = sample.to_str().ok_or("répertoire fictif")?;
     for (op, line, expected) in [
         (0, "C:\\Temp\\exterieur.csv", "extérieur refusé"),
+        (0, "", "Choix annulé"),
+        (1, "", "Choix annulé"),
         (0, file_name, "Aperçu avant ouverture"),
         (3, "", "Sélection annulée"),
         (2, "", "expiré"),
@@ -341,6 +345,7 @@ fn verify_tools(app: &mut App, file: &mut std::fs::File) -> Result<()> {
         (10, "", "42 | Note"),
         (12, "", "configured • Ordre"),
         (15, "C:\\Temp\\selection-locale.xlsx", "Export annulé"),
+        (15, "", "Choix annulé"),
         (4, "", "Panier effacé"),
         (6, "", "Ouvrez d’abord"),
     ] {
@@ -510,9 +515,12 @@ fn verify_tools(app: &mut App, file: &mut std::fs::File) -> Result<()> {
         (37, "", "Aucune épreuve"),
         (38, "courte", "en cours"),
         (39, "", "en pause"),
+        (37, "", "Temps de calcul restant estimé"),
+        (42, "S01", "Calcul du message 2"),
         (42, "S01", "imprimante"),
         (44, "", "glpi-epreuve-locale/1"),
         (45, "", "Copie annulée"),
+        (46, "", "Choix annulé"),
         (46, r"C:\Temp\examen-fictif.json", "Export annulé"),
         (43, "2;S01;partiel", "correction manuelle"),
         (45, "", "Affichez d’abord"),

@@ -86,14 +86,59 @@ impl Files {
     }
 }
 fn file_dialog(win: &Window, extension: Option<&str>) -> Local<PathBuf> {
-    let mut name =
-        wide(&extension.map_or_else(String::new, |ext| format!("GLPI-Pilot-export.{ext}")));
-    name.resize(32768, 0);
-    let ext = wide(extension.unwrap_or_default());
-    let filter = wide(&extension.map_or_else(
+    let filter = extension.map_or_else(
         || "Textes, tableaux et Word\0*.txt;*.md;*.csv;*.tsv;*.log;*.docx;*.xlsx\0".to_owned(),
         |v| format!("Copie {v}\0*.{v}\0"),
-    ));
+    );
+    let suggested = extension.map_or_else(String::new, |ext| format!("GLPI-Pilot-export.{ext}"));
+    dialog(win, extension, &suggested, &filter)
+}
+pub(super) enum Selection {
+    Report,
+    LoadList,
+    ExportList,
+    LoadSources,
+    ExportSources,
+    Material,
+}
+impl Selection {
+    fn properties(&self) -> (Option<&'static str>, &'static str, &'static str) {
+        match self {
+            Self::Report => (
+                Some("json"),
+                "epreuve-assistant.json",
+                "Rapport JSON\0*.json\0",
+            ),
+            Self::LoadList => (None, "", "Listes locales\0*.csv;*.tsv;*.txt;*.xlsx\0"),
+            Self::ExportList => (
+                Some("csv"),
+                "tickets.csv",
+                "Liste CSV ou Excel\0*.csv;*.xlsx\0",
+            ),
+            Self::LoadSources => (None, "", "Sources JSON\0*.json\0"),
+            Self::ExportSources => (Some("json"), "sources-glpi.json", "Sources JSON\0*.json\0"),
+            Self::Material => (Some("html"), "materiel.html", "Fiches HTML\0*.html\0"),
+        }
+    }
+    pub(super) fn path(&self, win: &Window, input: &str, check: bool) -> Local<String> {
+        if !input.is_empty() {
+            return Ok(input.to_owned());
+        }
+        if check {
+            return Err("Choix annulé.");
+        }
+        let (ext, suggested, filter) = self.properties();
+        dialog(win, ext, suggested, filter)?
+            .into_os_string()
+            .into_string()
+            .map_err(|_| team::IO)
+    }
+}
+fn dialog(win: &Window, extension: Option<&str>, suggested: &str, filter: &str) -> Local<PathBuf> {
+    let mut name = wide(suggested);
+    name.resize(32768, 0);
+    let ext = wide(extension.unwrap_or_default());
+    let filter = wide(filter);
     let mut dialog = OPENFILENAMEW {
         lStructSize: size_of::<OPENFILENAMEW>() as u32,
         hwndOwner: win.hwnd,

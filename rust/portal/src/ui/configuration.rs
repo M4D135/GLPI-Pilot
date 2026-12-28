@@ -129,6 +129,11 @@ impl App {
                 win.status("Historique chiffré du poste.");
             }
             14 => {
+                let choice = files::Selection::ExportSources.path(win, raw, self.check)?;
+                if !guard() {
+                    return Err(CHANGED);
+                }
+                let raw = choice.as_str();
                 let path = metrics::file_path(raw, "json")?;
                 let data = catalog.export()?;
                 if self.check||!win.confirm(&format!("Créer un fichier de configuration portable pour GLPI Pilot 6.3.1 ? Les noms, adresses et limites des sources seront en clair.\n{raw}")){return Err(CANCEL)}
@@ -176,7 +181,11 @@ impl App {
                         raw.parse().map_err(|_| sources::help(op))?,
                     )?,
                     _ => {
-                        let path = metrics::file_path(raw, "json")?;
+                        let choice = files::Selection::LoadSources.path(win, raw, self.check)?;
+                        if !guard() {
+                            return Err(CHANGED);
+                        }
+                        let path = metrics::file_path(&choice, "json")?;
                         let bytes = team::read(path, 4 * 1024 * 1024)?;
                         let plan = catalog.portable_change(&bytes, op == 15)?;
                         file = Some((path.to_owned(), bytes));

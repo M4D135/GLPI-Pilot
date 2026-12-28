@@ -1,6 +1,6 @@
 # Listes locales et simulations
 
-Dans le client Windows, choisir **Listes locales et simulations** avec un profil technique. Saisir le chemin absolu d’un fichier local CSV, TSV, TXT ou XLSX. Préparer l’aperçu puis choisir **Ouvrir après aperçu**. La sélection est à usage unique et expire après vingt minutes. La lecture se fait en mémoire, avec contrôle SHA-256 du contenu avant activation. En cas de refus, la liste précédente reste ouverte.
+Dans le client Windows, choisir **Listes locales et simulations** avec un profil technique. Saisir le chemin absolu d’un fichier local CSV, TSV, TXT ou XLSX, ou laisser vide pour le choisir dans la fenêtre Windows. Préparer l’aperçu puis choisir **Ouvrir après aperçu**. La sélection est à usage unique et expire après vingt minutes. La lecture se fait en mémoire, avec contrôle SHA-256 du contenu avant activation. En cas de refus, la liste précédente reste ouverte.
 
 La liste et sa simulation ont chacune leurs propres filtres, panier de 10 000 lignes et affectations de colonnes. Quitter la simulation rétablit la liste. Changer de volet, fermer la session ou tout effacer abandonne les données locales. Aucun import ne devient un relevé vérifié. Les lignes importées ne rejoignent ni le journal de tickets ni la bibliothèque, et ne déclenchent aucune écriture GLPI.
 
@@ -10,7 +10,7 @@ La liste et sa simulation ont chacune leurs propres filtres, panier de 10 000 li
 
 ## Vérification croisée
 
-`tests/ListsReference/Probe.cs` exerce le lecteur et le résolveur de colonnes du C# 6.3.1 sans modification du dépôt d’origine. Les 15 entrées synthétiques comprennent les encodages UTF-8, UTF-16 dans les deux sens et Windows-1252, les cellules multilignes, les noms réservés, la colonne terminale vide, les guillemets, les séparateurs concurrents et les faux CSV. Les tests comparent les colonnes et toutes les cellules de neuf listes ainsi que six refus. Le fichier `rust/src/copies/lists/roles.json` reprend les 33 rôles et 147 alias de `DashboardService.cs`. Sur douze configurations, les tests comparent les 396 affectations, y compris rôle, index, en-tête et état.
+`tests/ListsReference/Probe.cs` exerce le lecteur et le résolveur de colonnes du C# 6.3.1 sans modification du dépôt d’origine. Les 22 entrées synthétiques comprennent les encodages UTF-8, UTF-16 dans les deux sens et Windows-1252, les cellules multilignes, les noms réservés, la colonne terminale vide, les guillemets, les séparateurs concurrents et les faux CSV. Les tests comparent les colonnes et toutes les cellules de quatorze listes ainsi que huit refus. La ligne vide physique est ignorée. Une cellule vide délimitée par deux guillemets représente une ligne, y compris à la fin du fichier. Le fichier `rust/src/copies/lists/roles.json` reprend les 33 rôles et 147 alias de `DashboardService.cs`. Sur douze configurations, les tests comparent les 396 affectations, y compris rôle, index, en-tête et état.
 
 ```powershell
 $pin = 'b8b521dc998dc695e1e393f50fa58309617747ce'
@@ -26,7 +26,7 @@ $env:GLPI_REFERENCE_631 = "$dir/src/GlpiPilot/Resources"
 cargo test --locked --workspace --all-features --manifest-path rust/Cargo.toml -- --include-ignored --nocapture
 ```
 
-Les essais Rust ajoutent le refus de sélection modifiée ou périmée, le filtrage, la restitution après simulation, la neutralisation dans le CSV et la relecture d’une sélection en XLSX. Le scénario de bureau couvre aussi l’annulation de l’export et vérifie que l’adresse du portail et le compteur de soumissions restent inchangés.
+Les essais Rust ajoutent la vérification des indices après filtrage, l’expiration à la seconde 1 200, le refus de sélection modifiée ou périmée, le filtrage, la restitution après simulation, la neutralisation dans le CSV et la relecture d’une sélection en XLSX. Le scénario de bureau couvre aussi l’annulation de l’export et vérifie que l’adresse du portail et le compteur de soumissions restent inchangés.
 
 ## Limites
 

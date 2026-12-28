@@ -71,7 +71,7 @@ fn records(body: &str) -> Result<Vec<Vec<String>>> {
             continue;
         }
         let mut rows = Rows::default();
-        if let Err(e) = rows.read(&body[start..], Some(sep)) {
+        if let Err(e) = rows.read(&body[start..], Some(sep), true) {
             if start > 0 || e == TOO_LARGE {
                 return Err(e);
             }
@@ -96,7 +96,7 @@ fn records(body: &str) -> Result<Vec<Vec<String>>> {
 }
 impl List {
     pub fn csv(body: &str) -> Result<Self> {
-        let mut data = records(body)?;
+        let mut data = records(body.strip_prefix('\u{feff}').unwrap_or(body))?;
         let mut headers = data.remove(0);
         if headers.len() > 1
             && headers.last().is_some_and(String::is_empty)
@@ -192,6 +192,31 @@ impl List {
 mod tests {
     use super::*;
     use serde_json::{Value, json};
+    #[test]
+    fn lists_crlf_blank_reordered_and_filtered_roundtrip() {
+        let mut list=List::csv("\u{feff}tech;id;sujet_renommé\r\nLéa;10;\"VPN\r\nHS; \"\"A\"\"\"\r\n\r\nNoé;20;Clavier\r\nSam;30;VPN 2\r\n").unwrap();
+        assert_eq!(list.rows().len(), 3);
+        assert_eq!(list.headers[0], "tech");
+        let matches = mapping::resolve(&list.headers, &Default::default());
+        let index = |k| matches.iter().find(|r| r.key == k).unwrap().index;
+        assert_eq!(index("id"), Some(1));
+        assert_eq!(index("title"), None);
+        list.add(&[0, 2, 0]).unwrap();
+        assert!(list.add(&[1, 3]).is_err());
+        let subset = list.search("vpn", false).unwrap();
+        assert_eq!(subset, [0, 2]);
+        assert_eq!(list.search("", true).unwrap(), subset);
+        let visible = List::excel(&list.export(&subset, "xlsx").unwrap()).unwrap();
+        assert_eq!(visible.rows()[1][1], "30");
+        list.clear();
+        list.add(&[0]).unwrap();
+        let subset = list.search("vpn", true).unwrap();
+        assert_eq!(subset, [0]);
+        let text = String::from_utf8(list.export(&subset, "csv").unwrap()).unwrap();
+        let selected = List::csv(&text).unwrap();
+        assert_eq!(selected.headers, list.headers);
+        assert_eq!(selected.rows(), &list.rows()[..1]);
+    }
     #[test]
     fn lists_roles_aliases_namespaces_and_duplicate_resolution() {
         let f: Value = serde_json::from_str(include_str!("../../parity/lists.json")).unwrap();

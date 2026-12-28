@@ -28,6 +28,14 @@ Csv("ID;Titre\n42;\"oubli");
 Csv("<html><title>Login</title></html>");
 Csv("{\"id\":42}");
 Csv("");
+Csv("Titre\r\n\r\n\"\"\r\nCourt\r\n\"\"");
+Csv("Titre\n\"\"\n\n\"mot\nsuite\"\n");
+Csv("ID;Titre\n0;\"\"\n\n1;\"X;Y\"\n2;\"a\"\"b\"");
+Csv("Titre;TITRE;titre (2);Titre (3)\na;b;c;d");
+Csv("ID;Titre\n0;un\n1;deux\n2;trois\n3;quatre");
+Csv("Titre\n\"a\"b");
+Csv("Titre\n\"a\";");
+
 var states = new List<object>();
 void Map(string[] headers,string key="",string value=""){
     var settings=new DashboardSettings();

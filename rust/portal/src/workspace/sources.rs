@@ -41,13 +41,13 @@ pub fn help(op: usize) -> &'static str {
             "Numéro de révision à restaurer après vérification. La source active sera désélectionnée."
         }
         14 => {
-            "Chemin complet vers un nouveau fichier JSON. Seuls les noms, identifiants, adresses, sélections de campagne et plafonds sont portables."
+            "Laissez vide pour choisir le nouveau fichier JSON ou indiquez son chemin complet. Seuls les noms, identifiants, adresses, sélections de campagne et plafonds sont portables."
         }
         15 => {
-            "Chemin complet vers le JSON 6.3.1 des sources. En cas de conflit, conserver les sources locales."
+            "Choisissez le JSON 6.3.1 en laissant vide ou saisissez son chemin. En cas de conflit, conserver les sources locales."
         }
         16 => {
-            "Chemin complet vers le JSON 6.3.1 des sources. Remplacer toutes les sources, y compris les sélections de campagne."
+            "Choisissez le JSON 6.3.1 en laissant vide ou saisissez son chemin. Remplacer toutes les sources, y compris les sélections de campagne."
         }
         17 => "Confirmer la dernière comparaison. L’aperçu expire après cinq minutes.",
         7 => {

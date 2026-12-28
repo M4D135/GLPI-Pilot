@@ -684,6 +684,11 @@ impl App {
         let before = open()?.field(role, &key)?;
         if op == 107 {
             let report = s.material.sheet(&before)?;
+            let choice = files::Selection::Material.path(win, input, self.check)?;
+            if !guard() {
+                return Err(field::STALE);
+            }
+            let input = choice.as_str();
             let path = metrics::file_path(input, "html")?;
             if self.check||!win.confirm(&format!("Créer les fiches HTML privées sur ce poste ? Le document contient des titres et notes d’intervention en clair.\n{input}")){return Err("Export annulé.")}
             let store = open()?;

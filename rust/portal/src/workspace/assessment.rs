@@ -170,6 +170,8 @@ struct Item {
     answer: String,
     grade: Option<Grade>,
     corrected: String,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    micros: Vec<Option<u64>>,
 }
 impl Item {
     fn with(id: String, messages: Vec<String>) -> Self {
@@ -179,6 +181,7 @@ impl Item {
             answer: String::new(),
             grade: None,
             corrected: String::new(),
+            micros: Vec::new(),
         }
     }
     fn verdict(&self) -> &str {
@@ -217,6 +220,7 @@ impl Item {
     }
     fn play(&mut self, role: Role) -> Result<()> {
         let mut turns = Vec::new();
+        let mut micros = Vec::new();
         let mut desk = Assistant::default();
         for (n, q) in self.messages.iter().enumerate() {
             let audience = if self.id == "S04" && n == 1 {
@@ -229,6 +233,7 @@ impl Item {
             }
             let begin = std::time::Instant::now();
             let response = desk.ask(q, false, false, audience, None);
+            micros.push(Some(elapsed(begin)));
             let mut seen = Seen {
                 slow: begin.elapsed().as_secs_f64() > 20.,
                 ..Seen::default()
@@ -261,6 +266,7 @@ impl Item {
             self.answer.push_str(&format!("\r\n\r\n{text}"));
             turns.push(seen)
         }
+        self.micros = micros;
         let first = turns.first().ok_or(BAD)?;
         let last = turns.last().ok_or(BAD)?;
         self.grade = Some(if self.id.starts_with('C') {
@@ -321,6 +327,46 @@ struct Run {
     resumes: u32,
     items: Vec<Item>,
 }
+// Empty timings are valid when a series predates these measurements.
+fn messages(length: &str) -> Result<usize> {
+    let (a, b) = size(length)?;
+    Ok(a + b + SCRIPTS.iter().map(|s| s.len()).sum::<usize>())
+}
+impl Run {
+    fn average(&self) -> Option<f64> {
+        let mut samples = self.items.iter().flat_map(|i| i.micros.iter().flatten());
+        let mut count = 0usize;
+        let sum = samples.try_fold(0u64, |acc, &v| {
+            count += 1;
+            acc.checked_add(v)
+        })?;
+        (count > 0).then(|| sum as f64 / 1e6 / count as f64)
+    }
+    fn remaining(&self, usual: Option<f64>) -> Option<f64> {
+        if self.over {
+            return None;
+        }
+        let left = self
+            .items
+            .iter()
+            .filter(|q| q.grade.is_none())
+            .map(|q| q.messages.len())
+            .sum::<usize>();
+        Some(usual? * left as f64)
+    }
+}
+fn duration(value: Option<f64>) -> String {
+    match value {
+        Some(s) if s < 0.001 => "< 1 ms".into(),
+        Some(s) if s < 1.0 => format!("{:.0} ms", s * 1000.),
+        Some(s) if s >= 60.0 => format!("{} min {:02} s", s as u64 / 60, s as u64 % 60),
+        Some(s) => format!("{s:.2} s"),
+        None => "à mesurer".into(),
+    }
+}
+fn elapsed(started: std::time::Instant) -> u64 {
+    u64::try_from(started.elapsed().as_micros()).unwrap_or(u64::MAX)
+}
 fn engine() -> String {
     format!(
         "{} • fiches et précédents publics v1",
@@ -360,6 +406,8 @@ impl Book {
                     || !b[1..].iter().all(u8::is_ascii_digit)
                     || q.messages.is_empty()
                     || q.messages.len() > 2
+                    || (!q.micros.is_empty()
+                        && (q.micros.len() != q.messages.len() || q.grade.is_none()))
                     || q.answer.len() > 128 * 1024
                     || !matches!(q.corrected.as_str(), "" | GOOD | BAD_GRADE | HALF)
                 {
@@ -403,6 +451,22 @@ impl Book {
             "Épreuves privées • révision {}\r\nMode local • fiches et précédents publics, sans génération ni requête au serveur",
             self.revision
         );
+        let usual = self.runs.iter().find_map(Run::average);
+        for length in ["courte", "complete"] {
+            if let Ok(n) = messages(length) {
+                write!(
+                    out,
+                    "\r\nSérie {} • jusqu’à {n} messages • {}",
+                    if length == "courte" {
+                        "courte"
+                    } else {
+                        "complète"
+                    },
+                    duration(usual.map(|s| s * n as f64))
+                )
+                .unwrap();
+            }
+        }
         let Ok(run) = self.last() else {
             return format!("{out}\r\n{NONE}");
         };
@@ -423,6 +487,14 @@ impl Book {
             crate::schedule::show(run.started)
         )
         .unwrap();
+        if !run.over {
+            write!(
+                out,
+                "\r\nTemps de calcul restant estimé • {} (hors pauses et délai entre questions)",
+                duration(run.remaining(usual))
+            )
+            .unwrap()
+        }
         for v in &run.items {
             write!(
                 out,
@@ -520,7 +592,9 @@ impl Book {
             if item.messages.first() != Some(&q.question) {
                 return Err(CHANGED);
             }
+            let begin = std::time::Instant::now();
             let (answer, g) = p.assess(index, db, &role)?;
+            item.micros = vec![Some(elapsed(begin))];
             item.answer = answer;
             item.grade = Some(mark(g.0, g.1, g.2))
         } else {
@@ -534,8 +608,21 @@ impl Book {
     }
     pub fn item(&self, id: &str) -> Result<String> {
         let q = self.last()?.items.iter().find(|q| q.id == id).ok_or(BAD)?;
+        let mut info = String::new();
+        if let Some(g) = &q.grade {
+            write!(info, "\r\nPosition • {}", g.place).unwrap();
+            for (i, t) in q.micros.iter().enumerate() {
+                write!(
+                    info,
+                    "\r\nCalcul du message {} • {}",
+                    i + 1,
+                    duration(t.map(|v| v as f64 / 1e6))
+                )
+                .unwrap();
+            }
+        }
         Ok(format!(
-            "{} • {} • {}\r\nCalcul • {}{}\r\n{}\r\n{}",
+            "{} • {} • {}\r\nCalcul • {}{}{info}\r\n{}\r\n{}",
             q.id,
             q.verdict(),
             q.cause(),
@@ -615,6 +702,48 @@ impl Store {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn timing_reference_means_errors_lengths_and_remaining() {
+        let cases: Value =
+            serde_json::from_str(include_str!("../../../parity/timing.json")).unwrap();
+        for row in cases.as_array().unwrap() {
+            let mut item = Item::with("S01".into(), vec!["a".into(), "b".into()]);
+            item.micros = row["times"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|n| n.as_f64().map(|s| (s * 1e6).round() as u64))
+                .collect();
+            item.grade = Some(mark(GOOD, OK, HERE));
+            let mut run = Run {
+                length: "courte".into(),
+                engine: engine(),
+                stamp: String::new(),
+                started: 0,
+                over: false,
+                resumes: 0,
+                items: vec![item, Item::with("S02".into(), vec!["a".into(), "b".into()])],
+            };
+            let avg = run.average();
+            assert_eq!(avg, row["usual"].as_f64());
+            for e in row["lengths"].as_array().unwrap() {
+                let n = messages(e["length"].as_str().unwrap()).unwrap();
+                assert_eq!(json!(n), e["turns"]);
+                assert_eq!(avg.map(|s| s * n as f64), e["seconds"].as_f64());
+            }
+            assert_eq!(run.remaining(avg), avg.map(|s| 2. * s));
+            run.over = true;
+            assert_eq!(run.remaining(avg), None);
+        }
+    }
+    #[test]
+    fn timing_old_questions_and_answers_remain_readable() {
+        let old =
+            r#"{"id":"S01","messages":["texte"],"answer":"réponse","grade":null,"corrected":""}"#;
+        let item: Item = serde_json::from_str(old).unwrap();
+        assert!(item.micros.is_empty());
+        assert_eq!(item.answer, "réponse")
+    }
     fn cases() -> Value {
         serde_json::from_str(include_str!("../../../parity/assessment.json")).unwrap()
     }
