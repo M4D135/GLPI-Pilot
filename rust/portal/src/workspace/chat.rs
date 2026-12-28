@@ -11,7 +11,7 @@ pub struct Chat {
     context: String,
     rules: String,
 }
-fn clean(s: &str, limit: usize) -> Result<String> {
+pub(super) fn clean(s: &str, limit: usize) -> Result<String> {
     let s = s
         .replace("\r\n", "\n")
         .replace(['\r', '\u{85}', '\u{2028}', '\u{2029}'], "\n");

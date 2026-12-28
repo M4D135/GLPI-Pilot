@@ -1,0 +1,142 @@
+[
+  {
+    "report": {
+      "questions": 4,
+      "jugees": 0,
+      "bonnes": 0,
+      "incompletes": 0,
+      "fausses": 0,
+      "textesInclus": false,
+      "complet": false
+    },
+    "replay": {
+      "format": "glpi-aipilot-banc-questions/1",
+      "questions": [
+        {
+          "id": "j001",
+          "question": "VPN lent",
+          "categorie": "journal",
+          "confidentiel": true
+        },
+        {
+          "id": "j002",
+          "question": "Mot de passe oubli\u00E9",
+          "categorie": "journal",
+          "confidentiel": true
+        },
+        {
+          "id": "j003",
+          "question": "Impression impossible",
+          "categorie": "journal",
+          "confidentiel": true
+        },
+        {
+          "id": "j004",
+          "question": "\u00C9cran noir",
+          "categorie": "journal",
+          "confidentiel": true
+        }
+      ]
+    }
+  },
+  {
+    "report": {
+      "questions": 4,
+      "jugees": 3,
+      "bonnes": 1,
+      "incompletes": 1,
+      "fausses": 1,
+      "textesInclus": false,
+      "complet": false
+    },
+    "replay": {
+      "format": "glpi-aipilot-banc-questions/1",
+      "questions": [
+        {
+          "id": "j001",
+          "question": "VPN lent",
+          "categorie": "journal",
+          "confidentiel": true,
+          "attendu": {
+            "ticketsCites": [
+              "42"
+            ]
+          }
+        },
+        {
+          "id": "j002",
+          "question": "Mot de passe oubli\u00E9",
+          "categorie": "journal",
+          "confidentiel": true
+        },
+        {
+          "id": "j003",
+          "question": "Impression impossible",
+          "categorie": "journal",
+          "confidentiel": true,
+          "attendu": {
+            "ticketsCites": [
+              "75"
+            ]
+          }
+        },
+        {
+          "id": "j004",
+          "question": "\u00C9cran noir",
+          "categorie": "journal",
+          "confidentiel": true
+        }
+      ]
+    }
+  },
+  {
+    "report": {
+      "questions": 4,
+      "jugees": 3,
+      "bonnes": 2,
+      "incompletes": 1,
+      "fausses": 0,
+      "textesInclus": false,
+      "complet": true
+    },
+    "replay": {
+      "format": "glpi-aipilot-banc-questions/1",
+      "questions": [
+        {
+          "id": "j001",
+          "question": "VPN lent",
+          "categorie": "journal",
+          "confidentiel": true,
+          "attendu": {
+            "ticketsCites": [
+              "88"
+            ]
+          }
+        },
+        {
+          "id": "j002",
+          "question": "Mot de passe oubli\u00E9",
+          "categorie": "journal",
+          "confidentiel": true
+        },
+        {
+          "id": "j003",
+          "question": "Impression impossible",
+          "categorie": "journal",
+          "confidentiel": true,
+          "attendu": {
+            "ticketsCites": [
+              "75"
+            ]
+          }
+        },
+        {
+          "id": "j004",
+          "question": "\u00C9cran noir",
+          "categorie": "journal",
+          "confidentiel": true
+        }
+      ]
+    }
+  }
+]

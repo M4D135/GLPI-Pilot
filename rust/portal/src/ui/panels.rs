@@ -37,6 +37,92 @@ impl App {
         }
         Ok(b)
     }
+    fn trial_command(
+        &self,
+        cmd: usize,
+        op: usize,
+        role: Role,
+        input: &str,
+    ) -> std::result::Result<(), &'static str> {
+        use crate::{
+            analytics::STALE,
+            team,
+            workspace::{Store, trial},
+        };
+        let win = &self.win;
+        if cmd != PRIMARY {
+            win.set(ENTRY, "");
+            win.set(OUTPUT, trial::help(op));
+            win.set(
+                PRIMARY,
+                match op {
+                    14 | 19 => "Afficher",
+                    20 | 21 => "Exporter…",
+                    23 => "Charger",
+                    _ => "Confirmer…",
+                },
+            );
+            win.status("Essais privés du site. Aucune capture automatique.");
+            return Ok(());
+        }
+        let site = self.site().ok_or("Choisissez le site de cet essai.")?;
+        let open = || {
+            if policy::blocked()
+                || policy::profile().active() != role
+                || win.selected(PANEL) != ASSIST
+                || win.selected(OPTION) != op
+                || win.get(ENTRY) != input
+                || self.site().is_none_or(|s| s.home() != site.home())
+                || self.check && site.home() != fixture::HOME
+            {
+                return Err(STALE);
+            }
+            Store::open(&work::local(self.check)?, site.home(), role)
+        };
+        let before = open()?.journal(role)?;
+        let mut next = before.clone();
+        let now = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_err(|_| STALE)?
+            .as_secs();
+        let result = next.command(op, input, now)?;
+        if let Some((path, _)) = &result.file {
+            metrics::file_path(path, "json")?;
+        }
+        if let Some(message) = &result.confirm {
+            let prompt = format!("{}\n{message}", site.home());
+            if self.check
+                || prompt.len() > 12000
+                || prompt
+                    .chars()
+                    .any(|c| matches!(c,'\0'|'\u{202a}'..='\u{202e}'|'\u{2066}'..='\u{2069}'))
+                || !win.confirm(&prompt)
+            {
+                return Err("Essai inchangé. Aucun fichier créé.");
+            }
+        }
+        let store = open()?;
+        if store.journal(role)? != before {
+            return Err(STALE);
+        }
+        if next != before {
+            store.save_journal(role, &before, &next)?;
+            win.set(ENTRY, "")
+        }
+        if let Some((path, bytes)) = result.file {
+            team::write(metrics::file_path(&path, "json")?, &bytes, false)?
+        }
+        if let Some(value) = result.form {
+            win.set(ENTRY, &value)
+        }
+        win.set(OUTPUT, &result.report.replace('\n', "\r\n"));
+        win.status(if matches!(op, 20 | 21) {
+            "Fichier créé sur ce poste."
+        } else {
+            "Journal local. Aucune demande envoyée."
+        });
+        Ok(())
+    }
     pub(super) fn tools(&mut self, cmd: usize) -> Result<()> {
         let mode = self.win.selected(PANEL);
         if mode != LIBRARY || cmd != PRIMARY || self.win.selected(OPTION) != 6 {
@@ -64,21 +150,26 @@ impl App {
                 ASSIST => win.choices(
                     OPTION,
                     &[
-                        "Fiches • autre piste à chaque clic",
-                        "Génération locale • Relais",
-                        "Reconnaître le texte d’une capture",
-                        crate::guidance::WRITTEN,
-                        "Vocabulaire • liste locale",
-                        "Vocabulaire • retenir un mot",
-                        "Vocabulaire • oublier un mot",
-                        "Fiches • utiliser le vocabulaire local",
-                        "OpenCode • état du composant",
-                        "Vocabulaire • corriger une définition",
-                        "Vocabulaire • aperçu avant oubli",
-                        "Vocabulaire • exporter en texte",
-                        "Relais • charger le chat technique",
-                        "Relais • enregistrer le chat technique",
-                    ],
+                        &[
+                            "Fiches • autre piste à chaque clic",
+                            "Génération locale • Relais",
+                            "Reconnaître le texte d’une capture",
+                            crate::guidance::WRITTEN,
+                            "Vocabulaire • liste locale",
+                            "Vocabulaire • retenir un mot",
+                            "Vocabulaire • oublier un mot",
+                            "Fiches • utiliser le vocabulaire local",
+                            "OpenCode • état du composant",
+                            "Vocabulaire • corriger une définition",
+                            "Vocabulaire • aperçu avant oubli",
+                            "Vocabulaire • exporter en texte",
+                            "Relais • charger le chat technique",
+                            "Relais • enregistrer le chat technique",
+                        ][..],
+                        crate::workspace::trial::ACTIONS,
+                        bench::ACTIONS,
+                    ]
+                    .concat(),
                 ),
                 PROFILE_VIEW => win.choices(
                     OPTION,
@@ -118,6 +209,20 @@ impl App {
             if role == Role::User || self.assistant.busy() || self.ocr.is_some() {
                 win.set(OUTPUT, "");
                 win.status("Cette commande nécessite un profil technique disponible.");
+                return Ok(());
+            }
+            if option >= 24 {
+                if let Err(message) = self.bench_command(cmd, option, role, &text) {
+                    self.win.set(OUTPUT, message);
+                    self.win.status(message)
+                }
+                return Ok(());
+            }
+            if option >= 14 {
+                if let Err(message) = self.trial_command(cmd, option, role, &text) {
+                    win.set(OUTPUT, message);
+                    win.status(message)
+                }
                 return Ok(());
             }
             if cmd != PRIMARY {

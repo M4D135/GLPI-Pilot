@@ -232,6 +232,43 @@ fn verify_tools(app: &mut App, file: &mut std::fs::File) -> Result<()> {
     check(app.win.get(OUTPUT).contains("15/01/2098 12:45"), "calendar")?;
     writeln!(file, "schedule queue draft comparison ok")?;
     pick(app, PANEL, ASSIST)?;
+    pick(app, OPTION, 14)?;
+    app.command(PRIMARY)?;
+    check(app.win.get(OUTPUT).contains("Révision 0"), "journal empty")?;
+    pick(app, OPTION, 15)?;
+    app.win.set(ENTRY, "0;Exemple");
+    app.command(PRIMARY)?;
+    check(
+        app.win.get(OUTPUT).contains("Essai inchangé"),
+        "journal cancelled",
+    )?;
+    pick(app, OPTION, 14)?;
+    app.command(PRIMARY)?;
+    check(
+        app.win.get(OUTPUT).contains("Révision 0"),
+        "journal preserved",
+    )?;
+    writeln!(file, "trial status and cancellation no recording ok")?;
+    for (op, input, marker) in [
+        (24, "", "15 questions"),
+        (27, "6", "autonome"),
+        (27, "1", "Passage ouvert"),
+        (28, "", "Question 1 sur 1"),
+        (29, "", "Passage terminé"),
+    ] {
+        pick(app, OPTION, op)?;
+        app.win.set(ENTRY, input);
+        app.command(PRIMARY)?;
+        if !app.win.get(OUTPUT).contains(marker) {
+            writeln!(file, "bench {op} • {}", app.win.get(STATUS))?;
+            return Err("bench".into());
+        }
+    }
+    writeln!(
+        file,
+        "starter 15 questions, linked selection rejected, local bench and finish ok"
+    )?;
+    pick(app, PANEL, ASSIST)?;
     pick(app, OPTION, 10)?;
     app.command(PRIMARY)?;
     check(
@@ -839,6 +876,18 @@ pub(super) fn verify(app: &mut App, file: &mut std::fs::File, step: &mut i32) ->
                 file,
                 "offline case profile isolation lock barrier no navigation replay ok"
             )?;
+            pick(app, PANEL, ASSIST)?;
+            pick(app, OPTION, 14)?;
+            if !app.win.get(OUTPUT).is_empty() || !app.win.get(STATUS).contains("profil technique")
+            {
+                return Err("trial granted to user".into());
+            }
+            pick(app, OPTION, 24)?;
+            if !app.win.get(OUTPUT).is_empty() || !app.win.get(STATUS).contains("profil technique")
+            {
+                return Err("bench granted to user".into());
+            }
+            writeln!(file, "trial and bench access denied for user ok")?;
             if !app.check_ai {
                 return Ok(true);
             }

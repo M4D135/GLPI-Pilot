@@ -1,0 +1,82 @@
+{
+  "choices": [
+    {
+      "file": "{\u0022format\u0022:\u0022glpi-aipilot-banc-questions/1\u0022,\u0022questions\u0022:[]}",
+      "ok": false
+    },
+    {
+      "file": "{\u0022format\u0022:\u0022glpi-aipilot-banc-questions/1\u0022,\u0022questions\u0022:[{\u0022id\u0022:\u0022a\u0022,\u0022question\u0022:\u0022A\u0022},{\u0022id\u0022:\u0022a\u0022,\u0022question\u0022:\u0022B\u0022}]}",
+      "ok": false
+    },
+    {
+      "file": "{\u0022format\u0022:\u0022glpi-aipilot-banc-questions/1\u0022,\u0022questions\u0022:[{\u0022id\u0022:\u0022exemple\u0022,\u0022question\u0022:\u0022Essai\u0022}]}",
+      "ok": true
+    },
+    {
+      "file": "{\u0022format\u0022:\u0022glpi-aipilot-banc-questions/1\u0022,\u0022questions\u0022:[{\u0022id\u0022:\u0022exemple\u0022,\u0022question\u0022:\u0022Essai\u0022,\u0022categorie\u0022:\u0022x\u0022}]}",
+      "ok": true
+    },
+    {
+      "file": "{\u0022format\u0022:\u0022glpi-aipilot-banc-questions/1\u0022,\u0022questions\u0022:[{\u0022id\u0022:\u0022exemple\u0022,\u0022question\u0022:\u0022Essai\u0022,\u0022attendu\u0022:{\u0022outil\u0022:\u0022read\u0022}}]}",
+      "ok": true
+    },
+    {
+      "file": "{\u0022format\u0022:\u0022glpi-aipilot-banc-questions/1\u0022,\u0022questions\u0022:[{\u0022id\u0022:\u0022exemple\u0022,\u0022question\u0022:\u0022Essai\u0022,\u0022attendu\u0022:{\u0022outil\u0022:\u0022X\u0022}}]}",
+      "ok": false
+    },
+    {
+      "file": "{\u0022format\u0022:\u0022glpi-aipilot-banc-questions/1\u0022,\u0022questions\u0022:[{\u0022id\u0022:\u0022exemple\u0022,\u0022question\u0022:\u0022Essai\u0022,\u0022enchaine\u0022:true}]}",
+      "ok": false
+    },
+    {
+      "file": "{\u0022format\u0022:\u0022glpi-aipilot-banc-questions/1\u0022,\u0022questions\u0022:[{\u0022id\u0022:\u0022exemple\u0022,\u0022question\u0022:\u0022Essai\u0022,\u0022confidentiel\u0022:3}]}",
+      "ok": false
+    },
+    {
+      "file": "{\u0022format\u0022:\u0022glpi-aipilot-banc-questions/1\u0022,\u0022questions\u0022:[{\u0022id\u0022:\u0022exemple\u0022,\u0022question\u0022:\u0022Essai\u0022,\u0022autre\u0022:true}]}",
+      "ok": false
+    },
+    {
+      "file": "{\u0022format\u0022:\u0022glpi-aipilot-banc-questions/1\u0022,\u0022questions\u0022:[{\u0022id\u0022:\u0022exemple\u0022,\u0022question\u0022:\u0022Essai\u0022,\u0022attendu\u0022:{\u0022dureeMaxSecondes\u0022:0}}]}",
+      "ok": false
+    },
+    {
+      "file": "{\u0022format\u0022:\u0022glpi-aipilot-banc-questions/1\u0022,\u0022questions\u0022:[{\u0022id\u0022:\u0022exemple\u0022,\u0022question\u0022:\u0022Essai\u0022,\u0022attendu\u0022:{\u0022dureeMaxSecondes\u0022:3600}}]}",
+      "ok": true
+    },
+    {
+      "file": "{\u0022format\u0022:\u0022glpi-aipilot-banc-questions/1\u0022,\u0022questions\u0022:[{\u0022id\u0022:\u0022exemple\u0022,\u0022question\u0022:\u0022Essai\u0022,\u0022attendu\u0022:{\u0022citationsExactes\u0022:true}}]}",
+      "ok": false
+    },
+    {
+      "file": "{\u0022format\u0022:\u0022glpi-aipilot-banc-questions/1\u0022,\u0022questions\u0022:[{\u0022id\u0022:\u0022exemple\u0022,\u0022question\u0022:\u0022Essai\u0022,\u0022attendu\u0022:{\u0022ticketsCites\u0022:[\u002231\u0022],\u0022citationsExactes\u0022:true}}]}",
+      "ok": true
+    },
+    {
+      "file": "{\u0022format\u0022:\u0022glpi-aipilot-banc-questions/1\u0022,\u0022questions\u0022:[{\u0022id\u0022:\u0022exemple\u0022,\u0022question\u0022:\u0022Essai\u0022,\u0022attendu\u0022:{\u0022sourcesMin\u0022:201}}]}",
+      "ok": false
+    },
+    {
+      "file": "{\u0022format\u0022:\u0022glpi-aipilot-banc-questions/1\u0022,\u0022questions\u0022:[{\u0022id\u0022:\u0022exemple\u0022,\u0022question\u0022:\u0022Essai\u0022,\u0022attendu\u0022:{\u0022motsInterdits\u0022:[]}}]}",
+      "ok": false
+    },
+    {
+      "file": "{\u0022format\u0022:\u0022glpi-aipilot-banc-questions/1\u0022,\u0022questions\u0022:[{\u0022id\u0022:\u0022exemple\u0022,\u0022question\u0022:\u0022Essai\u0022,\u0022lectureGlpi\u0022:\u0022interdite\u0022}]}",
+      "ok": true
+    },
+    {
+      "file": "{\u0022format\u0022:\u0022glpi-aipilot-banc-questions/1\u0022,\u0022questions\u0022:[{\u0022id\u0022:\u0022exemple\u0022,\u0022question\u0022:\u0022Essai\u0022,\u0022lectureGlpi\u0022:\u0022inconnue\u0022}]}",
+      "ok": false
+    },
+    {
+      "file": "{\u0022format\u0022:\u0022glpi-aipilot-banc-questions/1\u0022,\u0022questions\u0022:[{\u0022id\u0022:\u0022exemple\u0022,\u0022question\u0022:\u0022Essai\u0022,\u0022attendu\u0022:{\u0022filtres\u0022:{\u0022group\u0022:42}}}]}",
+      "ok": true
+    },
+    {
+      "file": "{\u0022format\u0022:\u0022glpi-aipilot-banc-questions/1\u0022,\u0022questions\u0022:[{\u0022id\u0022:\u0022exemple\u0022,\u0022question\u0022:\u0022Essai\u0022,\u0022attendu\u0022:{\u0022filtres\u0022:{\u0022code\u0022:1}}}]}",
+      "ok": false
+    }
+  ],
+  "total": 15,
+  "sha": "d42e15703d80762f737bd95906a0467ab9ff5203e366a614974c5794f2e3f977"
+}

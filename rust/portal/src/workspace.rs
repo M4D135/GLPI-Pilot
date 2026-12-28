@@ -2,6 +2,7 @@
 //! cross the shared-folder boundary. Admin backups do not rewind the journal.
 mod chat;
 mod roster;
+pub mod trial;
 use crate::{
     atlas::Atlas,
     desk,

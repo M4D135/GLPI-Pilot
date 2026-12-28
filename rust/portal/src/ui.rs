@@ -781,6 +781,7 @@ struct App {
     outcome: Option<(u64, &'static str)>,
     plan: Option<crate::analysis::Plan>,
     assistant: Assistant,
+    bench: bench::Bench,
     ocr: Option<std::thread::JoinHandle<crate::ocr::Output>>,
     generation: Option<u64>,
     check_ai: bool,
@@ -815,6 +816,7 @@ impl App {
         self.outcome = None;
         self.ocr = None;
         self.assistant = Assistant::default();
+        self.bench = bench::Bench::default();
         self.reset(HELP);
         self.win.set(QUERY, "");
         self.win.set(FILTER, "");
@@ -1092,6 +1094,7 @@ impl App {
     }
 }
 
+mod bench;
 mod check;
 mod clipboard;
 mod collect;
@@ -1108,6 +1111,7 @@ fn run_window(mut report: Option<&mut std::fs::File>) -> Result<()> {
         plan: None,
         ocr: None,
         assistant: Assistant::default(),
+        bench: bench::Bench::default(),
         generation: None,
         check_ai: std::env::args_os()
             .nth(1)
