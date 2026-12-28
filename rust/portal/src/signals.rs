@@ -1,11 +1,14 @@
-//! Session-scoped dashboard and incident journal. Input is a verified harvest,
+//! Dashboard and opt-in per-scope incident journal. Input is a verified harvest,
 //! never a filtered search or an HTML fragment. No writes to GLPI.
+#[cfg(windows)]
+pub mod storage;
 use glpi_pilot::{context::plain, permissions::Role};
+use serde::{Deserialize, Serialize};
 use std::collections::{HashSet, VecDeque};
 use std::fmt::Write;
 use std::sync::Arc;
 type Result<T> = std::result::Result<T, &'static str>;
-pub const HELP: &str = "Indicateurs de la collecte entière. Les règles et incidents restent en mémoire sur ce périmètre jusqu’à Effacer ou à la déconnexion.";
+pub const HELP: &str = "Indicateurs de la collecte entière. Les règles et incidents restent en mémoire sauf en cas d’ouverture du journal chiffré.";
 pub const RULE_HELP: &str = "Nom ; mesure ; opérateur (gt gte lt lte) ; seuil ; mode (value delta percent) ; relevés consécutifs ; minimum ; retour facultatif\r\nExemple • File;active;gte;10;value;2;1;7\r\nMême nom pour modifier. Pour retirer • retirer;File";
 pub const ACTION_HELP: &str = "Saisissez le numéro de l’alerte. Pour reporter, ajoutez la durée en minutes (5 à 10 080). Pour résoudre, ajoutez le motif. Exemple • 2;Incident traité";
 const INVALID: &str =
@@ -148,7 +151,8 @@ impl Sample {
         out
     }
 }
-#[derive(Clone, PartialEq, Debug)]
+#[derive(Clone, PartialEq, Debug, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 struct Rule {
     name: String,
     metric: usize,
@@ -225,16 +229,21 @@ impl Rule {
         }
     }
 }
-#[derive(Default)]
+#[derive(Clone, Default, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 struct Observation {
     run: u64,
     base: Option<f64>,
     streak: u8,
 }
+#[derive(Clone, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 struct Event {
-    action: &'static str,
+    action: String,
     detail: String,
 }
+#[derive(Clone, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 struct Incident {
     id: usize,
     rule: Rule,
@@ -242,9 +251,10 @@ struct Incident {
     active: bool,
     ack: bool,
     until: u64,
-    eval: &'static str,
+    eval: String,
     occurrences: usize,
     value: f64,
+    #[serde(skip)]
     rows: Arc<[usize]>,
     contributors: Vec<u64>,
     added: Vec<u64>,
@@ -253,9 +263,9 @@ struct Incident {
     events: VecDeque<Event>,
 }
 impl Incident {
-    fn state(&self, now: u64) -> &'static str {
+    fn state(&self, now: u64) -> &str {
         if !self.active || self.eval == HIDDEN {
-            self.eval
+            &self.eval
         } else if self.until > now {
             "Reportée"
         } else if self.ack {
@@ -268,7 +278,10 @@ impl Incident {
         if self.events.len() == 100 {
             self.events.pop_front();
         }
-        self.events.push_back(Event { action, detail });
+        self.events.push_back(Event {
+            action: action.into(),
+            detail,
+        });
     }
     fn update(&mut self, s: &Sample, m: &Metric, value: f64) {
         self.run = s.run;
@@ -282,16 +295,16 @@ impl Incident {
                     value <= r
                 }
             }) {
-                self.eval = "En attente de retour à la normale";
+                self.eval = "En attente de retour à la normale".into();
             } else {
                 self.active = false;
-                self.eval = "Retour sous le seuil";
+                self.eval = "Retour sous le seuil".into();
                 self.record("Résolution automatique", String::new());
             }
             return;
         }
         self.occurrences += 1;
-        self.eval = TRIGGER;
+        self.eval = TRIGGER.into();
         // Harvest guarantees distinct, positive ticket IDs. Keep source order.
         let old: HashSet<_> = self.contributors.iter().copied().collect();
         let ids = m.rows.iter().map(|&i| s.ids[i]);
@@ -302,7 +315,8 @@ impl Incident {
         self.contributors = ids.take(20_000).collect();
     }
 }
-#[derive(Default)]
+#[derive(Clone, Default, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct Board {
     rules: Vec<(Rule, Observation)>,
     incidents: Vec<Incident>,
@@ -324,7 +338,7 @@ impl Board {
             .filter(|i| i.active && !rules.contains(&i.rule))
         {
             i.active = false;
-            i.eval = "Règle retirée ou modifiée";
+            i.eval = "Règle retirée ou modifiée".into();
         }
         self.rules = rules
             .into_iter()
@@ -393,7 +407,7 @@ impl Board {
                     obs.streak = 0;
                     notices.push(format!("{} • {reason}", r.name));
                     if let Some(i) = existing {
-                        i.eval = HIDDEN;
+                        i.eval = HIDDEN.into();
                         i.run = s.run;
                         i.rows = Arc::default()
                     }
@@ -414,7 +428,7 @@ impl Board {
                     active: true,
                     ack: false,
                     until: 0,
-                    eval: TRIGGER,
+                    eval: TRIGGER.into(),
                     occurrences: 0,
                     value,
                     rows: Arc::default(),
@@ -475,7 +489,7 @@ impl Board {
         match op {
             7 => {
                 i.ack = true;
-                i.record("Prise en compte", String::new())
+                i.record("Prise en compte", "Action locale".into())
             }
             8 => {
                 let minutes = if arg.is_empty() {
@@ -491,7 +505,7 @@ impl Board {
             }
             9 => {
                 i.active = false;
-                i.eval = "Résolue localement";
+                i.eval = "Résolue localement".into();
                 i.record("Résolution manuelle", arg.trim().to_owned())
             }
             _ => return Err(ACTION_HELP),
@@ -761,7 +775,7 @@ mod tests {
                 assert_eq!(ids(&i.added), expected["NewContributorIds"]);
                 assert_eq!(json!(i.count), expected["NewContributorCount"]);
                 assert_eq!(
-                    json!(i.events.iter().map(|x| x.action).collect::<Vec<_>>()),
+                    json!(i.events.iter().map(|x| &x.action).collect::<Vec<_>>()),
                     expected["actions"]
                 );
             }

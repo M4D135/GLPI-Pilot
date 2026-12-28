@@ -45,7 +45,7 @@ impl Session {
             return Err(CANCEL);
         }
         let scope = self.scope.as_ref().ok_or(CANCEL)?;
-        let sample = self.run.sample(self.sequence, true)?;
+        let sample = self.run.sample(self.signal_id, true)?;
         let count = self.run.entries().len();
         let complete = sample.cohort("total").is_ok();
         let key = crate::analytics::scope(b.site.home(), self.role, scope)?;
@@ -69,9 +69,14 @@ impl Session {
                     .run
                     .records(&mut crate::harvest::records::Settings::new(&key), 67, "")
                     .map(|plan| plan.output),
-                "alerts" => self
-                    .board
-                    .command(self.role, &sample, 6, "", self.captured / 1000),
+                "alerts" => {
+                    self.board
+                        .command(self.role, &sample, 6, "", self.captured / 1000, || {
+                            self.revision == b.current()
+                                && self.role == policy::profile().active()
+                                && !policy::blocked()
+                        })
+                }
                 "archive" => sample.cohort("total").and_then(|_| {
                     self.history.capture(
                         &key,

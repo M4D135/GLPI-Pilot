@@ -6,8 +6,8 @@ La matrice `operations.tsv` reprend dans l’ordre les 537 entrées de `operatio
 
 | État du portage | Nombre | Critère |
 | --- | ---: | --- |
-| Portée | 37 | Le client autonome réalise la fonction ciblée dans son interface. |
-| Partielle | 352 | Le code indiqué couvre une partie du besoin ou un périmètre plus étroit. |
+| Portée | 40 | Le client autonome réalise la fonction ciblée dans son interface. |
+| Partielle | 349 | Le code indiqué couvre une partie du besoin ou un périmètre plus étroit. |
 | Non portée | 148 | Aucun équivalent opérationnel du client autonome n’a été identifié dans cette revue. |
 
 La correspondance est une revue fonctionnelle conservatrice. Les 537 noms de commandes du pont JavaScript sont présents dans le dépôt. Leur présence, les tests de routage ou les ressources de la fenêtre d’origine ne démontrent pas que le gestionnaire Windows a été réécrit. Un calcul réutilisable dans la DLL hybride peut être disponible sans que son écran soit raccordé. Les fonctions de l’application historique, les ressources graphiques, les permissions, l’apprentissage manuel et OpenCode restent à leur emplacement d’origine.
@@ -45,6 +45,7 @@ La colonne de comparaison est indépendante de celle du portage. 147 opérations
 - [Écrans et fermeture](SCREENS.md) décrit le placement Win32, les protections des saisies et les scénarios multi-écrans simulés.
 - [Démonstration locale](DEMO.md) détaille les 60 exemples, leurs conversations et la restitution de la liste privée.
 - [Modèles du poste](EQUIPMENT.md) décrit le choix du modèle local, les recommandations de mémoire et les limites du calcul de taille.
+- [Conserver les alertes](INCIDENTS.md) décrit le journal optatif par site, les contrôles de concurrence et la relecture après chaque opération.
 - [Relevé et vues](RELEVE.md) détaille les huit champs, les changements de structure, le panier et la référence CSV de `records.json`.
 - [Sélection, index et solutions](INDEXATION.md) décrit les parcours natifs et les comparaisons de `index.json`.
 - [Effectifs, requêtes, tableaux et historique](ANALYSES.md) décrit les limites du client et les sorties de référence de `analytics.json`.

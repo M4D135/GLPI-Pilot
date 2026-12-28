@@ -131,7 +131,8 @@ pub(super) struct Session {
     captured: u64,
     day: String,
     sample: Option<signals::Sample>,
-    board: signals::Board,
+    board: signals::storage::Tracker,
+    signal_id: u64,
     schema: Option<Vec<String>>,
     role: Role,
     phase: Action,
@@ -179,7 +180,8 @@ impl Session {
             captured: 0,
             day: String::new(),
             sample: None,
-            board: signals::Board::default(),
+            board: signals::storage::Tracker::default(),
+            signal_id: 0,
             schema: None,
             role: policy::profile().active(),
             phase: Action::Navigate,
@@ -371,6 +373,9 @@ impl App {
                 .duration_since(std::time::UNIX_EPOCH)
                 .map(|d| d.as_millis() as u64)
                 .unwrap_or_default();
+            if s.signal_id == 0 {
+                s.signal_id = s.captured;
+            }
             self.win.set(SECOND, "Effacer");
             self.win
                 .status("Liste contrôlée. Choisissez une recherche ou les statistiques.");
@@ -821,6 +826,7 @@ impl App {
                     "Terminez une collecte puis activez les horaires de Sources GLPI dans ce volet. Les départs attendent la fin des heures silencieuses et le retour au premier plan. Une autre commande suspend la surveillance."
                 }
                 95..=108 => crate::workspace::field::help(op),
+                109..=111 => signals::storage::hint(op),
                 87..=92 => navigation::hint(op),
                 76.. => crate::analytics::business::help(op),
                 64.. => crate::harvest::records::help(op),
@@ -832,7 +838,9 @@ impl App {
             self.win.set(
                 PRIMARY,
                 match op {
-                    95 | 102 | 104..=106 => "Afficher",
+                    95 | 102 | 104..=106 | 111 => "Afficher",
+                    109 => "Ouvrir…",
+                    110 => "Fermer…",
                     100 | 103 => "Enregistrer…",
                     107 => "Exporter…",
                     93 => "Exécuter…",
@@ -925,7 +933,17 @@ impl App {
                         {
                             return Err(INTERRUPT);
                         }
-                        session.run.start_plan(session.selection.as_ref())?;
+                        let log = operations::Log::open(
+                            &work::local(self.check)?,
+                            b.site.home(),
+                            session.role,
+                        )?
+                        .start()?;
+                        if let Err(message) = session.run.start_plan(session.selection.as_ref()) {
+                            log.finish(State::Invalid, None)?;
+                            return Err(message);
+                        }
+                        session.log = Some(log);
                         session.phase = Action::Navigate;
                         session.due = Instant::now();
                         session.deadline = session.due + Duration::from_secs(30);
@@ -943,12 +961,71 @@ impl App {
                 return Ok(());
             }
             if op >= 4 {
+                let role = session.role;
+                let revision = session.revision;
+                let valid = || {
+                    !policy::blocked()
+                        && role != Role::User
+                        && role == policy::profile().active()
+                        && revision.is_some()
+                        && revision == b.current()
+                        && self.win.selected(PANEL) == COLLECT
+                        && self.win.selected(OPTION) == op
+                };
+                if matches!(op, 109 | 110) {
+                    if !session.confirmed() || !valid() {
+                        return Err(PROFILE);
+                    }
+                    let opening = op == 109;
+                    if opening == session.board.connected() {
+                        return Err(if opening {
+                            "Journal déjà ouvert."
+                        } else {
+                            "Aucun journal ouvert."
+                        });
+                    }
+                    let question = if opening {
+                        "Conserver les règles, les motifs et les numéros de tickets sur ce poste sous forme chiffrée, ou reprendre le journal existant ? Les changements de cette série seront enregistrés jusqu’à sa fermeture."
+                    } else {
+                        "Revenir à des alertes vides en mémoire ? Les alertes enregistrées restent sur le poste."
+                    };
+                    if !self.check && !self.win.confirm(question) {
+                        return Err("Journal inchangé.");
+                    }
+                    if !valid() {
+                        return Err(INTERRUPT);
+                    }
+                    if opening {
+                        let key = crate::analytics::scope(
+                            b.site.home(),
+                            role,
+                            session.scope.as_deref().ok_or(INTERRUPT)?,
+                        )?;
+                        let schema =
+                            serde_json::to_string(&session.run.schema()).map_err(|_| INTERRUPT)?;
+                        use sha2::Digest;
+                        let key = format!("{key}-{:x}", sha2::Sha256::digest(schema));
+                        session.board.open(
+                            &work::local(self.check)?,
+                            &key,
+                            role,
+                            session.signal_id,
+                            valid,
+                        )?;
+                    } else {
+                        session.board = Default::default();
+                        self.win
+                            .set(OUTPUT, "Journal fermé. Alertes en mémoire uniquement.");
+                        self.win.status("Aucune suppression sur le poste.");
+                        return Ok(());
+                    }
+                }
                 if session.sample.is_none() {
                     session.sample =
-                        Some(session.run.sample(session.sequence, session.confirmed())?)
+                        Some(session.run.sample(session.signal_id, session.confirmed())?)
                 }
                 let sample = session.sample.as_ref().ok_or(INTERRUPT)?;
-                if op >= 12 {
+                if (12..109).contains(&op) {
                     if !session.confirmed() || session.role == Role::User {
                         return Err(PROFILE);
                     }
@@ -984,10 +1061,14 @@ impl App {
                     .duration_since(std::time::UNIX_EPOCH)
                     .map_err(|_| INTERRUPT)?
                     .as_secs();
-                let output =
-                    session
-                        .board
-                        .command(session.role, sample, op, &self.win.get(ENTRY), now)?;
+                let output = session.board.command(
+                    session.role,
+                    sample,
+                    if op == 109 { 11 } else { op },
+                    &self.win.get(ENTRY),
+                    now,
+                    valid,
+                )?;
                 self.win.set(OUTPUT, &output);
                 self.win
                     .status("Alertes locales de la collecte entière. Aucune écriture dans GLPI.");

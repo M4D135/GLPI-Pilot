@@ -7,7 +7,7 @@ Portage incrémental depuis `70ea196527cdc37b12fbe465333da9d705945cda`. Les sour
 1. Dans **Collecte et conversations**, terminer la lecture avec un profil technique. Le client relit les identifiants, les titres et les colonnes contrôlées. Les indicateurs utilisent les lignes de la liste entière, même si une recherche vient d’être effectuée. La confidentialité des conversations reste indépendante.
 2. Choisir **Indicateurs de la collecte**. Le total inclut toutes les lignes. Les statuts inconnus sont comptés à part. La part résolue ou close utilise les statuts reconnus comme dénominateur. Une colonne absente ou un échantillon inexploitable donne une mesure indisponible.
 3. Ajouter une règle avec les champs séparés par des points-virgules dans l’ordre indiqué ci-dessous. Modifier en reprenant son nom. Saisir `retirer;File` pour la retirer.
-4. Choisir **Évaluer ce relevé** après chaque collecte. Pour une série, relancer la collecte dans le même volet sans utiliser **Effacer**. L’entité et le profil doivent être détectés, cohérents et stables. Un total inconnu ou une portée non confirmée suspend l’évaluation. Un changement de colonnes ou de périmètre interrompt la série. La série est en mémoire et disparaît à l’effacement, à la réinitialisation de la session ou à la fermeture.
+4. Choisir **Évaluer ce relevé** après chaque collecte. Pour une série, relancer la collecte dans le même volet sans utiliser **Effacer**. L’entité et le profil doivent être détectés, cohérents et stables. Un total inconnu ou une portée non confirmée suspend l’évaluation. Un changement de colonnes ou de périmètre interrompt la série. Par défaut la série reste en mémoire et disparaît à l’effacement, à la réinitialisation de la session ou à la fermeture. Pour conserver les alertes, ouvrir le [journal chiffré](INCIDENTS.md).
 5. Le journal affiche le numéro local de l’incident. Saisir ce numéro pour consulter ou prendre en compte, `1;60` pour reporter d’une heure et `1;File traitée` pour résoudre. Ces gestes agissent uniquement sur le journal. Aucune modification du ticket. Les indices de lignes sont liés au relevé courant. Comme dans la référence, une action manuelle invalide ces indices. Les identifiants des contributeurs restent disponibles.
 
 | Champ | Valeurs |
@@ -23,7 +23,7 @@ Portage incrémental depuis `70ea196527cdc37b12fbe465333da9d705945cda`. Les sour
 
 La règle `File;active;gte;10;value;2;1;7` ouvre un incident après deux relevés consécutifs d’au moins dix actifs. Il reste ouvert à sept et se ferme sous sept. Les variations exigent une base exploitable. Un pourcentage sur une base nulle reste indéterminé. Les contributeurs sont conservés dans l’ordre de la liste, avec une limite de 20 000 identifiants, 500 ajouts et 500 éléments affichés par liste.
 
-Le client limite le journal à 50 règles, 1 000 incidents, 100 événements par incident et 100 relevés suspendus. Une limite mémoire supplémentaire peut écarter les anciennes listes de contributeurs d’incidents inactifs. La configuration par nom, la portée unique, l’absence d’archivage des alertes et le sous-ensemble des indicateurs empêchent de déclarer une parité complète du service.
+Le client limite le journal à 50 règles, 1 000 incidents, 100 événements par incident et 100 relevés suspendus. Une limite mémoire supplémentaire peut écarter les anciennes listes de contributeurs d’incidents inactifs. La configuration par nom, la portée unique et le sous-ensemble des indicateurs empêchent de déclarer une parité complète du service.
 
 ## Assistant et administration
 

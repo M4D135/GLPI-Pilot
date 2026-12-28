@@ -864,6 +864,9 @@ pub(super) fn verify(app: &mut App, file: &mut std::fs::File, step: &mut i32) ->
             return Ok(false);
         }
         -2 if !app.collecting() => {
+            if status.contains("non enregistrée") {
+                return Err("lecture ciblée absente du journal".into());
+            }
             pick(app, OPTION, 62)?;
             app.command(PRIMARY)?;
             let out = app.win.get(OUTPUT);
@@ -1153,12 +1156,19 @@ pub(super) fn verify(app: &mut App, file: &mut std::fs::File, step: &mut i32) ->
             }
             for (option, input, expected) in [
                 (4, "", "Actifs • 1.00"),
+                (109, "", "Journal chiffré"),
                 (5, "File;pending;gte;1;value;1;1", "File • pending"),
                 (6, "", "À traiter"),
                 (10, "1", "ticket #42"),
                 (7, "1", "Prise en compte"),
                 (8, "1;30", "Reportée"),
                 (9, "1;Contrôle terminé", "Résolue localement"),
+                (110, "", "Journal fermé"),
+                (111, "1", "introuvable"),
+                (109, "", "Résolue localement"),
+                (111, "1", "Contrôle terminé"),
+                (10, "1", "0 ligne(s)"),
+                (110, "", "Journal fermé"),
                 (12, "", "références"),
                 (18, "", "0 requêtes"),
                 (20, "", "role:title"),
@@ -1187,6 +1197,10 @@ pub(super) fn verify(app: &mut App, file: &mut std::fs::File, step: &mut i32) ->
             writeln!(
                 file,
                 "dashboard incident rows acknowledge snooze resolve inventory queries boards presentation preview history without POST ok"
+            )?;
+            writeln!(
+                file,
+                "encrypted alerts open acknowledge snooze resolve resume no persisted rows ok"
             )?;
             app.command(SECOND)?;
             if app.collection.is_some() || app.win.get(OUTPUT).contains("Diagnostic initial") {

@@ -450,7 +450,12 @@ impl App {
                 LIBRARY => win.choices(OPTION, work::TICKETS),
                 COLLECT => win.choices(
                     OPTION,
-                    &[collect::CHOICES, crate::workspace::field::ACTIONS].concat(),
+                    &[
+                        collect::CHOICES,
+                        crate::workspace::field::ACTIONS,
+                        crate::signals::storage::ACTIONS,
+                    ]
+                    .concat(),
                 ),
                 GUIDES => win.choices(OPTION, guides::CHOICES),
                 FILES => win.choices(OPTION, files::CHOICES),
