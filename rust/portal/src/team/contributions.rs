@@ -23,7 +23,7 @@ struct Content<'a> {
     deleted: bool,
     payload: &'a Option<Box<RawValue>>,
 }
-fn hash(x: &Item) -> Result<String> {
+pub(super) fn hash(x: &Item) -> Result<String> {
     digest(
         &Content {
             format: x.format,

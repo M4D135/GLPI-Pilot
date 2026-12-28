@@ -70,6 +70,7 @@ pub(super) struct Demo {
     tasks: [String; 6],
     reader: reader::Reader,
     space: team::contributions::Space,
+    pub(super) common: team::business::Business,
     configuration_draft: Option<config::Draft>,
     library: library::Snapshot,
     notes: notes::Notes,
@@ -149,6 +150,7 @@ impl Demo {
         Ok(Self {
             previous,
             actions: Default::default(),
+            common: team::business::Business::exercise(&table, &opened.and_utc().to_rfc3339())?,
             seed_people: technicians(&table),
             table,
             book: Default::default(),
@@ -162,6 +164,14 @@ impl Demo {
             instance: team::guid()?,
             selection: None,
         })
+    }
+    pub(super) fn open_shared(&mut self, args: &Value, choose: bool) -> Local<()> {
+        let next = self.common.load(args, choose, &self.table)?;
+        self.seed_people = technicians(&next);
+        self.table = next;
+        self.selection = None;
+        self.configuration_draft = None;
+        Ok(())
     }
     pub(super) fn distinct_values(&self, k: usize) -> Value {
         json!(

@@ -50,7 +50,12 @@ static OPS: LazyLock<Vec<&str>> = LazyLock::new(|| {
     list.extend_from_slice(demo::LIBRARY_OPS);
     list.extend_from_slice(demo::SHARED_OPS);
     list.extend_from_slice(demo::CONFIG_OPS);
-    list.push("workspace.export");
+    list.extend_from_slice(&[
+        "workspace.export",
+        "sharing.business.export",
+        "sharing.business.resolve",
+        "sharing.dataset.load",
+    ]);
     list.extend_from_slice(pilot::OPS);
     list.sort_unstable();
     list.dedup();
@@ -291,6 +296,50 @@ impl Host {
         if pilot::OPS.contains(&op) {
             return self.business(win, op, args);
         }
+        if matches!(op, "sharing.business.resolve" | "sharing.dataset.load") {
+            if role == Role::User || self.pending.is_some() || self.assistant.busy() {
+                return Err(PROFILE);
+            }
+            let choose = op == "sharing.business.resolve";
+            let demo = self.demo.as_mut().ok_or("Aucun relevé chargé.")?;
+            demo.open_shared(args, choose)?;
+            self.revision += 1;
+            self.assistant = Assistant::default();
+            self.conversation = None;
+            return Ok(if choose {
+                json!({"saved":true,"pending":true,"message":"Version retenue dans l’exercice local. Aucun envoi."})
+            } else {
+                json!({"session":self.current(),"message":"Le relevé commun est chargé dans la simulation."})
+            });
+        }
+        if op == "sharing.business.export" {
+            if self.check || role == Role::User {
+                return Err(PROFILE);
+            }
+            let demo = self.demo.as_ref().ok_or("Aucun relevé chargé.")?;
+            let data = demo.common.export(args)?;
+            let path = match files::dialog(
+                win,
+                Some("json"),
+                "GLPI-Pilot-versions-communes.json",
+                "Versions JSON\0*.json\0",
+            ) {
+                Ok(p) => p,
+                Err("Choix annulé.") => return Ok(json!({"cancelled":true})),
+                Err(e) => return Err(e),
+            };
+            let file = path.to_str().ok_or(team::IO)?;
+            let path = metrics::file_path(file, "json")?;
+            if !win.confirm(&format!("Créer un nouveau fichier en clair contenant les deux versions de la simulation ?\n{file}")){return Ok(json!({"cancelled":true}))}
+            team::write_checked(path, &data, false, || {
+                if policy::blocked() || policy::profile() != self.profile {
+                    Err(PROFILE)
+                } else {
+                    Ok(())
+                }
+            })?;
+            return Ok(json!({"cancelled":false,"path":file}));
+        }
         if op == "workspace.export" {
             let demo = self.demo.as_ref().ok_or("Aucun relevé chargé.")?;
             if self.check || role == Role::User || args.as_object().is_none_or(|o| !o.is_empty()) {
@@ -517,6 +566,11 @@ impl Host {
                             | "workspace.publishPersonalNote" => {
                                 event(web, "library.changed", json!({"team":true}))?
                             }
+                            "sharing.dataset.load" | "sharing.business.resolve" => {
+                                event(web, "session.changed", self.current())?;
+                                event(web, "library.changed", json!({"shared":true}))?;
+                                event(web, "calendar.changed", json!({"shared":true}))?;
+                            }
                             "workplace.actions.confirm" => {
                                 event(web, "session.changed", self.current())?;
                             }
@@ -677,6 +731,16 @@ mod tests {
                 role == Role::User
             );
             assert_eq!(caps.contains(&json!("app.appearance")), role != Role::User);
+            for &op in demo::CONFIG_OPS.iter().chain(pilot::OPS).chain(&[
+                "sharing.datasets",
+                "sharing.dataset.load",
+                "sharing.business.conflict",
+                "sharing.business.status",
+                "sharing.business.resolve",
+                "sharing.business.export",
+            ]) {
+                assert_eq!(caps.contains(&json!(op)), role != Role::User, "{op}");
+            }
         }
         for op in OPS.iter() {
             assert!(KNOWN.contains(op), "{op}");

@@ -11,6 +11,8 @@ pub(in super::super) const OPS: &[&str] = &[
     "workspace.remove",
     "workspace.publishStatistics",
     "sharing.business.status",
+    "sharing.business.conflict",
+    "sharing.datasets",
     "workspace.publishPersonalNote",
     "workspace.operation.preview",
     "workspace.operation.apply",
@@ -91,10 +93,9 @@ impl Demo {
                 Ok(json!(self.space.save(x, expected)?))
             }
             "workspace.publishStatistics" => self.publish_statistics(args),
-            "sharing.business.status" => Ok(
-                json!({"enabled":false,"documents":0,"conflicts":[],"moreConflicts":false,
-       "warnings":["Simulation locale. Les contributions de cette session restent en mémoire, sans échange entre postes."]}),
-            ),
+            "sharing.business.status" => self.common.status(),
+            "sharing.business.conflict" => self.common.review(args),
+            "sharing.datasets" => self.common.datasets(),
             _ => Err(BAD),
         }
     }
