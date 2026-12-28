@@ -424,6 +424,31 @@ pub(super) fn verify(app: &mut App, file: &mut std::fs::File, step: &mut i32) ->
                 return Err("agenda catalog".into());
             }
             writeln!(file, "agenda catalog verified titles no POST ok")?;
+            pick(app, PANEL, DISPATCH)?;
+            for (op, input, marker) in [
+                (0, "", "2 tickets distincts"),
+                (4, "Alice;partagés", "#42"),
+                (2, "Alice", "fiche"),
+                (5, "2026-10-26;2;Nord", "Après-midi"),
+                (9, "0;2026-10-26;Test", "Opération annulée"),
+                (8, "", "Définissez la date"),
+            ] {
+                pick(app, OPTION, op)?;
+                app.win.set(ENTRY, input);
+                app.command(PRIMARY)?;
+                if !app.win.get(OUTPUT).contains(marker) || fixture::posts() != 0 {
+                    writeln!(
+                        file,
+                        "dispatch {op} • {}",
+                        app.win.get(OUTPUT).chars().take(200).collect::<String>()
+                    )?;
+                    return Err("dispatch".into());
+                }
+            }
+            writeln!(
+                file,
+                "dispatch roster shared ticket preference coverage cancelled plan no POST ok"
+            )?;
             pick(app, PANEL, TOURS)?;
             for (op, input, marker) in [
                 (2, "Messagerie", "#42"),

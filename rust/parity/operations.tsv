@@ -53,7 +53,7 @@ calendar.remove	src/GlpiPilot/Runtime/PilotApplication.Calendar.cs:21	partielle	
 calendar.resource.save	src/GlpiPilot/Runtime/PilotApplication.Calendar.cs:26	partielle	workspace/roster.rs	Ressources locales, équipes, plages et exceptions de capacité avec révision	partielle	agenda.json • Identifiants et validation de dix ressources fictives, dont six refus
 calendar.save	src/GlpiPilot/Runtime/PilotApplication.Calendar.cs:19	partielle	team/meetings.rs	Création, édition, annulation et exceptions	interopérabilité	roundtrip-ordered.log • réédition C# et conservation d’une occurrence déplacée
 calendar.shift	src/GlpiPilot/Runtime/PilotApplication.Calendar.cs:23	partielle	team/meetings.rs	Déplacement d’une occurrence	non	—
-calendar.suggest	src/GlpiPilot/Runtime/PilotApplication.Calendar.cs:24	partielle	team/meetings/agenda.rs	Suggestions indicatives par participant avec indisponibilités et temps de trajet déclarés	non	—
+calendar.suggest	src/GlpiPilot/Runtime/PilotApplication.Calendar.cs:24	partielle	team/meetings/agenda.rs	Suggestions selon les horaires, capacités, exceptions et trajets du registre local	partielle	availability.json • Sept configurations de présence et de capacité sur un lundi
 calendar.summary	src/GlpiPilot/Runtime/PilotApplication.Calendar.cs:17	partielle	team/meetings/agenda.rs	Bilan des occurrences du registre local, propositions incluses	partielle	agenda.json • Neuf indicateurs sur six jeux incluant un doublon
 calendar.tickets	src/GlpiPilot/Runtime/PilotApplication.Calendar.cs:28	partielle	team/meetings/catalog.rs	Recherche paginée sur relevé vérifié et lien avec une intervention simple	partielle	agenda.json • Clés WorkplaceStore et installations sur trois adresses pour le même numéro
 calendar.undo	src/GlpiPilot/Runtime/PilotApplication.Calendar.cs:22	partielle	team/meetings/agenda.rs	Abandon d’une proposition locale avant envoi, contrôle de la mutation	non	—
@@ -480,27 +480,27 @@ workplace.overview	src/GlpiPilot/Runtime/PilotApplication.WorkplaceDay.cs:19	par
 workplace.overview.rows	src/GlpiPilot/Runtime/PilotApplication.WorkplaceDay.cs:20	partielle	desk.rs	Synthèses des dossiers personnels	non	—
 workplace.personal.remove	src/GlpiPilot/Runtime/PilotApplication.Workplace.cs:37	partielle	desk.rs	Dossiers privés, brouillons, rappels et file de travail	non	—
 workplace.personal.save	src/GlpiPilot/Runtime/PilotApplication.Workplace.cs:36	partielle	desk.rs	Dossiers privés, brouillons, rappels et file de travail	non	—
-workplace.planning.assign	src/GlpiPilot/Runtime/PilotApplication.WorkplaceTechnicians.cs:29	non portée	—	Aucun équivalent autonome identifié	non	—
-workplace.planning.export	src/GlpiPilot/Runtime/PilotApplication.WorkplaceTechnicians.cs:32	non portée	—	Aucun équivalent autonome identifié	non	—
-workplace.planning.get	src/GlpiPilot/Runtime/PilotApplication.WorkplaceTechnicians.cs:26	non portée	—	Aucun équivalent autonome identifié	non	—
-workplace.planning.handover	src/GlpiPilot/Runtime/PilotApplication.WorkplaceTechnicians.cs:31	non portée	—	Aucun équivalent autonome identifié	non	—
-workplace.planning.recommend	src/GlpiPilot/Runtime/PilotApplication.WorkplaceTechnicians.cs:28	non portée	—	Aucun équivalent autonome identifié	non	—
-workplace.planning.remove	src/GlpiPilot/Runtime/PilotApplication.WorkplaceTechnicians.cs:30	non portée	—	Aucun équivalent autonome identifié	non	—
-workplace.planning.save	src/GlpiPilot/Runtime/PilotApplication.WorkplaceTechnicians.cs:27	non portée	—	Aucun équivalent autonome identifié	non	—
+workplace.planning.assign	src/GlpiPilot/Runtime/PilotApplication.WorkplaceTechnicians.cs:29	partielle	harvest/dispatch.rs	Proposition par ticket actif avec durée et justification	partielle	dispatch.json • Effet des deux propositions sur les charges des trois techniciens
+workplace.planning.export	src/GlpiPilot/Runtime/PilotApplication.WorkplaceTechnicians.cs:32	partielle	harvest/dispatch/commands.rs	CSV des tickets du scénario après contrôle du relevé	non	—
+workplace.planning.get	src/GlpiPilot/Runtime/PilotApplication.WorkplaceTechnicians.cs:26	partielle	harvest/dispatch.rs	Charges du scénario et détection de données périmées	partielle	dispatch.json • Charges avant et après deux propositions
+workplace.planning.handover	src/GlpiPilot/Runtime/PilotApplication.WorkplaceTechnicians.cs:31	partielle	harvest/dispatch/commands.rs	Relève locale contrôlée, sans écrasement des propositions existantes	non	—
+workplace.planning.recommend	src/GlpiPilot/Runtime/PilotApplication.WorkplaceTechnicians.cs:28	partielle	harvest/dispatch.rs	Classement selon la charge, le secteur et les compétences déclarées	partielle	dispatch.json • Douze classements, scores et capacités avec exclusion du ticket candidat
+workplace.planning.remove	src/GlpiPilot/Runtime/PilotApplication.WorkplaceTechnicians.cs:30	partielle	harvest/dispatch/commands.rs	Retrait local par identifiant y compris après dérive	non	—
+workplace.planning.save	src/GlpiPilot/Runtime/PilotApplication.WorkplaceTechnicians.cs:27	partielle	harvest/dispatch/commands.rs	Nom, date et révision du scénario local	non	—
 workplace.preferences.save	src/GlpiPilot/Runtime/PilotApplication.Workplace.cs:35	non portée	—	Aucun équivalent autonome identifié	non	—
 workplace.queue.add	src/GlpiPilot/Runtime/PilotApplication.Workplace.cs:39	partielle	desk.rs	Dossiers privés, brouillons, rappels et file de travail	non	—
 workplace.queue.move	src/GlpiPilot/Runtime/PilotApplication.Workplace.cs:38	partielle	desk.rs	Dossiers privés, brouillons, rappels et file de travail	non	—
 workplace.relation.open	src/GlpiPilot/Runtime/PilotApplication.WorkplaceActions.cs:32	partielle	browser.rs	Ouverture contrôlée du ticket lié	non	—
 workplace.reminders.check	src/GlpiPilot/Runtime/PilotApplication.WorkplaceDay.cs:22	partielle	desk.rs	Dossiers privés, brouillons, rappels et file de travail	non	—
 workplace.scope	src/GlpiPilot/Runtime/PilotApplication.WorkplaceDay.cs:21	non portée	—	Aucun équivalent autonome identifié	non	—
-workplace.technicians.coverage	src/GlpiPilot/Runtime/PilotApplication.WorkplaceTechnicians.cs:24	non portée	—	Aucun équivalent autonome identifié	non	—
-workplace.technicians.export	src/GlpiPilot/Runtime/PilotApplication.WorkplaceTechnicians.cs:33	non portée	—	Aucun équivalent autonome identifié	non	—
-workplace.technicians.get	src/GlpiPilot/Runtime/PilotApplication.WorkplaceTechnicians.cs:13	non portée	—	Aucun équivalent autonome identifié	non	—
-workplace.technicians.me	src/GlpiPilot/Runtime/PilotApplication.WorkplaceTechnicians.cs:16	non portée	—	Aucun équivalent autonome identifié	non	—
-workplace.technicians.preference	src/GlpiPilot/Runtime/PilotApplication.WorkplaceTechnicians.cs:14	non portée	—	Aucun équivalent autonome identifié	non	—
-workplace.technicians.relief	src/GlpiPilot/Runtime/PilotApplication.WorkplaceTechnicians.cs:25	non portée	—	Aucun équivalent autonome identifié	non	—
-workplace.technicians.rows	src/GlpiPilot/Runtime/PilotApplication.WorkplaceTechnicians.cs:23	non portée	—	Aucun équivalent autonome identifié	non	—
-workplace.technicians.save	src/GlpiPilot/Runtime/PilotApplication.WorkplaceTechnicians.cs:15	non portée	—	Aucun équivalent autonome identifié	non	—
+workplace.technicians.coverage	src/GlpiPilot/Runtime/PilotApplication.WorkplaceTechnicians.cs:24	partielle	harvest/dispatch.rs	Secteur, compétence et demi-journée sur un mois	partielle	dispatch.json • Noms et minutes de 16 cellules de couverture
+workplace.technicians.export	src/GlpiPilot/Runtime/PilotApplication.WorkplaceTechnicians.cs:33	partielle	harvest/dispatch/commands.rs	CSV des effectifs et charges sans notes de profil	non	—
+workplace.technicians.get	src/GlpiPilot/Runtime/PilotApplication.WorkplaceTechnicians.cs:13	partielle	harvest/dispatch.rs	Relevé dédoublonné, statuts inconnus et charges des techniciens	partielle	dispatch.json • Lignes, objectifs et affectations partagées
+workplace.technicians.me	src/GlpiPilot/Runtime/PilotApplication.WorkplaceTechnicians.cs:16	partielle	harvest/dispatch/commands.rs	Identité locale isolée du profil de connexion	non	—
+workplace.technicians.preference	src/GlpiPilot/Runtime/PilotApplication.WorkplaceTechnicians.cs:14	partielle	harvest/dispatch/commands.rs	Consultation de la fiche du technicien et chargement du formulaire	non	—
+workplace.technicians.relief	src/GlpiPilot/Runtime/PilotApplication.WorkplaceTechnicians.cs:25	partielle	harvest/dispatch/commands.rs	Simulation locale de relève avec contrôle des charges cumulées	non	—
+workplace.technicians.rows	src/GlpiPilot/Runtime/PilotApplication.WorkplaceTechnicians.cs:23	partielle	harvest/dispatch.rs	Tickets par technicien, filtres et pagination	partielle	dispatch.json • Indices et dédoublonnage par identité
+workplace.technicians.save	src/GlpiPilot/Runtime/PilotApplication.WorkplaceTechnicians.cs:15	partielle	harvest/dispatch/commands.rs	Horaires, absences, exceptions, compétences et estimations chiffrés sur le poste	non	—
 workplace.template.remove	src/GlpiPilot/Runtime/PilotApplication.Workplace.cs:41	non portée	—	Aucun équivalent autonome identifié	non	—
 workplace.template.save	src/GlpiPilot/Runtime/PilotApplication.Workplace.cs:40	non portée	—	Aucun équivalent autonome identifié	non	—
 workplace.ticket.browser	src/GlpiPilot/Runtime/PilotApplication.WorkplaceTickets.cs:26	partielle	browser.rs	Navigation par numéro et fermeture de session	non	—

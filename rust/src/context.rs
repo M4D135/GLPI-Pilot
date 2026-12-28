@@ -33,6 +33,14 @@ patterns! {
 }
 
 /// WordRoots.Plain works on decomposed UTF-16 code units. A surrogate pair is kept as-is.
+pub fn technician_display(value: &str) -> String {
+    value
+        .nfc()
+        .collect::<String>()
+        .split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ")
+}
 pub fn plain(text: &str) -> String {
     static NON_SPACING: LazyLock<Regex> =
         LazyLock::new(|| Regex::new(r"[\p{Mn}&&\x{0000}-\x{FFFF}]").unwrap());

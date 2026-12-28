@@ -78,7 +78,8 @@ const CANVAS: usize = 25;
 const LIBRARY: usize = 14;
 const COLLECT: usize = 15;
 const TOURS: usize = 16;
-const PANELS: [&str; 17] = [
+const DISPATCH: usize = 17;
+const PANELS: [&str; 18] = [
     "Lecture",
     "Actions GLPI",
     "Assistant",
@@ -96,6 +97,7 @@ const PANELS: [&str; 17] = [
     "Tickets • PostgreSQL et dossier",
     "Collecte et conversations",
     "Tournées • planning",
+    "Techniciens • répartition",
 ];
 const CASE_TASKS: [&str; 14] = [
     "Voir les copies",
@@ -402,6 +404,7 @@ impl Window {
                             | LIBRARY
                             | COLLECT
                             | TOURS
+                            | DISPATCH
                     ),
                     OPTION => matches!(
                         mode,
@@ -415,6 +418,7 @@ impl Window {
                             | LIBRARY
                             | COLLECT
                             | TOURS
+                            | DISPATCH
                     ),
                     PRIMARY => mode != READER,
                     SECOND => matches!(
@@ -430,6 +434,7 @@ impl Window {
                             | LIBRARY
                             | COLLECT
                             | TOURS
+                            | DISPATCH
                     ),
                     _ => mode == READER,
                 };
@@ -442,7 +447,7 @@ impl Window {
             ANALYSIS => ("Préparer", "Calculer"),
             TEAM | ADMIN | LIBRARY => ("Appliquer…", "Actualiser"),
             COLLECT => ("Collecter…", "Effacer"),
-            TOURS => ("Appliquer…", "État"),
+            TOURS | DISPATCH => ("Appliquer…", "État"),
             MAP => ("Afficher / valider", "Tous les lieux"),
             CASES => ("Appliquer", "Liste"),
             DAY | BOARD | AGENDA | QUEUE => ("Actualiser", ""),
@@ -657,11 +662,12 @@ impl Window {
                     | LIBRARY
                     | COLLECT
                     | TOURS
+                    | DISPATCH
             );
             let start = match mode {
                 READER => 216,
                 ACTIONS | ASSIST | CASES | PROFILE_VIEW | TEAM | MAP | ADMIN | LIBRARY
-                | COLLECT | TOURS => 177,
+                | COLLECT | TOURS | DISPATCH => 177,
                 _ => 140,
             };
             let bottom = if compose { h - 183 } else { h - 93 };
@@ -682,6 +688,7 @@ impl Window {
                     | LIBRARY
                     | COLLECT
                     | TOURS
+                    | DISPATCH
             );
             place(
                 PRIMARY,

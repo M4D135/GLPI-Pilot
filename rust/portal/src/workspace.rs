@@ -124,6 +124,37 @@ impl Store {
             before.revision != 0,
         )
     }
+    pub fn dispatch(&self, role: Role, key: &str) -> Result<crate::harvest::dispatch::Book> {
+        require(role, false)?;
+        if key.len() != 64 || !key.bytes().all(|c| c.is_ascii_hexdigit()) {
+            return Err(INVALID);
+        }
+        let path = self.root.join(format!("dispatch-{key}.v1"));
+        let book = if path.try_exists().map_err(|_| IO)? {
+            decode(&path)?
+        } else {
+            crate::harvest::dispatch::Book::new(key)
+        };
+        book.check(key)?;
+        Ok(book)
+    }
+    pub fn save_dispatch(
+        &self,
+        role: Role,
+        before: &crate::harvest::dispatch::Book,
+        mut next: crate::harvest::dispatch::Book,
+    ) -> Result<()> {
+        if self.dispatch(role, &before.key)? != *before || next.revision != before.revision {
+            return Err(crate::analytics::STALE);
+        }
+        next.revision = before.revision.checked_add(1).ok_or(INVALID)?;
+        next.check(&before.key)?;
+        team::write(
+            &self.root.join(format!("dispatch-{}.v1", before.key)),
+            &sealed(&next)?,
+            before.revision != 0,
+        )
+    }
     pub fn records(&self, role: Role, key: &str) -> Result<crate::harvest::records::Settings> {
         require(role, false)?;
         if key.len() != 64 || !key.bytes().all(|c| c.is_ascii_hexdigit()) {
@@ -442,6 +473,52 @@ pub fn item_text(x: &Item) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn encrypted_dispatch_enforces_role_scope_revision_and_restart() {
+        let root = std::env::temp_dir().join(format!("glpi-dispatch-{}", team::guid().unwrap()));
+        let k = "a".repeat(64);
+        let other = "b".repeat(64);
+        let store = Store::open(&root, "fixture", Role::Tech).unwrap();
+        let before = store.dispatch(Role::Tech, &k).unwrap();
+        let mut next = before.clone();
+        let mut r = crate::harvest::Run::default();
+        r.titles_only();
+        for _ in 0..2 {
+            r.page(
+                &["ID".into(), "Titre".into(), "Technicien".into()],
+                &[vec!["42".into(), "Exemple".into(), "Alice".into()]],
+                Some(1),
+                false,
+            )
+            .unwrap()
+        }
+        next.command(&r, 3, "0;Alice\n{\"notes\":\"SECRET_FICTIF\"}")
+            .unwrap();
+        assert!(store.dispatch(Role::User, &k).is_err());
+        assert!(
+            store
+                .save_dispatch(Role::User, &before, next.clone())
+                .is_err()
+        );
+        store
+            .save_dispatch(Role::Tech, &before, next.clone())
+            .unwrap();
+        assert!(
+            store
+                .save_dispatch(Role::Tech, &before, next.clone())
+                .is_err()
+        );
+        drop(store);
+        let store = Store::open(&root, "fixture", Role::Tech).unwrap();
+        next.revision = 1;
+        assert_eq!(next, store.dispatch(Role::Tech, &k).unwrap());
+        let raw = fs::read(store.root.join(format!("dispatch-{k}.v1"))).unwrap();
+        assert!(!String::from_utf8_lossy(&raw).contains("SECRET_FICTIF"));
+        fs::write(store.root.join(format!("dispatch-{other}.v1")), raw).unwrap();
+        assert!(store.dispatch(Role::Tech, &other).is_err());
+        drop(store);
+        fs::remove_dir_all(root).unwrap()
+    }
     #[test]
     fn encrypted_records_refuse_other_scope_and_stale_view() {
         let root = std::env::temp_dir().join(format!("glpi-rows-{}", team::guid().unwrap()));

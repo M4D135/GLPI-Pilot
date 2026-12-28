@@ -1,0 +1,846 @@
+{
+  "Headers": [
+    "ID",
+    "Titre",
+    "Statut",
+    "Attribu\u00E9 \u00E0 - Technicien",
+    "Lieu",
+    "Cat\u00E9gorie"
+  ],
+  "Rows": [
+    [
+      "41",
+      "R\u00E9seau",
+      "Nouveau",
+      "Alice; Bruno;ALICE",
+      "Nord",
+      "VPN"
+    ],
+    [
+      "42",
+      "Clavier",
+      "En attente",
+      "Alice",
+      "Ouest",
+      "Autre"
+    ],
+    [
+      "43",
+      "\u00C9cran",
+      "R\u00E9solu",
+      "Bruno",
+      "Nord",
+      "Mat\u00E9riel"
+    ],
+    [
+      "44",
+      "Imprimante",
+      "En cours",
+      "Chlo\u00E9",
+      "Nord",
+      "Mat\u00E9riel"
+    ],
+    [
+      "45",
+      "WiFi",
+      "Nouveau",
+      "",
+      "Sud",
+      "VPN"
+    ],
+    [
+      "46",
+      "Borne",
+      "Non class\u00E9",
+      "Chlo\u00E9",
+      "Est",
+      "VPN"
+    ]
+  ],
+  "people": [
+    {
+      "Key": "ALICE",
+      "Name": "Alice",
+      "Rows": [
+        0,
+        1
+      ],
+      "ActiveCount": 2,
+      "UnknownStatusCount": 0,
+      "MultipleAssignmentCount": 1,
+      "ratio": 50
+    },
+    {
+      "Key": "BRUNO",
+      "Name": "Bruno",
+      "Rows": [
+        0,
+        2
+      ],
+      "ActiveCount": 1,
+      "UnknownStatusCount": 0,
+      "MultipleAssignmentCount": 1,
+      "ratio": null
+    },
+    {
+      "Key": "CHLO\u00C9",
+      "Name": "Chlo\u00E9",
+      "Rows": [
+        3,
+        5
+      ],
+      "ActiveCount": null,
+      "UnknownStatusCount": 2,
+      "MultipleAssignmentCount": 0,
+      "ratio": null
+    }
+  ],
+  "comparisons": [
+    {
+      "loads": [
+        {
+          "Technician": "Alice",
+          "BeforeMinutes": 80,
+          "AfterMinutes": 80,
+          "CapacityMinutes": 180,
+          "ProposedTickets": 0,
+          "BeforeMinimumMinutes": null,
+          "BeforeMaximumMinutes": null,
+          "AfterMinimumMinutes": null,
+          "AfterMaximumMinutes": null
+        },
+        {
+          "Technician": "Bruno",
+          "BeforeMinutes": 40,
+          "AfterMinutes": 40,
+          "CapacityMinutes": 320,
+          "ProposedTickets": 0,
+          "BeforeMinimumMinutes": null,
+          "BeforeMaximumMinutes": null,
+          "AfterMinimumMinutes": null,
+          "AfterMaximumMinutes": null
+        },
+        {
+          "Technician": "Chlo\u00E9",
+          "BeforeMinutes": null,
+          "AfterMinutes": null,
+          "CapacityMinutes": 0,
+          "ProposedTickets": 0,
+          "BeforeMinimumMinutes": null,
+          "BeforeMaximumMinutes": null,
+          "AfterMinimumMinutes": null,
+          "AfterMaximumMinutes": null
+        }
+      ],
+      "list": [
+        {
+          "skill": "R\u00E9seau",
+          "i": 0,
+          "rows": [
+            {
+              "TechnicianKey": "ALICE",
+              "AvailableForScenario": true,
+              "Score": 71,
+              "EstimatedLoadMinutes": 80,
+              "CapacityMinutes": 180
+            },
+            {
+              "TechnicianKey": "BRUNO",
+              "AvailableForScenario": true,
+              "Score": 58,
+              "EstimatedLoadMinutes": 40,
+              "CapacityMinutes": 320
+            },
+            {
+              "TechnicianKey": "CHLO\u00C9",
+              "AvailableForScenario": false,
+              "Score": 0,
+              "EstimatedLoadMinutes": null,
+              "CapacityMinutes": 0
+            }
+          ]
+        },
+        {
+          "skill": "R\u00E9seau",
+          "i": 4,
+          "rows": [
+            {
+              "TechnicianKey": "BRUNO",
+              "AvailableForScenario": true,
+              "Score": 38,
+              "EstimatedLoadMinutes": 40,
+              "CapacityMinutes": 320
+            },
+            {
+              "TechnicianKey": "ALICE",
+              "AvailableForScenario": true,
+              "Score": 31,
+              "EstimatedLoadMinutes": 80,
+              "CapacityMinutes": 180
+            },
+            {
+              "TechnicianKey": "CHLO\u00C9",
+              "AvailableForScenario": false,
+              "Score": 40,
+              "EstimatedLoadMinutes": null,
+              "CapacityMinutes": 0
+            }
+          ]
+        },
+        {
+          "skill": "Postes",
+          "i": 0,
+          "rows": [
+            {
+              "TechnicianKey": "ALICE",
+              "AvailableForScenario": true,
+              "Score": 71,
+              "EstimatedLoadMinutes": 80,
+              "CapacityMinutes": 180
+            },
+            {
+              "TechnicianKey": "BRUNO",
+              "AvailableForScenario": false,
+              "Score": 38,
+              "EstimatedLoadMinutes": 40,
+              "CapacityMinutes": 320
+            },
+            {
+              "TechnicianKey": "CHLO\u00C9",
+              "AvailableForScenario": false,
+              "Score": 20,
+              "EstimatedLoadMinutes": null,
+              "CapacityMinutes": 0
+            }
+          ]
+        },
+        {
+          "skill": "Postes",
+          "i": 4,
+          "rows": [
+            {
+              "TechnicianKey": "ALICE",
+              "AvailableForScenario": true,
+              "Score": 31,
+              "EstimatedLoadMinutes": 80,
+              "CapacityMinutes": 180
+            },
+            {
+              "TechnicianKey": "CHLO\u00C9",
+              "AvailableForScenario": false,
+              "Score": 60,
+              "EstimatedLoadMinutes": null,
+              "CapacityMinutes": 0
+            },
+            {
+              "TechnicianKey": "BRUNO",
+              "AvailableForScenario": false,
+              "Score": 18,
+              "EstimatedLoadMinutes": 40,
+              "CapacityMinutes": 320
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "loads": [
+        {
+          "Technician": "Alice",
+          "BeforeMinutes": 80,
+          "AfterMinutes": 60,
+          "CapacityMinutes": 180,
+          "ProposedTickets": 0,
+          "BeforeMinimumMinutes": null,
+          "BeforeMaximumMinutes": null,
+          "AfterMinimumMinutes": null,
+          "AfterMaximumMinutes": null
+        },
+        {
+          "Technician": "Bruno",
+          "BeforeMinutes": 40,
+          "AfterMinutes": 90,
+          "CapacityMinutes": 320,
+          "ProposedTickets": 1,
+          "BeforeMinimumMinutes": null,
+          "BeforeMaximumMinutes": null,
+          "AfterMinimumMinutes": null,
+          "AfterMaximumMinutes": null
+        },
+        {
+          "Technician": "Chlo\u00E9",
+          "BeforeMinutes": null,
+          "AfterMinutes": null,
+          "CapacityMinutes": 0,
+          "ProposedTickets": 0,
+          "BeforeMinimumMinutes": null,
+          "BeforeMaximumMinutes": null,
+          "AfterMinimumMinutes": null,
+          "AfterMaximumMinutes": null
+        }
+      ],
+      "list": [
+        {
+          "skill": "R\u00E9seau",
+          "i": 0,
+          "rows": [
+            {
+              "TechnicianKey": "ALICE",
+              "AvailableForScenario": true,
+              "Score": 71,
+              "EstimatedLoadMinutes": 80,
+              "CapacityMinutes": 180
+            },
+            {
+              "TechnicianKey": "BRUNO",
+              "AvailableForScenario": true,
+              "Score": 58,
+              "EstimatedLoadMinutes": 40,
+              "CapacityMinutes": 320
+            },
+            {
+              "TechnicianKey": "CHLO\u00C9",
+              "AvailableForScenario": false,
+              "Score": 0,
+              "EstimatedLoadMinutes": null,
+              "CapacityMinutes": 0
+            }
+          ]
+        },
+        {
+          "skill": "R\u00E9seau",
+          "i": 4,
+          "rows": [
+            {
+              "TechnicianKey": "BRUNO",
+              "AvailableForScenario": true,
+              "Score": 34,
+              "EstimatedLoadMinutes": 90,
+              "CapacityMinutes": 320
+            },
+            {
+              "TechnicianKey": "ALICE",
+              "AvailableForScenario": true,
+              "Score": 33,
+              "EstimatedLoadMinutes": 60,
+              "CapacityMinutes": 180
+            },
+            {
+              "TechnicianKey": "CHLO\u00C9",
+              "AvailableForScenario": false,
+              "Score": 40,
+              "EstimatedLoadMinutes": null,
+              "CapacityMinutes": 0
+            }
+          ]
+        },
+        {
+          "skill": "Postes",
+          "i": 0,
+          "rows": [
+            {
+              "TechnicianKey": "ALICE",
+              "AvailableForScenario": true,
+              "Score": 71,
+              "EstimatedLoadMinutes": 80,
+              "CapacityMinutes": 180
+            },
+            {
+              "TechnicianKey": "BRUNO",
+              "AvailableForScenario": false,
+              "Score": 38,
+              "EstimatedLoadMinutes": 40,
+              "CapacityMinutes": 320
+            },
+            {
+              "TechnicianKey": "CHLO\u00C9",
+              "AvailableForScenario": false,
+              "Score": 20,
+              "EstimatedLoadMinutes": null,
+              "CapacityMinutes": 0
+            }
+          ]
+        },
+        {
+          "skill": "Postes",
+          "i": 4,
+          "rows": [
+            {
+              "TechnicianKey": "ALICE",
+              "AvailableForScenario": true,
+              "Score": 33,
+              "EstimatedLoadMinutes": 60,
+              "CapacityMinutes": 180
+            },
+            {
+              "TechnicianKey": "CHLO\u00C9",
+              "AvailableForScenario": false,
+              "Score": 60,
+              "EstimatedLoadMinutes": null,
+              "CapacityMinutes": 0
+            },
+            {
+              "TechnicianKey": "BRUNO",
+              "AvailableForScenario": false,
+              "Score": 14,
+              "EstimatedLoadMinutes": 90,
+              "CapacityMinutes": 320
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "loads": [
+        {
+          "Technician": "Alice",
+          "BeforeMinutes": 80,
+          "AfterMinutes": 90,
+          "CapacityMinutes": 180,
+          "ProposedTickets": 1,
+          "BeforeMinimumMinutes": null,
+          "BeforeMaximumMinutes": null,
+          "AfterMinimumMinutes": null,
+          "AfterMaximumMinutes": null
+        },
+        {
+          "Technician": "Bruno",
+          "BeforeMinutes": 40,
+          "AfterMinutes": 90,
+          "CapacityMinutes": 320,
+          "ProposedTickets": 1,
+          "BeforeMinimumMinutes": null,
+          "BeforeMaximumMinutes": null,
+          "AfterMinimumMinutes": null,
+          "AfterMaximumMinutes": null
+        },
+        {
+          "Technician": "Chlo\u00E9",
+          "BeforeMinutes": null,
+          "AfterMinutes": null,
+          "CapacityMinutes": 0,
+          "ProposedTickets": 0,
+          "BeforeMinimumMinutes": null,
+          "BeforeMaximumMinutes": null,
+          "AfterMinimumMinutes": null,
+          "AfterMaximumMinutes": null
+        }
+      ],
+      "list": [
+        {
+          "skill": "R\u00E9seau",
+          "i": 0,
+          "rows": [
+            {
+              "TechnicianKey": "ALICE",
+              "AvailableForScenario": true,
+              "Score": 68,
+              "EstimatedLoadMinutes": 110,
+              "CapacityMinutes": 180
+            },
+            {
+              "TechnicianKey": "BRUNO",
+              "AvailableForScenario": true,
+              "Score": 58,
+              "EstimatedLoadMinutes": 40,
+              "CapacityMinutes": 320
+            },
+            {
+              "TechnicianKey": "CHLO\u00C9",
+              "AvailableForScenario": false,
+              "Score": 0,
+              "EstimatedLoadMinutes": null,
+              "CapacityMinutes": 0
+            }
+          ]
+        },
+        {
+          "skill": "R\u00E9seau",
+          "i": 4,
+          "rows": [
+            {
+              "TechnicianKey": "BRUNO",
+              "AvailableForScenario": true,
+              "Score": 34,
+              "EstimatedLoadMinutes": 90,
+              "CapacityMinutes": 320
+            },
+            {
+              "TechnicianKey": "ALICE",
+              "AvailableForScenario": true,
+              "Score": 33,
+              "EstimatedLoadMinutes": 60,
+              "CapacityMinutes": 180
+            },
+            {
+              "TechnicianKey": "CHLO\u00C9",
+              "AvailableForScenario": false,
+              "Score": 40,
+              "EstimatedLoadMinutes": null,
+              "CapacityMinutes": 0
+            }
+          ]
+        },
+        {
+          "skill": "Postes",
+          "i": 0,
+          "rows": [
+            {
+              "TechnicianKey": "ALICE",
+              "AvailableForScenario": true,
+              "Score": 68,
+              "EstimatedLoadMinutes": 110,
+              "CapacityMinutes": 180
+            },
+            {
+              "TechnicianKey": "BRUNO",
+              "AvailableForScenario": false,
+              "Score": 38,
+              "EstimatedLoadMinutes": 40,
+              "CapacityMinutes": 320
+            },
+            {
+              "TechnicianKey": "CHLO\u00C9",
+              "AvailableForScenario": false,
+              "Score": 20,
+              "EstimatedLoadMinutes": null,
+              "CapacityMinutes": 0
+            }
+          ]
+        },
+        {
+          "skill": "Postes",
+          "i": 4,
+          "rows": [
+            {
+              "TechnicianKey": "ALICE",
+              "AvailableForScenario": true,
+              "Score": 33,
+              "EstimatedLoadMinutes": 60,
+              "CapacityMinutes": 180
+            },
+            {
+              "TechnicianKey": "CHLO\u00C9",
+              "AvailableForScenario": false,
+              "Score": 60,
+              "EstimatedLoadMinutes": null,
+              "CapacityMinutes": 0
+            },
+            {
+              "TechnicianKey": "BRUNO",
+              "AvailableForScenario": false,
+              "Score": 14,
+              "EstimatedLoadMinutes": 90,
+              "CapacityMinutes": 320
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "capacity": [
+    [
+      {
+        "am": 90,
+        "pm": 90,
+        "total": 180,
+        "absent": false
+      },
+      {
+        "am": 80,
+        "pm": 0,
+        "total": 80,
+        "absent": false
+      },
+      {
+        "am": 0,
+        "pm": 0,
+        "total": 0,
+        "absent": true
+      },
+      {
+        "am": 0,
+        "pm": 0,
+        "total": 0,
+        "absent": true
+      }
+    ],
+    [
+      {
+        "am": null,
+        "pm": null,
+        "total": 320,
+        "absent": false
+      },
+      {
+        "am": 0,
+        "pm": 0,
+        "total": 0,
+        "absent": true
+      },
+      {
+        "am": 0,
+        "pm": 0,
+        "total": 0,
+        "absent": true
+      },
+      {
+        "am": null,
+        "pm": null,
+        "total": 320,
+        "absent": false
+      }
+    ],
+    [
+      {
+        "am": null,
+        "pm": null,
+        "total": 0,
+        "absent": true
+      },
+      {
+        "am": null,
+        "pm": null,
+        "total": 0,
+        "absent": true
+      },
+      {
+        "am": null,
+        "pm": null,
+        "total": 0,
+        "absent": true
+      },
+      {
+        "am": null,
+        "pm": null,
+        "total": 0,
+        "absent": true
+      }
+    ],
+    [
+      {
+        "am": null,
+        "pm": null,
+        "total": null,
+        "absent": false
+      },
+      {
+        "am": null,
+        "pm": null,
+        "total": null,
+        "absent": false
+      },
+      {
+        "am": null,
+        "pm": null,
+        "total": null,
+        "absent": false
+      },
+      {
+        "am": null,
+        "pm": null,
+        "total": null,
+        "absent": false
+      }
+    ],
+    [
+      {
+        "am": 20,
+        "pm": null,
+        "total": null,
+        "absent": false
+      },
+      {
+        "am": null,
+        "pm": null,
+        "total": 80,
+        "absent": false
+      },
+      {
+        "am": null,
+        "pm": null,
+        "total": 80,
+        "absent": false
+      },
+      {
+        "am": null,
+        "pm": null,
+        "total": 80,
+        "absent": false
+      }
+    ]
+  ],
+  "coverage": [
+    {
+      "Territory": "Nord",
+      "Skill": "R\u00E9seau",
+      "date": "2026-10-26",
+      "Period": "Matin",
+      "Technicians": "Alice, Bruno",
+      "CapacityMinutes": null
+    },
+    {
+      "Territory": "Nord",
+      "Skill": "R\u00E9seau",
+      "date": "2026-10-26",
+      "Period": "Apr\u00E8s-midi",
+      "Technicians": "Alice, Bruno",
+      "CapacityMinutes": null
+    },
+    {
+      "Territory": "Nord",
+      "Skill": "R\u00E9seau",
+      "date": "2026-10-27",
+      "Period": "Matin",
+      "Technicians": "Alice",
+      "CapacityMinutes": 80
+    },
+    {
+      "Territory": "Nord",
+      "Skill": "R\u00E9seau",
+      "date": "2026-10-27",
+      "Period": "Apr\u00E8s-midi",
+      "Technicians": "",
+      "CapacityMinutes": 0
+    },
+    {
+      "Territory": "Nord",
+      "Skill": "Postes",
+      "date": "2026-10-26",
+      "Period": "Matin",
+      "Technicians": "Alice",
+      "CapacityMinutes": 90
+    },
+    {
+      "Territory": "Nord",
+      "Skill": "Postes",
+      "date": "2026-10-26",
+      "Period": "Apr\u00E8s-midi",
+      "Technicians": "Alice",
+      "CapacityMinutes": 90
+    },
+    {
+      "Territory": "Nord",
+      "Skill": "Postes",
+      "date": "2026-10-27",
+      "Period": "Matin",
+      "Technicians": "Alice",
+      "CapacityMinutes": 80
+    },
+    {
+      "Territory": "Nord",
+      "Skill": "Postes",
+      "date": "2026-10-27",
+      "Period": "Apr\u00E8s-midi",
+      "Technicians": "",
+      "CapacityMinutes": 0
+    },
+    {
+      "Territory": "Sud",
+      "Skill": "R\u00E9seau",
+      "date": "2026-10-26",
+      "Period": "Matin",
+      "Technicians": "",
+      "CapacityMinutes": 0
+    },
+    {
+      "Territory": "Sud",
+      "Skill": "R\u00E9seau",
+      "date": "2026-10-26",
+      "Period": "Apr\u00E8s-midi",
+      "Technicians": "",
+      "CapacityMinutes": 0
+    },
+    {
+      "Territory": "Sud",
+      "Skill": "R\u00E9seau",
+      "date": "2026-10-27",
+      "Period": "Matin",
+      "Technicians": "",
+      "CapacityMinutes": 0
+    },
+    {
+      "Territory": "Sud",
+      "Skill": "R\u00E9seau",
+      "date": "2026-10-27",
+      "Period": "Apr\u00E8s-midi",
+      "Technicians": "",
+      "CapacityMinutes": 0
+    },
+    {
+      "Territory": "Sud",
+      "Skill": "Postes",
+      "date": "2026-10-26",
+      "Period": "Matin",
+      "Technicians": "",
+      "CapacityMinutes": 0
+    },
+    {
+      "Territory": "Sud",
+      "Skill": "Postes",
+      "date": "2026-10-26",
+      "Period": "Apr\u00E8s-midi",
+      "Technicians": "",
+      "CapacityMinutes": 0
+    },
+    {
+      "Territory": "Sud",
+      "Skill": "Postes",
+      "date": "2026-10-27",
+      "Period": "Matin",
+      "Technicians": "",
+      "CapacityMinutes": 0
+    },
+    {
+      "Territory": "Sud",
+      "Skill": "Postes",
+      "date": "2026-10-27",
+      "Period": "Apr\u00E8s-midi",
+      "Technicians": "",
+      "CapacityMinutes": 0
+    }
+  ],
+  "split": [
+    {
+      "raw": "  Alice ; alice | Bob\u003Cbr/\u003EChlo\u00E9;Chloe\u0301",
+      "names": [
+        "Alice",
+        "Bob",
+        "Chlo\u00E9"
+      ]
+    },
+    {
+      "raw": "A|B;\u2014;Aucun;Non affect\u00E9;0",
+      "names": [
+        "A|B"
+      ]
+    },
+    {
+      "raw": "  Du Pont, Alex  ;DU  PONT, ALEX ",
+      "names": [
+        "Du Pont, Alex"
+      ]
+    },
+    {
+      "raw": "Camille (21); Camille (22)",
+      "names": [
+        "Camille (21)",
+        "Camille (22)"
+      ]
+    },
+    {
+      "raw": "Chlo\u00E9;Chloe",
+      "names": [
+        "Chlo\u00E9",
+        "Chloe"
+      ]
+    },
+    {
+      "raw": "Alice\r\nBruno",
+      "names": [
+        "Alice",
+        "Bruno"
+      ]
+    }
+  ]
+}

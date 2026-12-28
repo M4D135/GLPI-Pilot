@@ -1,6 +1,7 @@
 //! Projection du registre d'équipe. Ni accès GLPI ni lecture des notes privées.
 use super::*;
 use crate::ical::{self, Event};
+use crate::workspace::Roster;
 use chrono::{DateTime, NaiveDateTime, TimeDelta, Utc};
 use glpi_pilot::calendar::{self, Occurrence};
 type Instant = DateTime<Utc>;
@@ -191,32 +192,76 @@ fn summary(rows: &[Row]) -> calendar::CalendarSummary {
         .collect::<Vec<_>>();
     calendar::summarize(&events)
 }
-fn suggestions(w: &Window, rows: &[Row], who: &str, length: &str, now: Instant) -> Result<String> {
+fn suggestions(
+    w: &Window,
+    rows: &[Row],
+    who: &str,
+    length: &str,
+    now: Instant,
+    roster: &Roster,
+) -> Result<String> {
     let minutes = length
         .parse::<i64>()
         .ok()
         .filter(|n| (15..=480).contains(n))
         .ok_or(SLOT)?;
-    if who.is_empty() || !rows.iter().any(|r| r.people.iter().any(|p| p == who)) {
+    if (w.end - w.start).num_days() > 31 {
+        return Err("Limitez la recherche de créneaux à 31 jours.");
+    }
+    let busy = rows
+        .iter()
+        .filter(|r| !r.event.cancelled && r.people.iter().any(|p| p == who))
+        .collect::<Vec<_>>();
+    if who.is_empty() || busy.is_empty() && roster.presence(who, w.start.date(), w.zone)?.is_none()
+    {
         return Err("Participant inconnu sur cette période. Utilisez sa clé exacte.");
     }
     let mut list = Vec::new();
+    let mut last = None;
     let mut day = w.start;
-    while day < w.end && list.len() < 10 {
-        if !calendar::is_weekend(day.date()) && calendar::holiday(day.date()).is_none() {
-            for m in (480..=1080 - minutes).step_by(15) {
+    while day < w.end && list.len() < 8 {
+        let rule = roster.presence(who, day.date(), w.zone)?;
+        let weekend = calendar::is_weekend(day.date());
+        if (!weekend || rule.as_ref().is_some_and(|p| p.weekend()))
+            && calendar::holiday(day.date()).is_none()
+        {
+            let lower = resolve_local(day, &w.zone, None)?;
+            let upper = resolve_local(day + TimeDelta::days(1), &w.zone, None)?;
+            let nearby = busy
+                .iter()
+                .copied()
+                .filter(|r| r.busy_from < upper && lower < r.busy_to)
+                .collect::<Vec<_>>();
+            let local = |v: Instant| (v.with_timezone(&w.zone).naive_local() - day).num_minutes();
+            let work = nearby
+                .iter()
+                .filter(|r| r.kind != "unavailability")
+                .map(|r| (local(r.busy_from), local(r.busy_to)))
+                .collect::<Vec<_>>();
+            for m in (420..=1200 - minutes).step_by(15) {
                 let a = day + TimeDelta::minutes(m);
                 let b = a + TimeDelta::minutes(minutes);
-                let start = resolve_local(a, &w.zone, None)?;
-                let end = resolve_local(b, &w.zone, None)?;
+                let (Ok(start), Ok(end)) = (
+                    resolve_local(a, &w.zone, None),
+                    resolve_local(b, &w.zone, None),
+                ) else {
+                    continue;
+                };
                 if start < now
                     || end - start != TimeDelta::minutes(minutes)
-                    || rows.iter().any(|r| r.blocks(who, start, end))
+                    || last.is_some_and(|previous| start - previous < TimeDelta::minutes(30))
+                    || nearby
+                        .iter()
+                        .any(|r| r.busy_from < end && start < r.busy_to)
+                    || rule
+                        .as_ref()
+                        .is_some_and(|p| !p.accepts(m, m + minutes, &work))
                 {
                     continue;
                 }
                 list.push(format!("{} → {}", format_local(a), format_local(b)));
-                if list.len() == 10 {
+                last = Some(start);
+                if list.len() == 8 {
                     break;
                 }
             }
@@ -227,7 +272,7 @@ fn suggestions(w: &Window, rows: &[Row], who: &str, length: &str, now: Instant) 
         return Err("Aucun créneau trouvé pour ces critères.");
     }
     Ok(format!(
-        "Pistes pour {who} • {} • 8 h à 18 h, hors week-end et jours fériés français.\r\nAucune réservation. Vérifiez horaires, compétences et trajets réels.\r\n{}",
+        "Pistes pour {who} • {} • 7 h à 20 h, hors jours fériés français. Week-end sur présence déclarée.\r\nHoraires, capacités et trajets déclarés pris en compte. Présence non vérifiée. Aucune réservation.\r\n{}",
         w.zone,
         list.join("\r\n")
     ))
@@ -305,6 +350,18 @@ impl Cache {
         format!("{SCOPE}\r\n{RANGE}\r\n{detail}")
     }
     pub fn agenda(&self, op: usize, input: &str, now: Instant) -> Result<Report> {
+        if op == 31 {
+            return Err("Ouvrez les ressources avant la recherche de créneaux.");
+        }
+        self.agenda_with_roster(op, input, now, &Roster::default())
+    }
+    pub fn agenda_with_roster(
+        &self,
+        op: usize,
+        input: &str,
+        now: Instant,
+        roster: &Roster,
+    ) -> Result<Report> {
         if op == 34 {
             let mine = self.conflicts.get(input).ok_or("Conflit absent.")?;
             let theirs = self.items.get(input).ok_or(EDIT)?;
@@ -354,7 +411,7 @@ impl Cache {
                 return Ok(Report {
                     text: format!(
                         "{SCOPE}\r\n{}",
-                        suggestions(&w, &rows, fields[3], fields[4], now)?
+                        suggestions(&w, &rows, fields[3], fields[4], now, roster)?
                     ),
                     export: None,
                 });
@@ -557,10 +614,42 @@ mod tests {
         assert!(rows[0].blocks("B", at(30), at(31)));
         assert!(!rows[2].blocks("C", at(100), at(120)));
         let w = Window::parse(&["2026-10-26", "2026-10-26", "UTC"]).unwrap();
-        let r = suggestions(&w, &rows, "A", "60", at(90)).unwrap();
+        let r = suggestions(&w, &rows, "A", "60", at(90), &Roster::default()).unwrap();
         assert!(r.contains("11:15") && !r.contains("09:30") && !r.contains("11:00"));
-        assert!(suggestions(&w, &rows, "X", "60", at(0)).is_err());
+        assert!(suggestions(&w, &rows, "X", "60", at(0), &Roster::default()).is_err());
         assert!(Window::parse(&["2026-01-01", "2026-12-31", "UTC"]).is_err());
+    }
+    #[test]
+    fn reference_631_working_intervals_exceptions_and_travel() {
+        let data: V =
+            serde_json::from_str(include_str!("../../../../parity/availability.json")).unwrap();
+        let w = Window::parse(&["2026-10-26", "2026-10-26", "UTC"]).unwrap();
+        for row in data.as_array().unwrap() {
+            let mut r = Roster::default();
+            r.update(38, &format!("0\n{}", row["resource"])).unwrap();
+            let result = suggestions(&w, &[sample(0)], "A", "60", at(-480), &r);
+            let expected = row["starts"].as_array().unwrap();
+            if expected.is_empty() {
+                assert!(result.is_err(), "{row}");
+                continue;
+            }
+            let actual = result.unwrap();
+            let starts = actual
+                .lines()
+                .filter_map(|s| s.split_once(" → ").map(|(start, _)| start))
+                .collect::<Vec<_>>();
+            assert_eq!(json!(starts), row["starts"], "{row}");
+        }
+    }
+    #[test]
+    fn resource_without_appointments_zone_weekend_and_boundaries() {
+        let mut r = Roster::default();
+        r.update(38,"0\n{\"key\":\"A\",\"label\":\"Alice\",\"timeZoneId\":\"Romance Standard Time\",\"active\":true,\"workPeriods\":[{\"day\":6,\"startMinute\":600,\"endMinute\":660}]}").unwrap();
+        let w = |tz: &str| Window::parse(&["2026-10-31", "2026-10-31", tz]).unwrap();
+        assert!(suggestions(&w("UTC"), &[], "A", "60", at(0), &r).is_err());
+        let s = suggestions(&w("Europe/Paris"), &[], "A", "60", at(0), &r).unwrap();
+        assert!(s.contains("10:00") && !s.contains("10:15"));
+        assert!(suggestions(&w("Europe/Paris"), &[], "A", "61", at(0), &r).is_err());
     }
     fn fixture() -> (Cache, String) {
         let mut c = Cache::default();

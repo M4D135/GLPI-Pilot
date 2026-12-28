@@ -92,6 +92,7 @@ impl App {
                 CASES => win.choices(OPTION, &CASE_TASKS),
                 LIBRARY => win.choices(OPTION, work::TICKETS),
                 COLLECT => win.choices(OPTION, collect::CHOICES),
+                DISPATCH => win.choices(OPTION, crate::harvest::dispatch::CHOICES),
                 TOURS => win.choices(OPTION, crate::harvest::tours::CHOICES),
                 TEAM => win.choices(OPTION, work::SHARING),
                 MAP => win.choices(OPTION, work::MAPS),
@@ -342,6 +343,13 @@ impl App {
         if role == Role::User {
             self.disconnect();
             self.win.status(PROFILE);
+            return Ok(());
+        }
+        if mode == DISPATCH {
+            if let Err(e) = self.dispatch_command(cmd) {
+                self.win.set(OUTPUT, e);
+                self.win.status(e)
+            }
             return Ok(());
         }
         if mode == TOURS {

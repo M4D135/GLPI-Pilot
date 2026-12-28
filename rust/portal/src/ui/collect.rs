@@ -349,6 +349,99 @@ impl App {
         }
         Ok((&s.run, revision, s.sequence))
     }
+    pub(super) fn dispatch_command(&self, cmd: usize) -> std::result::Result<(), &'static str> {
+        use crate::{
+            analytics::{STALE, scope},
+            harvest::dispatch,
+            team,
+            workspace::Store,
+        };
+        let win = &self.win;
+        let op = if cmd == SECOND {
+            0
+        } else {
+            win.selected(OPTION)
+        };
+        if !matches!(cmd, PRIMARY | SECOND) {
+            win.set(OUTPUT, dispatch::help(op));
+            win.set(
+                PRIMARY,
+                match op {
+                    7 | 14 => "Exporter…",
+                    1 | 3 | 9 | 10 | 11 | 13 => "Enregistrer…",
+                    _ => "Afficher",
+                },
+            );
+            win.status("Répartition locale. Commencez par un relevé avec les techniciens.");
+            return Ok(());
+        }
+        let b = self.browser.as_ref().ok_or(INTERRUPT)?;
+        let home = b.site.home();
+        let (run, revision, sequence) = self.agenda_source(home)?;
+        let session = self.collection.as_ref().ok_or(INTERRUPT)?;
+        let role = session.role;
+        let key = scope(home, role, session.scope.as_deref().ok_or(STALE)?)?;
+        let open = || {
+            let (_, page, seq) = self.agenda_source(home)?;
+            if revision != page || sequence != seq || self.check && home != fixture::HOME {
+                return Err(STALE);
+            }
+            Store::open(&work::local(self.check)?, home, role)
+        };
+        let before = open()?.dispatch(role, &key)?;
+        let input = win.get(ENTRY);
+        let mut next = before.clone();
+        let dispatch::Outcome {
+            report,
+            form,
+            export,
+        } = next.command(run, op, input.trim())?;
+        let changed = before != next;
+        let exporting = export.is_some();
+        if changed || exporting {
+            let action = if let Some((file, _)) = &export {
+                metrics::file_path(file, "csv")?;
+                format!("Exporter en clair vers un nouveau fichier ?\n{file}")
+            } else {
+                "Enregistrer ces changements sur ce poste ?".into()
+            };
+            let prompt = format!("{action}\n{}\n{}", dispatch::CHOICES[op], report);
+            if self.check
+                || prompt.len() > 4600
+                || prompt
+                    .chars()
+                    .any(|c| matches!(c,'\0'|'\u{202a}'..='\u{202e}'|'\u{2066}'..='\u{2069}'))
+                || !win.confirm(&prompt)
+            {
+                return Err("Opération annulée. Aucune modification.");
+            }
+        }
+        let store = open()?;
+        if store.dispatch(role, &key)? != before
+            || win.get(ENTRY) != input
+            || win.selected(PANEL) != DISPATCH
+            || cmd == PRIMARY && win.selected(OPTION) != op
+        {
+            return Err(STALE);
+        }
+        if let Some((file, bytes)) = export {
+            team::write(metrics::file_path(&file, "csv")?, &bytes, false)?
+        } else if changed {
+            store.save_dispatch(role, &before, next)?
+        }
+        if let Some(value) = form {
+            win.set(ENTRY, &value)
+        }
+        win.set(OUTPUT, &report);
+        win.status(if exporting {
+            "CSV enregistré sur ce poste."
+        } else if changed {
+            "Enregistré localement. Actualisez l’état pour la nouvelle révision."
+        } else {
+            "Répartition locale. Aucune écriture GLPI."
+        });
+        Ok(())
+    }
     pub(super) fn tour_command(&mut self, cmd: usize) -> std::result::Result<(), &'static str> {
         use crate::{
             analytics::{STALE, scope},

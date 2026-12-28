@@ -1,10 +1,13 @@
 //! Two identical ID-ordered passes surround the conversation reads.
 //! URLs and offsets are created locally. No page-supplied link is followed.
 use crate::conversations::{Entry, Query};
+#[cfg(windows)]
+pub mod dispatch;
 pub mod records;
 pub mod selection;
 #[cfg(windows)]
 pub mod tours;
+const CATEGORY: &[&str] = &["catégorie", "catégorie itil", "category", "itil category"];
 use glpi_pilot::{connector, ticket::treatment::Section};
 type Result<T> = std::result::Result<T, &'static str>;
 const DRIFT: &str =
@@ -25,6 +28,7 @@ pub struct Run {
     entries: Vec<Entry>,
     modified: Vec<String>,
     locations: Vec<String>,
+    categories: Vec<String>,
     owners: Vec<[String; 2]>,
     total: Option<usize>,
     position: usize,
@@ -198,6 +202,7 @@ impl Run {
         let status = column(headers, &["statut", "état", "status"])?;
         // Ambiguity prevents site rates only, never a title search.
         let place = location(headers).ok().flatten();
+        let category = column(headers, CATEGORY).ok().flatten();
         let technician = column(headers, TECHNICIAN).ok().flatten();
         let group = column(headers, GROUP).ok().flatten();
         let modified = column(
@@ -224,6 +229,7 @@ impl Run {
                     || opened.is_some() && !value(opened).is_empty() && old.opened != value(opened)
                     || self.owners[i][0] != value(technician)
                     || self.owners[i][1] != value(group)
+                    || self.categories[i] != value(category)
                     || self.locations[i] != value(place)
                     || self.modified[i] != value(modified)
                 {
@@ -238,6 +244,7 @@ impl Run {
                 self.received.push(false);
                 self.bytes += entry.bytes()
                     + value(modified).len()
+                    + value(category).len()
                     + value(place).len()
                     + value(technician).len()
                     + value(group).len();
@@ -247,6 +254,7 @@ impl Run {
                 self.entries.push(entry);
                 self.owners
                     .push([value(technician).to_owned(), value(group).to_owned()]);
+                self.categories.push(value(category).to_owned());
                 self.locations.push(value(place).to_owned());
                 self.modified.push(value(modified).to_owned());
             }

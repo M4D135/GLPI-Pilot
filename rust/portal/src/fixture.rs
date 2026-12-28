@@ -111,9 +111,9 @@ fn response(uri: &str) -> (i32, &'static str) {
 <form><select name="criteria[0][field]"><option value="12" selected>Statut</option></select>
 <select name="criteria[0][searchtype]"><option value="equals" selected>est</option></select>
 <select name="criteria[0][value]"><option value="all" selected>Tous</option></select></form>
-<form data-search-itemtype="Ticket" data-count="2" data-start="0"><table class="tab_cadre_fixehov"><thead><tr><th>ID</th><th>Titre</th><th>Statut</th><th>Lieu</th></tr></thead>
-<tbody><tr><td>42</td><td>Messagerie bloquée</td><td>En attente</td><td>Paris</td></tr>
-<tr><td>75</td><td>Installation du poste</td><td>Résolu</td><td>Sans référence</td></tr></tbody></table></form>"#,
+<form data-search-itemtype="Ticket" data-count="2" data-start="0"><table class="tab_cadre_fixehov"><thead><tr><th>ID</th><th>Titre</th><th>Statut</th><th>Lieu</th><th>Attribué à - Technicien</th><th>Catégorie</th></tr></thead>
+<tbody><tr><td>42</td><td>Messagerie bloquée</td><td>En attente</td><td>Paris</td><td>Alice; Bruno</td><td>Réseau</td></tr>
+<tr><td>75</td><td>Installation du poste</td><td>Résolu</td><td>Sans référence</td><td>Bruno</td><td>Matériel</td></tr></tbody></table></form>"#,
         ),
         "front/document.send.php?docid=8&tickets_id=42" => (200, "%PDF-1.6\nfixture\n%%EOF"),
         "front/document.send.php?docid=10&tickets_id=42" => (200, "<html>Login</html>"),

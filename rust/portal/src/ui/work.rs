@@ -403,10 +403,16 @@ impl App {
                         "Proposition retirée localement.".into()
                     } else {
                         let mut lines = text.lines();
-                        let report = store.cache()?.agenda(
+                        let roster = if i == 31 {
+                            store.roster(active)?
+                        } else {
+                            Default::default()
+                        };
+                        let report = store.cache()?.agenda_with_roster(
                             i,
                             lines.next().unwrap_or_default(),
                             std::time::SystemTime::now().into(),
+                            &roster,
                         )?;
                         if let Some((ext, bytes)) = report.export {
                             let file = lines

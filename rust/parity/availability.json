@@ -1,0 +1,165 @@
+[
+  {
+    "resource": {
+      "key": "A",
+      "label": "Alice",
+      "teamKeys": [],
+      "timeZoneId": "UTC",
+      "workPeriods": [
+        {
+          "day": 1,
+          "startMinute": 480,
+          "endMinute": 720,
+          "capacityMinutes": 95
+        }
+      ],
+      "capacityDays": [],
+      "active": true
+    },
+    "starts": [
+      "2026-10-26T08:45",
+      "2026-10-26T09:15",
+      "2026-10-26T09:45",
+      "2026-10-26T10:15",
+      "2026-10-26T10:45"
+    ]
+  },
+  {
+    "resource": {
+      "key": "A",
+      "label": "Alice",
+      "teamKeys": [],
+      "timeZoneId": "UTC",
+      "workPeriods": [
+        {
+          "day": 1,
+          "startMinute": 480,
+          "endMinute": 720,
+          "capacityMinutes": 94
+        }
+      ],
+      "capacityDays": [],
+      "active": true
+    },
+    "starts": []
+  },
+  {
+    "resource": {
+      "key": "A",
+      "label": "Alice",
+      "teamKeys": [],
+      "timeZoneId": "UTC",
+      "workPeriods": [
+        {
+          "day": 1,
+          "startMinute": 540,
+          "endMinute": 780,
+          "capacityMinutes": 15
+        }
+      ],
+      "capacityDays": [
+        {
+          "date": "2026-10-26",
+          "morningMinutes": 0,
+          "afternoonMinutes": null
+        }
+      ],
+      "active": true
+    },
+    "starts": [
+      "2026-10-26T12:00"
+    ]
+  },
+  {
+    "resource": {
+      "key": "A",
+      "label": "Alice",
+      "teamKeys": [],
+      "timeZoneId": "UTC",
+      "workPeriods": [
+        {
+          "day": 1,
+          "startMinute": 540,
+          "endMinute": 570,
+          "capacityMinutes": null
+        },
+        {
+          "day": 1,
+          "startMinute": 570,
+          "endMinute": 630,
+          "capacityMinutes": null
+        }
+      ],
+      "capacityDays": [],
+      "active": true
+    },
+    "starts": [
+      "2026-10-26T09:00",
+      "2026-10-26T09:30"
+    ]
+  },
+  {
+    "resource": {
+      "key": "A",
+      "label": "Alice",
+      "teamKeys": [],
+      "timeZoneId": "UTC",
+      "workPeriods": [
+        {
+          "day": 1,
+          "startMinute": 540,
+          "endMinute": 570,
+          "capacityMinutes": null
+        },
+        {
+          "day": 1,
+          "startMinute": 585,
+          "endMinute": 630,
+          "capacityMinutes": null
+        }
+      ],
+      "capacityDays": [],
+      "active": true
+    },
+    "starts": []
+  },
+  {
+    "resource": {
+      "key": "A",
+      "label": "Alice",
+      "teamKeys": [],
+      "timeZoneId": "UTC",
+      "workPeriods": [],
+      "capacityDays": [],
+      "active": false
+    },
+    "starts": []
+  },
+  {
+    "resource": {
+      "key": "A",
+      "label": "Alice",
+      "teamKeys": [],
+      "timeZoneId": "UTC",
+      "workPeriods": [],
+      "capacityDays": [
+        {
+          "date": "2026-10-26",
+          "morningMinutes": 0,
+          "afternoonMinutes": 90
+        }
+      ],
+      "active": true
+    },
+    "starts": [
+      "2026-10-26T12:00",
+      "2026-10-26T12:30",
+      "2026-10-26T13:00",
+      "2026-10-26T13:30",
+      "2026-10-26T14:00",
+      "2026-10-26T14:30",
+      "2026-10-26T15:00",
+      "2026-10-26T15:30"
+    ]
+  }
+]

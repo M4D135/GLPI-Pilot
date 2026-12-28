@@ -98,6 +98,91 @@ pub struct Roster {
     personal: Option<String>,
     people: BTreeMap<String, Resource>,
 }
+/// Minute ranges on a single local date. A daily exception supersedes the
+/// whole capacity of any period intersecting it, without guessing a split.
+#[derive(Default)]
+pub(crate) struct Presence {
+    declared: bool,
+    periods: Vec<(i64, i64)>,
+    limits: Vec<(i64, i64, i64)>,
+}
+impl Presence {
+    pub(crate) fn accepts(&self, start: i64, end: i64, work: &[(i64, i64)]) -> bool {
+        let overlap = |a: i64, b: i64, c: i64, d: i64| (b.min(d) - a.max(c)).max(0);
+        if self.declared
+            && self
+                .periods
+                .iter()
+                .map(|&(a, b)| overlap(a, b, start, end))
+                .sum::<i64>()
+                < end - start
+        {
+            return false;
+        }
+        self.limits.iter().all(|&(a, b, cap)| {
+            let proposed = overlap(a, b, start, end);
+            proposed == 0
+                || proposed + work.iter().map(|&(x, y)| overlap(a, b, x, y)).sum::<i64>() <= cap
+        })
+    }
+    pub(crate) fn weekend(&self) -> bool {
+        !self.periods.is_empty()
+    }
+}
+impl Roster {
+    pub(crate) fn presence(
+        &self,
+        who: &str,
+        d: NaiveDate,
+        tz: chrono_tz::Tz,
+    ) -> Result<Option<Presence>> {
+        let Some(p) = self.people.get(who) else {
+            return Ok(None);
+        };
+        if !p.active {
+            return Err(MISSING);
+        }
+        let zone = if p.time_zone_id == "Romance Standard Time" {
+            chrono_tz::Europe::Paris
+        } else {
+            p.time_zone_id.parse().map_err(|_| BAD)?
+        };
+        if tz != zone {
+            return Err("Utilisez le fuseau de la ressource pour chercher des créneaux.");
+        }
+        let mut rule = Presence {
+            declared: !p.work_periods.is_empty(),
+            ..Default::default()
+        };
+        let date = d.to_string();
+        let change = p.capacity_days.iter().find(|c| c.date == date);
+        let am = change.and_then(|c| c.morning_minutes);
+        let pm = change.and_then(|c| c.afternoon_minutes);
+        if let Some(cap) = am {
+            rule.limits.push((0, 720, cap.into()))
+        }
+        if let Some(cap) = pm {
+            rule.limits.push((720, 1440, cap.into()))
+        }
+        for period in p
+            .work_periods
+            .iter()
+            .filter(|x| u32::from(x.day) == d.weekday().number_from_monday())
+        {
+            let a = i64::from(period.start_minute);
+            let b = i64::from(period.end_minute);
+            rule.periods.push((a, b));
+            if a < 720 && am.is_some() || b > 720 && pm.is_some() {
+                continue;
+            }
+            if let Some(cap) = period.capacity_minutes {
+                rule.limits.push((a, b, cap.into()))
+            }
+        }
+        Ok(Some(rule))
+    }
+}
+
 impl Roster {
     pub fn help(op: usize) -> &'static str {
         match op {
