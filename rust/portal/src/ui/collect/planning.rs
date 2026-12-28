@@ -213,6 +213,11 @@ impl App {
             session.run.titles_only()
         }
         session.revision = Some(page);
+        let journal = operations::Log::open(&work::local(self.check)?, b.site.home(), role)?;
+        if policy::blocked() || role != policy::profile().active() || b.current() != Some(page) {
+            return Err(CANCEL);
+        }
+        session.log = Some(journal.start()?);
         if let Some(old) = self.collection.take()
             && old.role == session.role
             && old.revision == session.revision

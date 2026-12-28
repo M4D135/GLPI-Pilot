@@ -27,6 +27,8 @@ pub const ACTIONS: &[&str] = &[
     "Équipe • comparer et fusionner",
     "Équipe • comparer et remplacer",
     "Réglages • appliquer l’aperçu…",
+    "Journal des collectes • consulter",
+    "Journal des collectes • marquer comme lu",
 ];
 pub fn help(op: usize) -> &'static str {
     match op {

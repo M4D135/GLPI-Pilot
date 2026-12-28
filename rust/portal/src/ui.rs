@@ -913,13 +913,16 @@ impl App {
             return self.win.layout(self.browser.as_ref());
         }
         if cmd == CONNECT && self.browser.is_some() {
-            self.disconnect();
+            if self.collecting() {
+                self.cancel_read()
+            } else {
+                self.disconnect()
+            }
             return Ok(());
         }
         if self.collecting() {
             if cmd == SECOND {
-                self.disconnect();
-                self.win.status("Collecte arrêtée. Session fermée.");
+                self.cancel_read();
             } else {
                 unsafe {
                     SendMessageW(self.win.item(PANEL), CB_SETCURSEL, COLLECT, 0);

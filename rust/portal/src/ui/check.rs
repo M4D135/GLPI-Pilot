@@ -769,6 +769,38 @@ pub(super) fn verify(app: &mut App, file: &mut std::fs::File, step: &mut i32) ->
         0 if status.starts_with("Connectez-vous") => {
             writeln!(file, "home ok")?;
             pick(app, PANEL, COLLECT)?;
+            pick(app, OPTION, 0)?;
+            app.command(PRIMARY)?;
+            if !app.collecting() {
+                return Err("démarrage avant annulation".into());
+            }
+            app.command(SECOND)?;
+            if app.collecting() || app.browser.is_some() || fixture::posts() != 0 {
+                return Err("arrêt de collecte".into());
+            }
+            pick(app, PANEL, SOURCES)?;
+            pick(app, OPTION, 18)?;
+            app.command(PRIMARY)?;
+            let report = app.win.get(OUTPUT);
+            let id = report
+                .lines()
+                .find(|line| line.contains("CANCELLED"))
+                .and_then(|line| line.split_whitespace().next())
+                .ok_or("annulation non enregistrée")?;
+            pick(app, OPTION, 19)?;
+            app.win.set(ENTRY, id);
+            app.command(PRIMARY)?;
+            pick(app, OPTION, 18)?;
+            if !app.win.get(OUTPUT).contains("CANCELLED • lu") {
+                return Err("acquittement du journal".into());
+            }
+            pick(app, PANEL, READER)?;
+            *step = -7;
+            app.command(CONNECT)?;
+            return Ok(false);
+        }
+        -7 if status.starts_with("Connectez-vous") => {
+            pick(app, PANEL, COLLECT)?;
             pick(app, OPTION, 56)?;
             app.command(PRIMARY)?;
             *step = -3;
@@ -1106,6 +1138,21 @@ pub(super) fn verify(app: &mut App, file: &mut std::fs::File, step: &mut i32) ->
             writeln!(
                 file,
                 "timeline symptom date statistics verification and erase without POST ok"
+            )?;
+            pick(app, PANEL, SOURCES)?;
+            pick(app, OPTION, 18)?;
+            app.command(PRIMARY)?;
+            let log = app.win.get(OUTPUT);
+            if log.matches("COLLECTED").count() < 3
+                || !log.contains("CANCELLED • lu")
+                || log.contains("Diagnostic initial")
+                || fixture::posts() != 0
+            {
+                return Err("historique après reconnexion".into());
+            }
+            writeln!(
+                file,
+                "collection journal stop reopen acknowledge and completed reads no POST ok"
             )?;
             pick(app, PANEL, READER)?;
             *step = 0;

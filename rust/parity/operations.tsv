@@ -212,9 +212,9 @@ objects.documents	src/GlpiPilot/Runtime/PilotApplication.ObjectArchive.cs:69	non
 objects.export	src/GlpiPilot/Runtime/PilotApplication.ObjectArchive.cs:60	non portée	—	Aucun équivalent autonome identifié	non	—
 objects.open	src/GlpiPilot/Runtime/PilotApplication.ObjectArchive.cs:33	non portée	—	Aucun équivalent autonome identifié	non	—
 objects.search	src/GlpiPilot/Runtime/PilotApplication.ObjectArchive.cs:23	non portée	—	Aucun équivalent autonome identifié	non	—
-operations.acknowledge	src/GlpiPilot/Runtime/PilotApplication.Foundation.cs:67	non portée	—	Aucun équivalent autonome identifié	non	—
-operations.cancel	src/GlpiPilot/Runtime/PilotApplication.Foundation.cs:68	non portée	—	Aucun équivalent autonome identifié	non	—
-operations.list	src/GlpiPilot/Runtime/PilotApplication.Foundation.cs:66	non portée	—	Aucun équivalent autonome identifié	non	—
+operations.acknowledge	src/GlpiPilot/Runtime/PilotApplication.Foundation.cs:67	portée	ui/panels.rs	Marquer l’entrée du journal local par son identifiant et relire le résultat. Identifiant absent signalé	partielle	operations.json acquittement répété, entrée absente et après relance
+operations.cancel	src/GlpiPilot/Runtime/PilotApplication.Foundation.cs:68	partielle	ui/collect.rs	Arrêt immédiat de la collecte et fermeture de la session privée. Pas d’annulation globale des autres tâches	partielle	operations.json état et code d’annulation uniquement
+operations.list	src/GlpiPilot/Runtime/PilotApplication.Foundation.cs:66	partielle	workspace/operations.rs	Journal privé des collectes par site, ordre, délai, reprise et pagination. Hors traces globales et santé	partielle	operations.json dix instantanés, durée, interruption et plafond
 populations.delete	src/GlpiPilot/Runtime/PilotApplication.Analytics.History.cs:29	partielle	analytics.rs	Retrait par site, unité et début sous révision	non	—
 populations.export	src/GlpiPilot/Runtime/PilotApplication.Analytics.History.cs:32	partielle	analytics.rs	JSON v1 limité au contexte natif, sans écrasement	non	—
 populations.import.commit	src/GlpiPilot/Runtime/PilotApplication.Analytics.History.cs:31	partielle	analytics.rs	Confirmation du même contenu en mémoire et contrôle de concurrence	non	—

@@ -123,6 +123,65 @@ impl App {
         });
         Ok(())
     }
+    fn operations_command(&self, cmd: usize, op: usize, role: Role) -> crate::team::Result<()> {
+        use crate::workspace::operations::Log;
+        let win = &self.win;
+        let site = self
+            .site()
+            .ok_or("Choisissez une adresse GLPI pour consulter le journal.")?;
+        let valid = || {
+            !policy::blocked()
+                && policy::profile().active() == role
+                && self
+                    .site()
+                    .as_ref()
+                    .is_some_and(|s| s.home() == site.home())
+                && (!self.check || site.home() == fixture::HOME)
+        };
+        if !valid() {
+            return Err(PROFILE);
+        }
+        let mark = op == 19;
+        win.set(PRIMARY, if mark { "Marquer lu" } else { "Afficher" });
+        if cmd != PRIMARY {
+            win.set(ENTRY, "")
+        }
+        let value = win.get(ENTRY);
+        let input = value.trim();
+        let mut log = Log::open(&work::local(self.check)?, site.home(), role)?;
+        if !valid() {
+            return Err(PROFILE);
+        }
+        let page = if mark || input.is_empty() {
+            1
+        } else {
+            input.parse().map_err(|_| "Numéro de page attendu.")?
+        };
+        let saved = cmd == PRIMARY && mark;
+        if saved {
+            log.acknowledge(input)?;
+            win.set(ENTRY, "")
+        }
+        let output = log.report(page)?;
+        if !valid() {
+            return Err(PROFILE);
+        }
+        let hint = if mark {
+            "Copiez l’identifiant d’une ligne dans la saisie pour la marquer comme lue."
+        } else {
+            "Saisissez un numéro de page ou laissez vide pour les dernières collectes."
+        };
+        win.set(
+            OUTPUT,
+            &format!("{}\r\n{hint}\r\n\r\n{output}", site.home()),
+        );
+        win.status(if saved {
+            "Opération marquée comme lue."
+        } else {
+            "Journal de ce poste • aucun accès réseau."
+        });
+        Ok(())
+    }
     fn sources_command(&self, cmd: usize) -> crate::team::Result<()> {
         use crate::workspace::{require, sources};
         let win = &self.win;
@@ -231,7 +290,7 @@ impl App {
     }
     pub(super) fn tools(&mut self, cmd: usize) -> Result<()> {
         let mode = self.win.selected(PANEL);
-        if mode != SOURCES || self.win.selected(OPTION) < 10 {
+        if mode != SOURCES || !(10..=17).contains(&self.win.selected(OPTION)) {
             self.configuration = None
         }
         if mode != LIBRARY || cmd != PRIMARY || self.win.selected(OPTION) != 6 {
@@ -670,7 +729,12 @@ impl App {
             return Ok(());
         }
         if mode == SOURCES {
-            let result = if option >= 10 {
+            if cmd == OPTION {
+                self.win.set(PRIMARY, "Appliquer…")
+            }
+            let result = if matches!(option, 18 | 19) {
+                self.operations_command(cmd, option, role)
+            } else if option >= 10 {
                 self.configure_sources(cmd, option, role)
             } else {
                 self.sources_command(cmd)

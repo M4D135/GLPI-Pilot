@@ -2,6 +2,7 @@
 //! requested address, the Windows role and the DOM's ticket identity.
 mod planning;
 use super::*;
+use crate::workspace::operations::{self, State};
 use crate::{
     conversations::Query,
     harvest::{Run, Step},
@@ -117,6 +118,7 @@ enum Action {
     Reading(&'static str),
 }
 pub(super) struct Session {
+    log: Option<operations::Log>,
     recipe: Option<crate::workspace::automation::Policy>,
     material: crate::workspace::field::Editor,
     run: Run,
@@ -161,6 +163,7 @@ impl Session {
     fn new() -> Self {
         let now = Instant::now();
         Self {
+            log: None,
             recipe: None,
             material: Default::default(),
             run: Run::default(),
@@ -274,7 +277,7 @@ impl Session {
         }
         let now = Instant::now();
         if now > self.deadline {
-            return Err("Délai de collecte dépassé. La session a été fermée.");
+            return Err(operations::TIMEOUT);
         }
         let address = self.address(&b.site);
         match b.take() {
@@ -319,6 +322,15 @@ impl Session {
 }
 
 impl App {
+    pub(super) fn cancel_read(&mut self) {
+        let journal = self.collection.as_mut().and_then(|s| s.log.take());
+        self.disconnect();
+        self.win
+            .status(match journal.map(|j| j.finish(State::Cancelled, None)) {
+                Some(Ok(())) => "Collecte arrêtée. Session fermée.",
+                _ => operations::UNSAVED,
+            });
+    }
     pub(super) fn collecting(&self) -> bool {
         self.collection
             .as_ref()
@@ -330,8 +342,20 @@ impl App {
             return;
         };
         if let Err(message) = s.advance(b) {
+            let logged = s.log.take().is_some_and(|j| {
+                j.finish(
+                    if message == PROFILE {
+                        State::Denied
+                    } else {
+                        State::error(message)
+                    },
+                    None,
+                )
+                .is_ok()
+            });
             self.disconnect();
-            self.win.status(message);
+            self.win
+                .status(if logged { message } else { operations::UNSAVED });
             return;
         }
         let status = s.run.status();
@@ -347,10 +371,23 @@ impl App {
             self.win.set(SECOND, "Effacer");
             self.win
                 .status("Liste contrôlée. Choisissez une recherche ou les statistiques.");
+            let log = s.log.take();
+            let count = s.run.entries().len();
+            let mut state =
+                if s.confirmed() && count > 0 && !s.run.entries().iter().any(|e| e.limited) {
+                    State::Collected
+                } else {
+                    State::Review
+                };
             if let Err(message) = self.finish_read() {
                 self.watch = None;
                 self.win.set(OUTPUT, message);
                 self.win.status(message);
+                state = State::Review;
+            }
+            if log.is_none_or(|j| j.finish(state, Some(count)).is_err()) {
+                self.watch = None;
+                self.win.status(operations::UNSAVED);
             }
         }
     }
