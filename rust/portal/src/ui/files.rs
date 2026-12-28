@@ -105,6 +105,7 @@ pub(super) enum Selection {
     Report,
     LoadList,
     ExportList,
+    Differences,
     LoadSources,
     ExportSources,
     Material,
@@ -118,6 +119,11 @@ impl Selection {
                 "Rapport JSON\0*.json\0",
             ),
             Self::LoadList => (None, "", "Listes locales\0*.csv;*.tsv;*.txt;*.xlsx\0"),
+            Self::Differences => (
+                Some("json"),
+                "ecarts-glpi.json",
+                "Diagnostic privé JSON\0*.json\0",
+            ),
             Self::ExportList => (
                 Some("csv"),
                 "tickets.csv",

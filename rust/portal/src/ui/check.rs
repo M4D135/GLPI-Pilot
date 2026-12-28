@@ -433,6 +433,14 @@ fn verify_tools(app: &mut App, file: &mut std::fs::File) -> Result<()> {
         false,
     )?;
     let file_name = sample.to_str().ok_or("répertoire fictif")?;
+    let alternative = work::local(true)?.join("ecarts.csv");
+    let export_file = work::local(true)?.join("ecarts.json");
+    crate::team::write(
+        &alternative,
+        b"Titre;ID;Ordre\r\nSecret-de-test;42;Un\r\nSignal;41;Trois\r\n",
+        false,
+    )?;
+    let alternate = alternative.to_str().ok_or("CSV fictif")?;
     for (op, line, expected) in [
         (0, "C:\\Temp\\exterieur.csv", "extérieur refusé"),
         (0, "", "Choix annulé"),
@@ -442,7 +450,16 @@ fn verify_tools(app: &mut App, file: &mut std::fs::File) -> Result<()> {
         (2, "", "expiré"),
         (0, file_name, "Aperçu avant ouverture"),
         (2, "", "Liste privée"),
+        (31, alternate, "1 écart(s)"),
+        (32, "", "Ticket 42"),
+        (32, "1", "Secret-de-test"),
+        (
+            33,
+            export_file.to_str().ok_or("JSON fictif")?,
+            "Export annulé",
+        ),
         (9, "2,2", "panier 1"),
+        (32, "1", "Recommencez la comparaison"),
         (12, "", "Identifiant du ticket"),
         (13, r#"{"title":"Ordre"}"#, "configured • Ordre"),
         (14, "{}", "expiré"),
@@ -458,6 +475,7 @@ fn verify_tools(app: &mut App, file: &mut std::fs::File) -> Result<()> {
         (1, file_name, "Simulation"),
         (2, "", "panier 0"),
         (4, "", "Quittez la simulation"),
+        (31, alternate, "Quittez la simulation"),
         (22, "", "Quittez la simulation"),
         (23, "", "Quittez la simulation"),
         (24, "", "Quittez la simulation"),
@@ -529,6 +547,9 @@ fn verify_tools(app: &mut App, file: &mut std::fs::File) -> Result<()> {
         if !app.win.get(OUTPUT).contains(expected)
             || app.win.get(HOST) != original_host
             || fixture::posts() != 0
+            || export_file.exists()
+            || (op == 31 || op == 32 && line.is_empty())
+                && app.win.get(OUTPUT).contains("Secret-de-test")
         {
             writeln!(file, "lists {op} • {}", app.win.get(STATUS))?;
             return Err("listes locales".into());
@@ -549,6 +570,10 @@ fn verify_tools(app: &mut App, file: &mut std::fs::File) -> Result<()> {
     writeln!(
         file,
         "local summary preview selected citation stale refusal no POST ok"
+    )?;
+    writeln!(
+        file,
+        "private CSV differences matched by ticket ID summary detail stale report and cancelled export ok"
     )?;
     writeln!(file, "offline map tour admin team privacy ok")?;
     pick(app, PANEL, CASES)?;

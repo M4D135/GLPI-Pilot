@@ -1,5 +1,6 @@
 //! Separate, transient local views. No imported row can become a verified GLPI entry.
 use super::*;
+mod differences;
 mod retained;
 mod synthesis;
 use crate::{
@@ -57,9 +58,21 @@ pub(super) const CHOICES: &[&str] = &[
     "Synthèse • préparer sur la sélection",
     "Synthèse • calculer avec citations",
     "Synthèse • annuler la préparation",
+    "Écarts • comparer la liste entière à un CSV…",
+    "Écarts • voir le bilan ou une cellule",
+    "Écarts • exporter le diagnostic JSON…",
 ];
 fn help(n: usize) -> &'static str {
     match n {
+        31 => {
+            "Choisissez un CSV du poste avec les mêmes numéros de tickets. Toutes les lignes de la liste seront comparées sur les colonnes communes."
+        }
+        32 => {
+            "Laissez vide pour le bilan ou saisissez le numéro affiché d’un écart pour consulter ses valeurs privées."
+        }
+        33 => {
+            "Créer un diagnostic local en clair. Les valeurs privées des cellules seront incluses."
+        }
         26 => "Afficher le profil local de synthèse. Aucune clé et aucun envoi.",
         27 => {
             "Modifier les réglages affichés. Conserver la révision. Maximum de 1 à 200 tickets et délai de 10 à 180 s. Seul le calcul local est actif."
@@ -476,6 +489,7 @@ impl View {
 }
 #[derive(Default)]
 pub(super) struct Lists {
+    differences: Option<differences::Report>,
     synthesis: Option<(String, synthesis::Plan)>,
     owner: Option<Role>,
     pending: Option<Pending>,
@@ -598,6 +612,9 @@ impl App {
         if !guard() {
             return Err(EXPIRED);
         }
+        if !matches!(op, 32 | 33) {
+            lists.differences = None
+        }
         if op != 29 {
             lists.synthesis = None;
         }
@@ -609,6 +626,53 @@ impl App {
         }
         let mut form = String::new();
         let result = match op {
+            31..=33 => {
+                if lists.simulation.is_some() {
+                    return Err("Quittez la simulation avant de comparer des données privées.");
+                }
+                let view = lists.file.as_ref().ok_or(MISSING)?;
+                if op == 31 {
+                    let choice = files::Selection::LoadList.path(win, input, self.check)?;
+                    if !guard() {
+                        return Err(EXPIRED);
+                    }
+                    let path = metrics::file_path(&choice, "csv")?;
+                    if self.check && path != work::local(true)?.join("ecarts.csv") {
+                        return Err("Fichier extérieur refusé pendant le contrôle.");
+                    }
+                    let (csv, _) = decode(&bytes(path)?)?;
+                    let comparison = differences::Report::compare(&view.table, &view.map, &csv)?;
+                    let status = comparison.read("")?;
+                    lists.differences = Some(comparison);
+                    status
+                } else {
+                    let report = lists
+                        .differences
+                        .as_ref()
+                        .ok_or("Recommencez la comparaison avec le CSV.")?;
+                    if op == 32 {
+                        report.read(input)?
+                    } else {
+                        let choice = files::Selection::Differences.path(win, input, self.check)?;
+                        if !guard() {
+                            return Err(EXPIRED);
+                        }
+                        let path = metrics::file_path(&choice, "json")?;
+                        if self.check||!win.confirm(&format!("Créer un nouveau fichier contenant les valeurs privées des deux listes en clair ?\n{choice}")){return Err("Export annulé.")}
+                        if !guard() {
+                            return Err(EXPIRED);
+                        }
+                        let data = Zeroizing::new(report.export()?);
+                        team::write_checked(path, &data, false, || {
+                            if guard() { Ok(()) } else { Err(EXPIRED) }
+                        })?;
+                        format!(
+                            "Diagnostic enregistré. Nom de référence • {}",
+                            report.name()
+                        )
+                    }
+                }
+            }
             26..=30 => {
                 if lists.simulation.is_some() {
                     return Err("Quittez la simulation avant d’utiliser la synthèse.");
