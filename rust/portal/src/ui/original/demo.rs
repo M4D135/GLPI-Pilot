@@ -1,0 +1,508 @@
+//! The exercise owns its table, basket and selections. No portal or private store is opened.
+mod catalog;
+mod diary;
+mod personal;
+mod reader;
+use super::{Local, grid, home, team};
+use chrono::NaiveDateTime;
+use glpi_pilot::copies::lists::{List, demo};
+pub(super) use reader::OPS as READER_OPS;
+use serde_json::{Value, json};
+use std::collections::{BTreeMap, BTreeSet};
+
+pub(super) const OPS: &[&str] = &[
+    "app.demo",
+    "records.test.exit",
+    "records.list",
+    "records.cell",
+    "records.columns",
+    "records.schema",
+    "records.basket",
+    "records.views",
+    "workplace.scope",
+    "calendar.tickets",
+    "calendar.get",
+    "calendar.item",
+    "calendar.forTicket",
+];
+const KEYS: [&str; 7] = [
+    "active",
+    "high",
+    "overdue",
+    "stale",
+    "old",
+    "pending",
+    "unassigned",
+];
+const LABELS: [&str; 7] = [
+    "Actifs",
+    "Priorités hautes actives",
+    "Échéance dépassée",
+    "Sans modification ≥ 7 j",
+    "Ouverts depuis ≥ 30 j",
+    "En attente",
+    "Sans technicien",
+];
+const STALE: &str = "Le périmètre a changé. Actualisez les priorités avant d’ouvrir leurs tickets.";
+const BAD: &str = "Données de démonstration invalides.";
+struct Selection {
+    token: String,
+    revision: u64,
+    rows: [Vec<usize>; 7],
+}
+pub(super) struct Demo {
+    table: List,
+    tasks: [String; 6],
+    reader: reader::Reader,
+    instance: String,
+    opened: NaiveDateTime,
+    selection: Option<Selection>,
+    pub(super) previous: Value,
+}
+fn now() -> Local<NaiveDateTime> {
+    let utc: chrono::DateTime<chrono::Utc> = std::time::SystemTime::now().into();
+    crate::schedule::local_time(utc.timestamp()).ok_or("Date locale indisponible.")
+}
+fn time(s: &str) -> Local<NaiveDateTime> {
+    NaiveDateTime::parse_from_str(s, "%d/%m/%Y %H:%M").map_err(|_| BAD)
+}
+fn technicians(table: &List) -> BTreeMap<String, String> {
+    table
+        .rows()
+        .iter()
+        .filter(|r| !r[7].is_empty())
+        .map(|r| (r[7].to_uppercase(), r[7].clone()))
+        .collect()
+}
+fn scope(table: &List, args: &Value) -> Local<Vec<usize>> {
+    if args.get("mine").is_some_and(|v| !v.is_boolean()) {
+        return Err(BAD);
+    }
+    if args["mine"] == true {
+        return Err("Sélectionner une identité pour filtrer les tickets attribués.");
+    }
+    if args
+        .get("focusKeys")
+        .is_some_and(|v| v.as_array().is_none_or(|a| !a.is_empty()))
+        || args.get("focusKey").is_some_and(|v| v != "")
+    {
+        return Err("Aucun groupe enregistré dans la démonstration.");
+    }
+    let mut keys = BTreeSet::new();
+    if let Some(value) = args.get("technicianKeys") {
+        let known = technicians(table);
+        for key in value.as_array().ok_or(BAD)? {
+            let k = key.as_str().ok_or(BAD)?;
+            if k != "@unassigned" && !known.contains_key(k) {
+                return Err("Technicien inconnu.");
+            }
+            keys.insert(k);
+        }
+    }
+    Ok(table
+        .rows()
+        .iter()
+        .enumerate()
+        .filter(|(_, r)| {
+            keys.is_empty()
+                || if r[7].is_empty() {
+                    keys.contains("@unassigned")
+                } else {
+                    keys.contains(r[7].to_uppercase().as_str())
+                }
+        })
+        .map(|(i, _)| i)
+        .collect())
+}
+impl Demo {
+    pub(super) fn open(previous: Value) -> Local<Self> {
+        Self::at(previous, now()?)
+    }
+    fn at(previous: Value, opened: NaiveDateTime) -> Local<Self> {
+        let demo::Exercise { table, tasks } = demo::create(opened.date())?;
+        if table.headers.len() != 23 || table.rows().iter().any(|r| r.len() != 23) {
+            return Err(BAD);
+        }
+        Ok(Self {
+            previous,
+            table,
+            tasks,
+            opened,
+            reader: Default::default(),
+            instance: team::guid()?,
+            selection: None,
+        })
+    }
+    pub(super) fn describe(&self, mut session: Value) -> Value {
+        let title = "Démonstration · tickets fictifs";
+        let n = self.table.rows().len();
+        let demo = json!({"loaded":true,"title":title,"testFileName":title,"status":"Démonstration hors connexion","rows":n,"expectedTotal":n,"columns":self.table.headers.len(),
+            "complete":true,"date":self.opened.format("%Y-%m-%dT%H:%M:%S").to_string(),"demo":true,"demoSimulation":true,"simulation":true,"testMode":true,"testSourceRows":n,"testFileReadComplete":true,
+            "sourceKind":"demo","capabilities":{"ticketDetails":true,"ticketDetailsReason":"","automaticCollection":false}});
+        session
+            .as_object_mut()
+            .unwrap()
+            .extend(demo.as_object().unwrap().clone());
+        session
+    }
+    pub(super) fn read(
+        &mut self,
+        op: &str,
+        args: &Value,
+        session: &Value,
+        settings: &Value,
+        revision: u64,
+    ) -> Local<Value> {
+        if READER_OPS.contains(&op) {
+            return self.ticket_op(op, args, revision);
+        }
+        match op {
+            "calendar.get" | "calendar.summary" | "calendar.item" | "calendar.forTicket" => {
+                let found = self.calendar_search(args, session, settings, revision)?;
+                let utc: chrono::DateTime<chrono::Utc> = std::time::SystemTime::now().into();
+                self.diary(
+                    op,
+                    args,
+                    revision,
+                    found.as_ref(),
+                    utc.with_timezone(&chrono_tz::Europe::Paris).naive_local(),
+                )
+            }
+            "calendar.tickets" => {
+                let found = self.calendar_search(args, session, settings, revision)?;
+                self.calendar_tickets(args, found.as_ref(), revision)
+            }
+            "workplace.scope" => {
+                let roster = technicians(&self.table)
+                    .into_iter()
+                    .map(|(key, name)| json!({"key":key,"name":name}))
+                    .collect::<Vec<_>>();
+                let profile = home::read(
+                    "dashboard.business.bootstrap",
+                    &json!({}),
+                    settings,
+                    revision,
+                )?;
+                Ok(json!({"profile":profile,"personalTechnician":"","technicians":roster}))
+            }
+            "workplace.overview" => self.overview(args, revision, now()?),
+            "workplace.overview.rows" => self.rows(args, revision),
+            "records.list" => {
+                let mut input = args.clone();
+                let allowed = scope(&self.table, args)?;
+                if allowed.len() != self.table.rows().len() {
+                    let mut indices = Vec::new();
+                    if let Some(chosen) = args.get("indices") {
+                        for id in chosen.as_array().ok_or(BAD)? {
+                            let i = usize::try_from(id.as_u64().ok_or(BAD)?).map_err(|_| BAD)?;
+                            if i >= self.table.rows().len() {
+                                return Err(BAD);
+                            }
+                            if allowed.contains(&i) {
+                                indices.push(i)
+                            }
+                        }
+                    } else {
+                        indices = allowed
+                    }
+                    input["indices"] = json!(indices);
+                }
+                input["technicianKeys"] = json!([]);
+                let mut result = grid::call(&mut self.table, session, op, &input)?;
+                for row in result["rows"].as_array_mut().ok_or(BAD)? {
+                    let i = usize::try_from(row["index"].as_u64().ok_or(BAD)?).map_err(|_| BAD)?;
+                    row["key"] = json!(self.key(i));
+                }
+                Ok(result)
+            }
+            _ => grid::call(&mut self.table, session, op, args),
+        }
+    }
+    fn rows(&self, args: &Value, revision: u64) -> Local<Value> {
+        let selected = self
+            .selection
+            .as_ref()
+            .filter(|s| s.revision == revision && args["token"] == s.token)
+            .ok_or(STALE)?;
+        let key = KEYS
+            .iter()
+            .position(|k| args["key"] == *k)
+            .ok_or("Indicateur inconnu.")?;
+        Ok(json!({"revision":revision,"rows":selected.rows[key]}))
+    }
+    fn overview(&mut self, args: &Value, revision: u64, at: NaiveDateTime) -> Local<Value> {
+        let token = team::guid()?;
+        let mut rows: [Vec<usize>; 7] = Default::default();
+        let mut priority = Vec::new();
+        let allowed = scope(&self.table, args)?;
+        let mut people = BTreeMap::<String, [usize; 4]>::new();
+        for &i in &allowed {
+            let r = &self.table.rows()[i];
+            let assigned = !r[7].is_empty();
+            if assigned {
+                people.entry(r[7].clone()).or_default()[0] += 1;
+            }
+            if matches!(r[2].as_str(), "Résolu" | "Clos") {
+                continue;
+            }
+            let pending = r[2] == "En attente";
+            let late = !pending && time(&r[21])? < at;
+            let high = matches!(r[5].as_str(), "Haute" | "Très haute" | "Majeure");
+            let stale = (at - time(&r[3])?).num_days() >= 7;
+            let old = (at - time(&r[4])?).num_days() >= 30;
+            if let Some(person) = people.get_mut(&r[7]) {
+                person[1] += 1;
+                person[2] += usize::from(late);
+                person[3] += usize::from(high);
+            }
+            for (bucket, include) in rows
+                .iter_mut()
+                .zip([true, high, late, stale, old, pending, !assigned])
+            {
+                if include {
+                    bucket.push(i)
+                }
+            }
+            let flags = [late, high, !assigned, stale, old];
+            let reasons = flags
+                .into_iter()
+                .zip([
+                    "Échéance dépassée",
+                    "Priorité haute",
+                    "Sans technicien",
+                    "Sans mise à jour récente",
+                    "Ancienneté à revoir",
+                ])
+                .filter_map(|(seen, s)| seen.then_some(s))
+                .collect::<Vec<_>>();
+            priority.push((flags.map(|v|!v),json!({"rowIndex":i,"id":r[0],"title":r[1],"status":r[2],"technician":r[7],"reasons":reasons})));
+        }
+        priority.sort_by_key(|r| r.0);
+        let priority = priority
+            .into_iter()
+            .take(12)
+            .map(|p| p.1)
+            .collect::<Vec<_>>();
+        let mut people=people.into_iter().map(|(name,[assigned,active,overdue,high])|json!({"name":name,"key":name.to_uppercase(),"assigned":assigned,"active":active,"overdue":overdue,"high":high})).collect::<Vec<_>>();
+        people.sort_by_key(|p| std::cmp::Reverse(p["active"].as_u64()));
+        let metrics = rows
+            .iter()
+            .enumerate()
+            .map(|(i, r)| json!({"key":KEYS[i],"label":LABELS[i],"value":r.len(),"unit":"tickets"}))
+            .collect::<Vec<_>>();
+        let result = json!({"hasSource":true,"revision":revision,"token":token,"metrics":metrics,"priority":priority,"people":people,"total":allowed.len(),"sourceTotal":self.table.rows().len(),"personalTechnician":"","assignmentAvailable":true,"warnings":[]});
+        self.selection = Some(Selection {
+            token,
+            revision,
+            rows,
+        });
+        Ok(result)
+    }
+}
+#[cfg(test)]
+mod tests {
+    use super::*;
+    fn exercise() -> Demo {
+        Demo::at(Value::Null, time("01/03/2024 08:00").unwrap()).unwrap()
+    }
+    #[test]
+    fn overview_ticket_open_requires_consistent_number_and_source() {
+        let mut d = exercise();
+        let args = json!({"rowIndex":3,"revision":7,"ticketId":"4"});
+        assert!(d.ticket_op("workplace.ticket.open", &args, 8).is_err());
+        assert!(
+            d.ticket_op(
+                "workplace.ticket.open",
+                &json!({"rowIndex":3,"revision":7,"ticketId":"5"}),
+                7
+            )
+            .is_err()
+        );
+        assert!(d.ticket_op("workplace.get", &json!({}), 7).unwrap()["activeTicketKey"].is_null());
+        let ticket = d.ticket_op("workplace.ticket.open", &args, 7).unwrap();
+        let key = &ticket["personal"]["key"];
+        assert_eq!(ticket["sections"][0]["rows"], 23);
+        assert_eq!(ticket["sections"][1]["rows"], 4);
+        for tab in ["simulation-fields", "simulation-timeline"] {
+            let reply = d
+                .ticket_op(
+                    "workplace.ticket.tab",
+                    &json!({"ticketKey":key,"tabKey":tab}),
+                    7,
+                )
+                .unwrap();
+            assert_eq!(reply["ticket"], ticket);
+            assert_eq!(reply["simulated"], true);
+        }
+        let unknown = json!({"ticketKey":key,"tabKey":"wrong"});
+        assert_eq!(
+            d.ticket_op("workplace.ticket.tab", &unknown, 7)
+                .unwrap_err(),
+            "Onglet absent de la fiche locale."
+        );
+        let req = json!({"ticketKey":key,"sectionIndex":1,"type":"Suivi","from":"2024-02-24","to":"2024-02-24","search":"diagnostic"});
+        let lines = d.ticket_op("workplace.ticket.section", &req, 7).unwrap();
+        assert_eq!(lines["total"], 1);
+        assert_eq!(lines["rows"][0]["index"], 2);
+        let mut cell = json!({"ticketKey":key,"sectionIndex":1,"rowIndex":2,"columnIndex":3,"readAt":ticket["readAt"]});
+        assert_eq!(
+            d.ticket_op("workplace.ticket.cell", &cell, 7).unwrap()["text"],
+            lines["rows"][0]["values"][3]
+        );
+        cell["readAt"] = Value::Null;
+        assert!(d.ticket_op("workplace.ticket.cell", &cell, 7).is_err());
+        assert!(
+            exercise()
+                .ticket_op("workplace.ticket.section", &req, 7)
+                .is_err()
+        );
+    }
+    #[test]
+    fn overview_preserves_personal_note_after_invalid_change() {
+        let mut d = exercise();
+        let args = json!({"ticketId":"12"});
+        let key =
+            d.ticket_op("workplace.ticket.open", &args, 1).unwrap()["personal"]["key"].clone();
+        d.ticket_op(
+            "workplace.personal.save",
+            &json!({"ticketKey":key,"notes":"Essai"}),
+            1,
+        )
+        .unwrap();
+        assert!(
+            d.ticket_op(
+                "workplace.personal.save",
+                &json!({"ticketKey":key,"notes":"Effacé","pinned":"no"}),
+                1
+            )
+            .is_err()
+        );
+        assert_eq!(
+            d.ticket_op("workplace.ticket.open", &args, 1).unwrap()["personal"]["notes"],
+            "Essai"
+        );
+        assert_eq!(
+            exercise()
+                .ticket_op("workplace.ticket.open", &args, 2)
+                .unwrap()["personal"]["notes"],
+            ""
+        );
+    }
+    #[test]
+    fn overview_sections_and_tabs_match_pinned_exercise() {
+        let mut d = exercise();
+        let data: Vec<Value> =
+            serde_json::from_str(include_str!("../../../../parity/exercise.json")).unwrap();
+        assert_eq!(data.len(), 8);
+        for case in data {
+            let ticket = d
+                .ticket_op(
+                    "workplace.ticket.open",
+                    &json!({"revision":23,"rowIndex":case["index"]}),
+                    23,
+                )
+                .unwrap();
+            let key = &ticket["personal"]["key"];
+            assert_eq!(ticket["title"], case["title"]);
+            assert_eq!(ticket["sections"][0]["rows"], case["fields"]);
+            for (n, tab) in case["tabs"].as_array().unwrap().iter().enumerate() {
+                for name in ["key", "name", "loaded"] {
+                    assert_eq!(ticket["tabs"][n][name], tab[name])
+                }
+                let result = d
+                    .ticket_op(
+                        "workplace.ticket.tab",
+                        &json!({"ticketKey":key,"tabKey":tab["key"]}),
+                        23,
+                    )
+                    .unwrap();
+                assert_eq!(result["loaded"], tab["check"] == "accepted");
+            }
+            assert_eq!(
+                d.ticket_op(
+                    "workplace.ticket.tab",
+                    &json!({"ticketKey":key,"tabKey":"no-such-tab"}),
+                    23
+                )
+                .unwrap_err(),
+                case["missing"]
+            );
+            let timeline = d
+                .ticket_op(
+                    "workplace.ticket.section",
+                    &json!({"ticketKey":key,"sectionIndex":1}),
+                    23,
+                )
+                .unwrap();
+            assert_eq!(timeline["headers"], case["headers"]);
+            let rows = timeline["rows"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|r| &r["values"])
+                .collect::<Vec<_>>();
+            assert_eq!(json!(rows), case["rows"]);
+        }
+    }
+    #[test]
+    fn overview_pinned_deadlines_and_priority_order() {
+        let mut demo = exercise();
+        let cases: Vec<Value> =
+            serde_json::from_str(include_str!("../../../../parity/overview.json")).unwrap();
+        assert_eq!(cases.len(), 4);
+        for expected in cases {
+            let at = NaiveDateTime::parse_from_str(
+                expected["instant"].as_str().unwrap(),
+                "%Y-%m-%d %H:%M:%S",
+            )
+            .unwrap();
+            let show = demo.overview(&json!({}), 23, at).unwrap();
+            let token = &show["token"];
+            let order = show["priority"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|p| json!({"rowIndex":p["rowIndex"],"reasons":p["reasons"]}))
+                .collect::<Vec<_>>();
+            assert_eq!(json!(order), expected["priority"]);
+            for key in KEYS {
+                let args = json!({"token":token,"key":key});
+                assert_eq!(demo.rows(&args, 23).unwrap(), expected["rows"][key]);
+                assert_eq!(demo.rows(&args, 24).unwrap_err(), expected["stale"]);
+            }
+            assert_eq!(
+                demo.rows(&json!({"key":"other","token":token}), 23)
+                    .unwrap_err(),
+                expected["unknown"]
+            );
+            assert_eq!(
+                demo.rows(&json!({"key":"active","token":"expired"}), 23)
+                    .unwrap_err(),
+                expected["stale"]
+            );
+        }
+    }
+    #[test]
+    fn overview_unassigned_same_result_as_opening_counter() {
+        let mut demo = exercise();
+        let at = demo.opened;
+        let old = demo.overview(&json!({}), 8, at).unwrap();
+        let args = json!({"token":old["token"],"key":"unassigned"});
+        let unassigned = demo.rows(&args, 8).unwrap();
+        let scoped = demo
+            .overview(&json!({"technicianKeys":["@unassigned"]}), 8, at)
+            .unwrap();
+        assert!(demo.rows(&args, 8).is_err());
+        assert_eq!(scoped["metrics"][0]["value"], 5);
+        assert_eq!(
+            unassigned["rows"],
+            demo.rows(&json!({"key":"active","token":scoped["token"]}), 8)
+                .unwrap()["rows"]
+        );
+        assert!(demo.overview(&json!({"mine":true}), 8, at).is_err());
+        assert!(
+            demo.overview(&json!({"technicianKeys":["typo"]}), 8, at)
+                .is_err()
+        );
+    }
+}

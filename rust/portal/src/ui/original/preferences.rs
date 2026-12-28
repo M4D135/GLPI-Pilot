@@ -56,7 +56,7 @@ fn preference(key: &str, value: &Value) -> bool {
         _ => false,
     }
 }
-fn apply(target: &mut Value, args: &Value) -> Local<()> {
+pub(super) fn apply(target: &mut Value, args: &Value) -> Local<()> {
     let mut theme = target["theme"].clone();
     let mut size = target["interfaceZoomPercent"].clone();
     let mut prefs = target["interface"].clone();

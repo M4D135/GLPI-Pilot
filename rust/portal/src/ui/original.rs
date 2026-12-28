@@ -9,6 +9,8 @@ use glpi_pilot::{
 use serde_json::{Value, json};
 use std::sync::LazyLock;
 mod check;
+mod demo;
+mod grid;
 mod home;
 mod pack;
 mod preferences;
@@ -41,6 +43,8 @@ static OPS: LazyLock<Vec<&str>> = LazyLock::new(|| {
         "operations.list",
     ];
     list.extend_from_slice(home::OPS);
+    list.extend_from_slice(demo::OPS);
+    list.extend_from_slice(demo::READER_OPS);
     list.sort_unstable();
     list.dedup();
     list
@@ -54,6 +58,7 @@ struct Host {
     settings: preferences::Settings,
     profile: Profile,
     revision: u64,
+    demo: Option<demo::Demo>,
     engine: String,
     check: bool,
     with_model: bool,
@@ -114,6 +119,7 @@ impl Host {
             settings: preferences::Settings::load(check)?,
             profile: policy::profile(),
             revision: 1,
+            demo: None,
             check,
             started: false,
             ready: false,
@@ -186,13 +192,45 @@ impl Host {
             self.conversation = Some((key.to_owned(), role));
         }
         self.power.request(self.check)?;
-        let generate = self.with_model && crate::assistant::pack().is_ok();
+        let generate = self.demo.is_none() && self.with_model && crate::assistant::pack().is_ok();
         self.assistant.ask(text, generate, false, role, None)?;
         if self.assistant.busy() {
             self.pending = Some(id.to_owned());
             return Ok(Value::Null);
         }
         self.answer()
+    }
+    fn current(&self) -> Value {
+        let session = session(self.profile, self.revision);
+        if let Some(exercise) = &self.demo {
+            exercise.describe(session)
+        } else {
+            session
+        }
+    }
+    fn switch_exercise(&mut self, enter: bool) -> Local<Value> {
+        if self.profile.active() == Role::User || self.pending.is_some() || self.assistant.busy() {
+            return Err(PROFILE);
+        }
+        if enter {
+            let previous = self
+                .demo
+                .as_ref()
+                .map_or_else(|| self.settings.value.clone(), |d| d.previous.clone());
+            let exercise = demo::Demo::open(previous.clone())?;
+            self.settings.value = previous;
+            self.demo = Some(exercise);
+        } else {
+            self.settings.value = self
+                .demo
+                .take()
+                .ok_or("Aucune simulation ouverte.")?
+                .previous;
+        }
+        self.revision += 1;
+        self.conversation = None;
+        self.assistant = Assistant::default();
+        Ok(self.current())
     }
     fn call(&mut self, win: &Window, id: &str, op: &str, args: &Value) -> Local<Value> {
         if policy::blocked() || self.change || policy::profile() != self.profile {
@@ -211,10 +249,47 @@ impl Host {
         if !OPS.contains(&op) {
             return Err(UNAVAILABLE);
         }
+        if self.demo.is_some()
+            && matches!(
+                op,
+                "relais.agent.unload"
+                    | "relais.agent.resume"
+                    | "profile.select"
+                    | "app.copy"
+                    | "host.screen"
+            )
+        {
+            return Err("Commande indisponible pendant la démonstration.");
+        }
+        if demo::READER_OPS.contains(&op)
+            || op.starts_with("records.") && op != "records.test.exit"
+            || op.starts_with("calendar.") && op != "calendar.summary"
+            || matches!(
+                op,
+                "calendar.summary"
+                    | "workplace.scope"
+                    | "workplace.overview"
+                    | "workplace.overview.rows"
+            ) && self.demo.is_some()
+        {
+            let session = self.current();
+            return self.demo.as_mut().ok_or("Aucun relevé chargé.")?.read(
+                op,
+                args,
+                &session,
+                &self.settings.value,
+                self.revision,
+            );
+        }
         Ok(match op {
+            "app.demo" | "records.test.exit" => return self.switch_exercise(op == "app.demo"),
             "app.bootstrap" => {
                 self.started = true;
-                bootstrap(self.profile, self.revision, &self.settings.value)
+                {
+                    let mut data = bootstrap(self.profile, self.revision, &self.settings.value);
+                    data["session"] = self.current();
+                    data
+                }
             }
             "app.ready" => {
                 self.ready = true;
@@ -243,11 +318,14 @@ impl Host {
                 json!({"copied":true})
             }
             "app.appearance" => {
-                self.settings.change(args, role)?;
-                self.revision += 1;
+                if self.demo.is_some() {
+                    preferences::apply(&mut self.settings.value, args)?;
+                } else {
+                    self.settings.change(args, role)?;
+                }
                 self.settings.value.clone()
             }
-            "session.get" => session(self.profile, self.revision),
+            "session.get" => self.current(),
             "settings.get" => self.settings.value.clone(),
             "operations.list" => json!({"entries":[],"log":[],"health":[]}),
             "components.list" => pack::components(&pack::root()?),
@@ -288,7 +366,11 @@ impl Host {
                 json!({"sleeping":self.power.sleeping()})
             }
             "relais.warm" => {
-                if !self.power.sleeping() && !self.assistant.busy() && args["useModel"] != false {
+                if self.demo.is_none()
+                    && !self.power.sleeping()
+                    && !self.assistant.busy()
+                    && args["useModel"] != false
+                {
                     self.power.warm()?;
                 }
                 Value::Null
@@ -361,6 +443,14 @@ impl Host {
                     }
                     if answer.is_ok() {
                         match op.as_str() {
+                            "app.demo" | "records.test.exit" => {
+                                event(web, "session.changed", self.current())?;
+                                event(
+                                    web,
+                                    "settings.changed",
+                                    json!({"settings":self.settings.value,"revision":self.revision}),
+                                )?;
+                            }
                             "app.appearance" => event(
                                 web,
                                 "settings.changed",
@@ -451,7 +541,12 @@ pub(super) fn run(mut log: Option<&mut std::fs::File>) -> Result<()> {
                 screens::CHOOSE if !check => {
                     let _ = win.pick_screen();
                 }
-                TOOLS if !check && !policy::blocked() && policy::cap() == host.profile.active() => {
+                TOOLS
+                    if !check
+                        && host.demo.is_none()
+                        && !policy::blocked()
+                        && policy::cap() == host.profile.active() =>
+                {
                     std::process::Command::new(std::env::current_exe()?)
                         .arg("--outils")
                         .spawn()?;

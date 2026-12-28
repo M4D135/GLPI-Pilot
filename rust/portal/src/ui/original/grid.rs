@@ -1,0 +1,587 @@
+use glpi_pilot::copies::lists::{List, mapping};
+use serde_json::{Value, json};
+use std::collections::BTreeSet;
+
+const BAD: &str = "Arguments invalides.";
+const UNSUPPORTED: &str = "Opération non prise en charge en démonstration.";
+const WRITE: &str = "Écriture non prise en charge en démonstration.";
+const TRANSFORM: &str = "Transformation complexe non prise en charge en démonstration.";
+const CONTEXT: &str = "Contexte non pris en charge en démonstration.";
+const REVISION: &str = "La révision du relevé a changé.";
+
+pub(super) fn call(
+    table: &mut List,
+    session: &Value,
+    op: &str,
+    args: &Value,
+) -> Result<Value, &'static str> {
+    if session["loaded"] != true
+        || session["demo"] != true
+        || !session["revision"].is_u64()
+        || !args.is_object()
+    {
+        return Err(CONTEXT);
+    }
+    if (args.get("revision").is_some()
+        || op == "records.cell"
+        || ["indices", "transform", "locateRow", "rows"]
+            .iter()
+            .any(|k| args.get(k).is_some()))
+        && args["revision"] != session["revision"]
+    {
+        return Err(REVISION);
+    }
+    match op {
+        "records.list" => list(table, session, args),
+        "records.cell" => cell(table, args),
+        "records.basket" => basket(table, args),
+        "records.columns" => columns(table, session, args),
+        "records.views" => Ok(Value::Array(vec![])),
+        "records.schema" => schema(args),
+        _ => Err(UNSUPPORTED),
+    }
+}
+
+fn num(value: &Value) -> Option<usize> {
+    usize::try_from(value.as_u64()?).ok()
+}
+fn get_usize(args: &Value, key: &str, default: usize) -> Result<usize, &'static str> {
+    match args.get(key) {
+        None => Ok(default),
+        Some(value) => num(value).ok_or(BAD),
+    }
+}
+
+fn get_bool(args: &Value, key: &str, default: bool) -> Result<bool, &'static str> {
+    match args.get(key) {
+        None => Ok(default),
+        Some(value) => value.as_bool().ok_or(BAD),
+    }
+}
+
+fn parse_indices(args: &Value, key: &str) -> Result<Option<Vec<usize>>, &'static str> {
+    let Some(value) = args.get(key) else {
+        return Ok(None);
+    };
+    if value.is_null() {
+        return Ok(None);
+    }
+    let Some(array) = value.as_array() else {
+        return Err(BAD);
+    };
+    if array.len() > 1_000_000 {
+        return Err("Sélection de lignes invalide.");
+    }
+    array
+        .iter()
+        .map(num)
+        .collect::<Option<Vec<_>>>()
+        .map(Some)
+        .ok_or(BAD)
+}
+
+fn transform(table: &List, indices: &mut Vec<usize>, args: &Value) -> Result<(), &'static str> {
+    use glpi_pilot::ticket::treatment::contains;
+    let status = args
+        .get("statusScope")
+        .map_or(Some("all"), Value::as_str)
+        .ok_or(BAD)?;
+    if !matches!(status, "all" | "active" | "completed" | "unknown") {
+        return Err("Périmètre de statut inconnu.");
+    }
+    indices.retain(|&i| {
+        let state = match table.rows()[i][2].as_str() {
+            "Nouveau" | "En cours (attribué)" | "En cours (planifié)" | "En attente" => "active",
+            "Résolu" | "Clos" => "completed",
+            _ => "unknown",
+        };
+        status == "all" || status == state
+    });
+    let Some(value) = args.get("transform") else {
+        return Ok(());
+    };
+    if !value.is_object() {
+        return Err(BAD);
+    }
+    let steps = |key: &str| -> Result<&[Value], &'static str> {
+        match value.get(key) {
+            None => Ok(&[]),
+            Some(Value::Array(rows)) if rows.len() <= 32 => Ok(rows),
+            _ => Err(TRANSFORM),
+        }
+    };
+    let column = |rule: &Value| {
+        num(&rule["column"])
+            .filter(|&i| i < table.headers.len())
+            .ok_or(BAD)
+    };
+    for rule in steps("filters")? {
+        let col = column(rule)?;
+        let text = rule["value"]
+            .as_str()
+            .filter(|s| s.encode_utf16().count() <= 2000)
+            .ok_or(BAD)?;
+        if rule["operator"] != "contains" {
+            return Err(TRANSFORM);
+        }
+        indices.retain(|&i| contains(&table.rows()[i][col], text))
+    }
+    for rule in steps("sorts")?.iter().rev() {
+        let col = column(rule)?;
+        let desc = get_bool(rule, "descending", false)?;
+        let kind = rule["type"].as_str().ok_or(BAD)?;
+        if !matches!(kind, "number" | "date" | "text") {
+            return Err(TRANSFORM);
+        }
+        indices.sort_by(|&a, &b| {
+            let x = &table.rows()[a][col];
+            let y = &table.rows()[b][col];
+            let cmp = match kind {
+                "number" => x.parse::<i64>().ok().cmp(&y.parse::<i64>().ok()),
+                "date" => {
+                    glpi_pilot::history::parse_date(x).cmp(&glpi_pilot::history::parse_date(y))
+                }
+                _ => x.to_lowercase().cmp(&y.to_lowercase()),
+            };
+            if desc { cmp.reverse() } else { cmp }
+        });
+    }
+    Ok(())
+}
+
+fn scope(table: &List, args: &Value, basket_only: bool) -> Result<Vec<usize>, &'static str> {
+    let mut out: Vec<usize> = match parse_indices(args, "indices")? {
+        Some(values) => {
+            if values.iter().any(|i| *i >= table.rows().len()) {
+                return Err("Sélection de lignes invalide.");
+            }
+            let mut seen = BTreeSet::new();
+            values.into_iter().filter(|i| seen.insert(*i)).collect()
+        }
+        None => (0..table.rows().len()).collect(),
+    };
+    if basket_only {
+        let basket = table.basket();
+        out.retain(|i| basket.contains(i));
+    }
+    Ok(out)
+}
+
+fn number_rows(table: &List, args: &Value) -> Result<Value, &'static str> {
+    let Some(value) = args.get("numbers") else {
+        return Ok(json!({}));
+    };
+    if value.is_null() {
+        return Ok(json!({}));
+    }
+    let Some(array) = value.as_array() else {
+        return Err(BAD);
+    };
+    let Some(id) = mapping::resolve(&table.headers, &Default::default())
+        .into_iter()
+        .find(|binding| binding.key == "id")
+        .and_then(|binding| binding.index)
+    else {
+        return Ok(json!({}));
+    };
+    let normalize = |s: &str| s.chars().filter(|c| !c.is_whitespace()).collect::<String>();
+    let mut map = serde_json::Map::new();
+    for wanted in array {
+        let Some(key) = wanted
+            .as_str()
+            .map(str::to_owned)
+            .or_else(|| wanted.as_i64().map(|n| n.to_string()))
+            .or_else(|| wanted.as_u64().map(|n| n.to_string()))
+        else {
+            return Err(BAD);
+        };
+        let needle = normalize(&key);
+        if !needle.is_empty()
+            && !map.contains_key(&key)
+            && let Some(position) = table
+                .rows()
+                .iter()
+                .position(|row| normalize(row.get(id).map_or("", String::as_str)) == needle)
+        {
+            map.insert(key, Value::from(position));
+        }
+    }
+    Ok(Value::Object(map))
+}
+
+fn column_types(table: &List) -> Vec<&'static str> {
+    table
+        .headers
+        .iter()
+        .map(|header| {
+            let lower = header.to_lowercase();
+            if lower.trim() == "id" {
+                "number"
+            } else if lower.contains("date")
+                || lower.contains("dernière modification")
+                || lower.contains("échéance")
+            {
+                "date"
+            } else {
+                "text"
+            }
+        })
+        .collect()
+}
+
+fn default_columns(table: &List) -> Vec<Value> {
+    (0..table.headers.len())
+        .map(|i| {
+            json!({"sourceIndex": i, "displayIndex": i, "visible": true, "width": 165.0, "autoWidth": false})
+        })
+        .collect()
+}
+
+fn list(table: &List, session: &Value, args: &Value) -> Result<Value, &'static str> {
+    if get_bool(args, "mine", false)? || args.get("locationScope").is_some_and(|s| !s.is_null()) {
+        return Err(CONTEXT);
+    }
+    let search: &str = match args.get("search") {
+        None => "",
+        Some(value) => value.as_str().ok_or(BAD)?,
+    };
+    if search.encode_utf16().count() > 4000 {
+        return Err("Recherche limitée à 4 000 caractères.");
+    }
+    let offset = get_usize(args, "offset", 0)?;
+    let limit = get_usize(args, "limit", 100)?;
+    if !(1..=500).contains(&limit) || offset > table.rows().len() {
+        return Err("Pagination invalide.");
+    }
+    let basket_only = get_bool(args, "basketOnly", false)?;
+    let found = table
+        .search(search, basket_only)?
+        .into_iter()
+        .collect::<BTreeSet<_>>();
+    let mut matches = scope(table, args, basket_only)?;
+    matches.retain(|i| found.contains(i));
+    transform(table, &mut matches, args)?;
+    let focus = match args.get("locateRow") {
+        None => Value::Null,
+        Some(value) => {
+            let Some(row) = num(value) else {
+                return Err(BAD);
+            };
+            if row >= table.rows().len() {
+                return Err("La ligne du ticket n’existe plus.");
+            }
+            match matches.iter().position(|&i| i == row) {
+                Some(position) => Value::from(position),
+                None => Value::from(-1),
+            }
+        }
+    };
+    let page: Vec<Value> = matches
+        .iter()
+        .skip(offset)
+        .take(limit)
+        .map(|&i| {
+            let cells: Vec<String> = table.rows()[i].iter().map(|c| trunc(c)).collect();
+            json!({"index": i, "key":format!("demo-{}-{i}",session["revision"]), "cache": {"autoRead":false,"hasContent":true,"readAt":session["date"]}, "location": Value::Null, "cells": cells})
+        })
+        .collect();
+    Ok(json!({
+        "columnTypes": column_types(table),
+        "numberRows": number_rows(table, args)?,
+        "locationsAvailable": false,
+        "correctionAllowed": false,
+        "focusPosition": focus,
+        "revision": session["revision"],
+        "headers": table.headers,
+        "rows": page,
+        "total": matches.len(),
+        "sourceTotal": table.rows().len(),
+        "offset": offset,
+        "limit": limit,
+        "complete": session["complete"],
+        "columns": default_columns(table),
+        "session": session.clone()
+    }))
+}
+
+fn trunc(value: &str) -> String {
+    if value.chars().count() > 2000 {
+        let mut out: String = value.chars().take(2000).collect();
+        out.push('…');
+        out
+    } else {
+        value.to_string()
+    }
+}
+
+fn cell(table: &List, args: &Value) -> Result<Value, &'static str> {
+    let row = num(&args["row"]).ok_or(BAD)?;
+    let column = num(&args["column"]).ok_or(BAD)?;
+    if row >= table.rows().len() {
+        return Err("Ligne hors limites.");
+    }
+    if column >= table.headers.len() {
+        return Err("Colonne hors limites.");
+    }
+    let raw = table.rows()[row].get(column).map_or("", String::as_str);
+    let role = mapping::resolve(&table.headers, &Default::default())
+        .into_iter()
+        .find(|binding| binding.index == Some(column))
+        .map_or("text", |binding| binding.key);
+    Ok(json!({
+        "row": row,
+        "column": column,
+        "header": table.headers[column],
+        "role": role,
+        "raw": raw,
+        "interpreted": super::super::lists::cell_display(raw,role),
+        "date": Value::Null,
+        "historical": false
+    }))
+}
+
+fn basket(table: &mut List, args: &Value) -> Result<Value, &'static str> {
+    let clear = get_bool(args, "clear", false)?;
+    if let Some(rows) = parse_indices(args, "rows")? {
+        table.add(&rows)?;
+    }
+    if clear {
+        table.clear();
+    }
+    Ok(json!({
+        "count": table.basket().len(),
+        "rows": table.basket().iter().copied().collect::<Vec<_>>()
+    }))
+}
+
+fn columns(table: &List, session: &Value, args: &Value) -> Result<Value, &'static str> {
+    if args.get("columns").is_some() {
+        return Err(WRITE);
+    }
+    let families: Vec<Value> = table
+        .headers
+        .iter()
+        .enumerate()
+        .map(
+            |(i, header)| json!({"index": i, "family": super::super::lists::column_family(header)}),
+        )
+        .collect();
+    Ok(json!({
+        "revision": session["revision"],
+        "columns": default_columns(table),
+        "families": families
+    }))
+}
+
+fn schema(args: &Value) -> Result<Value, &'static str> {
+    if args
+        .get("accept")
+        .is_some_and(|value| value.as_bool().unwrap_or(false))
+    {
+        return Err(WRITE);
+    }
+    Ok(json!({"available": false}))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use chrono::NaiveDate;
+    use glpi_pilot::copies::lists::demo;
+
+    #[test]
+    fn demo_filters_sort_basket_and_stale_mutations() {
+        let (mut table, session) = setup();
+        let data=call(&mut table,&session,"records.list",&json!({"revision":7,"statusScope":"active","transform":{"filters":[{"column":1,"operator":"contains","value":"imprimante"}],"sorts":[{"column":0,"type":"number","descending":true}]}})).unwrap();
+        assert_eq!(data["total"], 10);
+        assert_eq!(data["rows"][0]["cells"][0], "55");
+        assert_eq!(
+            call(
+                &mut table,
+                &session,
+                "records.list",
+                &json!({"statusScope":"completed"})
+            )
+            .unwrap()["total"],
+            20
+        );
+        for bad in [
+            json!({"rows":[1]}),
+            json!({"revision":6,"rows":[1]}),
+            json!({"revision":7,"rows":[1],"clear":"non"}),
+        ] {
+            assert!(call(&mut table, &session, "records.basket", &bad).is_err());
+            assert!(table.basket().is_empty())
+        }
+    }
+    fn setup() -> (List, Value) {
+        let exercise = demo::create(NaiveDate::from_ymd_opt(2026, 3, 1).unwrap()).unwrap();
+        (
+            exercise.table,
+            json!({"loaded": true, "demo": true, "revision": 7}),
+        )
+    }
+
+    #[test]
+    fn list_paginates_searches_numbers_and_locates() {
+        let (mut table, session) = setup();
+        let first = call(
+            &mut table,
+            &session,
+            "records.list",
+            &json!({"limit": 2, "offset": 0, "revision": 7}),
+        )
+        .unwrap();
+        assert_eq!(first["rows"].as_array().unwrap().len(), 2);
+        assert_eq!(first["total"], 60);
+        assert_eq!(first["sourceTotal"], 60);
+        assert_eq!(first["headers"][0], "ID");
+        let found = call(
+            &mut table,
+            &session,
+            "records.list",
+            &json!({"search": "imprimante", "limit": 500}),
+        )
+        .unwrap();
+        assert!(found["total"].as_u64().unwrap() > 0);
+        assert!(found["total"].as_u64().unwrap() < 60);
+        let probe = call(
+            &mut table,
+            &session,
+            "records.list",
+            &json!({"revision":7,"numbers": ["1", "999"], "locateRow": 5, "limit": 1}),
+        )
+        .unwrap();
+        assert_eq!(probe["numberRows"]["1"], 0);
+        assert_eq!(probe["focusPosition"], 5);
+    }
+
+    #[test]
+    fn list_rejects_transform_context_and_revision_mismatch() {
+        let (mut table, session) = setup();
+        assert!(call(
+            &mut table,
+            &session,
+            "records.list",
+            &json!({"revision":7,"transform": {"filters": [{"column": 0, "operator": "unhandled", "value": "1"}], "sorts": []}})
+        )
+        .is_err());
+        assert!(
+            call(
+                &mut table,
+                &session,
+                "records.list",
+                &json!({"revision": 6})
+            )
+            .is_err()
+        );
+        assert!(call(&mut table, &session, "records.list", &json!({"mine": true})).is_err());
+    }
+
+    #[test]
+    fn cell_interprets_and_checks_bounds() {
+        let (mut table, session) = setup();
+        let id = call(
+            &mut table,
+            &session,
+            "records.cell",
+            &json!({"row": 0, "column": 0, "revision": 7}),
+        )
+        .unwrap();
+        assert_eq!(id["header"], "ID");
+        assert_eq!(id["raw"], "1");
+        assert_eq!(id["role"], "id");
+        let date = call(
+            &mut table,
+            &session,
+            "records.cell",
+            &json!({"revision":7,"row": 0, "column": 3}),
+        )
+        .unwrap();
+        assert_ne!(date["interpreted"], "Date non interprétable");
+        assert_eq!(date["interpreted"].as_str().unwrap().len(), 19);
+        assert!(
+            call(
+                &mut table,
+                &session,
+                "records.cell",
+                &json!({"revision":7,"row": 60, "column": 0})
+            )
+            .is_err()
+        );
+    }
+
+    #[test]
+    fn basket_columns_views_schema_and_demo_gate() {
+        let (mut table, session) = setup();
+        let added = call(
+            &mut table,
+            &session,
+            "records.basket",
+            &json!({"rows": [2, 0, 2], "revision": 7}),
+        )
+        .unwrap();
+        assert_eq!(added, json!({"count": 2, "rows": [0, 2]}));
+        let only = call(
+            &mut table,
+            &session,
+            "records.list",
+            &json!({"basketOnly": true, "limit": 500}),
+        )
+        .unwrap();
+        assert_eq!(only["total"], 2);
+        assert!(
+            call(
+                &mut table,
+                &session,
+                "records.basket",
+                &json!({"revision":7,"rows": [999]})
+            )
+            .is_err()
+        );
+        assert_eq!(
+            call(
+                &mut table,
+                &session,
+                "records.basket",
+                &json!({"clear": true})
+            )
+            .unwrap(),
+            json!({"count": 0, "rows": []})
+        );
+        let columns = call(&mut table, &session, "records.columns", &json!({})).unwrap();
+        assert_eq!(columns["columns"].as_array().unwrap().len(), 23);
+        assert_eq!(columns["columns"][1]["sourceIndex"], 1);
+        assert_eq!(columns["columns"][1]["width"].as_f64(), Some(165.0));
+        assert_eq!(columns["families"].as_array().unwrap().len(), 23);
+        assert_eq!(
+            call(&mut table, &session, "records.views", &json!({})).unwrap(),
+            json!([])
+        );
+        assert_eq!(
+            call(&mut table, &session, "records.schema", &json!({})).unwrap(),
+            json!({"available": false})
+        );
+        assert!(
+            call(
+                &mut table,
+                &session,
+                "records.columns",
+                &json!({"columns": []})
+            )
+            .is_err()
+        );
+        assert!(
+            call(
+                &mut table,
+                &session,
+                "records.schema",
+                &json!({"accept": true})
+            )
+            .is_err()
+        );
+        assert!(call(&mut table, &session, "records.unknown", &json!({})).is_err());
+        let inactive = json!({"loaded": true, "demo": false, "revision": 7});
+        assert!(call(&mut table, &inactive, "records.views", &json!({})).is_err());
+    }
+}

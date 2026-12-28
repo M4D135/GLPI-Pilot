@@ -14,6 +14,8 @@ La fenêtre accepte la fermeture après l’accusé de réception de la page. Un
 
 Le menu système de la fenêtre, accessible avec **Alt + Espace**, propose **Outils Rust complémentaires** pour les parcours encore accessibles par les commandes natives. L’argument `--outils` conserve cet accès. Le client refuse les opérations qui n’ont pas encore de gestionnaire dans cette fenêtre. Les panneaux en ligne, les collectes, l’état de déploiement, les historiques et l’ensemble des réglages n’ont pas encore tous été raccordés. Le client embarque toujours les modules JavaScript de l’application.
 
+Dans **Réglages**, ouvrir la [démonstration des tickets et du planning](OVERVIEW.md) pour essayer la liste, la fiche et le journal avec les données fictives. Le menu des outils complémentaires est désactivé pendant cet exercice.
+
 ## Reproduire sur Windows x64
 
 ```powershell

@@ -5,6 +5,12 @@ mod layout;
 mod quality;
 mod retained;
 mod synthesis;
+pub(super) fn column_family(name: &str) -> &'static str {
+    layout::family(name)
+}
+pub(super) fn cell_display(raw: &str, role: &str) -> String {
+    quality::interpret(raw, role)
+}
 use crate::{
     codec,
     team::{self, Result as Local},
@@ -294,6 +300,58 @@ struct View {
     layout: Vec<layout::Column>,
 }
 
+pub(super) fn exercise_section(
+    table: &List,
+    tasks: &[String; 6],
+    index: usize,
+) -> Local<glpi_pilot::ticket::treatment::Section> {
+    let r = table
+        .rows()
+        .get(index)
+        .ok_or("Choisissez un numéro de 1 à 60.")?;
+    if r.len() != 23 {
+        return Err(NO_DEMO);
+    }
+    let mut lines = Vec::new();
+    let mut add = |kind: &str, date: &str, who: &str, text: &str| {
+        lines.push(
+            [kind, date, who, text, "", "Publique"]
+                .map(String::from)
+                .to_vec(),
+        )
+    };
+    add("Suivi", &r[4], &r[6], &r[18]);
+    add(
+        "Suivi",
+        &r[4],
+        &r[9],
+        "Diagnostic d'exercice : symptôme reproduit sur le matériel fictif ; vérifications préparées.",
+    );
+    add(
+        "Tâche",
+        &r[3],
+        &r[9],
+        &format!("{} Durée fictive : 30 minutes.", tasks[index % 6]),
+    );
+    if !r[22].is_empty() {
+        add("Solution", &r[20], &r[9], &r[22])
+    }
+    Ok(glpi_pilot::ticket::treatment::Section {
+        name: "Traitement fictif".into(),
+        kind: "timeline".into(),
+        headers: [
+            "Type",
+            "Date",
+            "Auteur",
+            "Contenu",
+            "Informations",
+            "Visibilité",
+        ]
+        .map(String::from)
+        .to_vec(),
+        rows: lines,
+    })
+}
 impl View {
     fn demo(today: &str) -> Local<Self> {
         let day = today.parse().map_err(|_| BAD)?;
@@ -314,50 +372,7 @@ impl View {
     }
     fn conversation(&self, index: usize) -> Local<glpi_pilot::ticket::treatment::Section> {
         let tasks = self.tasks.as_ref().ok_or(NO_DEMO)?;
-        let r = self
-            .table
-            .rows()
-            .get(index)
-            .ok_or("Choisissez un numéro de 1 à 60.")?;
-        let mut lines = Vec::new();
-        let mut add = |kind: &str, date: &str, who: &str, text: &str| {
-            lines.push(
-                [kind, date, who, text, "", "Publique"]
-                    .map(String::from)
-                    .to_vec(),
-            )
-        };
-        add("Suivi", &r[4], &r[6], &r[18]);
-        add(
-            "Suivi",
-            &r[4],
-            &r[9],
-            "Diagnostic d'exercice : symptôme reproduit sur le matériel fictif ; vérifications préparées.",
-        );
-        add(
-            "Tâche",
-            &r[3],
-            &r[9],
-            &format!("{} Durée fictive : 30 minutes.", tasks[index % 6]),
-        );
-        if !r[22].is_empty() {
-            add("Solution", &r[20], &r[9], &r[22])
-        }
-        Ok(glpi_pilot::ticket::treatment::Section {
-            name: "Traitement fictif".into(),
-            kind: "timeline".into(),
-            headers: [
-                "Type",
-                "Date",
-                "Auteur",
-                "Contenu",
-                "Informations",
-                "Visibilité",
-            ]
-            .map(String::from)
-            .to_vec(),
-            rows: lines,
-        })
+        exercise_section(&self.table, tasks, index)
     }
     fn demo_report(&self, op: usize, input: &str) -> Local<String> {
         if self.tasks.is_none() {
