@@ -1,6 +1,7 @@
 //! Two identical ID-ordered passes surround the conversation reads.
 //! URLs and offsets are created locally. No page-supplied link is followed.
 use crate::conversations::{Entry, Query};
+pub mod selection;
 use glpi_pilot::{connector, ticket::treatment::Section};
 type Result<T> = std::result::Result<T, &'static str>;
 const DRIFT: &str =
@@ -26,6 +27,10 @@ pub struct Run {
     position: usize,
     cursor: usize,
     index_ready: bool,
+    titles_only: bool,
+    targets: Vec<usize>,
+    received: Vec<bool>,
+    events: std::collections::VecDeque<String>,
     verifying: bool,
     done: bool,
     bytes: usize,
@@ -47,13 +52,23 @@ fn location(headers: &[String]) -> Result<Option<usize>> {
         .map_err(|_| "Plusieurs colonnes de lieu possibles.")
 }
 impl Run {
+    pub fn titles_only(&mut self) {
+        self.titles_only = true;
+    }
+    fn row(&self) -> usize {
+        if self.titles_only {
+            self.targets[self.cursor]
+        } else {
+            self.cursor
+        }
+    }
     pub fn step(&self) -> Step {
         if self.done {
             Step::Done
         } else if self.verifying || !self.index_ready {
             Step::Index(self.position as u32)
         } else {
-            Step::Ticket(self.entries[self.cursor].id)
+            Step::Ticket(self.entries[self.row()].id)
         }
     }
     pub fn sample(&self, sequence: u64, confirmed_scope: bool) -> Result<crate::signals::Sample> {
@@ -89,10 +104,16 @@ impl Run {
             .map(|t| t.to_string())
             .unwrap_or_else(|| "total GLPI inconnu".into());
         if self.done {
-            let incomplete = self.entries.iter().filter(|e| e.limited).count();
+            let read = self.received.iter().filter(|&&v| v).count();
+            let incomplete = self
+                .entries
+                .iter()
+                .zip(&self.received)
+                .filter(|(e, seen)| **seen && e.limited)
+                .count();
             let hidden = self.entries.iter().map(|e| e.hidden).sum::<usize>();
             return format!(
-                "{} titres relus sur {total} • {} conversations avec réserves • {hidden} élément(s) écarté(s) pour confidentialité.\r\nPérimètre de la liste GLPI autorisée. Données de cette session uniquement.",
+                "{} titres relus sur {total} • {read} fiches lues • {} conversations avec réserves • {hidden} élément(s) écarté(s) pour confidentialité.\r\nPérimètre de la liste GLPI autorisée. Données de cette session uniquement.",
                 count, incomplete
             );
         }
@@ -103,7 +124,12 @@ impl Run {
             );
         }
         if self.cursor < count {
-            return format!("Lecture des conversations • {} sur {count}", self.cursor);
+            let selected = if self.titles_only {
+                self.targets.len()
+            } else {
+                count
+            };
+            return format!("Lecture des conversations • {} sur {selected}", self.cursor);
         }
         format!("Lecture des titres • {count} sur {total}")
     }
@@ -162,6 +188,7 @@ impl Run {
             headers,
             &[
                 "attribué à - groupe de techniciens",
+                "attribué à - groupe",
                 "groupe de techniciens",
                 "assigned to - technician group",
                 "technician group",
@@ -202,7 +229,9 @@ impl Run {
                 if self.entries.last().is_some_and(|last| last.id >= key) {
                     return Err(DRIFT);
                 }
-                let entry = Entry::new(key, &row[title], value(opened), value(status))?;
+                let mut entry = Entry::new(key, &row[title], value(opened), value(status))?;
+                entry.limited = self.titles_only;
+                self.received.push(false);
                 self.bytes += entry.bytes()
                     + value(modified).len()
                     + value(place).len()
@@ -224,10 +253,17 @@ impl Run {
                 if end != self.entries.len() {
                     return Err(DRIFT);
                 }
+                self.event(format!(
+                    "Inventaire contrôlé • {} titres",
+                    self.entries.len()
+                ));
                 self.done = true
             } else {
                 self.position = 0;
-                self.index_ready = true
+                self.index_ready = true;
+                if self.titles_only {
+                    self.verifying = true
+                }
             }
         }
         Ok(())
@@ -236,15 +272,28 @@ impl Run {
         if self.step() != Step::Ticket(id) {
             return Err(DRIFT);
         }
-        let entry = &mut self.entries[self.cursor];
+        let row = self.row();
+        if self.received[row] {
+            return Err(DRIFT);
+        }
+        let entry = &mut self.entries[row];
+        entry.limited = false;
         let before = entry.bytes();
         entry.read_sections(sections, limited);
         self.bytes += entry.bytes().saturating_sub(before);
         if self.bytes > 64 * 1024 * 1024 {
             return Err(LIMIT);
         }
+        self.received[row] = true;
+        self.event(format!("Lecture du ticket #{id}"));
         self.cursor += 1;
-        if self.cursor == self.entries.len() {
+        if self.cursor
+            == if self.titles_only {
+                self.targets.len()
+            } else {
+                self.entries.len()
+            }
+        {
             self.verifying = true
         }
         Ok(())

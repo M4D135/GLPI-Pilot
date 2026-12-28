@@ -1,0 +1,340 @@
+{
+  "cases": {
+    "seeds": [
+      {
+        "n": 1,
+        "title": "Erreur imprimante laser",
+        "status": 2,
+        "category": "Laser"
+      },
+      {
+        "n": 2,
+        "title": "Imprimante laser",
+        "status": 5,
+        "category": "Laser"
+      },
+      {
+        "n": 3,
+        "title": "Imprimante laser",
+        "status": 6,
+        "category": "Autre"
+      },
+      {
+        "n": 4,
+        "title": "\u00C9cran noir",
+        "status": 5,
+        "category": "Laser"
+      },
+      {
+        "n": 5,
+        "title": "Imprimante bourrage",
+        "status": 5,
+        "category": "Laser"
+      },
+      {
+        "n": 6,
+        "title": "Imprimante laser",
+        "status": 2,
+        "category": "Laser"
+      },
+      {
+        "n": 7,
+        "title": "Erreur E42",
+        "status": 6,
+        "category": "Autre"
+      }
+    ],
+    "result": [
+      {
+        "term": null,
+        "ids": [
+          "2",
+          "3"
+        ]
+      },
+      {
+        "term": "imprimante",
+        "ids": [
+          "2",
+          "5",
+          "3"
+        ]
+      },
+      {
+        "term": "E42",
+        "ids": [
+          "7"
+        ]
+      },
+      {
+        "term": "bonjour merci",
+        "ids": []
+      },
+      {
+        "term": "\u00E9cran noir",
+        "ids": [
+          "4"
+        ]
+      }
+    ]
+  },
+  "inventory": {
+    "Headers": [
+      "ID",
+      "Titre",
+      "Date d\u0027ouverture",
+      "Derni\u00E8re modification",
+      "Attribu\u00E9 \u00E0 - Groupe",
+      "Attribu\u00E9 \u00E0 - Technicien",
+      "Statut",
+      "Lieu"
+    ],
+    "Rows": [
+      [
+        "101",
+        "Panne VPN Bordeaux",
+        "2025-01-01 00:01",
+        "2025-02-01 11:00",
+        "Support;Infra",
+        "Alice",
+        "Nouveau",
+        "Est"
+      ],
+      [
+        "102",
+        "VPN acc\u00E8s refus\u00E9",
+        "2025-01-31 23:59",
+        "2025-02-01 11:00",
+        "Support",
+        "Eve",
+        "R\u00E9solu",
+        "Est"
+      ],
+      [
+        "103",
+        "Imprimante hors service",
+        "2024-12-31 23:59",
+        "2025-01-02 12:00",
+        "Infra",
+        "Alice",
+        "Clos",
+        "Ouest"
+      ],
+      [
+        "104",
+        "\u00C9chec acc\u00E8s VPN",
+        "Date inconnue",
+        "2025-02-01 11:00",
+        "Support",
+        "Eve",
+        "En attente",
+        "Nord"
+      ]
+    ]
+  },
+  "selections": [
+    {
+      "input": "vpn;2025-01-01;2025-01-31",
+      "ok": true,
+      "ids": [
+        "101",
+        "102"
+      ],
+      "unknown": 1
+    },
+    {
+      "input": "acces vpn",
+      "ok": true,
+      "ids": [
+        "102",
+        "104"
+      ],
+      "unknown": 0
+    },
+    {
+      "input": ";;;acc\u00E8s vpn refus\u00E9",
+      "ok": true,
+      "ids": [
+        "102",
+        "104"
+      ],
+      "unknown": 0
+    },
+    {
+      "input": ";;;de la",
+      "ok": false
+    },
+    {
+      "input": ";2025-02-01;2025-02-01;;updated",
+      "ok": true,
+      "ids": [
+        "101",
+        "102",
+        "104"
+      ],
+      "unknown": 0
+    },
+    {
+      "input": ";;;;;00101,103",
+      "ok": true,
+      "ids": [
+        "101",
+        "103"
+      ],
+      "unknown": 0
+    },
+    {
+      "input": ";;;;;;Statut;r\u00E9solu,Clos",
+      "ok": true,
+      "ids": [
+        "102",
+        "103"
+      ],
+      "unknown": 0
+    },
+    {
+      "input": ";;;;;;Attribu\u00E9 \u00E0 - Groupe;Infra",
+      "ok": true,
+      "ids": [
+        "101",
+        "103"
+      ],
+      "unknown": 0
+    },
+    {
+      "input": ";;;;;;autre;Est",
+      "ok": false
+    },
+    {
+      "input": ";2025-03-20;2025-01-01",
+      "ok": false
+    }
+  ],
+  "filters": [
+    {
+      "input": "all;;;;",
+      "ok": true,
+      "Status": "all",
+      "Text": "",
+      "DateFrom": "",
+      "DateTo": "",
+      "Category": ""
+    },
+    {
+      "input": "active;  \u00C9cran ;2024-02-29;2024-02-29;  Mat\u00E9riel ",
+      "ok": true,
+      "Status": "active",
+      "Text": "\u00C9cran",
+      "DateFrom": "2024-02-29",
+      "DateTo": "2024-02-29",
+      "Category": "Mat\u00E9riel"
+    },
+    {
+      "input": "closed;;;;",
+      "ok": true,
+      "Status": "closed",
+      "Text": "",
+      "DateFrom": "",
+      "DateTo": "",
+      "Category": ""
+    },
+    {
+      "input": "6;;;;",
+      "ok": true,
+      "Status": "6",
+      "Text": "",
+      "DateFrom": "",
+      "DateTo": "",
+      "Category": ""
+    },
+    {
+      "input": "notold;;;;",
+      "ok": false
+    },
+    {
+      "input": "0;;;;",
+      "ok": false
+    },
+    {
+      "input": "all;;2024-02-30;;",
+      "ok": false
+    },
+    {
+      "input": "all;;9999-12-31;;",
+      "ok": false
+    },
+    {
+      "input": "1;;2024-04-04;2024-04-02;",
+      "ok": false
+    },
+    {
+      "input": "2;t\tv;;;",
+      "ok": false
+    },
+    {
+      "input": "all;xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx;;;",
+      "ok": false
+    },
+    {
+      "input": " all ;titre;;;Exemple",
+      "ok": true,
+      "Status": "all",
+      "Text": "titre",
+      "DateFrom": "",
+      "DateTo": "",
+      "Category": "Exemple"
+    }
+  ],
+  "ids": [
+    {
+      "text": "42",
+      "normalized": "42"
+    },
+    {
+      "text": "001 234",
+      "normalized": "1234"
+    },
+    {
+      "text": "0",
+      "normalized": null
+    },
+    {
+      "text": "4 2",
+      "normalized": null
+    },
+    {
+      "text": "18446744073709551616",
+      "normalized": null
+    },
+    {
+      "text": "-7",
+      "normalized": null
+    },
+    {
+      "text": "12\u202F345",
+      "normalized": "12345"
+    }
+  ],
+  "rates": [
+    {
+      "delay": 999,
+      "ok": false
+    },
+    {
+      "delay": 1000,
+      "ok": true
+    },
+    {
+      "delay": 3000,
+      "ok": true
+    },
+    {
+      "delay": 60000,
+      "ok": true
+    },
+    {
+      "delay": 60001,
+      "ok": false
+    }
+  ]
+}

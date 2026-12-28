@@ -152,13 +152,13 @@ library.capture	src/GlpiPilot/Runtime/PilotApplication.Library.cs:46	partielle	d
 library.capture.entries	src/GlpiPilot/Runtime/PilotApplication.LibraryCaptureJournal.cs:12	partielle	document.rs	Sections visibles de la fiche en cours	non	—
 library.capture.latest	src/GlpiPilot/Runtime/PilotApplication.LibraryCaptureJournal.cs:10	non portée	—	Aucun équivalent autonome identifié	non	—
 library.collection.control	src/GlpiPilot/Runtime/PilotApplication.LibraryCollection.cs:64	partielle	harvest.rs	Collecte en mémoire des titres et conversations des tickets accessibles	non	—
-library.collection.events	src/GlpiPilot/Runtime/PilotApplication.LibraryCollection.cs:63	non portée	—	Aucun équivalent autonome identifié	non	—
+library.collection.events	src/GlpiPilot/Runtime/PilotApplication.LibraryCollection.cs:63	partielle	harvest/selection.rs	Journal limité aux 200 événements de la session	non	—
 library.collection.get	src/GlpiPilot/Runtime/PilotApplication.LibraryCollection.cs:65	partielle	harvest.rs	Collecte en mémoire des titres et conversations des tickets accessibles	non	—
-library.collection.preview	src/GlpiPilot/Runtime/PilotApplication.LibraryCollectionScope.cs:163	non portée	—	Aucun équivalent autonome identifié	non	—
-library.collection.queues	src/GlpiPilot/Runtime/PilotApplication.LibraryCollectionScope.cs:164	non portée	—	Aucun équivalent autonome identifié	non	—
-library.collection.reception	src/GlpiPilot/Runtime/PilotApplication.LibraryCollection.cs:50	non portée	—	Aucun équivalent autonome identifié	non	—
-library.collection.resumePreview	src/GlpiPilot/Runtime/PilotApplication.LibraryCollectionScope.cs:179	non portée	—	Aucun équivalent autonome identifié	non	—
-library.collection.scope	src/GlpiPilot/Runtime/PilotApplication.LibraryCollectionScope.cs:148	non portée	—	Aucun équivalent autonome identifié	non	—
+library.collection.preview	src/GlpiPilot/Runtime/PilotApplication.LibraryCollectionScope.cs:163	partielle	harvest/selection.rs	Simulation sur l’inventaire courant, dates, mots, sujet, colonne et numéros	partielle	index.json • 10 sélections sur titres fictifs, candidats et refus
+library.collection.queues	src/GlpiPilot/Runtime/PilotApplication.LibraryCollectionScope.cs:164	partielle	harvest/selection.rs	Une file de candidats par sélection, pages de 50	non	—
+library.collection.reception	src/GlpiPilot/Runtime/PilotApplication.LibraryCollection.cs:50	partielle	harvest/selection.rs	Nombre de fiches lues et de solutions visibles, sans certification de validation	non	—
+library.collection.resumePreview	src/GlpiPilot/Runtime/PilotApplication.LibraryCollectionScope.cs:179	partielle	harvest/selection.rs	Fiches restantes dans la sélection active, sans reprise intersession de la collecte	non	—
+library.collection.scope	src/GlpiPilot/Runtime/PilotApplication.LibraryCollectionScope.cs:148	partielle	harvest/selection.rs	Catalogue local des valeurs d’une colonne vérifiée	non	—
 library.collection.settings	src/GlpiPilot/Runtime/PilotApplication.LibraryCollection.cs:82	non portée	—	Aucun équivalent autonome identifié	non	—
 library.collection.status	src/GlpiPilot/Runtime/PilotApplication.LibraryCollection.cs:49	partielle	harvest.rs	Collecte en mémoire des titres et conversations des tickets accessibles	non	—
 library.conflicts	src/GlpiPilot/Runtime/PilotApplication.Library.cs:45	partielle	library.rs	Lecture des versions concurrentes	non	—
@@ -171,21 +171,21 @@ library.history.package	src/GlpiPilot/Runtime/PilotApplication.AutoHistory.cs:44
 library.history.pause	src/GlpiPilot/Runtime/PilotApplication.AutoHistory.cs:46	non portée	—	Aucun équivalent autonome identifié	non	—
 library.history.resume	src/GlpiPilot/Runtime/PilotApplication.AutoHistory.cs:55	non portée	—	Aucun équivalent autonome identifié	non	—
 library.index.embed	src/GlpiPilot/Runtime/PilotApplication.TicketSearchIndex.cs:81	non portée	—	Aucun équivalent autonome identifié	non	—
-library.index.get	src/GlpiPilot/Runtime/PilotApplication.TicketSearchIndex.cs:36	non portée	—	Aucun équivalent autonome identifié	non	—
-library.index.open	src/GlpiPilot/Runtime/PilotApplication.TicketSearchIndex.cs:103	non portée	—	Aucun équivalent autonome identifié	non	—
-library.index.pause	src/GlpiPilot/Runtime/PilotApplication.TicketSearchIndex.cs:71	non portée	—	Aucun équivalent autonome identifié	non	—
-library.index.resume	src/GlpiPilot/Runtime/PilotApplication.TicketSearchIndex.cs:61	non portée	—	Aucun équivalent autonome identifié	non	—
-library.index.search	src/GlpiPilot/Runtime/PilotApplication.TicketSearchIndex.cs:97	partielle	conversations.rs	Filtre local par symptôme et date sur titres et conversations, sans index vectoriel	non	—
-library.index.settings	src/GlpiPilot/Runtime/PilotApplication.TicketSearchIndex.cs:88	non portée	—	Aucun équivalent autonome identifié	non	—
-library.index.start	src/GlpiPilot/Runtime/PilotApplication.TicketSearchIndex.cs:50	non portée	—	Aucun équivalent autonome identifié	non	—
-library.loadRecords	src/GlpiPilot/Runtime/PilotApplication.Library.cs:69	non portée	—	Aucun équivalent autonome identifié	non	—
-library.open	src/GlpiPilot/Runtime/PilotApplication.Library.cs:39	non portée	—	Aucun équivalent autonome identifié	non	—
-library.reference	src/GlpiPilot/Runtime/PilotApplication.LibraryResolution.cs:27	non portée	—	Aucun équivalent autonome identifié	non	—
+library.index.get	src/GlpiPilot/Runtime/PilotApplication.TicketSearchIndex.cs:36	partielle	library/index.rs	État du dernier lot validé, périmètre et révision de la réplique	non	—
+library.index.open	src/GlpiPilot/Runtime/PilotApplication.TicketSearchIndex.cs:103	partielle	ui/work.rs	Ouverture authentifiée sur le même site après contrôle de la révision indexée	non	—
+library.index.pause	src/GlpiPilot/Runtime/PilotApplication.TicketSearchIndex.cs:71	partielle	ui/work.rs	Interruption coopérative et conservation des pages validées	non	—
+library.index.resume	src/GlpiPilot/Runtime/PilotApplication.TicketSearchIndex.cs:61	partielle	library/index.rs	Reprise du dernier lot validé si révision et profil inchangés	non	—
+library.index.search	src/GlpiPilot/Runtime/PilotApplication.TicketSearchIndex.cs:97	partielle	library/index.rs	Présélection lexicale puis vérification du passage et de la date, sans vecteurs	non	—
+library.index.settings	src/GlpiPilot/Runtime/PilotApplication.TicketSearchIndex.cs:88	partielle	library/index.rs	Délai local réglable entre lots, sans programmation horaire	partielle	index.json • 5 bornes du délai en millisecondes
+library.index.start	src/GlpiPilot/Runtime/PilotApplication.TicketSearchIndex.cs:50	partielle	library/index.rs	Construction lexicale sur les révisions reçues, avec filtres et transactions par lot	partielle	index.json • 12 normalisations et refus de filtres
+library.loadRecords	src/GlpiPilot/Runtime/PilotApplication.Library.cs:69	partielle	library/index.rs	Projection locale par pages de 50 fiches, sans remplacement du relevé de session	non	—
+library.open	src/GlpiPilot/Runtime/PilotApplication.Library.cs:39	partielle	ui/work.rs	Ouverture dans le navigateur du portail connecté après vérification de la copie reçue	non	—
+library.reference	src/GlpiPilot/Runtime/PilotApplication.LibraryResolution.cs:27	partielle	ui/work.rs	Numéro reçu, URL du site courant et numéro de révision	partielle	index.json • 7 normalisations ou refus de numéros
 library.relais.action.prepare	src/GlpiPilot/Runtime/PilotApplication.WorkplaceActions.cs:29	non portée	—	Aucun équivalent autonome identifié	non	—
-library.relais.ask	src/GlpiPilot/Runtime/PilotApplication.LibraryResolution.cs:26	non portée	—	Aucun équivalent autonome identifié	non	—
+library.relais.ask	src/GlpiPilot/Runtime/PilotApplication.LibraryResolution.cs:26	partielle	ui/work.rs	Une solution publique confirmée, après aperçu et accord, avec moteur local et source affichée	non	—
 library.relais.export	src/GlpiPilot/Runtime/PilotApplication.LibraryRelais.cs:38	non portée	—	Aucun équivalent autonome identifié	non	—
-library.relais.status	src/GlpiPilot/Runtime/PilotApplication.LibraryResolution.cs:19	non portée	—	Aucun équivalent autonome identifié	non	—
-library.resolution	src/GlpiPilot/Runtime/PilotApplication.LibraryResolution.cs:35	non portée	—	Aucun équivalent autonome identifié	non	—
+library.relais.status	src/GlpiPilot/Runtime/PilotApplication.LibraryResolution.cs:19	partielle	ui/work.rs	Installation active et modèles locaux détectés, sans catalogue des documents	non	—
+library.resolution	src/GlpiPilot/Runtime/PilotApplication.LibraryResolution.cs:35	partielle	library/resolution.rs	Classement local de précédents confirmés avec termes communs et extrait de solution	partielle	index.json • 5 classements de précédents sur une base SQLite fictive
 library.search	src/GlpiPilot/Runtime/PilotApplication.Library.cs:32	partielle	conversations.rs	Filtre local par symptôme et date sur titres et conversations, sans index vectoriel	non	—
 library.settings.save	src/GlpiPilot/Runtime/PilotApplication.Library.cs:67	non portée	—	Aucun équivalent autonome identifié	non	—
 library.sharedFolder.pick	src/GlpiPilot/Runtime/PilotApplication.Library.cs:62	non portée	—	Aucun équivalent autonome identifié	non	—

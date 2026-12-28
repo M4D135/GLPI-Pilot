@@ -22,8 +22,8 @@ pub struct Seed {
     pub ticket: Ticket,
     pub title: String,
     status: String,
-    status_code: Option<i32>,
-    category: String,
+    pub(crate) status_code: Option<i32>,
+    pub(crate) category: String,
     pub last_modified_raw: String,
     last_modified_at: Option<String>,
     last_modified_reliable: bool,
@@ -532,6 +532,12 @@ impl Doc {
         }
         parts.join("\r\n").replace('\0', "�")
     }
+    pub(crate) fn eligible_precedent(&self) -> bool {
+        self.confirmed()
+            && self.detail_complete
+            && self.conflicts == 0
+            && matches!(self.seed.status_code, Some(5 | 6))
+    }
     fn confirmed(&self) -> bool {
         self.details_current
             && !self.confirmation_pending
@@ -705,6 +711,78 @@ pub fn merge(current: Option<Doc>, candidate: &Doc) -> Result<Merge> {
     a.confirmed_content_hash.clear();
     a.content_hash = a.fingerprint()?;
     Ok(Merge(a, outcome, conflict))
+}
+#[cfg(test)]
+pub fn precedent_example(input: &V) -> Doc {
+    let mut d = index_example(input["n"].as_u64().unwrap(), "Exemple");
+    d.seed.title = input["title"].as_str().unwrap().into();
+    d.seed.category = input["category"].as_str().unwrap().into();
+    d.seed.status_code = Some(input["status"].as_i64().unwrap() as i32);
+    let detail = d.detail.as_mut().unwrap();
+    detail.title.clone_from(&d.seed.title);
+    detail.sections[0]["data"]["rows"] = json!([[
+        "Solution",
+        "2026-10-20",
+        "Fictif",
+        "Intervention effectuée",
+        "",
+        "Publique"
+    ]]);
+    d.content_hash = d.fingerprint().unwrap();
+    d.confirmed_content_hash = d.content_hash.clone();
+    d.validate(&d.installation).unwrap();
+    d
+}
+#[cfg(test)]
+pub fn index_example(id: u64, term: &str) -> Doc {
+    let mut d = sample();
+    d.seed.ticket.id = id.to_string();
+    d.seed.ticket.url = format!("{}/front/ticket.form.php?id={id}", d.installation);
+    d.seed.index_headers.push("Date d’ouverture".into());
+    d.seed.index_values.push("2026-10-19".into());
+    d.seed.index_values[0] = id.to_string();
+    d.key = key(&d.seed.ticket, &d.installation).unwrap();
+    let detail = d.detail.as_mut().unwrap();
+    detail.ticket = d.seed.ticket.clone();
+    let data = &mut detail.sections[0]["data"];
+    data["headers"] = json!([
+        "Type",
+        "Date",
+        "Auteur",
+        "Contenu",
+        "Informations",
+        "Visibilité"
+    ]);
+    data["rows"] = json!([
+        [
+            "Suivi",
+            "2026-10-20T23:59:59+02:00",
+            "Test",
+            term,
+            "",
+            "Publique"
+        ],
+        [
+            "Suivi",
+            "2026-10-21T00:00:00+02:00",
+            "Test",
+            "Bureau",
+            "",
+            "Publique"
+        ],
+        [
+            "Suivi",
+            "2026-10-21",
+            "Test",
+            "ExempleInterdit",
+            "",
+            "Privée"
+        ]
+    ]);
+    d.content_hash = d.fingerprint().unwrap();
+    d.confirmed_content_hash = d.content_hash.clone();
+    d.validate(&d.installation).unwrap();
+    d
 }
 #[cfg(test)]
 pub fn sample() -> Doc {

@@ -93,9 +93,28 @@ pub fn ask(
     cancel: &AtomicBool,
     started: &AtomicBool,
 ) -> Result<Answer, &'static str> {
+    let (model, text, timings, sheet) = generate(
+        started,
+        || cancel.load(Ordering::Acquire),
+        |name, check| local::prepare(root, model, text, name, check),
+    )?;
+    Ok(Answer {
+        model,
+        text,
+        timings,
+        source: sheet.title.clone(),
+        original: &sheet.answer,
+    })
+}
+
+pub fn generate<S>(
+    started: &AtomicBool,
+    cancelled: impl Fn() -> bool,
+    prepare: impl FnOnce(&str, &dyn Fn() -> bool) -> Result<local::Prepared<S>, &'static str>,
+) -> Result<(String, String, engine::Measurement, S), &'static str> {
     let begin = Instant::now();
     let check = || {
-        if cancel.load(Ordering::Acquire) {
+        if cancelled() {
             Err(CANCELLED)
         } else if begin.elapsed() >= Duration::from_secs(180) {
             Err(TIMEOUT)
@@ -104,7 +123,7 @@ pub fn ask(
         }
     };
     let (name, writer) = pipe()?;
-    let request = local::prepare(root, model, text, &name, &|| check().is_err());
+    let request = prepare(&name, &|| check().is_err());
     check()?;
     let request = request?;
     let mut cmd = Command::new(&request.executable);
@@ -157,11 +176,10 @@ pub fn ask(
     status?;
     let mut timings = metrics.map_err(|_| FAILED)?.map_err(|_| FAILED)?;
     timings.finish(clock.elapsed().as_secs_f64() * 1000.0);
-    Ok(Answer {
-        model: request.model,
-        source: request.sheet.title.clone(),
-        original: &request.sheet.answer,
-        text: text.map_err(|_| FAILED)??,
+    Ok((
+        request.model,
+        text.map_err(|_| FAILED)??,
         timings,
-    })
+        request.sheet,
+    ))
 }

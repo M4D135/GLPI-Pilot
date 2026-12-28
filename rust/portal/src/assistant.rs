@@ -32,6 +32,34 @@ fn pack() -> Result<PathBuf, &'static str> {
     }
     Err("Pack Relais absent. Les fiches restent disponibles hors ligne.")
 }
+#[cfg(windows)]
+fn selected_model(path: &std::path::Path) -> Result<String, &'static str> {
+    let inv = weights::installation(path)?;
+    if inv.selected_installed {
+        Ok(inv.selected_id)
+    } else if let [id] = inv.installed.as_slice() {
+        Ok(id.to_owned())
+    } else {
+        Err("Installez ou sélectionnez un modèle complet dans Relais.")
+    }
+}
+
+#[cfg(windows)]
+pub fn answer_ticket(
+    question: &str,
+    title: &str,
+    solution: &str,
+    cancelled: impl Fn() -> bool,
+) -> Result<String, &'static str> {
+    let root = pack()?;
+    let id = selected_model(&root)?;
+    let (model, answer, _, ()) =
+        crate::process::generate(&AtomicBool::new(false), cancelled, |pipe, stop| {
+            local::prepare_ticket(&root, &id, pipe, stop, question, title, solution)
+        })?;
+    Ok(format!("Proposition à vérifier • {model}\r\n{answer}"))
+}
+
 pub fn inventory() -> String {
     let models = pack()
         .and_then(|p| weights::installation(&p))
@@ -44,7 +72,7 @@ pub fn inventory() -> String {
             )
         });
     format!(
-        "{} fiches de dépannage • recherche locale\r\n{models}\r\n\r\nLa génération vérifie chaque fichier avant démarrage. Seules votre question et la fiche source sont transmises au moteur local. Aucun envoi vers GLPI.",
+        "{} fiches de dépannage • recherche locale\r\n{models}\r\n\r\nLa génération vérifie chaque fichier avant démarrage. Le moteur local reçoit votre question et la fiche de dépannage ou la solution publique choisie. Aucun envoi vers GLPI.",
         sheets::all().len()
     )
 }
@@ -151,15 +179,8 @@ impl Assistant {
                 let q = text.to_owned();
                 let handle = std::thread::Builder::new()
                     .spawn(move || {
-                        let inv = weights::installation(&path)?;
-                        let id = if inv.selected_installed {
-                            &inv.selected_id
-                        } else if let [id] = inv.installed.as_slice() {
-                            id
-                        } else {
-                            return Err("Installez ou sélectionnez un modèle complet dans Relais.");
-                        };
-                        crate::process::ask(&path, Some(id), &q, &cancel, &started)
+                        let id = selected_model(&path)?;
+                        crate::process::ask(&path, Some(&id), &q, &cancel, &started)
                     })
                     .map_err(|_| "Génération indisponible.")?;
                 self.worker = Some(Worker {

@@ -1,6 +1,8 @@
 //! Per-site transactional local projection. Each received revision, retained
 //! candidate and cursor commits together. Outbox UUIDs survive acknowledgements lost in transit.
 mod folder;
+pub mod index;
+pub mod resolution;
 use crate::{
     central::{self, Endpoint, Proposal},
     document::{BAD, Doc, hash},
@@ -220,17 +222,25 @@ impl Library {
         for key in self.keys("ticket/")? {
             require(role(), false)?;
             let id = key.strip_prefix("ticket/").ok_or(IO)?;
-            let rev = get::<i64>(&self.db, &key)?.ok_or(IO)?;
-            let (doc, _): (Doc, String) =
-                get(&self.db, &format!("history/{id}/{rev:020}"))?.ok_or(IO)?;
-            doc.validate(&self.state.site)?;
-            if doc.seed.ticket.id != id || doc.central_revision != rev {
-                return Err(IO);
-            }
-            query.visit(&doc.searchable()?);
+            query.visit(&self.latest(id)?.searchable()?);
         }
         require(role(), false)?;
         Ok(query.report())
+    }
+    pub fn latest(&self, id: &str) -> Result<Doc> {
+        let rev = get::<i64>(&self.db, &format!("ticket/{id}"))?
+            .ok_or("Ticket absent de la bibliothèque.")?;
+        let (doc, _): (Doc, String) =
+            get(&self.db, &format!("history/{id}/{rev:020}"))?.ok_or(IO)?;
+        doc.validate(&self.state.site)?;
+        if doc.seed.ticket.id != id
+            || doc.central_revision != rev
+            || rev < 1
+            || rev > self.state.cursor
+        {
+            return Err(IO);
+        }
+        Ok(doc)
     }
     pub fn show(&self, id: &str, history: bool) -> Result<String> {
         let latest = format!("ticket/{id}");

@@ -1,12 +1,12 @@
 //! Single-STA collection. Each navigation is followed by a fresh check of the
 //! requested address, the Windows role and the DOM's ticket identity.
 use super::*;
-use crate::signals;
 use crate::{
     conversations::Query,
     harvest::{Run, Step},
     read::Scan,
 };
+use crate::{harvest::selection, signals};
 use glpi_pilot::ticket::treatment::Section;
 pub(super) const CHOICES: &[&str] = &[
     "Collecter titres et conversations",
@@ -65,6 +65,14 @@ pub(super) const CHOICES: &[&str] = &[
     "Historique • exporter en CSV",
     "Historique • transferts",
     "Historique • tickets du transfert",
+    "Collecter les titres seuls",
+    "Sélection • colonnes et valeurs",
+    "Sélection • prévisualiser",
+    "Sélection • liste des tickets",
+    "Sélection • lire les conversations",
+    "Collecte • bilan et solutions",
+    "Collecte • journal de lecture",
+    "Sélection • fiches restantes",
 ];
 const INSTRUCTIONS: &str = "La collecte parcourt la liste des tickets accessibles par numéro croissant, ouvre leurs fiches et vérifie de nouveau toute la liste. Les résultats restent en mémoire jusqu’au changement de page ou à la déconnexion.";
 pub(super) const FILTER_HELP: &str = "Symptôme ; début ; fin (facultatifs). Exemple • écran bleu;2026-03-01;2026-03-31\r\nLe titre et la description utilisent la date d’ouverture. Les suivis utilisent leur propre date. Les dates absentes ne sont pas retenues quand une borne est précisée.";
@@ -77,6 +85,7 @@ enum Action {
 }
 pub(super) struct Session {
     run: Run,
+    selection: Option<selection::Plan>,
     sequence: u64,
     history: crate::history::History,
     captured: u64,
@@ -115,6 +124,7 @@ impl Session {
         let now = Instant::now();
         Self {
             run: Run::default(),
+            selection: None,
             sequence: 1,
             history: crate::history::History::default(),
             captured: 0,
@@ -312,14 +322,18 @@ impl App {
                 1..=3 => FILTER_HELP,
                 5 => signals::RULE_HELP,
                 7..=10 => signals::ACTION_HELP,
-                12.. => metrics::help(op),
+                56.. => selection::help(op),
+                12..=55 => metrics::help(op),
                 _ => signals::HELP,
             };
             self.win.set(OUTPUT, &format!("{hint}\r\n\r\n{summary}"));
             self.win.set(
                 PRIMARY,
                 match op {
-                    0 => "Collecter…",
+                    0 | 56 => "Collecter…",
+                    58 => "Prévisualiser",
+                    60 => "Lire…",
+                    57 | 59 | 61..=63 => "Afficher",
                     1..=3 => "Rechercher",
                     4 | 10 | 11 | 12 | 17..=20 | 27 | 28 | 36 | 41 | 43 | 44 | 46..=52 => {
                         "Afficher"
@@ -337,12 +351,20 @@ impl App {
         if self.check && b.site.home() != fixture::HOME {
             return Err(INTERRUPT);
         }
-        if op == 0 {
+        if op == 0 || op == 56 {
             if self.sync_job.is_some() || self.transfer.is_some() || self.started.is_some() {
                 return Err("Attendez la fin de l’échange en cours.");
             }
-            if !self.check&&!self.win.confirm(&format!("{}\n\n{INSTRUCTIONS}\n\nRelancer la lecture ? Les alertes et les relevés mémorisés restent disponibles si le profil, l’entité et les colonnes sont inchangés.",b.site.home())){return Err("Collecte annulée.")}
+            let instructions = if op == 56 {
+                selection::help(56)
+            } else {
+                INSTRUCTIONS
+            };
+            if !self.check&&!self.win.confirm(&format!("{}\n\n{instructions}\n\nRelancer la lecture ? Les alertes et les relevés mémorisés restent disponibles si le profil, l’entité et les colonnes sont inchangés.",b.site.home())){return Err("Collecte annulée.")}
             let mut session = Session::new();
+            if op == 56 {
+                session.run.titles_only()
+            }
             session.revision = Some(b.current().ok_or(INTERRUPT)?);
             if session.role == Role::User {
                 return Err(PROFILE);
@@ -376,6 +398,71 @@ impl App {
             if session.role != policy::profile().active() || session.revision != b.current() {
                 self.collection = None;
                 return Err(INTERRUPT);
+            }
+            if op >= 56 {
+                if !session.confirmed() || session.role == Role::User || policy::blocked() {
+                    return Err(PROFILE);
+                }
+                let text = self.win.get(ENTRY);
+                let input = text.trim();
+                let out = match op {
+                    57 => session.run.catalog(input)?,
+                    58 => {
+                        // A failed preview must never leave the previous selection actionable.
+                        session.selection = None;
+                        let p = session.run.plan(input)?;
+                        let out = session.run.preview(&p, 0, false);
+                        session.selection = Some(p);
+                        out
+                    }
+                    59 | 63 => {
+                        let start = if input.is_empty() {
+                            0
+                        } else {
+                            input.parse().map_err(|_| "Décalage entier attendu.")?
+                        };
+                        session.run.preview(
+                            session
+                                .selection
+                                .as_ref()
+                                .ok_or("Prévisualisez une sélection.")?,
+                            start,
+                            op == 63,
+                        )
+                    }
+                    60 => {
+                        if self.sync_job.is_some()
+                            || self.transfer.is_some()
+                            || self.started.is_some()
+                        {
+                            return Err("Attendez la fin de l’échange en cours.");
+                        }
+                        let prompt = session.run.confirm_plan(session.selection.as_ref())?;
+                        if !self.check && !self.win.confirm(&prompt) {
+                            return Err("Lecture annulée.");
+                        }
+                        if policy::blocked()
+                            || session.role != policy::profile().active()
+                            || b.current() != session.revision
+                        {
+                            return Err(INTERRUPT);
+                        }
+                        session.run.start_plan(session.selection.as_ref())?;
+                        session.phase = Action::Navigate;
+                        session.due = Instant::now();
+                        session.deadline = session.due + Duration::from_secs(30);
+                        self.win.set(SECOND, "Arrêter");
+                        self.win.set(OUTPUT, "Lecture de la sélection…");
+                        return Ok(());
+                    }
+                    61 => session.run.reception(),
+                    62 => session.run.events(),
+                    _ => return Err(INTERRUPT),
+                };
+                self.win.set(OUTPUT, &out);
+                self.win
+                    .status("Périmètre du relevé contrôlé. Aucune modification dans GLPI.");
+                return Ok(());
             }
             if op >= 4 {
                 if session.sample.is_none() {

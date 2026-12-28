@@ -41,6 +41,26 @@ impl Search {
         Self(words)
     }
 
+    /// Every required trigram must occur in a matching cell. This cheap
+    /// prefilter may admit extra records. Always verify with matches().
+    pub fn candidate(&self, bits: &[u64; 32]) -> bool {
+        self.0.iter().all(|word| {
+            word.as_bytes().windows(3).all(|part| {
+                let (slot, mask) = trigram(part);
+                bits[slot] & mask != 0
+            })
+        })
+    }
+    pub fn signature<'a>(cells: impl IntoIterator<Item = &'a str>) -> [u64; 32] {
+        let mut bits = [0; 32];
+        for cell in cells {
+            for part in fold(cell).as_bytes().windows(3) {
+                let (slot, mask) = trigram(part);
+                bits[slot] |= mask;
+            }
+        }
+        bits
+    }
     pub fn matches<'a>(&self, cells: impl IntoIterator<Item = &'a str>) -> bool {
         let mut missing: Vec<_> = self.0.iter().collect();
         if missing.is_empty() {
@@ -55,6 +75,41 @@ impl Search {
         }
         false
     }
+}
+
+fn trigram(triple: &[u8]) -> (usize, u64) {
+    let value = u32::from_be_bytes([0, triple[0], triple[1], triple[2]]);
+    let index = (value.wrapping_mul(0x9e3779b1) >> 21) as usize;
+    (index >> 6, 1_u64 << (index & 63))
+}
+
+#[cfg(test)]
+#[test]
+fn candidate_cannot_discard_an_exact_match() {
+    let cells = [
+        "Écran bleu",
+        "Ticket #12345",
+        "cœur d’entreprise",
+        r"C:\Temp\office",
+    ];
+    let bits = Search::signature(cells);
+    for term in [
+        "",
+        "écran bleu",
+        "E\u{301}cran",
+        "#12345",
+        "office",
+        "x",
+        "«Écran bleu»",
+        "cœur",
+        "d’entreprise",
+    ] {
+        let query = Search::new(term);
+        if query.matches(cells) {
+            assert!(query.candidate(&bits), "{term}");
+        }
+    }
+    assert!(!Search::new("mot_introuvable").candidate(&bits));
 }
 
 fn fold(text: &str) -> String {

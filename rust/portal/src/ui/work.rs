@@ -104,6 +104,8 @@ enum Request {
 }
 pub(super) struct Job {
     search: Option<(usize, String)>,
+    active: Role,
+    indexing: bool,
     stopped: Arc<AtomicBool>,
     worker: Option<thread::JoinHandle<team::Result<String>>>,
     site: String,
@@ -167,6 +169,8 @@ impl Job {
         Ok(Self {
             stopped,
             search: None,
+            active,
+            indexing: false,
             worker: Some(worker),
             site: site.to_owned(),
             panel,
@@ -194,6 +198,7 @@ impl App {
             || self
                 .site()
                 .is_none_or(|s| s.home().trim_end_matches('/') != job.site.trim_end_matches('/'))
+            || role() != job.active
             || require(role(), job.panel == ADMIN).is_err()
         {
             return;
@@ -204,14 +209,17 @@ impl App {
                 || self.win.selected(OPTION) != option
                 || self.win.get(ENTRY) != filter
             {
-                self.win.status("Recherche arrêtée ou filtre modifié.");
+                self.win.status(if job.indexing{"Index interrompu ou filtre modifié. Consultez l’état pour reprendre au dernier lot validé."}else{"Recherche arrêtée ou filtre modifié."});
                 return;
             }
             match result {
                 Ok(report) => {
                     self.win.set(OUTPUT, &report);
-                    self.win
-                        .status("Recherche dans les dernières révisions enregistrées sur ce poste.")
+                    self.win.status(if option == 26 {
+                        "Réponse locale terminée. Vérifiez la solution d’origine."
+                    } else {
+                        "Recherche dans les dernières révisions enregistrées sur ce poste."
+                    })
                 }
                 Err(e) => {
                     self.win.set(OUTPUT, e);
@@ -247,11 +255,15 @@ impl App {
         }
         if let Some(job) = &self.sync_job {
             if mode == job.panel {
-                win.set(SECOND, "Arrêter");
+                win.set(SECOND, if job.indexing { "Pause" } else { "Arrêter" });
             }
             if cmd == SECOND && mode == job.panel {
                 job.stopped.store(true, Ordering::Release);
-                return Err("Arrêt demandé. Les écritures déjà reçues sont conservées.");
+                return Err(if job.indexing {
+                    "Pause demandée. Les lots terminés sont conservés."
+                } else {
+                    "Arrêt demandé. Les écritures déjà reçues sont conservées."
+                });
             }
             return Err(
                 "Synchronisation en cours. Cliquez sur Arrêter dans le volet de départ pour demander l’arrêt.",
@@ -791,6 +803,19 @@ pub(super) const TICKETS: &[&str] = &[
     "Rechercher titres et conversations",
     "Rechercher les suivis",
     "Statistiques de la bibliothèque",
+    "Index • état et reprise",
+    "Index • construire ou remplacer",
+    "Index • reprendre",
+    "Index • titres et conversations",
+    "Index • suivis",
+    "Index • ouvrir dans GLPI",
+    "Bibliothèque • référence du ticket",
+    "Bibliothèque • ouvrir dans GLPI",
+    "Bibliothèque • inventaire reçu",
+    "Index • délai entre les lots",
+    "Bibliothèque • précédents résolus",
+    "Bibliothèque • état de l’assistant local",
+    "Bibliothèque • interroger une solution",
 ];
 use crate::{central::Endpoint, document::Doc, library::Library};
 struct Exchange {
@@ -818,6 +843,31 @@ impl Exchange {
     }
 }
 impl App {
+    pub(super) fn start_solution(
+        &mut self,
+        site: &str,
+        source: crate::library::resolution::Evidence,
+        question: String,
+    ) -> team::Result<()> {
+        let active = role();
+        require(active, false)?;
+        if self.sync_job.is_some()
+            || self.win.selected(PANEL) != LIBRARY
+            || self.win.selected(OPTION) != 26
+            || self.site().is_none_or(|s| s.home() != site)
+            || self.check && (!self.check_ai || site != fixture::HOME)
+        {
+            return Err(PROFILE);
+        }
+        let mut job = Job::launch(site, LIBRARY, move |role| {
+            source.answer(&question, active, role)
+        })?;
+        job.search = Some((26, self.win.get(ENTRY)));
+        self.win.set(SECOND, "Arrêter");
+        self.win.set(OUTPUT, "Analyse de la solution sur ce poste…");
+        self.sync_job = Some(job);
+        Ok(())
+    }
     fn tickets(&mut self, site: &str, cmd: usize) -> team::Result<()> {
         let win = &self.win;
         let i = win.selected(OPTION);
@@ -842,11 +892,17 @@ impl App {
             }
             5 | 7..=9 => "Numéro du ticket à consulter ou à retirer de la file.",
             11..=13 => collect::FILTER_HELP,
+            14..=23 => crate::library::index::help(i),
+            24 => crate::library::resolution::HELP,
+            25 => "Installation active et modèles locaux détectés.",
+            26 => crate::library::resolution::ASK_HELP,
             _ => {
                 "La bibliothèque centrale est réservée à l’équipe autorisée. Les dossiers privés restent séparés."
             }
         };
-        let report = if cmd != PRIMARY || i == 0 {
+        let report = if i >= 14 && (cmd != PRIMARY || i == 14) {
+            format!("{help}\r\n\r\n{}", db.index_status(role())?)
+        } else if cmd != PRIMARY || i == 0 {
             format!("{help}\r\n\r\n{}", db.overview()?)
         } else {
             let id = if matches!(i, 5..=9) {
@@ -857,6 +913,94 @@ impl App {
                 String::new()
             };
             match i {
+                15..=18 | 22 | 24 => {
+                    let active = role();
+                    if i == 15 {
+                        approved(
+                            win,
+                            self.check,
+                            &format!(
+                                "Reconstruire l’index local de {site} ?\n{input}\nLe point de reprise de ce profil sera remplacé. Les tickets reçus restent inchangés."
+                            ),
+                        )?;
+                    }
+                    if role() != active || policy::blocked() {
+                        return Err(PROFILE);
+                    }
+                    let raw = input.to_owned();
+                    let mut job = Job::launch(site, LIBRARY, move |role| {
+                        if i == 24 {
+                            db.resolution(&raw, role)
+                        } else {
+                            db.index_command(i, &raw, role)
+                        }
+                    })?;
+                    job.indexing = matches!(i, 15 | 16);
+                    job.search = Some((i, text));
+                    win.set(SECOND, if job.indexing { "Pause" } else { "Arrêter" });
+                    win.set(
+                        OUTPUT,
+                        if job.indexing {
+                            "Indexation locale en cours. Les lots validés sont conservés."
+                        } else {
+                            "Recherche locale…"
+                        },
+                    );
+                    self.sync_job = Some(job);
+                    return Ok(());
+                }
+                19..=21 => {
+                    let id = db.reference(input, i == 19, role)?;
+                    let root = self.site().ok_or(PROFILE)?;
+                    let target = root.ticket(id);
+                    if i == 20 {
+                        let doc = db.latest(&id.to_string())?;
+                        format!(
+                            "#{} • {} • R{}\r\n{}",
+                            id, doc.seed.title, doc.central_revision, target
+                        )
+                    } else {
+                        let browser = self
+                            .browser
+                            .as_ref()
+                            .ok_or("Connectez-vous d’abord à cette installation.")?;
+                        if self.check || policy::blocked() || browser.site.home() != root.home() {
+                            return Err(PROFILE);
+                        }
+                        require(role(), false)?;
+                        browser
+                            .go(&target)
+                            .map_err(|_| "Ouverture du ticket impossible.")?;
+                        format!("Ouverture du ticket #{id} dans GLPI.")
+                    }
+                }
+                23 => db.configure_index(input, role)?,
+                26 => {
+                    let active = role();
+                    let (number, q) = input.split_once(';').ok_or(help)?;
+                    let q = q.trim();
+                    if q.is_empty() || q.encode_utf16().count() > 600 {
+                        return Err(help);
+                    }
+                    let mut dialogue = crate::guidance::Dialogue::default();
+                    if let Some(reply) = dialogue.first(q, active, false) {
+                        win.set(ENTRY, "");
+                        win.set(OUTPUT, &reply);
+                        win.status("Réponse locale immédiate. Aucun appel au modèle.");
+                        return Ok(());
+                    }
+                    let source =
+                        db.evidence(connector::read_id(number).map_err(|_| help)?, active)?;
+                    if self.assistant.busy() || self.ocr.is_some() {
+                        return Err("Une question est déjà en cours.");
+                    }
+                    approved(win, self.check, &source.preview(q))?;
+                    if role() != active || policy::blocked() || win.get(ENTRY) != text {
+                        return Err(PROFILE);
+                    }
+                    return self.start_solution(site, source, q.to_owned());
+                }
+                25 => format!("{site}\r\n{}", crate::assistant::inventory()),
                 11..=13 => {
                     let query = crate::conversations::Query::parse(input, i == 12, i == 13)?;
                     let mut job = Job::launch(site, LIBRARY, move |role| db.search(query, role))?;

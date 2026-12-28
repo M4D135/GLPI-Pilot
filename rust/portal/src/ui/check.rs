@@ -69,6 +69,38 @@ fn verify_tools(app: &mut App, file: &mut std::fs::File) -> Result<()> {
     )?;
     pick(app, PANEL, LIBRARY)?;
     check(app.win.get(OUTPUT).contains("0 tickets"), "library initial")?;
+    pick(app, OPTION, 14)?;
+    app.command(PRIMARY)?;
+    check(app.win.get(OUTPUT).contains("Aucun index"), "index status")?;
+    pick(app, OPTION, 23)?;
+    app.win.set(ENTRY, "999");
+    app.command(PRIMARY)?;
+    check(app.win.get(OUTPUT).contains("1000"), "invalid pace")?;
+    app.win.set(ENTRY, "1500");
+    app.command(PRIMARY)?;
+    check(app.win.get(OUTPUT).contains("1500 ms"), "index pace")?;
+    pick(app, OPTION, 26)?;
+    app.win.set(ENTRY, "42;Ma batterie est gonflée");
+    app.command(PRIMARY)?;
+    check(
+        app.win.get(ENTRY).is_empty()
+            && app.win.get(OUTPUT).contains("Danger possible")
+            && app.sync_job.is_none(),
+        "library guard",
+    )?;
+    writeln!(file, "library immediate warning before lookup and model ok")?;
+    pick(app, OPTION, 19)?;
+    app.win.set(ENTRY, "42");
+    app.command(PRIMARY)?;
+    check(
+        app.win.get(OUTPUT).contains("Ticket absent"),
+        "index missing reference",
+    )?;
+    app.win.set(ENTRY, "");
+    writeln!(
+        file,
+        "index status delay validation and absent ticket refused ok"
+    )?;
     pick(app, OPTION, 1)?;
     app.command(PRIMARY)?;
     check(
@@ -274,6 +306,49 @@ pub(super) fn verify(app: &mut App, file: &mut std::fs::File, step: &mut i32) ->
         0 if status.starts_with("Connectez-vous") => {
             writeln!(file, "home ok")?;
             pick(app, PANEL, COLLECT)?;
+            pick(app, OPTION, 56)?;
+            app.command(PRIMARY)?;
+            *step = -3;
+            return Ok(false);
+        }
+        -3 if !app.collecting() => {
+            if app.collection.is_none() || !app.win.get(OUTPUT).contains("0 fiches lues") {
+                return Err("inventaire sans ouverture".into());
+            }
+            pick(app, OPTION, 58)?;
+            app.win.set(ENTRY, "messagerie");
+            app.command(PRIMARY)?;
+            let out = app.win.get(OUTPUT);
+            if !out.contains("#42") || out.contains("#75") {
+                return Err("sélection des titres".into());
+            }
+            pick(app, OPTION, 60)?;
+            app.command(PRIMARY)?;
+            if !app.collecting() {
+                return Err("lecture ciblée non démarrée".into());
+            }
+            *step = -2;
+            return Ok(false);
+        }
+        -2 if !app.collecting() => {
+            pick(app, OPTION, 62)?;
+            app.command(PRIMARY)?;
+            let out = app.win.get(OUTPUT);
+            if !out.contains("ticket #42") || out.contains("ticket #75") || fixture::posts() != 0 {
+                return Err("journal ciblé".into());
+            }
+            pick(app, OPTION, 2)?;
+            app.win.set(ENTRY, "diagnostic;2026-12-20;2026-12-20");
+            app.command(PRIMARY)?;
+            if !app.win.get(OUTPUT).contains("Diagnostic initial") {
+                return Err("suivi ciblé".into());
+            }
+            writeln!(
+                file,
+                "titles only preview targeted conversation full recheck no POST ok"
+            )?;
+            app.command(SECOND)?;
+            pick(app, OPTION, 0)?;
             app.command(PRIMARY)?;
             if !app.collecting() {
                 return Err("collecte non démarrée".into());
@@ -581,6 +656,34 @@ pub(super) fn verify(app: &mut App, file: &mut std::fs::File, step: &mut i32) ->
                 return Err("OCR".into());
             }
             writeln!(file, "local OCR editable question no action ok")?;
+            pick(app, PANEL, PROFILE_VIEW)?;
+            pick(app, OPTION, 0)?;
+            app.command(PRIMARY)?;
+            pick(app, PANEL, LIBRARY)?;
+            pick(app, OPTION, 26)?;
+            let question = "Quelle manipulation a résolu le problème ?";
+            app.win.set(ENTRY, &format!("42;{question}"));
+            let source = crate::library::resolution::Evidence {
+                number: 42,
+                revision: 7,
+                title: "Clavier de test".into(),
+                solution: "Le clavier a été rebranché.".into(),
+            };
+            app.start_solution(fixture::HOME, source, question.into())?;
+        }
+        15 if app.sync_job.is_none() => {
+            if !output.contains("Proposition à vérifier")
+                || !output.contains("Source locale • #42 • R7")
+                || !output.contains("Le clavier a été rebranché.")
+                || fixture::posts() != 8
+            {
+                writeln!(file, "library solution issue {status}")?;
+                return Err("solution generation".into());
+            }
+            writeln!(
+                file,
+                "local solution generation revision and original no POST ok"
+            )?;
             return Ok(true);
         }
         _ => {

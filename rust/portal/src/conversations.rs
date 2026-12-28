@@ -7,7 +7,7 @@ const HELP: &str =
     "Saisissez symptôme ; début ; fin. Dates incluses au format AAAA-MM-JJ ou JJ/MM/AAAA.";
 type Result<T> = std::result::Result<T, &'static str>;
 
-fn date(s: &str) -> Option<NaiveDate> {
+pub(crate) fn date(s: &str) -> Option<NaiveDate> {
     let s = s.trim();
     if s.is_empty() {
         return None;
@@ -47,6 +47,35 @@ pub struct Passage {
     line: usize,
 }
 impl Entry {
+    #[cfg(windows)]
+    pub(crate) fn visible_passages(&self) -> impl Iterator<Item = &str> {
+        self.body.iter().map(|p| p.text.as_str())
+    }
+    #[cfg(windows)]
+    pub(crate) fn solution_excerpt(&self) -> Option<String> {
+        self.body
+            .iter()
+            .find(|p| p.kind == "Solution")
+            .map(|p| p.text.chars().take(500).collect())
+    }
+    #[cfg(windows)]
+    pub(crate) fn single_solution(&self) -> Option<&str> {
+        if self.limited || self.hidden != 0 {
+            return None;
+        }
+        let mut rows = self.body.iter().filter(|p| p.kind == "Solution");
+        let text = rows.next()?.text.as_str();
+        (rows.next().is_none() && text.encode_utf16().count() <= 500).then_some(text)
+    }
+    pub fn has_solution(&self) -> bool {
+        self.body.iter().any(|p| p.kind == "Solution")
+    }
+    #[cfg(windows)]
+    pub(crate) fn signature(&self) -> [u64; 32] {
+        Search::signature(
+            std::iter::once(self.title.as_str()).chain(self.body.iter().map(|p| p.text.as_str())),
+        )
+    }
     pub fn new(id: u64, title: &str, opened: &str, status: &str) -> Result<Self> {
         if id == 0
             || title.trim().is_empty()
@@ -254,6 +283,16 @@ impl Query {
         }
         self.output.push_str(text)
     }
+    #[cfg(windows)]
+    pub(crate) fn candidate(&mut self, bits: &[u64; 32], hidden: usize, limited: bool) -> bool {
+        if self.words.candidate(bits) {
+            return true;
+        }
+        self.scanned += 1;
+        self.hidden += hidden;
+        self.limited += usize::from(limited);
+        false
+    }
     pub fn visit(&mut self, e: &Entry) {
         self.scanned += 1;
         self.limited += usize::from(e.limited);
@@ -340,6 +379,53 @@ impl Query {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[cfg(windows)]
+    #[test]
+    fn only_a_single_explicit_public_solution_is_eligible_for_inference() {
+        let duplicate = || Section {
+            name: "Traitement".into(),
+            kind: "timeline".into(),
+            headers: [
+                "Type",
+                "Date",
+                "Auteur",
+                "Contenu",
+                "Informations",
+                "Visibilité",
+            ]
+            .map(String::from)
+            .to_vec(),
+            rows: vec![
+                ["Solution", "2026-03-19", "A", "Exemple", "", "Publique"]
+                    .map(String::from)
+                    .to_vec(),
+            ],
+        };
+        let read = |s: &Section, limited| {
+            let mut entry = Entry::new(1, "Essai", "", "Clos").unwrap();
+            entry.read_sections(std::slice::from_ref(s), limited);
+            entry
+        };
+        assert_eq!(read(&duplicate(), false).single_solution(), Some("Exemple"));
+        assert_eq!(read(&duplicate(), true).single_solution(), None);
+        for (i, bad) in [
+            (0, "Suivi"),
+            (3, &"é".repeat(501)[..]),
+            (4, "interne"),
+            (5, "Privée"),
+            (5, ""),
+        ] {
+            let mut altered = duplicate();
+            altered.rows[0][i] = bad.into();
+            assert!(read(&altered, false).single_solution().is_none())
+        }
+        let mut both = duplicate();
+        both.rows.push(both.rows[0].clone());
+        assert!(read(&both, false).single_solution().is_none());
+        both.rows[1][0] = "Suivi".into();
+        both.rows[1][5] = "Privée".into();
+        assert!(read(&both, false).single_solution().is_none());
+    }
     fn example() -> Entry {
         let mut entry = Entry::new(42, "Poste du hall", "2026-03-01", "Résolu").unwrap();
         let section = Section {
