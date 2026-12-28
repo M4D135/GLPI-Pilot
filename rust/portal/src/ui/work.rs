@@ -65,6 +65,8 @@ pub(super) const MAPS: &[&str] = &[
     "Lieux à proximité",
     "Relire les localisations de la page",
     "Voir la localisation d’une ligne",
+    "Aperçu des adresses et des coordonnées",
+    "Copier les numéros des tickets de la page",
 ];
 pub(super) const ADMIN_TASKS: &[&str] = &[
     "Diagnostic local",
@@ -793,6 +795,8 @@ impl App {
                     5=>"Indiquez le nom de la colonne de lieu. Le calcul utilise uniquement les tickets de la page courante.",
                     7=>"Filtre;recherche;page. Filtres • review, all, matched, unmatched, ambiguous. Par défaut, les lignes à vérifier.",
                     8=>"Numéro de ligne de la liste de tickets ouverte, à partir de 1.",
+                    9=>"Saisissez un identifiant, « sites », « sites;id1,id2 » ou « tournée ». Un repère de commune ne localise pas un site.",
+                    10=>"Laissez vide pour toute la page. Pour un seul lieu, saisissez son identifiant et éventuellement le nom de la colonne, par exemple PAR;Lieu.",
                     6=>"Indiquez un identifiant et un rayon en km, séparés par un point-virgule.",
                     2|4=>"Saisissez les identifiants dans l’ordre, séparés par des virgules.",
                     _=>"Repères locaux du référentiel. Les coordonnées manquantes sont signalées."
@@ -814,8 +818,13 @@ impl App {
                     store.save(role(), false)?;
                     message = "Tournée locale enregistrée.";
                 }
-                let ordered = i == 3 || run && i == 2;
-                let rows = if run && matches!(i, 5 | 7 | 8) {
+                let mut ordered = i == 3 || run && i == 2;
+                let rows = if run && i == 9 {
+                    let (rows, report, route) = store.atlas().preview_map(text)?;
+                    hint = report;
+                    ordered = route;
+                    rows
+                } else if run && matches!(i, 5 | 7 | 8 | 10) {
                     if self.generation.is_none()
                         || self.generation != self.browser.as_ref().and_then(Browser::current)
                     {
@@ -826,23 +835,51 @@ impl App {
                         .as_ref()
                         .and_then(|v| v.table.as_ref())
                         .ok_or("Ouvrez une liste de tickets.")?;
-                    let (result, report) = if i == 5 {
-                        store
-                            .atlas()
-                            .group_page(&table.columns, &table.rows, text)?
+                    if i == 10 {
+                        let generation = self.generation.ok_or(team::INVALID)?;
+                        let current = || {
+                            if self.generation != Some(generation)
+                                || self.browser.as_ref().and_then(Browser::current)
+                                    != Some(generation)
+                                || win.selected(PANEL) != MAP
+                                || win.selected(OPTION) != i
+                                || win.get(ENTRY) != input
+                                || self.site().as_ref().is_none_or(|s| s.home() != site.home())
+                            {
+                                return Err("La page a changé. Relisez la liste de tickets.");
+                            }
+                            store.atlas().map_ids(
+                                atlas::draft::Page {
+                                    generation,
+                                    columns: &table.columns,
+                                    rows: &table.rows,
+                                },
+                                text,
+                            )
+                        };
+                        let summary = current()?.summary();
+                        message = self.copy_checked(|| Ok(current()?.text), &summary)?;
+                        hint = summary;
+                        Vec::new()
                     } else {
-                        store.atlas().review(
-                            atlas::draft::Page {
-                                generation: self.generation.ok_or(team::INVALID)?,
-                                columns: &table.columns,
-                                rows: &table.rows,
-                            },
-                            i == 8,
-                            text,
-                        )?
-                    };
-                    hint = report;
-                    result
+                        let (result, report) = if i == 5 {
+                            store
+                                .atlas()
+                                .group_page(&table.columns, &table.rows, text)?
+                        } else {
+                            store.atlas().review(
+                                atlas::draft::Page {
+                                    generation: self.generation.ok_or(team::INVALID)?,
+                                    columns: &table.columns,
+                                    rows: &table.rows,
+                                },
+                                i == 8,
+                                text,
+                            )?
+                        };
+                        hint = report;
+                        result
+                    }
                 } else if run && i == 6 {
                     store.atlas().nearby(text)?
                 } else if ordered {
@@ -863,7 +900,7 @@ impl App {
                 } else {
                     store.atlas().select(if run && i == 1 { text } else { "" })
                 };
-                if ordered {
+                if ordered && i != 9 {
                     hint = format!(
                         "{} étapes • {:.1} km à vol d’oiseau",
                         rows.len(),
@@ -879,7 +916,7 @@ impl App {
                     };
                     lines.push(format!("{}. {}   [{}]{state}", n + 1, p.name, p.id));
                 }
-                if rows.is_empty() {
+                if rows.is_empty() && !(run && i == 10) {
                     lines.push("Aucun lieu dans cette sélection.".into())
                 }
                 cartography::update(win.item(CANVAS), rows, ordered);

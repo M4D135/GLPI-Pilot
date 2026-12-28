@@ -196,9 +196,9 @@ library.tickets.total	src/GlpiPilot/Runtime/PilotApplication.TicketSearchIndex.c
 mapping.get	src/GlpiPilot/Runtime/PilotApplication.Foundation.cs:51	partielle	ui/lists.rs	Rôles, intitulés et colonnes des fichiers locaux, détection des doublons et des espaces de noms	partielle	lists.json • 33 rôles et 147 alias, résolution de 12 jeux de colonnes
 mapping.preview	src/GlpiPilot/Runtime/PilotApplication.Foundation.cs:52	partielle	ui/lists.rs	Aperçu de six exemples par rôle d’un fichier, sans modification du portail	partielle	lists.json • 396 décisions sur les index, états et libellés, hors valeurs interprétées
 mapping.save	src/GlpiPilot/Runtime/PilotApplication.Foundation.cs:53	partielle	ui/lists.rs	Affectation au seul fichier courant après aperçu de cinq minutes, sans modification de la configuration active	non	—
-maps.preview	src/GlpiPilot/Runtime/PilotApplication.Maps.cs:19	non portée	—	Aucun équivalent autonome identifié	non	—
+maps.preview	src/GlpiPilot/Runtime/PilotApplication.Maps.cs:19	partielle	atlas/draft/maps.rs	Repère local, adresse, commune, site, sélection et tournée hors ligne, sans projection ni brouillon par technicien	partielle	maps.json • quatre repères avec point de commune, adresse de repli, limites et site sans coordonnées
 maps.tiles	src/GlpiPilot/Runtime/PilotApplication.Maps.cs:20	non portée	—	Aucun équivalent autonome identifié	non	—
-maps.workspace.copyIds	src/GlpiPilot/Runtime/PilotApplication.MapWorkspace.cs:39	non portée	—	Aucun équivalent autonome identifié	non	—
+maps.workspace.copyIds	src/GlpiPilot/Runtime/PilotApplication.MapWorkspace.cs:39	partielle	atlas/draft/maps.rs	Identifiants de la page ou du lieu reconnu, contrôle de génération et copie Windows protégée. Ne couvre pas le périmètre historique du tableau de bord	partielle	maps.json • méthode originale avec presse-papiers de test, ordre, doublons, manquants et refus
 maps.workspace.get	src/GlpiPilot/Runtime/PilotApplication.MapWorkspace.cs:35	partielle	atlas.rs	Carte hors ligne, sélection par lieu et tournées explicites	non	—
 maps.workspace.rows	src/GlpiPilot/Runtime/PilotApplication.MapWorkspace.cs:36	partielle	atlas.rs	Carte hors ligne, sélection par lieu et tournées explicites	non	—
 maps.workspace.search	src/GlpiPilot/Runtime/PilotApplication.MapWorkspace.cs:37	partielle	atlas.rs	Carte hors ligne, sélection par lieu et tournées explicites	non	—

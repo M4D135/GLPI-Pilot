@@ -4,6 +4,11 @@ use serde::{Deserialize, Serialize};
 use std::collections::BTreeSet;
 
 pub mod draft;
+enum Location<'a> {
+    Known(&'a Place),
+    Ambiguous,
+    Unknown,
+}
 pub type Result<T> = std::result::Result<T, &'static str>;
 const INVALID: &str = "Référence invalide. Vérifiez le nom du lieu, la latitude et la longitude.";
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
@@ -143,6 +148,39 @@ impl Atlas {
         source: &str,
     ) -> Result<(Vec<Place>, String)> {
         use std::collections::BTreeMap;
+        let mut counts = BTreeMap::new();
+        let (mut missing, mut ambiguous, mut unknown) = (0, 0, 0);
+        for found in self.page_locations(columns, rows, source)? {
+            match found {
+                Location::Known(place) if place.lat.is_some() => {
+                    *counts.entry(&place.id).or_insert(0usize) += 1
+                }
+                Location::Known(_) => missing += 1,
+                Location::Ambiguous => ambiguous += 1,
+                Location::Unknown => unknown += 1,
+            }
+        }
+        let mut result = Vec::new();
+        for p in &self.places {
+            if let Some(n) = counts.get(&p.id) {
+                let mut row = p.clone();
+                row.name = format!("{} • {n} ticket(s)", p.name);
+                result.push(row)
+            }
+        }
+        let summary = format!(
+            "{} tickets • {ambiguous} ambigus • {missing} sans coordonnées • {unknown} sans correspondance",
+            rows.len()
+        );
+        Ok((result, summary))
+    }
+    fn page_locations(
+        &self,
+        columns: &[String],
+        rows: &[Vec<String>],
+        source: &str,
+    ) -> Result<Vec<Location<'_>>> {
+        use std::collections::BTreeMap;
         let sources: Vec<_> = columns
             .iter()
             .enumerate()
@@ -165,32 +203,16 @@ impl Atlas {
                 .and_modify(|v| *v = None)
                 .or_insert(Some(p));
         }
-        let mut counts = BTreeMap::new();
-        let (mut missing, mut ambiguous, mut unknown) = (0, 0, 0);
-        for row in rows {
-            let value = plain(row.get(column).ok_or(INVALID)?);
-            match index.get(&value) {
-                Some(Some(place)) if place.lat.is_some() => {
-                    *counts.entry(&place.id).or_insert(0usize) += 1
-                }
-                Some(Some(_)) => missing += 1,
-                Some(None) => ambiguous += 1,
-                None => unknown += 1,
-            }
-        }
-        let mut result = Vec::new();
-        for p in &self.places {
-            if let Some(n) = counts.get(&p.id) {
-                let mut row = p.clone();
-                row.name = format!("{} • {n} ticket(s)", p.name);
-                result.push(row)
-            }
-        }
-        let summary = format!(
-            "{} tickets • {ambiguous} ambigus • {missing} sans coordonnées • {unknown} sans correspondance",
-            rows.len()
-        );
-        Ok((result, summary))
+        rows.iter()
+            .map(|row| {
+                let value = plain(row.get(column).ok_or(INVALID)?);
+                Ok(match index.get(&value) {
+                    Some(Some(p)) => Location::Known(p),
+                    Some(None) => Location::Ambiguous,
+                    None => Location::Unknown,
+                })
+            })
+            .collect()
     }
     pub fn nearby(&self, input: &str) -> Result<Vec<Place>> {
         let (key, limit) = input.split_once(';').ok_or(INVALID)?;

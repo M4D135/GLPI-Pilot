@@ -1,5 +1,6 @@
 //! Native editing of the GLPI reference dictionary. The catalog is stored with
 //! its map projection in the same encrypted, locked workspace and backup.
+mod maps;
 use super::{Atlas, Place, Result, csv, plain};
 use crate::{
     team,

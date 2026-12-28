@@ -210,6 +210,24 @@ fn verify_tools(app: &mut App, file: &mut std::fs::File) -> Result<()> {
         "review detail",
     )?;
     writeln!(file, "terrain review filter and detail controls ok")?;
+    pick(app, OPTION, 9)?;
+    app.win.set(ENTRY, "tournée");
+    app.command(PRIMARY)?;
+    let preview = app.win.get(OUTPUT);
+    check(
+        preview.contains("2 sur 2")
+            && preview.contains("Coordonnées déclarées")
+            && preview.contains("[PAR]")
+            && preview.contains("[LYO]"),
+        "ordered offline preview",
+    )?;
+    app.win.set(ENTRY, "sites;introuvable");
+    app.command(PRIMARY)?;
+    check(
+        app.win.get(OUTPUT).contains("Vérifiez les identifiants"),
+        "unknown map site",
+    )?;
+    writeln!(file, "offline tour preview missing site refused ok")?;
     pick(app, PANEL, TEAM)?;
     check(
         !app.win.get(OUTPUT).contains("Note locale de contrôle")
@@ -1502,6 +1520,24 @@ pub(super) fn verify(app: &mut App, file: &mut std::fs::File, step: &mut i32) ->
             writeln!(
                 file,
                 "ticket map explicit column unknown place no private title ok"
+            )?;
+            pick(app, OPTION, 10)?;
+            for input in ["", "PAR;Lieu"] {
+                app.win.set(ENTRY, input);
+                app.command(PRIMARY)?;
+                if app.win.get(OUTPUT) != "Copie annulée." {
+                    writeln!(file, "map clipboard scope {}", app.win.get(OUTPUT))?;
+                    return Err("map clipboard scope".into());
+                }
+            }
+            app.win.set(ENTRY, "PAR;Titre");
+            app.command(PRIMARY)?;
+            if !app.win.get(OUTPUT).contains("une seule colonne") {
+                return Err("invalid location column".into());
+            }
+            writeln!(
+                file,
+                "map scoped IDs copy prepared cancellation no clipboard change ambiguous location rejected ok"
             )?;
             pick(app, PANEL, ANALYSIS)?;
             app.win.set(ENTRY, "tickets en attente par statut");
