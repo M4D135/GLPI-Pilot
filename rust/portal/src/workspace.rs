@@ -1,5 +1,6 @@
 //! Per-site, per-Windows-user local store. Only pending public changes may
 //! cross the shared-folder boundary. Admin backups do not rewind the journal.
+mod chat;
 mod roster;
 use crate::{
     atlas::Atlas,

@@ -93,7 +93,7 @@ fn path(raw: &str) -> Result<&Path> {
 pub(super) fn file_path<'a>(raw: &'a str, extension: &str) -> Result<&'a Path> {
     let error = match extension {
         "csv" => help(53),
-        "ics" | "html" => "Chemin absolu avec l’extension attendue sur un disque local.",
+        "ics" | "html" | "txt" => "Chemin absolu avec l’extension attendue sur un disque local.",
         _ => FILE,
     };
     let p = Path::new(raw);

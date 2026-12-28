@@ -152,6 +152,26 @@ fn verify_tools(app: &mut App, file: &mut std::fs::File) -> Result<()> {
     check(app.win.get(OUTPUT).contains("15/01/2098 12:45"), "calendar")?;
     writeln!(file, "schedule queue draft comparison ok")?;
     pick(app, PANEL, ASSIST)?;
+    pick(app, OPTION, 10)?;
+    app.command(PRIMARY)?;
+    check(
+        app.win.get(OUTPUT).contains("Aucune suppression"),
+        "vocabulary dry run",
+    )?;
+    pick(app, OPTION, 12)?;
+    app.command(PRIMARY)?;
+    let form = app.win.get(ENTRY);
+    check(
+        form.contains("Chat technique") && form.contains("revision"),
+        "chat profile",
+    )?;
+    pick(app, OPTION, 13)?;
+    check(app.win.get(ENTRY) == form, "chat form intact")?;
+    writeln!(
+        file,
+        "technical chat load and vocabulary preview no write ok"
+    )?;
+    pick(app, OPTION, 0)?;
     app.win.set(ENTRY, "Mon clavier est en QWERTY.");
     app.command(PRIMARY)?;
     check(app.win.get(OUTPUT).contains("Espace"), "sheet")?;
@@ -714,6 +734,13 @@ pub(super) fn verify(app: &mut App, file: &mut std::fs::File, step: &mut i32) ->
                 return Ok(true);
             }
             pick(app, PANEL, ASSIST)?;
+            pick(app, OPTION, 12)?;
+            if !app.win.get(OUTPUT).is_empty() || !app.win.get(STATUS).contains("profil technique")
+            {
+                return Err("chat user access".into());
+            }
+            writeln!(file, "technical chat command denied for user ok")?;
+            pick(app, PANEL, ASSIST)?;
             pick(app, OPTION, 1)?;
             app.win.set(ENTRY, "Mon clavier est en QWERTY.");
             app.command(PRIMARY)?;
@@ -752,6 +779,45 @@ pub(super) fn verify(app: &mut App, file: &mut std::fs::File, step: &mut i32) ->
             pick(app, PANEL, PROFILE_VIEW)?;
             pick(app, OPTION, 0)?;
             app.command(PRIMARY)?;
+            {
+                let base = work::local(true)?;
+                let site = app.site().ok_or("simulation chat site")?;
+                if site.home() != fixture::HOME || policy::profile().active() == Role::User {
+                    return Err("simulation chat scope".into());
+                }
+                let store = crate::workspace::Store::open(&base, fixture::HOME, Role::Tech)?;
+                let old = store.chat(Role::Tech)?;
+                let mut form: serde_json::Value = serde_json::from_str(&old.form())?;
+                form["context"] = serde_json::json!("Poste de démonstration Windows.");
+                form["rules"] = serde_json::json!("Réponse courte en français.");
+                let next = old.edit(&form.to_string())?;
+                store.save_chat(Role::Tech, &old, &next)?;
+                if !store.chat(Role::Tech)?.configured() || store.chat(Role::User).is_ok() {
+                    return Err("chat role".into());
+                }
+                writeln!(file, "technical chat context loaded, user denied ok")?;
+            }
+            pick(app, PANEL, ASSIST)?;
+            pick(app, OPTION, 1)?;
+            app.win.set(ENTRY, "Mon clavier est en QWERTY.");
+            app.command(PRIMARY)?;
+            if !app.assistant.busy() {
+                return Err("model startup".into());
+            }
+        }
+        15 if !app.assistant.busy() => {
+            if !output.contains("Proposition à vérifier")
+                || !output.contains("Source •")
+                || !output.contains("QWERTY")
+                || fixture::posts() != 8
+            {
+                writeln!(file, "technical response issue {status}")?;
+                return Err("technical generation".into());
+            }
+            writeln!(
+                file,
+                "configured technical generation with source no POST ok"
+            )?;
             pick(app, PANEL, LIBRARY)?;
             pick(app, OPTION, 26)?;
             let question = "Quelle manipulation a résolu le problème ?";
@@ -764,7 +830,7 @@ pub(super) fn verify(app: &mut App, file: &mut std::fs::File, step: &mut i32) ->
             };
             app.start_solution(fixture::HOME, source, question.into())?;
         }
-        15 if app.sync_job.is_none() => {
+        16 if app.sync_job.is_none() => {
             if !output.contains("Proposition à vérifier")
                 || !output.contains("Source locale • #42 • R7")
                 || !output.contains("Le clavier a été rebranché.")

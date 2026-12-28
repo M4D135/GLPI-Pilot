@@ -1,0 +1,91 @@
+{
+  "chat": [
+    {
+      "name": "  Assistance  ",
+      "context": " A\r\nB ",
+      "rules": "R\u00E8gle\tlocale",
+      "valid": true,
+      "expected": {
+        "Name": "Assistance",
+        "Context": "A\nB",
+        "Rules": "R\u00E8gle\tlocale"
+      }
+    },
+    {
+      "name": " R\u00E9seau ",
+      "context": "",
+      "rules": "",
+      "valid": true,
+      "expected": {
+        "Name": "R\u00E9seau",
+        "Context": "",
+        "Rules": ""
+      }
+    },
+    {
+      "name": "   ",
+      "context": "",
+      "rules": "",
+      "valid": false,
+      "expected": null
+    },
+    {
+      "name": "\u00C9quipe",
+      "context": "a\u0001b",
+      "rules": "",
+      "valid": false,
+      "expected": null
+    },
+    {
+      "name": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+      "context": "",
+      "rules": "",
+      "valid": true,
+      "expected": {
+        "Name": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+        "Context": "",
+        "Rules": ""
+      }
+    },
+    {
+      "name": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+      "context": "",
+      "rules": "",
+      "valid": false,
+      "expected": null
+    },
+    {
+      "name": "Support",
+      "context": "",
+      "rules": "Essai\rSuivant",
+      "valid": true,
+      "expected": {
+        "Name": "Support",
+        "Context": "",
+        "Rules": "Essai\nSuivant"
+      }
+    }
+  ],
+  "corrections": [
+    {
+      "meaning": " liaison   locale ",
+      "display": "\u00AB R\u00E9seau \u00BB veut dire \u00AB liaison locale \u00BB"
+    },
+    {
+      "meaning": "r\u00E9seau",
+      "display": null
+    },
+    {
+      "meaning": "",
+      "display": null
+    },
+    {
+      "meaning": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "display": null
+    },
+    {
+      "meaning": "infrastructure informatique",
+      "display": "\u00AB R\u00E9seau \u00BB veut dire \u00AB infrastructure informatique \u00BB"
+    }
+  ]
+}

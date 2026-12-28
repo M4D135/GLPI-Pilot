@@ -72,7 +72,7 @@ pub fn inventory() -> String {
             )
         });
     format!(
-        "{} fiches de dépannage • recherche locale\r\n{models}\r\n\r\nLa génération vérifie chaque fichier avant démarrage. Le moteur local reçoit votre question et la fiche de dépannage ou la solution publique choisie. Aucun envoi vers GLPI.",
+        "{} fiches de dépannage • recherche locale\r\n{models}\r\n\r\nLa génération vérifie chaque fichier avant démarrage. Le moteur local reçoit votre question et la fiche de dépannage ou la solution publique choisie. Le chat sur fiche peut inclure les préférences techniques du site. Aucun envoi vers GLPI.",
         sheets::all().len()
     )
 }
@@ -138,6 +138,19 @@ impl Assistant {
         role: Role,
         words: Option<&crate::vocabulary::Vocabulary>,
     ) -> Result<(), &'static str> {
+        self.ask_with_site(text, generate, written, role, words, None)
+    }
+    pub fn ask_with_site(
+        &mut self,
+        text: &str,
+        generate: bool,
+        written: bool,
+        role: Role,
+        words: Option<&crate::vocabulary::Vocabulary>,
+        site: Option<(PathBuf, String)>,
+    ) -> Result<(), &'static str> {
+        #[cfg(not(windows))]
+        let _ = site;
         if self.busy() {
             return Err("Une question est déjà en cours.");
         }
@@ -171,6 +184,15 @@ impl Assistant {
             return Err("Génération locale disponible sur Windows.");
             #[cfg(windows)]
             {
+                // Read only after urgent or sensitive questions have been handled.
+                let profile = if role == Role::User {
+                    None
+                } else if let Some((base, home)) = site {
+                    let p = crate::workspace::Store::open(&base, &home, role)?.chat(role)?;
+                    p.configured().then_some(p)
+                } else {
+                    None
+                };
                 let path = pack()?;
                 let stop = Arc::new(AtomicBool::new(false));
                 let ready = Arc::new(AtomicBool::new(false));
@@ -180,7 +202,27 @@ impl Assistant {
                 let handle = std::thread::Builder::new()
                     .spawn(move || {
                         let id = selected_model(&path)?;
-                        crate::process::ask(&path, Some(&id), &q, &cancel, &started)
+                        if let Some(p) = profile {
+                            let (model, text, timings, sheet) = crate::process::generate(
+                                &started,
+                                || cancel.load(Ordering::Acquire),
+                                |pipe, check| {
+                                    let mut req =
+                                        local::prepare(&path, Some(&id), &q, pipe, check)?;
+                                    p.enrich(&mut req.prompt)?;
+                                    Ok(req)
+                                },
+                            )?;
+                            Ok(local::Answer {
+                                model,
+                                text,
+                                timings,
+                                source: sheet.title.clone(),
+                                original: &sheet.answer,
+                            })
+                        } else {
+                            crate::process::ask(&path, Some(&id), &q, &cancel, &started)
+                        }
                     })
                     .map_err(|_| "Génération indisponible.")?;
                 self.worker = Some(Worker {

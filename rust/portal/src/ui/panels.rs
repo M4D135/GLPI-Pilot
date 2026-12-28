@@ -73,6 +73,11 @@ impl App {
                         "Vocabulaire • oublier un mot",
                         "Fiches • utiliser le vocabulaire local",
                         "OpenCode • état du composant",
+                        "Vocabulaire • corriger une définition",
+                        "Vocabulaire • aperçu avant oubli",
+                        "Vocabulaire • exporter en texte",
+                        "Relais • charger le chat technique",
+                        "Relais • enregistrer le chat technique",
                     ],
                 ),
                 PROFILE_VIEW => win.choices(
@@ -115,10 +120,18 @@ impl App {
                 return Ok(());
             }
             if cmd != PRIMARY {
-                win.set(ENTRY, "");
+                if option != 13 || !text.trim_start().starts_with('{') {
+                    win.set(ENTRY, "");
+                }
                 win.set(
                     OUTPUT,
-                    if option == 8 {
+                    if option==12||option==13{
+                        "Chargez le formulaire technique. Modifiez les champs name, context et rules sans changer la révision. Limites • 80, 3 000 et 3 000 caractères. Aucune donnée personnelle ou secrète. Les consignes portent uniquement sur la rédaction à partir de la fiche."
+                    }else if option==11{
+                        "Nouveau fichier texte en clair. Chemin absolu .txt sur un disque local."
+                    }else if option==10{"Afficher les définitions qui seraient concernées par un oubli global, sans les effacer."}
+                    else if option==9{"Mot existant et nouvelle définition séparés par un point-virgule."}
+                    else if option == 8 {
                         "Vérifier le reçu et la préférence d’activation sans lancer OpenCode."
                     } else {
                         crate::vocabulary::HELP
@@ -127,7 +140,8 @@ impl App {
                 win.set(
                     PRIMARY,
                     match option {
-                        4 => "Afficher",
+                        4 | 10 | 12 => "Afficher",
+                        9 | 11 | 13 => "Aperçu…",
                         5 | 6 => "Aperçu…",
                         7 => "Rechercher",
                         _ => "Vérifier",
@@ -149,7 +163,62 @@ impl App {
             }
             let store =
                 crate::workspace::Store::open(&work::local(self.check)?, site.home(), role)?;
+            let verify = || -> std::result::Result<(), &'static str> {
+                if self.check
+                    || policy::blocked()
+                    || policy::profile().active() != role
+                    || win.selected(PANEL) != ASSIST
+                    || win.selected(OPTION) != option
+                    || win.get(ENTRY) != text
+                    || self.site().is_none_or(|s| s.home() != site.home())
+                {
+                    return Err("Session modifiée ou simulation. Aucun enregistrement.");
+                }
+                Ok(())
+            };
+            if matches!(option, 12 | 13) {
+                let before = store.chat(role)?;
+                if option == 12 {
+                    win.set(OUTPUT, &before.summary());
+                    win.set(ENTRY, &before.form());
+                    win.status("Conservez la révision. Modifiez le formulaire puis choisissez Enregistrer le chat technique.");
+                } else {
+                    let proposal = before.edit(&text)?;
+                    if self.check||!win.confirm(&format!("Enregistrer le profil technique local et effacer le dialogue courant ?\n{}\n{}",site.home(),proposal.summary())){
+                        win.status("Profil inchangé.");
+                        return Ok(());
+                    }
+                    verify()?;
+                    store.save_chat(role, &before, &proposal)?;
+                    self.assistant = Assistant::default();
+                    self.plan = None;
+                    self.publication = None;
+                    win.set(ENTRY, "");
+                    win.set(OUTPUT, &proposal.summary());
+                    win.status("Profil technique local enregistré.");
+                }
+                return Ok(());
+            }
             let mut words = store.vocabulary(role)?;
+            if option == 10 {
+                win.set(OUTPUT, &words.clear_preview());
+                win.status("Aperçu uniquement. Aucune suppression.");
+                return Ok(());
+            }
+            if option == 11 {
+                let path = metrics::file_path(text.trim(), "txt")?;
+                let data = words.export()?;
+                if self.check||!win.confirm(&format!("Exporter les définitions de ce site en clair vers un nouveau fichier ?\n{}\n{}",site.home(),path.display())){
+                    win.status("Export annulé.");
+                    return Ok(())
+                }
+                verify()?;
+                crate::team::write(path, &data, false)?;
+                win.set(ENTRY, "");
+                win.status("Export local créé.");
+                return Ok(());
+            }
+
             if option == 7 {
                 let answer = self.assistant.ask(&text, false, false, role, Some(&words));
                 if self.assistant.sensitive() {
@@ -163,18 +232,17 @@ impl App {
                 );
                 return Ok(());
             }
-            if matches!(option, 5 | 6) {
-                let preview = words.edit(&text, option == 6)?;
-                if !win.confirm(&format!("{}\n\n{preview}", site.home())) {
+            if matches!(option, 5 | 6 | 9) {
+                let preview = if option == 9 {
+                    words.correct(&text)?
+                } else {
+                    words.edit(&text, option == 6)?
+                };
+                if self.check || !win.confirm(&format!("{}\n\n{preview}", site.home())) {
                     win.status("Vocabulaire inchangé.");
                     return Ok(());
                 }
-                if policy::blocked()
-                    || policy::profile().active() != role
-                    || self.site().as_ref().is_none_or(|s| s.home() != site.home())
-                {
-                    return Err("Session modifiée. Vocabulaire inchangé.".into());
-                }
+                verify()?;
                 store.keep_vocabulary(role, &words)?;
                 win.set(ENTRY, "");
             }
@@ -216,9 +284,26 @@ impl App {
                     status = "Lecture locale de la capture…";
                 }
                 PRIMARY => {
-                    let result = self
-                        .assistant
-                        .ask(&text, option == 1, option == 3, role, None);
+                    let location = if option == 1 && role != Role::User {
+                        if let Some(site) = self.site() {
+                            if self.check && site.home() != fixture::HOME {
+                                return Err("Site hors simulation.".into());
+                            }
+                            Some((work::local(self.check)?, site.home().to_owned()))
+                        } else {
+                            None
+                        }
+                    } else {
+                        None
+                    };
+                    let result = self.assistant.ask_with_site(
+                        &text,
+                        option == 1,
+                        option == 3,
+                        role,
+                        None,
+                        location,
+                    );
                     if self.assistant.sensitive() {
                         win.set(ENTRY, "");
                     }

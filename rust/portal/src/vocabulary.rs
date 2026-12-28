@@ -148,6 +148,47 @@ impl Vocabulary {
         self.items.push(word);
         Ok(preview)
     }
+    pub fn correct(&mut self, line: &str) -> Result<String> {
+        let (term, meaning) = line.split_once(';').ok_or(INVALID)?;
+        let word = Word::checked(term, meaning)?;
+        let old = self
+            .items
+            .iter_mut()
+            .find(|w| fold(&w.term) == fold(&word.term))
+            .ok_or("Définition introuvable.")?;
+        if fold(&old.meaning) == fold(&word.meaning) {
+            return Err("Définition inchangée.");
+        }
+        let preview = format!(
+            "Remplacer cette définition ?\n{}\nNouvelle définition\n{}",
+            old.display(),
+            word.display()
+        );
+        *old = word;
+        Ok(preview)
+    }
+    pub fn clear_preview(&self) -> String {
+        let mut lines = vec![format!(
+            "Aperçu de l’oubli de {} définition(s) locales. Aucune suppression effectuée.",
+            self.items.len()
+        )];
+        lines.extend(self.items.iter().map(Word::display));
+        lines.join("\r\n")
+    }
+    pub fn export(&self) -> Result<Vec<u8>> {
+        if self.items.is_empty() {
+            return Err("Aucun souvenir à exporter.");
+        }
+        let mut out = String::from(
+            "\u{feff}Mémoire de l’assistant GLPI-Pilot • vocabulaire technique local\r\nCe fichier n’est pas chiffré.\r\n",
+        );
+        for item in &self.items {
+            out.push_str("\r\n[Vocabulaire] ");
+            out.push_str(&item.display());
+            out.push_str("\r\n");
+        }
+        Ok(out.into_bytes())
+    }
     pub fn expand(&self, text: &str) -> String {
         let haystack = format!(" {} ", fold(text));
         let mut out = text.to_owned();
@@ -166,6 +207,36 @@ impl Vocabulary {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn pinned_manual_corrections_and_export_do_not_widen_scope() {
+        let d: serde_json::Value =
+            serde_json::from_str(include_str!("../../parity/conversation.json")).unwrap();
+        let cases = d["corrections"].as_array().unwrap();
+        assert_eq!(cases.len(), 5);
+        for case in cases {
+            let mut v = Vocabulary::new("site");
+            assert!(v.export().is_err());
+            v.edit("Réseau;liaison filaire", false).unwrap();
+            let before = v.export().unwrap();
+            let outcome = v.correct(&format!("Réseau;{}", case["meaning"].as_str().unwrap()));
+            if let Some(display) = case["display"].as_str() {
+                assert!(outcome.unwrap().contains(display));
+                assert!(v.clear_preview().contains(display));
+                let data = String::from_utf8(v.export().unwrap()).unwrap();
+                assert!(
+                    data.starts_with('\u{feff}')
+                        && data.contains(display)
+                        && !data.contains("liaison filaire")
+                );
+                assert_eq!(v.items.len(), 1);
+            } else {
+                assert!(outcome.is_err());
+                assert_eq!(before, v.export().unwrap())
+            }
+            assert!(v.check(Role::User, "site").is_err());
+            assert!(v.check(Role::Tech, "other").is_err());
+        }
+    }
     #[test]
     fn pinned_vocabulary() {
         let data: serde_json::Value =

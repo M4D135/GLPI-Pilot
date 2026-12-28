@@ -279,8 +279,8 @@ relais.bench.save	src/GlpiPilot/Runtime/PilotApplication.RelaisBench.cs:333	non 
 relais.bench.start	src/GlpiPilot/Runtime/PilotApplication.RelaisBench.cs:169	non portée	—	Aucun équivalent autonome identifié	non	—
 relais.bench.starter	src/GlpiPilot/Runtime/PilotApplication.RelaisBench.cs:120	non portée	—	Aucun équivalent autonome identifié	non	—
 relais.bench.template	src/GlpiPilot/Runtime/PilotApplication.RelaisBench.cs:161	non portée	—	Aucun équivalent autonome identifié	non	—
-relais.chat.save	src/GlpiPilot/Runtime/PilotApplication.RelaisChat.cs:27	non portée	—	Aucun équivalent autonome identifié	non	—
-relais.chat.status	src/GlpiPilot/Runtime/PilotApplication.RelaisChat.cs:17	non portée	—	Aucun équivalent autonome identifié	non	—
+relais.chat.save	src/GlpiPilot/Runtime/PilotApplication.RelaisChat.cs:27	partielle	workspace/chat.rs	Modification avec révision, stockage DPAPI et préférences figées sur fiche	partielle	conversation.json • Acceptation ou refus de sept profils de saisie, hors persistance
+relais.chat.status	src/GlpiPilot/Runtime/PilotApplication.RelaisChat.cs:17	partielle	workspace/chat.rs	Profil technique local du site, lecture réservée aux profils techniques	partielle	conversation.json • Nom, contexte et règles normalisés de sept cas y compris trois refus
 relais.cuda.cancel	src/GlpiPilot/Runtime/PilotApplication.RelaisCuda.cs:58	non portée	—	Aucun équivalent autonome identifié	non	—
 relais.cuda.enable	src/GlpiPilot/Runtime/PilotApplication.RelaisCuda.cs:64	non portée	—	Aucun équivalent autonome identifié	non	—
 relais.cuda.install	src/GlpiPilot/Runtime/PilotApplication.RelaisCuda.cs:32	non portée	—	Aucun équivalent autonome identifié	non	—
@@ -331,10 +331,10 @@ relais.journal.status	src/GlpiPilot/Runtime/PilotApplication.RelaisJournal.cs:76
 relais.journal.stop	src/GlpiPilot/Runtime/PilotApplication.RelaisJournal.cs:124	non portée	—	Aucun équivalent autonome identifié	non	—
 relais.kbza.operation	src/GlpiPilot/Runtime/PilotApplication.RelaisKbza.cs:78	non portée	—	Aucun équivalent autonome identifié	non	—
 relais.kbza.status	src/GlpiPilot/Runtime/PilotApplication.RelaisKbza.cs:50	non portée	—	Aucun équivalent autonome identifié	non	—
-relais.memory.clear.preview	src/GlpiPilot/Runtime/PilotApplication.RelaisMemory.cs:61	non portée	—	Aucun équivalent autonome identifié	non	—
-relais.memory.correct	src/GlpiPilot/Runtime/PilotApplication.RelaisMemory.cs:59	non portée	—	Aucun équivalent autonome identifié	non	—
+relais.memory.clear.preview	src/GlpiPilot/Runtime/PilotApplication.RelaisMemory.cs:61	partielle	vocabulary.rs	Aperçu de toutes les définitions locales concernées sans effacement	non	—
+relais.memory.correct	src/GlpiPilot/Runtime/PilotApplication.RelaisMemory.cs:59	partielle	vocabulary.rs	Remplacement explicite du sens d’un mot local existant	partielle	conversation.json • Cinq corrections fictives, texte ou refus
 relais.memory.dismiss	src/GlpiPilot/Runtime/PilotApplication.RelaisMemory.cs:57	non portée	—	Aucun équivalent autonome identifié	non	—
-relais.memory.export	src/GlpiPilot/Runtime/PilotApplication.RelaisMemory.cs:64	non portée	—	Aucun équivalent autonome identifié	non	—
+relais.memory.export	src/GlpiPilot/Runtime/PilotApplication.RelaisMemory.cs:64	partielle	vocabulary.rs	Export texte du vocabulaire technique du site, sans historique ni auteur	non	—
 relais.memory.feedback	src/GlpiPilot/Runtime/PilotApplication.RelaisMemory.cs:58	non portée	—	Aucun équivalent autonome identifié	non	—
 relais.memory.forget	src/GlpiPilot/Runtime/PilotApplication.RelaisMemory.cs:63	partielle	ui/panels.rs	Retrait local de la définition après confirmation, sans propagation	non	—
 relais.memory.forget.preview	src/GlpiPilot/Runtime/PilotApplication.RelaisMemory.cs:60	partielle	ui/panels.rs	Aperçu de la définition sélectionnée avant oubli	non	—
