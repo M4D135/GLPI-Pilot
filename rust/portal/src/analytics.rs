@@ -1,5 +1,7 @@
 //! Dated local inventories. The source binds both settings and denominators
 //! to the verified GLPI context. No ticket, cookie or raw profile is saved.
+#[cfg(windows)]
+pub mod business;
 use crate::{boards::Journal, queries::Query};
 use chrono::NaiveDate;
 use glpi_pilot::permissions::Role;
@@ -60,6 +62,9 @@ pub struct Book {
     pub revision: u64,
     pub inventory: Inventory,
     pub queries: Vec<Query>,
+    #[cfg(windows)]
+    #[serde(default)]
+    pub business: business::Business,
     pub journal: Journal,
 }
 impl Book {
@@ -73,6 +78,8 @@ impl Book {
                 entries: vec![],
             },
             queries: vec![],
+            #[cfg(windows)]
+            business: Default::default(),
             journal: Journal::default(),
         }
     }
@@ -82,6 +89,8 @@ impl Book {
         }
         self.inventory.validate(key)?;
         crate::queries::validate(&self.queries)?;
+        #[cfg(windows)]
+        self.business.check()?;
         self.journal.validate()?;
         Ok(())
     }

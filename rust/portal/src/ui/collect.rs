@@ -85,6 +85,17 @@ pub(super) const CHOICES: &[&str] = &[
     "Relevé • vérifier les en-têtes",
     "Relevé • exporter en CSV",
     "Relevé • exporter le panier",
+    "Métier • bilan et météo",
+    "Métier • sélection enregistrée",
+    "Métier • mémoriser la sélection",
+    "Métier • réglages et indicateurs",
+    "Métier • choisir les indicateurs",
+    "Métier • réinitialiser la vue",
+    "Métier • copier vers mes tableaux",
+    "Métier • régler les seuils",
+    "Métier • retirer les seuils",
+    "Métier • copier les numéros",
+    "Métier • tester une sélection",
 ];
 const INSTRUCTIONS: &str = "La collecte parcourt la liste des tickets accessibles par numéro croissant, ouvre leurs fiches et vérifie de nouveau toute la liste. Les résultats restent en mémoire jusqu’au changement de page ou à la déconnexion.";
 pub(super) const FILTER_HELP: &str = "Symptôme ; début ; fin (facultatifs). Exemple • écran bleu;2026-03-01;2026-03-31\r\nLe titre et la description utilisent la date d’ouverture. Les suivis utilisent leur propre date. Les dates absentes ne sont pas retenues quand une borne est précisée.";
@@ -519,6 +530,7 @@ impl App {
                 1..=3 => FILTER_HELP,
                 5 => signals::RULE_HELP,
                 7..=10 => signals::ACTION_HELP,
+                76.. => crate::analytics::business::help(op),
                 64.. => crate::harvest::records::help(op),
                 56.. => selection::help(op),
                 12..=55 => metrics::help(op),
@@ -529,7 +541,9 @@ impl App {
                 PRIMARY,
                 match op {
                     0 | 56 => "Collecter…",
-                    58 => "Prévisualiser",
+                    58 | 86 => "Prévisualiser",
+                    76 | 77 | 79 => "Afficher",
+                    85 => "Copier…",
                     60 => "Lire…",
                     57 | 59 | 61..=65 | 67 | 69 | 71 => "Afficher",
                     1..=3 => "Rechercher",

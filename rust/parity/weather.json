@@ -1,0 +1,236 @@
+[
+  {
+    "lower": true,
+    "warning": 5,
+    "critical": 10,
+    "value": null,
+    "complete": true,
+    "state": "unknown",
+    "title": "Donn\u00E9e indisponible"
+  },
+  {
+    "lower": true,
+    "warning": 5,
+    "critical": 10,
+    "value": 0,
+    "complete": true,
+    "state": "sun",
+    "title": "Ma\u00EEtris\u00E9"
+  },
+  {
+    "lower": true,
+    "warning": 5,
+    "critical": 10,
+    "value": 4.99,
+    "complete": true,
+    "state": "sun",
+    "title": "Ma\u00EEtris\u00E9"
+  },
+  {
+    "lower": true,
+    "warning": 5,
+    "critical": 10,
+    "value": 5,
+    "complete": true,
+    "state": "sun",
+    "title": "Ma\u00EEtris\u00E9"
+  },
+  {
+    "lower": true,
+    "warning": 5,
+    "critical": 10,
+    "value": 5.01,
+    "complete": true,
+    "state": "watch",
+    "title": "\u00C0 surveiller"
+  },
+  {
+    "lower": true,
+    "warning": 5,
+    "critical": 10,
+    "value": 9.99,
+    "complete": true,
+    "state": "watch",
+    "title": "\u00C0 surveiller"
+  },
+  {
+    "lower": true,
+    "warning": 5,
+    "critical": 10,
+    "value": 10,
+    "complete": true,
+    "state": "watch",
+    "title": "\u00C0 surveiller"
+  },
+  {
+    "lower": true,
+    "warning": 5,
+    "critical": 10,
+    "value": 10.01,
+    "complete": true,
+    "state": "rain",
+    "title": "Sous tension"
+  },
+  {
+    "lower": true,
+    "warning": 5,
+    "critical": 10,
+    "value": 100,
+    "complete": true,
+    "state": "rain",
+    "title": "Sous tension"
+  },
+  {
+    "lower": true,
+    "warning": 5,
+    "critical": 10,
+    "value": 7,
+    "complete": false,
+    "state": "partial",
+    "title": "Relev\u00E9 \u00E0 v\u00E9rifier"
+  },
+  {
+    "lower": true,
+    "warning": 5,
+    "critical": null,
+    "value": 7,
+    "complete": true,
+    "state": "unknown",
+    "title": "Seuils \u00E0 d\u00E9finir"
+  },
+  {
+    "lower": true,
+    "warning": 10,
+    "critical": 5,
+    "value": 7,
+    "complete": true,
+    "state": "unknown",
+    "title": "Seuils \u00E0 d\u00E9finir"
+  },
+  {
+    "lower": true,
+    "warning": 5,
+    "critical": 5,
+    "value": 5,
+    "complete": true,
+    "state": "sun",
+    "title": "Ma\u00EEtris\u00E9"
+  },
+  {
+    "lower": false,
+    "warning": 10,
+    "critical": 5,
+    "value": null,
+    "complete": true,
+    "state": "unknown",
+    "title": "Donn\u00E9e indisponible"
+  },
+  {
+    "lower": false,
+    "warning": 10,
+    "critical": 5,
+    "value": 0,
+    "complete": true,
+    "state": "rain",
+    "title": "Sous tension"
+  },
+  {
+    "lower": false,
+    "warning": 10,
+    "critical": 5,
+    "value": 4.99,
+    "complete": true,
+    "state": "rain",
+    "title": "Sous tension"
+  },
+  {
+    "lower": false,
+    "warning": 10,
+    "critical": 5,
+    "value": 5,
+    "complete": true,
+    "state": "watch",
+    "title": "\u00C0 surveiller"
+  },
+  {
+    "lower": false,
+    "warning": 10,
+    "critical": 5,
+    "value": 5.01,
+    "complete": true,
+    "state": "watch",
+    "title": "\u00C0 surveiller"
+  },
+  {
+    "lower": false,
+    "warning": 10,
+    "critical": 5,
+    "value": 9.99,
+    "complete": true,
+    "state": "watch",
+    "title": "\u00C0 surveiller"
+  },
+  {
+    "lower": false,
+    "warning": 10,
+    "critical": 5,
+    "value": 10,
+    "complete": true,
+    "state": "sun",
+    "title": "Ma\u00EEtris\u00E9"
+  },
+  {
+    "lower": false,
+    "warning": 10,
+    "critical": 5,
+    "value": 10.01,
+    "complete": true,
+    "state": "sun",
+    "title": "Ma\u00EEtris\u00E9"
+  },
+  {
+    "lower": false,
+    "warning": 10,
+    "critical": 5,
+    "value": 100,
+    "complete": true,
+    "state": "sun",
+    "title": "Ma\u00EEtris\u00E9"
+  },
+  {
+    "lower": false,
+    "warning": 10,
+    "critical": 5,
+    "value": 7,
+    "complete": false,
+    "state": "partial",
+    "title": "Relev\u00E9 \u00E0 v\u00E9rifier"
+  },
+  {
+    "lower": false,
+    "warning": 10,
+    "critical": null,
+    "value": 7,
+    "complete": true,
+    "state": "unknown",
+    "title": "Seuils \u00E0 d\u00E9finir"
+  },
+  {
+    "lower": false,
+    "warning": 5,
+    "critical": 10,
+    "value": 7,
+    "complete": true,
+    "state": "unknown",
+    "title": "Seuils \u00E0 d\u00E9finir"
+  },
+  {
+    "lower": false,
+    "warning": 5,
+    "critical": 5,
+    "value": 5,
+    "complete": true,
+    "state": "sun",
+    "title": "Ma\u00EEtris\u00E9"
+  }
+]

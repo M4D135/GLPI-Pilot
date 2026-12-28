@@ -77,15 +77,15 @@ configuration.apply	src/GlpiPilot/Runtime/PilotApplication.Foundation.cs:65	non 
 configuration.export	src/GlpiPilot/Runtime/PilotApplication.Foundation.cs:63	non portée	—	Aucun équivalent autonome identifié	non	—
 configuration.preview	src/GlpiPilot/Runtime/PilotApplication.Foundation.cs:64	non portée	—	Aucun équivalent autonome identifié	non	—
 dashboard.board.create	src/GlpiPilot/Runtime/PilotApplication.Analytics.cs:58	partielle	boards.rs	Création de tableau personnel vide	non	—
-dashboard.business.bootstrap	src/GlpiPilot/Runtime/PilotApplication.Analytics.Business.cs:12	non portée	—	Aucun équivalent autonome identifié	non	—
-dashboard.business.copy	src/GlpiPilot/Runtime/PilotApplication.Analytics.Business.cs:16	non portée	—	Aucun équivalent autonome identifié	non	—
+dashboard.business.bootstrap	src/GlpiPilot/Runtime/PilotApplication.Analytics.Business.cs:12	partielle	analytics/business.rs	Bilan des volumes et météo sur une vue métier du relevé vérifié	partielle	weather.json • 26 états et libellés de météo sur volumes fictifs
+dashboard.business.copy	src/GlpiPilot/Runtime/PilotApplication.Analytics.Business.cs:16	partielle	analytics/business.rs	Copie des indicateurs de volume dans un tableau indépendant, sans règle ou filtre	non	—
 dashboard.business.profile.apply	src/GlpiPilot/Runtime/PilotApplication.WorkbookProfile.cs:16	non portée	—	Aucun équivalent autonome identifié	non	—
 dashboard.business.profile.preview	src/GlpiPilot/Runtime/PilotApplication.WorkbookProfile.cs:15	non portée	—	Aucun équivalent autonome identifié	non	—
-dashboard.business.reset	src/GlpiPilot/Runtime/PilotApplication.Analytics.Business.cs:15	non portée	—	Aucun équivalent autonome identifié	non	—
-dashboard.business.settings.get	src/GlpiPilot/Runtime/PilotApplication.Analytics.Business.cs:13	non portée	—	Aucun équivalent autonome identifié	non	—
-dashboard.business.settings.save	src/GlpiPilot/Runtime/PilotApplication.Analytics.Business.cs:14	non portée	—	Aucun équivalent autonome identifié	non	—
+dashboard.business.reset	src/GlpiPilot/Runtime/PilotApplication.Analytics.Business.cs:15	partielle	analytics/business.rs	Rétablissement de la vue métier locale avec confirmation et contrôle de révision	non	—
+dashboard.business.settings.get	src/GlpiPilot/Runtime/PilotApplication.Analytics.Business.cs:13	partielle	analytics/business.rs	Réglages et seuils locaux de la vue métier	non	—
+dashboard.business.settings.save	src/GlpiPilot/Runtime/PilotApplication.Analytics.Business.cs:14	partielle	analytics/business.rs	Nom de la vue et choix de huit indicateurs au maximum	non	—
 dashboard.catalog	src/GlpiPilot/Runtime/PilotApplication.Analytics.cs:53	partielle	boards.rs	Huit mesures de la collecte vérifiée	non	—
-dashboard.copyIds	src/GlpiPilot/Runtime/PilotApplication.Analytics.cs:63	non portée	—	Aucun équivalent autonome identifié	non	—
+dashboard.copyIds	src/GlpiPilot/Runtime/PilotApplication.Analytics.cs:63	partielle	ui/metrics.rs	Numéros des tickets de l’indicateur sélectionné, copie Windows sur accord	non	—
 dashboard.data	src/GlpiPilot/Runtime/PilotApplication.Analytics.cs:64	partielle	analytics.rs	Indicateurs de page et ratios pour 100 par lieu exact	partielle	analytics.json • Lignes couvertes, dénominateurs et valeurs avec et sans filtre
 dashboard.get	src/GlpiPilot/Runtime/PilotApplication.Analytics.cs:51	partielle	analysis.rs	Indicateurs de la page et filtre des lignes	non	—
 dashboard.history	src/GlpiPilot/Runtime/PilotApplication.Analytics.cs:52	partielle	history.rs	Série des huit indicateurs de base en mémoire, hors filtres de widgets	non	—
@@ -99,10 +99,10 @@ dashboard.layout.undo	src/GlpiPilot/Runtime/PilotApplication.Analytics.cs:56	par
 dashboard.presentation.get	src/GlpiPilot/Runtime/PilotApplication.Analytics.Presentation.cs:13	partielle	boards.rs	Composition JSON du tableau actif	non	—
 dashboard.presentation.save	src/GlpiPilot/Runtime/PilotApplication.Analytics.Presentation.cs:18	partielle	boards.rs	Importer, compléter ou retirer les diapositives du tableau	partielle	analytics.json • Cinq cas de géométrie et de référence de widget
 dashboard.rows	src/GlpiPilot/Runtime/PilotApplication.Analytics.cs:62	partielle	analysis.rs	Indicateurs de la page et filtre des lignes	non	—
-dashboard.selection.get	src/GlpiPilot/Runtime/PilotApplication.Analytics.SelectionWeather.cs:40	non portée	—	Aucun équivalent autonome identifié	non	—
-dashboard.selection.remember	src/GlpiPilot/Runtime/PilotApplication.Analytics.SelectionWeather.cs:45	non portée	—	Aucun équivalent autonome identifié	non	—
-dashboard.weatherSelection.remove	src/GlpiPilot/Runtime/PilotApplication.Analytics.SelectionWeather.cs:47	non portée	—	Aucun équivalent autonome identifié	non	—
-dashboard.weatherSelection.save	src/GlpiPilot/Runtime/PilotApplication.Analytics.SelectionWeather.cs:46	non portée	—	Aucun équivalent autonome identifié	non	—
+dashboard.selection.get	src/GlpiPilot/Runtime/PilotApplication.Analytics.SelectionWeather.cs:40	partielle	analytics/business.rs	Sélection de la vue locale par titre, affectation, lieu et dates d’ouverture	non	—
+dashboard.selection.remember	src/GlpiPilot/Runtime/PilotApplication.Analytics.SelectionWeather.cs:45	partielle	analytics/business.rs	Aperçu et mémorisation de la sélection de la vue métier par contexte	non	—
+dashboard.weatherSelection.remove	src/GlpiPilot/Runtime/PilotApplication.Analytics.SelectionWeather.cs:47	partielle	analytics/business.rs	Retrait ciblé sur la sélection exacte après confirmation	non	—
+dashboard.weatherSelection.save	src/GlpiPilot/Runtime/PilotApplication.Analytics.SelectionWeather.cs:46	partielle	analytics/business.rs	Deux seuils par sélection et métrique, sens, volumes ou quatre bases en pourcentage	non	—
 deployment.apply	src/GlpiPilot/Runtime/PilotApplication.DeploymentConfiguration.cs:52	non portée	—	Aucun équivalent autonome identifié	non	—
 deployment.decline	src/GlpiPilot/Runtime/PilotApplication.DeploymentConfiguration.cs:45	non portée	—	Aucun équivalent autonome identifié	non	—
 deployment.default.save	src/GlpiPilot/Runtime/PilotApplication.DeploymentConfiguration.cs:19	non portée	—	Aucun équivalent autonome identifié	non	—

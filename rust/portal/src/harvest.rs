@@ -39,6 +39,19 @@ pub struct Run {
     bytes: usize,
 }
 
+const TECHNICIAN: &[&str] = &[
+    "attribué à - technicien",
+    "technicien",
+    "assigned to - technician",
+    "technician",
+];
+const GROUP: &[&str] = &[
+    "attribué à - groupe de techniciens",
+    "attribué à - groupe",
+    "groupe de techniciens",
+    "assigned to - technician group",
+    "technician group",
+];
 fn column(headers: &[String], names: &[&str]) -> Result<Option<usize>> {
     let mut matches = headers
         .iter()
@@ -88,6 +101,15 @@ impl Run {
     }
     pub fn entries(&self) -> &[Entry] {
         &self.entries
+    }
+    #[cfg(windows)]
+    pub(crate) fn require_owners(&self, tech: bool, group: bool) -> Result<()> {
+        if tech && column(&self.columns, TECHNICIAN)?.is_none()
+            || group && column(&self.columns, GROUP)?.is_none()
+        {
+            return Err("Indiquez les colonnes d’affectation du technicien ou du groupe.");
+        }
+        Ok(())
     }
     pub fn owners(&self) -> &[[String; 2]] {
         &self.owners
@@ -176,29 +198,8 @@ impl Run {
         let status = column(headers, &["statut", "état", "status"])?;
         // Ambiguity prevents site rates only, never a title search.
         let place = location(headers).ok().flatten();
-        let technician = column(
-            headers,
-            &[
-                "attribué à - technicien",
-                "technicien",
-                "assigned to - technician",
-                "technician",
-            ],
-        )
-        .ok()
-        .flatten();
-        let group = column(
-            headers,
-            &[
-                "attribué à - groupe de techniciens",
-                "attribué à - groupe",
-                "groupe de techniciens",
-                "assigned to - technician group",
-                "technician group",
-            ],
-        )
-        .ok()
-        .flatten();
+        let technician = column(headers, TECHNICIAN).ok().flatten();
+        let group = column(headers, GROUP).ok().flatten();
         let modified = column(
             headers,
             &[

@@ -365,6 +365,11 @@ pub(super) fn verify(app: &mut App, file: &mut std::fs::File, step: &mut i32) ->
                 (68, "42", "Opération annulée"),
                 (69, "", "0 correspondances"),
                 (71, "", "0 vues"),
+                (76, "", "2 / 2 tickets"),
+                (86, "Messagerie", "1 / 2 tickets"),
+                (78, "0;Messagerie", "Opération annulée"),
+                (85, "total", "Copie annulée"),
+                (76, "", "2 / 2 tickets"),
             ] {
                 pick(app, OPTION, op)?;
                 app.win.set(ENTRY, input);
@@ -374,6 +379,10 @@ pub(super) fn verify(app: &mut App, file: &mut std::fs::File, step: &mut i32) ->
                     return Err("records".into());
                 }
             }
+            writeln!(
+                file,
+                "business preview selection and clipboard cancelled, scope unchanged ok"
+            )?;
             if fixture::posts() != 0 {
                 return Err("records POST".into());
             }

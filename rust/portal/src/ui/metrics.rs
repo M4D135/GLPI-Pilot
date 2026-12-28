@@ -255,7 +255,7 @@ impl Context<'_> {
             )
         };
         let store = open()?;
-        if op >= 64 {
+        if (64..76).contains(&op) {
             let before = store.records(self.role, &key)?;
             drop(store);
             let mut next = before.clone();
@@ -310,6 +310,30 @@ impl Context<'_> {
         }
         .prepare(&mut book, &sites, op, input.trim())?;
         book.validate(&key)?;
+        if op == 85 {
+            use windows_sys::Win32::UI::{
+                Controls::EM_SETSEL,
+                WindowsAndMessaging::{SendMessageW, WM_COPY},
+            };
+            let n = output.split(';').count();
+            if self.check||!self.win.confirm(&format!("Copier {n} numéro(s) de la sélection ({input}) dans le presse-papiers Windows ?")){return Err("Copie annulée.")}
+            if open()?.analytics(self.role, &key)? != before
+                || self.win.get(super::ENTRY) != input
+                || self.win.selected(super::OPTION) != op
+            {
+                return Err(STALE);
+            }
+            let target = self.win.item(super::OUTPUT);
+            self.win.set(super::OUTPUT, &output);
+            if self.win.get(super::OUTPUT) != output {
+                return Err("La liste dépasse la capacité de la fenêtre.");
+            }
+            unsafe {
+                SendMessageW(target, EM_SETSEL, 0, -1);
+                SendMessageW(target, WM_COPY, 0, 0);
+            }
+            return Ok(format!("Copie demandée • {n} numéro(s)\r\n{output}"));
+        }
         let write = before != book;
         if write || export.is_some() {
             let prompt = if let Some((file, _)) = &export {
@@ -321,6 +345,11 @@ impl Context<'_> {
                 return Err("Opération annulée. Aucune modification.");
             }
             let store = open()?;
+            if op >= 76
+                && (self.win.get(super::ENTRY) != input || self.win.selected(super::OPTION) != op)
+            {
+                return Err(STALE);
+            }
             if places(&store) != sites || store.analytics(self.role, &key)? != before {
                 return Err(STALE);
             }
@@ -344,6 +373,12 @@ struct Model<'a> {
 }
 impl Model<'_> {
     fn prepare(&self, b: &mut Book, sites: &Sites, op: usize, input: &str) -> Result<Plan> {
+        if op >= 76 {
+            return Ok(Plan {
+                output: b.business_view(self.run, self.sample, op, input)?,
+                export: None,
+            });
+        }
         let fields: Vec<_> = input.split(';').map(str::trim).collect();
         let get = |i: usize| fields.get(i).copied().unwrap_or("");
         let mut out = String::new();
