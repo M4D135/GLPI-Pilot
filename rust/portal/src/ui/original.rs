@@ -13,6 +13,7 @@ mod demo;
 mod grid;
 mod home;
 mod pack;
+mod pilot;
 mod preferences;
 type Local<T> = std::result::Result<T, &'static str>;
 pub(super) const TOOLS: usize = 0x1ae0;
@@ -49,6 +50,7 @@ static OPS: LazyLock<Vec<&str>> = LazyLock::new(|| {
     list.extend_from_slice(demo::LIBRARY_OPS);
     list.extend_from_slice(demo::SHARED_OPS);
     list.push("workspace.export");
+    list.extend_from_slice(pilot::OPS);
     list.sort_unstable();
     list.dedup();
     list
@@ -60,6 +62,7 @@ static KNOWN: LazyLock<Vec<&str>> = LazyLock::new(|| {
 });
 struct Host {
     settings: preferences::Settings,
+    pilot: pilot::Pilot,
     profile: Profile,
     revision: u64,
     demo: Option<demo::Demo>,
@@ -114,14 +117,19 @@ fn event(web: &Original, name: &str, v: Value) -> Result<()> {
 }
 impl Host {
     fn new(check: bool) -> Local<Self> {
+        let mut settings = preferences::Settings::load(check)?;
+        let profile = policy::profile();
+        let pilot =
+            pilot::Pilot::load(&mut settings.value, check, profile.active()).unwrap_or_default();
         Ok(Self {
             engine: String::new(),
             with_model: !check
                 || std::env::args_os()
                     .nth(1)
                     .is_some_and(|s| s == "--check-gui-ai"),
-            settings: preferences::Settings::load(check)?,
-            profile: policy::profile(),
+            settings,
+            profile,
+            pilot,
             revision: 1,
             demo: None,
             check,
@@ -264,6 +272,9 @@ impl Host {
             )
         {
             return Err("Commande indisponible pendant la démonstration.");
+        }
+        if pilot::OPS.contains(&op) {
+            return self.business(win, op, args);
         }
         if op == "workspace.export" {
             let demo = self.demo.as_ref().ok_or("Aucun relevé chargé.")?;
@@ -494,6 +505,15 @@ impl Host {
                                 event(web, "session.changed", self.current())?;
                             }
                             "app.demo" | "records.test.exit" => {
+                                event(web, "session.changed", self.current())?;
+                                event(
+                                    web,
+                                    "settings.changed",
+                                    json!({"settings":self.settings.value,"revision":self.revision}),
+                                )?;
+                            }
+                            "dashboard.business.profile.apply"
+                            | "dashboard.business.settings.save" => {
                                 event(web, "session.changed", self.current())?;
                                 event(
                                     web,

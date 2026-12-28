@@ -1,6 +1,6 @@
 //! Open XML packages are read only in memory. No embedded program, external
 //! relationship, formula or macro is executed or carried forward to an export.
-mod book;
+pub(super) mod book;
 mod word;
 mod write;
 use super::*;

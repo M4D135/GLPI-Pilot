@@ -159,6 +159,16 @@ impl Demo {
             selection: None,
         })
     }
+    pub(super) fn distinct_values(&self, k: usize) -> Value {
+        json!(
+            self.table
+                .rows()
+                .iter()
+                .flat_map(|r| r[k].lines())
+                .filter(|v| !v.trim().is_empty())
+                .collect::<BTreeSet<_>>()
+        )
+    }
     pub(super) fn describe(&self, mut session: Value) -> Value {
         let title = "Démonstration · tickets fictifs";
         let n = self.table.rows().len();

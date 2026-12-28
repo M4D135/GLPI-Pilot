@@ -20,7 +20,7 @@ impl Check {
         host: &mut Host,
         f: &mut std::fs::File,
     ) -> Result<()> {
-        if self.start.elapsed() > Duration::from_secs(200)
+        if self.start.elapsed() > Duration::from_secs(220)
             || (self.phase >= 14 && self.last.elapsed() > Duration::from_secs(12))
         {
             let details = web.probe("document.body.innerText.slice(0,1200)");
@@ -176,17 +176,73 @@ impl Check {
                 writeln!(f, "original settings current screen inventory ok")?;
             }
             14 => {
-                web.probe("document.querySelector('[data-settings-nav=demonstration]').click()");
+                web.probe("document.querySelector('[data-settings-nav=pilotage]').click()");
             }
             15 => {
+                if web.probe("!!document.querySelector('[data-open-panel=pilot-settings]')?.getClientRects().length")!=Some(json!(true)){return Ok(())}
+                web.probe("document.querySelector('[data-open-panel=pilot-settings]').click()");
+            }
+            16 => {
+                if web.probe("!!document.querySelector('.business-settings .business-rules-host')&&[...document.querySelectorAll('.business-settings button')].some(b=>b.textContent.includes('classeur Excel'))")!=Some(json!(true)){return Ok(())}
+                web.probe("[...document.querySelectorAll('.business-settings button')].find(b=>b.textContent.trim()==='Ajouter une règle').click()");
+            }
+            17 => {
+                if web.probe("!!document.querySelector('.business-rule-row input')")
+                    != Some(json!(true))
+                {
+                    return Ok(());
+                }
+                web.probe("(()=>{const e=document.querySelector('.business-rule-identity input');e.value='File active du service';e.dispatchEvent(new Event('input',{bubbles:true}));[...document.querySelectorAll('.business-settings button')].find(b=>b.textContent.trim()==='Enregistrer les paramètres').click()})()");
+            }
+            18 => {
+                if host.settings.value["dashboard"]["business"]["weatherRules"][0]["label"]!="File active du service" || web.probe("document.querySelector('.business-rule-identity input')?.value==='File active du service'")!=Some(json!(true)){return Ok(())}
+                let mut copy = preferences::Settings::load(true)?.value;
+                pilot::Pilot::load(&mut copy, true, host.profile.active())?;
+                if copy["dashboard"]["business"]["weatherRules"]
+                    != host.settings.value["dashboard"]["business"]["weatherRules"]
+                {
+                    return Err(FAILED.into());
+                }
+                web.probe("document.querySelector('.business-rule-row').scrollIntoView({block:'center',behavior:'instant'})");
+            }
+            19 => {
+                web.capture("pilotage.png")?;
+                writeln!(f, "original business rule saved reopened and decrypted ok")?;
+                web.probe("[...document.querySelectorAll('.business-settings button')].find(b=>b.textContent.includes('classeur Excel')).click()");
+            }
+            20 => {
+                if web.probe("[...document.querySelectorAll('dialog[open]')].some(d=>d.innerText.includes('3 règles météo')&&d.innerText.includes('2 cartes visibles')&&d.innerText.includes('2 sites')&&d.innerText.includes('Vérifier les stocks'))")!=Some(json!(true)){return Ok(())}
+                web.capture("import-excel.png")?;
+                web.probe("[...document.querySelectorAll('dialog[open] button')].find(b=>b.textContent.trim()==='Appliquer les paramètres').click()");
+            }
+            21 => {
+                if web.probe("document.querySelectorAll('.business-rule-row').length===3&&document.querySelectorAll('.business-sites-host input[aria-label=\"Nom du site\"]').length===2")!=Some(json!(true)){return Ok(())}
+                let mut copy = preferences::Settings::load(true)?.value;
+                pilot::Pilot::load(&mut copy, true, host.profile.active())?;
+                if copy["dashboard"]["business"]["freshnessWarningHours"] != 72
+                    || copy["dashboard"]["business"]["weatherRules"][1]["visible"] != false
+                    || copy["cities"]["sites"][0]["aliases"] != json!(["Entrée", "N"])
+                {
+                    return Err(FAILED.into());
+                }
+                writeln!(
+                    f,
+                    "original workbook reviewed 3 rules 2 visible 2 sites applied and decrypted ok"
+                )?;
+                web.probe("[...document.querySelectorAll('dialog[open]')].reverse().forEach(d=>d.close())");
+            }
+            22 => {
+                web.probe("document.querySelector('[data-settings-nav=demonstration]').click()");
+            }
+            23 => {
                 if web.probe("!!document.querySelector('.settings-demonstration button')?.getClientRects().length")!=Some(json!(true)){return Ok(())}
                 web.probe("document.querySelector('.settings-demonstration button').click()");
             }
-            16 => {
+            24 => {
                 if web.probe("[...document.querySelectorAll('dialog[open] button')].some(b=>b.textContent.trim()==='Ouvrir la démonstration')")!=Some(json!(true)){return Ok(())}
                 web.probe("[...document.querySelectorAll('dialog[open] button')].find(b=>b.textContent.trim()==='Ouvrir la démonstration').click()");
             }
-            17 => {
+            25 => {
                 if web.probe("document.querySelector('[data-metric-kind=active] .metric-value')?.textContent==='40'&&document.querySelector('[data-metric-kind=unassigned] .metric-value')?.textContent==='5'&&document.querySelectorAll('.home-ticket-row').length===12&&document.querySelectorAll('.home-agenda-item').length===5&&document.querySelector('[data-metric-kind=calendar] .metric-value')?.textContent==='4' && !document.querySelector('.local-test-banner').hidden")!=Some(json!(true)){return Ok(())}
                 web.capture("demonstration.png")?;
                 writeln!(
@@ -195,7 +251,7 @@ impl Check {
                 )?;
                 web.probe("[...document.querySelectorAll('.home-overview-heading button')].find(b=>b.textContent.trim()==='Voir les tickets').click()");
             }
-            18 => {
+            26 => {
                 if web.probe("document.querySelector('.tickets-record-grid')?.dataset.total==='60'")
                     != Some(json!(true))
                 {
@@ -204,12 +260,12 @@ impl Check {
                 web.capture("tickets.png")?;
                 web.probe("(()=>{const t=document.querySelector('.tickets-search-rail input');t.value='indisponible';t.dispatchEvent(new Event('input',{bubbles:true}))})()");
             }
-            19 => {
+            27 => {
                 if web.probe("document.querySelector('.tickets-record-grid')?.dataset.total==='10' && !!document.querySelector('[data-focus-key=open-3]')")!=Some(json!(true)){return Ok(())}
                 web.capture("recherche.png")?;
                 web.probe("document.querySelector('.tickets-description-preview').click()");
             }
-            20 => {
+            28 => {
                 if web
                     .probe("document.querySelector('dialog[open]')?.innerText.includes('Atelier')")
                     != Some(json!(true))
@@ -219,31 +275,31 @@ impl Check {
                 web.probe("document.querySelector('dialog[open]').close()");
                 writeln!(f, "original full table search 10 with raw description ok")?;
             }
-            21 => {
+            29 => {
                 web.probe("document.querySelector('[data-focus-key=open-3]').click()");
             }
-            22 => {
+            30 => {
                 if web.probe("document.querySelector('.work-ticket-heading h2')?.innerText.includes('#4 ')&&document.querySelectorAll('.tickets-journal-event').length===4&&document.querySelector('.tickets-journal')?.innerText.includes('Solution')&&document.querySelector('.tickets-plan-link')?.innerText.includes('Application de formation indisponible')")!=Some(json!(true)){return Ok(())}
                 web.capture("fiche.png")?;
                 web.probe("document.querySelector('.tickets-journal').scrollIntoView({block:'center',behavior:'instant'})");
             }
-            23 => {
+            31 => {
                 web.capture("journal.png")?;
                 web.probe("(()=>{const n=document.querySelector('.tickets-personal textarea');n.value='Note de simulation HP';n.dispatchEvent(new Event('input',{bubbles:true}));[...document.querySelectorAll('.tickets-personal button')].find(b=>b.textContent.trim()==='Enregistrer').click()})()");
             }
-            24 => {
+            32 => {
                 if web.probe("document.querySelector('.tickets-save-status')?.textContent.includes('Enregistré dans la simulation')")!=Some(json!(true)){return Ok(())}
                 web.probe("document.querySelector('.tickets-back').click()");
             }
-            25 => {
+            33 => {
                 if web.probe("!!document.querySelector('.tickets-workspace[data-view=list] [data-focus-key=open-3]')&&document.querySelector('.tickets-record-grid')?.dataset.total==='10'")!=Some(json!(true)){return Ok(())}
                 web.probe("document.querySelector('[data-focus-key=open-3]').click()");
             }
-            26 => {
+            34 => {
                 if web.probe("document.querySelector('.tickets-personal textarea')?.value==='Note de simulation HP'&&document.querySelector('.work-ticket-heading h2')?.innerText.includes('#4 ')")!=Some(json!(true)){return Ok(())}
                 web.probe("document.querySelector('.tickets-personal textarea').scrollIntoView({block:'center',behavior:'instant'})");
             }
-            27 => {
+            35 => {
                 web.capture("note.png")?;
                 writeln!(
                     f,
@@ -251,7 +307,7 @@ impl Check {
                 )?;
                 web.probe("[...document.querySelectorAll('button')].find(b=>b.textContent.trim()==='Actions assistées').click()");
             }
-            28 => {
+            36 => {
                 if web.probe(
                     "!!document.querySelector('.tickets-tool-modal[open] .work-action-status')",
                 ) != Some(json!(true))
@@ -260,31 +316,31 @@ impl Check {
                 }
                 web.probe("[...document.querySelectorAll('.tickets-tool-modal button')].find(b=>b.textContent.trim()==='Relire les formulaires simulés').click()");
             }
-            29 => {
+            37 => {
                 if web.probe("document.querySelector('option[value=simulation-priority]')?.parentElement.options.length===7")!=Some(json!(true)){return Ok(())}
                 web.probe("(()=>{const pick=document.querySelector('option[value=simulation-priority]').parentElement;pick.value='simulation-priority';pick.dispatchEvent(new Event('change',{bubbles:true}));document.querySelector('.ticket-action-settings').open=true;document.querySelector('.ticket-action-settings button').click()})()");
             }
-            30 => {
+            38 => {
                 if web.probe("[...document.querySelectorAll('.tickets-tool-modal select')].some(s=>s.value==='2'&&s.options.length===6)")!=Some(json!(true)){return Ok(())}
                 web.capture("formulaires.png")?;
                 web.probe("(()=>{const ctl=[...document.querySelectorAll('.tickets-tool-modal select')].find(s=>s.value==='2'&&s.options.length===6);ctl.value='6';ctl.dispatchEvent(new Event('change',{bubbles:true}));[...document.querySelectorAll('.tickets-tool-modal button')].find(b=>b.textContent.includes('Prévisualiser')).click()})()");
             }
-            31 => {
+            39 => {
                 if web.probe("document.querySelector('.work-write-plan')?.innerText.includes('Majeure')&&document.querySelector('.work-write-plan')?.innerText.includes('Basse')")!=Some(json!(true)){return Ok(())}
                 web.capture("apercu.png")?;
                 web.probe("[...document.querySelectorAll('dialog[open] .modal-actions button')].find(b=>b.textContent.includes('Appliquer au ticket simulé 4')).click()");
             }
-            32 => {
+            40 => {
                 if web.probe("document.querySelector('.work-action-status')?.innerText.includes('Modification simulée appliquée')&&!!document.querySelector('.work-receipt')")!=Some(json!(true)){return Ok(())}
                 web.probe("[...document.querySelectorAll('.ticket-action-settings button')].find(b=>b.textContent.includes('Oublier')).click()");
             }
-            33 => {
+            41 => {
                 if web.probe("!!document.querySelector('.work-receipt')&&!document.querySelector('.tickets-tool-modal option[value=simulation-priority]')")!=Some(json!(true)){return Ok(())}
                 web.probe(
                     "document.querySelector('.tickets-tool-modal .modal-heading button').click()",
                 );
             }
-            34 => {
+            42 => {
                 if web.probe("!document.querySelector('.tickets-tool-modal[open]')&&document.querySelector('.tickets-source-facts')?.innerText.includes('Majeure')")!=Some(json!(true)){return Ok(())}
                 writeln!(
                     f,
@@ -293,7 +349,7 @@ impl Check {
                 web.probe("document.querySelector('.tickets-back').click()");
             }
 
-            35 => {
+            43 => {
                 if web.probe("!!document.querySelector('.tickets-workspace[data-view=list] .tickets-resume-card')&&document.querySelector('.tickets-record-grid')?.dataset.total==='10'")!=Some(json!(true)){return Ok(())}
                 writeln!(
                     f,
@@ -301,34 +357,34 @@ impl Check {
                 )?;
                 web.probe("document.querySelector('[data-focus-key=open-3]').click()");
             }
-            36 => {
+            44 => {
                 if web.probe("document.querySelector('.tickets-personal textarea')?.value==='Note de simulation HP'")!=Some(json!(true)){return Ok(())}
                 web.probe("[...document.querySelectorAll('.tickets-personal button')].find(b=>b.textContent.trim()==='Enregistrer et partager la note').click()");
             }
-            37 => {
+            45 => {
                 if !host.demo.as_mut().is_some_and(|d| d.published()) {
                     return Ok(());
                 }
                 web.probe("(()=>{const n=document.querySelector('.tickets-personal textarea');n.value='Autre note locale';n.dispatchEvent(new Event('input',{bubbles:true}));[...document.querySelectorAll('.tickets-personal button')].find(b=>b.textContent.trim()==='Enregistrer').click()})()");
             }
-            38 => {
+            46 => {
                 if web.probe("document.querySelector('.tickets-save-status')?.textContent.includes('Enregistré dans la simulation')")!=Some(json!(true)){return Ok(())}
                 web.probe("[...document.querySelectorAll('.tickets-personal button')].find(b=>b.textContent.trim()==='Voir le travail partagé').click()");
             }
-            39 => {
+            47 => {
                 if web.probe("document.querySelector('[data-workspace-id] .library-result-excerpt')?.textContent==='Note de simulation HP'&&!!document.querySelector('.library-business-status')")!=Some(json!(true)){return Ok(())}
                 web.probe("document.querySelector('[data-workspace-id]').scrollIntoView({block:'center',behavior:'instant'})");
             }
-            40 => {
+            48 => {
                 web.capture("equipe.png")?;
                 web.probe("[...document.querySelectorAll('[data-workspace-id] button')].find(b=>b.textContent.trim()==='Examiner et reprendre').click()");
             }
-            41 => {
+            49 => {
                 if web.probe("[...document.querySelectorAll('.library-detail-text')].some(e=>e.textContent==='Note de simulation HP')&&[...document.querySelectorAll('.library-detail-text')].some(e=>e.textContent==='Autre note locale')")!=Some(json!(true)){return Ok(())}
                 web.capture("reprise.png")?;
                 web.probe("[...document.querySelectorAll('dialog[open] button')].find(b=>b.textContent.trim()==='Ajouter à ma note').click()");
             }
-            42 => {
+            50 => {
                 if web.probe("document.querySelector('.tickets-personal textarea')?.value==='Autre note locale\\n\\nNote d’équipe — Simulation\\nNote de simulation HP'")!=Some(json!(true)){return Ok(())}
                 writeln!(
                     f,
@@ -336,7 +392,7 @@ impl Check {
                 )?;
                 web.probe("document.querySelector('.nav-item[data-page=data]').click()");
             }
-            43 => {
+            51 => {
                 if web.probe("!!document.querySelector('[data-open-panel=library]')")
                     != Some(json!(true))
                 {
@@ -344,7 +400,7 @@ impl Check {
                 }
                 web.probe("document.querySelector('[data-open-panel=library]').click()");
             }
-            44 => {
+            52 => {
                 if web.probe(
                     "document.querySelectorAll('[data-ticket-key].library-result').length===25",
                 ) != Some(json!(true))
@@ -353,11 +409,11 @@ impl Check {
                 }
                 web.probe("document.querySelector('[data-ticket-key].library-result').scrollIntoView({block:'center',behavior:'instant'})");
             }
-            45 => {
+            53 => {
                 web.capture("bibliotheque.png")?;
                 web.probe("[...document.querySelectorAll('.library-result-actions button')].find(b=>b.textContent.trim()==='Lire le contenu conservé').click()");
             }
-            46 => {
+            54 => {
                 if web.probe("document.querySelector('.library-ticket-content')?.innerText.includes('Suivis, tâches et solutions de simulation')")!=Some(json!(true)){return Ok(())}
                 writeln!(
                     f,
@@ -365,23 +421,23 @@ impl Check {
                 )?;
                 web.probe("[...document.querySelectorAll('dialog[open]')].reverse().forEach(d=>d.close())");
             }
-            47 => {
+            55 => {
                 web.probe("document.querySelector('.nav-item[data-page=home]').click()");
             }
-            48 => {
+            56 => {
                 if web.probe("document.querySelector('[data-metric-kind=active] .metric-value')?.textContent==='40'")!=Some(json!(true)){return Ok(())}
                 web.probe("document.querySelector('[data-metric-kind=active]').click()");
             }
-            49 => {
+            57 => {
                 if web.probe("document.querySelector('.tickets-record-grid')?.dataset.total==='40'&&document.querySelectorAll('.tickets-record-grid tbody tr').length===40")!=Some(json!(true)){return Ok(())}
                 web.capture("actifs.png")?;
                 web.probe("document.querySelector('.nav-item[data-page=home]').click()");
             }
-            50 => {
+            58 => {
                 if web.probe("[...document.querySelectorAll('.home-agenda-item')].some(e=>e.innerText.includes('Application de formation indisponible'))")!=Some(json!(true)){return Ok(())}
                 web.probe("[...document.querySelectorAll('.home-agenda-item')].find(e=>e.innerText.includes('Application de formation indisponible')).querySelector('button').click()");
             }
-            51 => {
+            59 => {
                 if web.probe("!!document.querySelector('.calendar-event')&&document.querySelector('.calendar-editor-body [name=title]')?.value.includes('Application de formation indisponible')&&document.querySelector('.calendar-ticket-chips')?.textContent.includes('#4')&&!document.querySelector('.calendar-message.danger')")!=Some(json!(true)){return Ok(())}
                 web.capture("planning.png")?;
                 writeln!(
@@ -390,27 +446,27 @@ impl Check {
                 )?;
                 web.probe("(()=>{const e=document.querySelector('.calendar-editor-body [name=title]');e.value='Contrôle du poste fictif';e.dispatchEvent(new Event('input',{bubbles:true}));document.querySelector('[data-calendar-action=save]').click()})()");
             }
-            52 => {
+            60 => {
                 if web.probe("!!document.querySelector('[data-calendar-action=override]')&&document.querySelector('.calendar-editor-feedback')?.textContent.includes('plages de présence')")!=Some(json!(true)){return Ok(())}
                 web.probe("document.querySelector('.calendar-editor-feedback').scrollIntoView({block:'center',behavior:'instant'})");
             }
-            53 => {
+            61 => {
                 web.capture("contrainte.png")?;
                 web.probe("document.querySelector('[data-calendar-action=override]').click()");
             }
-            54 => {
+            62 => {
                 if web.probe("!!document.querySelector('[data-calendar-action=undo]')&&[...document.querySelectorAll('.calendar-notices button')].some(b=>b.textContent.includes('Tout afficher'))")!=Some(json!(true)){return Ok(())}
                 web.probe("[...document.querySelectorAll('.calendar-notices button')].find(b=>b.textContent.includes('Tout afficher')).click()");
             }
-            55 => {
+            63 => {
                 if web.probe("!!document.querySelector('[data-calendar-action=undo]')&&[...document.querySelectorAll('.calendar-event')].some(e=>e.textContent.includes('Contrôle du poste fictif'))")!=Some(json!(true)){return Ok(())}
                 web.probe("[...document.querySelectorAll('.calendar-event')].find(e=>e.textContent.includes('Contrôle du poste fictif')).scrollIntoView({block:'center',behavior:'instant'})");
             }
-            56 => {
+            64 => {
                 web.capture("modification.png")?;
                 web.probe("document.querySelector('[data-calendar-action=undo]').click()");
             }
-            57 => {
+            65 => {
                 if web.probe("!document.querySelector('[data-calendar-action=undo]')&&[...document.querySelectorAll('.calendar-event')].some(e=>e.textContent.includes('Application de formation indisponible'))&&![...document.querySelectorAll('.calendar-event')].some(e=>e.textContent.includes('Contrôle du poste fictif'))")!=Some(json!(true)){return Ok(())}
                 writeln!(
                     f,
@@ -418,7 +474,7 @@ impl Check {
                 )?;
                 web.probe("document.querySelector('.local-test-banner button').click()");
             }
-            58 => {
+            66 => {
                 if host.demo.is_some()||web.probe("!!document.querySelector('.home-workspace')&&document.querySelector('.local-test-banner').hidden&&!document.body.innerText.includes('cas fictif')")!=Some(json!(true)){return Ok(())}
                 writeln!(f, "original exercise exit restored empty source ok")?;
                 host.close(web)?;

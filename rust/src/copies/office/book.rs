@@ -91,45 +91,8 @@ pub(super) fn read(bytes: &[u8]) -> Result<Table> {
         .iter()
         .find(|s| matches!(s.attribute("state"), None | Some("visible")))
         .ok_or(BOOK)?;
-    let id = sheet
-        .attribute((R, "id"))
-        .or_else(|| {
-            sheet.attribute((
-                "http://purl.oclc.org/ooxml/officeDocument/relationships",
-                "id",
-            ))
-        })
-        .filter(|s| !s.is_empty())
-        .ok_or(BOOK)?;
     let rel = part(&mut zip, "xl/_rels/workbook.xml.rels", MIB)?;
-    let rel = document(&rel)?;
-    let mut links = rel
-        .root_element()
-        .children()
-        .filter(|n| n.has_tag_name((P, "Relationship")) && n.attribute("Id") == Some(id));
-    let link = links.next().ok_or(BOOK)?;
-    if links.next().is_some()
-        || !matches!(link.attribute("TargetMode"), None | Some("Internal"))
-        || !matches!(
-            link.attribute("Type"),
-            Some(
-                "http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet"
-                    | "http://purl.oclc.org/ooxml/officeDocument/relationships/worksheet"
-            )
-        )
-    {
-        return Err(BOOK);
-    }
-    let target = link.attribute("Target").ok_or(BOOK)?;
-    let path = target
-        .strip_prefix('/')
-        .map_or_else(|| format!("xl/{target}"), str::to_owned);
-    if !regex::Regex::new(r"\Axl/worksheets/[\p{L}\d_.-]+\.xml\z")
-        .unwrap()
-        .is_match(&path)
-    {
-        return Err(BOOK);
-    }
+    let path = worksheet(*sheet, &document(&rel)?)?;
     let mut notices = vec![
         "Excel est lu en valeurs brutes. Les dates peuvent apparaître en numéros. La copie exclut mise en forme, macros, liens actifs et commentaires.",
     ];
@@ -137,25 +100,7 @@ pub(super) fn read(bytes: &[u8]) -> Result<Table> {
         notices.push("Seule la première feuille visible est reprise. Toutes les autres feuilles sont exclues.")
     }
     let mut formulas = false;
-    let mut shared = vec![];
-    if zip
-        .file_names()
-        .flatten()
-        .any(|s| s == "xl/sharedStrings.xml")
-    {
-        let xml = part(&mut zip, "xl/sharedStrings.xml", 32 * MIB)?;
-        let doc = document(&xml)?;
-        let mut size = 0;
-        for node in doc.descendants().filter(|n| n.has_tag_name((ns, "si"))) {
-            let text = value(node, "shared", ns, &[], &mut formulas)?;
-            let units = text.encode_utf16().count();
-            size += units;
-            if units > MAX_CELL || size > LIMIT || shared.len() >= 1_000_000 {
-                return Err(TOO_LARGE);
-            }
-            shared.push(text)
-        }
-    }
+    let shared = shared_strings(&mut zip, ns, &mut formulas)?;
     let xml = part(&mut zip, &path, 64 * MIB)?;
     let doc = document(&xml)?;
     let sheet = doc.root_element();
@@ -257,4 +202,172 @@ pub(super) fn read(bytes: &[u8]) -> Result<Table> {
         notices.push("Les lignes et les colonnes masquées sont exclues.")
     }
     Table::from_rows(rows, true, notices)
+}
+
+fn worksheet(sheet: Node<'_, '_>, rel: &Document<'_>) -> Result<String> {
+    let id = sheet
+        .attribute((R, "id"))
+        .or_else(|| {
+            sheet.attribute((
+                "http://purl.oclc.org/ooxml/officeDocument/relationships",
+                "id",
+            ))
+        })
+        .filter(|s| !s.is_empty())
+        .ok_or(BOOK)?;
+    let mut links = rel
+        .root_element()
+        .children()
+        .filter(|n| n.has_tag_name((P, "Relationship")) && n.attribute("Id") == Some(id));
+    let link = links.next().ok_or(BOOK)?;
+    if links.next().is_some()
+        || !matches!(link.attribute("TargetMode"), None | Some("Internal"))
+        || !matches!(
+            link.attribute("Type"),
+            Some(
+                "http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet"
+                    | "http://purl.oclc.org/ooxml/officeDocument/relationships/worksheet"
+            )
+        )
+    {
+        return Err(BOOK);
+    }
+    let target = link.attribute("Target").ok_or(BOOK)?;
+    let path = target
+        .strip_prefix('/')
+        .map_or_else(|| format!("xl/{target}"), str::to_owned);
+    if !regex::Regex::new(r"\Axl/worksheets/[\p{L}\d_.-]+\.xml\z")
+        .unwrap()
+        .is_match(&path)
+    {
+        return Err(BOOK);
+    }
+
+    Ok(path)
+}
+fn shared_strings(zip: &mut Archive<'_>, ns: &str, formulas: &mut bool) -> Result<Vec<String>> {
+    let mut shared = vec![];
+    if zip
+        .file_names()
+        .flatten()
+        .any(|s| s == "xl/sharedStrings.xml")
+    {
+        let xml = part(zip, "xl/sharedStrings.xml", 32 * MIB)?;
+        let doc = document(&xml)?;
+        let mut size = 0;
+        for node in doc.descendants().filter(|n| n.has_tag_name((ns, "si"))) {
+            let text = value(node, "shared", ns, &[], formulas)?;
+            let units = text.encode_utf16().count();
+            size += units;
+            if units > MAX_CELL || size > LIMIT || shared.len() >= 1_000_000 {
+                return Err(TOO_LARGE);
+            }
+            shared.push(text)
+        }
+    }
+
+    Ok(shared)
+}
+pub(crate) struct ParameterSheet {
+    pub name: String,
+    pub rows: Vec<Vec<String>>,
+    pub hidden: BTreeSet<usize>,
+}
+pub(crate) fn parameters(bytes: &[u8]) -> Result<Vec<ParameterSheet>> {
+    let mut zip = package(bytes)?;
+    let xml = part(&mut zip, "xl/workbook.xml", MIB)?;
+    let workbook = document(&xml)?;
+    if !workbook.root_element().has_tag_name((S, "workbook")) {
+        return Err(BOOK);
+    }
+    let rel = part(&mut zip, "xl/_rels/workbook.xml.rels", MIB)?;
+    let rel = document(&rel)?;
+    let mut formulas = false;
+    let shared = shared_strings(&mut zip, S, &mut formulas)?;
+    let mut sheets = Vec::new();
+    let mut names = BTreeSet::new();
+    let mut total = 0;
+    for sheet in workbook.descendants().filter(|n| {
+        n.has_tag_name((S, "sheet")) && matches!(n.attribute("state"), None | Some("visible"))
+    }) {
+        let name = sheet
+            .attribute("name")
+            .filter(|s| !s.trim().is_empty())
+            .ok_or(BOOK)?;
+        if !names.insert(name.to_lowercase()) {
+            return Err(BOOK);
+        }
+        if !matches!(
+            crate::context::plain(name).as_str(),
+            "parametrage" | "parametres" | "parameters"
+        ) {
+            continue;
+        }
+        if sheets.len() >= 4 {
+            break;
+        }
+        let path = worksheet(sheet, &rel)?;
+        let source = part(&mut zip, &path, 32 * MIB)?;
+        let doc = document(&source)?;
+        let root = doc.root_element();
+        if !root.has_tag_name((S, "worksheet")) {
+            return Err(BOOK);
+        }
+        let mut rows: Vec<Vec<String>> = Vec::new();
+        let mut hidden_rows = BTreeSet::new();
+        let data = root
+            .children()
+            .find(|c| c.has_tag_name((S, "sheetData")))
+            .ok_or(BOOK)?;
+        for row in data.children().filter(|c| c.has_tag_name((S, "row"))) {
+            let number = row
+                .attribute("r")
+                .and_then(|n| n.parse::<usize>().ok())
+                .ok_or(BOOK)?;
+            if number > 8192 {
+                break;
+            }
+            if number <= rows.len() {
+                return Err(BOOK);
+            }
+            if hidden(row, "ht") {
+                hidden_rows.insert(number);
+            }
+            rows.resize_with(number, Vec::new);
+            let fields = rows.last_mut().ok_or(BOOK)?;
+            for cell in row.children().filter(|c| c.has_tag_name((S, "c"))) {
+                let col = address(cell.attribute("r").ok_or(BOOK)?, number)?;
+                if col >= 32 {
+                    continue;
+                }
+                if col < fields.len() {
+                    return Err(BOOK);
+                }
+                fields.resize_with(col, String::new);
+                let raw = value(
+                    cell,
+                    cell.attribute("t").unwrap_or("n"),
+                    S,
+                    &shared,
+                    &mut formulas,
+                )?;
+                if formulas {
+                    return Err(
+                        "Le paramétrage contient une formule. Choisissez un classeur de valeurs.",
+                    );
+                }
+                total += raw.len();
+                if total > LIMIT {
+                    return Err(TOO_LARGE);
+                }
+                fields.push(raw);
+            }
+        }
+        sheets.push(ParameterSheet {
+            name: name.into(),
+            rows,
+            hidden: hidden_rows,
+        });
+    }
+    Ok(sheets)
 }

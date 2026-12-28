@@ -2,6 +2,7 @@
 pub mod lists;
 pub mod office;
 mod privacy;
+pub mod workbook;
 /// Detect sensitive values before considering a local study sentence.
 pub fn contains_private_value(s: &str) -> bool {
     privacy::private(s)
