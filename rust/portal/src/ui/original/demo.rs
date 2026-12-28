@@ -1,5 +1,7 @@
 //! The exercise owns its table, basket and selections. No portal or private store is opened.
 mod catalog;
+mod config;
+pub(super) use config::OPS as CONFIG_OPS;
 mod library;
 mod notes;
 mod sharing;
@@ -68,6 +70,7 @@ pub(super) struct Demo {
     tasks: [String; 6],
     reader: reader::Reader,
     space: team::contributions::Space,
+    configuration_draft: Option<config::Draft>,
     library: library::Snapshot,
     notes: notes::Notes,
     actions: forms::Actions,
@@ -153,6 +156,7 @@ impl Demo {
             opened,
             reader: Default::default(),
             space: Default::default(),
+            configuration_draft: None,
             library: Default::default(),
             notes: Default::default(),
             instance: team::guid()?,

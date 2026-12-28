@@ -49,6 +49,7 @@ static OPS: LazyLock<Vec<&str>> = LazyLock::new(|| {
     list.extend_from_slice(demo::FORM_OPS);
     list.extend_from_slice(demo::LIBRARY_OPS);
     list.extend_from_slice(demo::SHARED_OPS);
+    list.extend_from_slice(demo::CONFIG_OPS);
     list.push("workspace.export");
     list.extend_from_slice(pilot::OPS);
     list.sort_unstable();
@@ -272,6 +273,20 @@ impl Host {
             )
         {
             return Err("Commande indisponible pendant la démonstration.");
+        }
+        if demo::CONFIG_OPS.contains(&op) {
+            if role == Role::User {
+                return Err(PROFILE);
+            }
+            let result = self
+                .demo
+                .as_mut()
+                .ok_or("Ouvrez une simulation pour partager une configuration.")?
+                .configuration(op, args, &mut self.settings.value, self.revision)?;
+            if op == "configuration.apply" {
+                self.revision += 1;
+            }
+            return Ok(result);
         }
         if pilot::OPS.contains(&op) {
             return self.business(win, op, args);
@@ -497,6 +512,7 @@ impl Host {
                         match op.as_str() {
                             "workspace.save"
                             | "workspace.remove"
+                            | "workspace.publishConfiguration"
                             | "workspace.publishStatistics"
                             | "workspace.publishPersonalNote" => {
                                 event(web, "library.changed", json!({"team":true}))?
@@ -512,7 +528,8 @@ impl Host {
                                     json!({"settings":self.settings.value,"revision":self.revision}),
                                 )?;
                             }
-                            "dashboard.business.profile.apply"
+                            "configuration.apply"
+                            | "dashboard.business.profile.apply"
                             | "dashboard.business.settings.save" => {
                                 event(web, "session.changed", self.current())?;
                                 event(

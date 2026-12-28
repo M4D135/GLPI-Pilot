@@ -327,7 +327,7 @@ impl Item {
         key: &str,
         payload: &Value,
     ) -> Result<Item> {
-        if !matches!(kind, "statistics" | "personal-note") {
+        if !matches!(kind, "statistics" | "personal-note" | "configuration") {
             return Err(INVALID);
         }
         let mut item = Self::new(kind, title, body, key, "")?;
