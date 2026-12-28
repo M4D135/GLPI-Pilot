@@ -143,6 +143,11 @@ impl Demo {
         if limit == 0 {
             return Err(BAD);
         }
+        let planned = if unplanned {
+            self.planned_rows()?
+        } else {
+            BTreeSet::new()
+        };
         let mut rows = Vec::new();
         for (i, r) in self.table.rows().iter().enumerate() {
             if search.is_some_and(|s| !s.contains(&i))
@@ -151,8 +156,7 @@ impl Demo {
             {
                 continue;
             }
-            // Only the four planned visits in the seed block a second booking, across all weeks.
-            if unplanned && (matches!(r[2].as_str(), "Résolu" | "Clos") || (2..6).contains(&i)) {
+            if unplanned && (matches!(r[2].as_str(), "Résolu" | "Clos") || planned.contains(&i)) {
                 continue;
             }
             let name = r[7].to_uppercase();

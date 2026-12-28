@@ -46,4 +46,4 @@ Les [actions assistées](FORMS.md) s’essaient à partir de la fiche sans envoi
 
 Suivre la [procédure de contrôle de la fenêtre](ORIGINAL.md) sans puis avec le pack Relais. Le contrôle parcourt les écrans dans la WebView2 du client Windows et conserve les captures. Il ne compare pas automatiquement tous les pixels à une exécution parallèle du client C#.
 
-Ces lectures s’appliquent aux données fictives. Les onglets distants à charger, les équipes personnalisées, les tournées, les conflits, les écritures depuis l’éditeur d’origine et la synchronisation de ces écrans restent à raccorder. L’ouverture du formulaire ne valide aucun enregistrement. L’autre écran de planning des outils complémentaires reste distinct.
+Ces lectures s’appliquent aux données fictives. Les onglets distants à charger, les équipes personnalisées, les tournées, les conflits de synchronisation et l’écriture dans le planning partagé restent à raccorder. L’[éditeur de la démonstration](BOOK.md) accepte les réservations simples et permet d’annuler une modification. L’autre écran de planning des outils complémentaires reste distinct.

@@ -70,7 +70,7 @@ impl Demo {
         } else {
             Some(normalize_id(requested).ok_or(WRONG)?)
         };
-        let by_key = if args.get("ticketKey").is_some() {
+        let by_key = if !args["ticketKey"].is_null() {
             let key = text(args, "ticketKey", 80)?;
             Some(
                 self.reader

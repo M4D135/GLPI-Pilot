@@ -59,7 +59,13 @@ fn first_day(at: NaiveDateTime) -> Result<NaiveDate, &'static str> {
     Ok(day)
 }
 
+mod edit;
+pub(super) use edit::Book;
+#[derive(Clone)]
 struct Visit {
+    rev: u64,
+    series: bool,
+    extra: Value,
     id: String,
     key: String,
     title: String,
@@ -82,9 +88,10 @@ impl Visit {
             .into_iter()
             .collect::<Vec<_>>();
         let location = self.row.map_or("", |i| d.table.rows()[i][19].as_str());
-        let recurrence = (self.row == Some(5))
+        let recurrence = self
+            .series
             .then(|| json!({"frequency":"weekly","interval":1,"count":4,"weekDays":[],"until":""}));
-        json!({"key":self.key,"id":self.id,"interventionId":self.id,"title":self.title,"revision":1,
+        let mut data = json!({"key":self.key,"id":self.id,"interventionId":self.id,"title":self.title,"revision":self.rev,
     "startLocal":format_local(self.start),"endLocal":format_local(self.end),"startUtc":self.start_utc.to_rfc3339(),"endUtc":self.end_utc.to_rfc3339(),
     "originalStartLocal":format_local(self.start),"kind":self.kind,"state":self.state,"participantKeys":self.person,"tickets":tickets,
     "siteId":"","location":location,"address":"","allDay":false,"remote":false,"timeZoneId":"Europe/Paris",
@@ -92,7 +99,11 @@ impl Visit {
     "contact":if linked{"Contact fictif du site"}else{""},"equipment":if linked{"Matériel de formation"}else{""},
     "travelBeforeMinutes":if linked{15}else{0},"travelAfterMinutes":0,"reminderMinutes":(linked&&self.state!="done").then_some(30),
     "source":"calendar","recurrence":recurrence,"exceptions":[],"requiredSkills":[],"history":[],
-    "warnings":["Démonstration en lecture seule. Les modifications du planning ne seront pas enregistrées."]})
+    "warnings":[if self.series{"Les séries sont en lecture seule dans cette démonstration."}else{"Démonstration locale. Les changements seront effacés à la sortie."}]});
+        if let (Some(map), Some(extra)) = (data.as_object_mut(), self.extra.as_object()) {
+            map.extend(extra.clone());
+        }
+        data
     }
 }
 fn summary(items: &[Visit]) -> calendar::CalendarSummary {
@@ -174,6 +185,9 @@ impl Demo {
             )? {
                 let end = start + TimeDelta::hours(if absence { 3 } else { 1 });
                 out.push(Visit {
+                    rev: 1,
+                    series: index == 5,
+                    extra: Value::Null,
                     key: format!("{id}:{}", format_local(start)),
                     id: id.clone(),
                     title: title.clone(),
@@ -193,8 +207,17 @@ impl Demo {
                 });
             }
         }
+        self.book.overlay(&mut out);
         out.sort_by(|a, b| a.start.cmp(&b.start).then_with(|| a.key.cmp(&b.key)));
         Ok(out)
+    }
+    pub(super) fn planned_rows(&self) -> Local<BTreeSet<usize>> {
+        Ok(self
+            .visits()?
+            .into_iter()
+            .filter(|v| !matches!(v.state, "cancelled" | "done"))
+            .filter_map(|v| v.row)
+            .collect())
     }
     pub(super) fn diary(
         &self,
@@ -211,7 +234,7 @@ impl Demo {
                 .find(|i| args["id"] == i.id)
                 .ok_or("Cette intervention n’existe plus dans le planning. Actualisez la vue.")?;
             return Ok(
-                json!({"intervention":first.value(self),"revision":1,"pending":false,"conflicts":0,"deleted":false,"history":[]}),
+                json!({"intervention":first.value(self),"revision":first.rev,"pending":false,"conflicts":0,"deleted":false,"history":[]}),
             );
         }
         let linked = op == "calendar.forTicket";
@@ -224,7 +247,8 @@ impl Demo {
         };
         items.retain(|v| {
             v.start.date() < to
-                && v.end.date() >= from
+                && (v.end.date() > from
+                    || v.end.date() == from && v.end.time() != chrono::NaiveTime::MIN)
                 && (people.is_empty() || people.contains(&v.person[0].as_str()))
                 && ticket.is_none_or(|i| v.row == Some(i))
         });
@@ -252,7 +276,19 @@ impl Demo {
             );
         }
         let mine = args["scope"] == "mine";
-        let mut reply = json!({"summary":summary(&items),"upcoming":upcoming,"issues":[],"revision":rev,"timeZoneId":"Europe/Paris",
+        let mut issues = vec![];
+        if op == "calendar.get" {
+            let complete = self.visits()?;
+            let mut seen = BTreeSet::new();
+            for entry in &items {
+                for issue in self.constraints(entry, &complete) {
+                    if seen.insert(issue.to_string()) {
+                        issues.push(issue)
+                    }
+                }
+            }
+        }
+        let mut reply = json!({"summary":summary(&items),"upcoming":upcoming,"issues":issues,"revision":rev,"timeZoneId":"Europe/Paris",
        "sync":{"enabled":false,"simulated":true,"pending":0,"conflicts":0},"personalTechnician":"","identityRequired":mine});
         if op == "calendar.get" {
             let backlog=self.calendar_tickets(&json!({"unplanned":true,"limit":100,"technicians":args.get("technicians").cloned().unwrap_or(json!([])),"scope":if mine{"mine"}else{"all"}}),search,rev)?;

@@ -321,9 +321,37 @@ impl Check {
                     f,
                     "original calendar four visits and one absence, agenda to linked intervention 4 ok"
                 )?;
-                web.probe("document.querySelector('.local-test-banner button').click()");
+                web.probe("(()=>{const e=document.querySelector('.calendar-editor-body [name=title]');e.value='Contrôle du poste fictif';e.dispatchEvent(new Event('input',{bubbles:true}));document.querySelector('[data-calendar-action=save]').click()})()");
             }
             40 => {
+                if web.probe("!!document.querySelector('[data-calendar-action=override]')&&document.querySelector('.calendar-editor-feedback')?.textContent.includes('plages de présence')")!=Some(json!(true)){return Ok(())}
+                web.probe("document.querySelector('.calendar-editor-feedback').scrollIntoView({block:'center',behavior:'instant'})");
+            }
+            41 => {
+                web.capture("contrainte.png")?;
+                web.probe("document.querySelector('[data-calendar-action=override]').click()");
+            }
+            42 => {
+                if web.probe("!!document.querySelector('[data-calendar-action=undo]')&&[...document.querySelectorAll('.calendar-notices button')].some(b=>b.textContent.includes('Tout afficher'))")!=Some(json!(true)){return Ok(())}
+                web.probe("[...document.querySelectorAll('.calendar-notices button')].find(b=>b.textContent.includes('Tout afficher')).click()");
+            }
+            43 => {
+                if web.probe("!!document.querySelector('[data-calendar-action=undo]')&&[...document.querySelectorAll('.calendar-event')].some(e=>e.textContent.includes('Contrôle du poste fictif'))")!=Some(json!(true)){return Ok(())}
+                web.probe("[...document.querySelectorAll('.calendar-event')].find(e=>e.textContent.includes('Contrôle du poste fictif')).scrollIntoView({block:'center',behavior:'instant'})");
+            }
+            44 => {
+                web.capture("modification.png")?;
+                web.probe("document.querySelector('[data-calendar-action=undo]').click()");
+            }
+            45 => {
+                if web.probe("!document.querySelector('[data-calendar-action=undo]')&&[...document.querySelectorAll('.calendar-event')].some(e=>e.textContent.includes('Application de formation indisponible'))&&![...document.querySelectorAll('.calendar-event')].some(e=>e.textContent.includes('Contrôle du poste fictif'))")!=Some(json!(true)){return Ok(())}
+                writeln!(
+                    f,
+                    "original calendar warning deliberate save and undo restored ticket 4 no POST ok"
+                )?;
+                web.probe("document.querySelector('.local-test-banner button').click()");
+            }
+            46 => {
                 if host.demo.is_some()||web.probe("!!document.querySelector('.home-workspace')&&document.querySelector('.local-test-banner').hidden&&!document.body.innerText.includes('cas fictif')")!=Some(json!(true)){return Ok(())}
                 writeln!(f, "original exercise exit restored empty source ok")?;
                 host.close(web)?;

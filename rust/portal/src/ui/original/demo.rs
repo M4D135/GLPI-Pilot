@@ -24,6 +24,10 @@ pub(super) const OPS: &[&str] = &[
     "workplace.scope",
     "calendar.tickets",
     "calendar.get",
+    "calendar.preview",
+    "calendar.save",
+    "calendar.remove",
+    "calendar.undo",
     "calendar.item",
     "calendar.forTicket",
 ];
@@ -54,6 +58,7 @@ struct Selection {
 }
 pub(super) struct Demo {
     table: List,
+    book: diary::Book,
     tasks: [String; 6],
     reader: reader::Reader,
     actions: forms::Actions,
@@ -134,6 +139,7 @@ impl Demo {
             actions: Default::default(),
             seed_people: technicians(&table),
             table,
+            book: Default::default(),
             tasks,
             opened,
             reader: Default::default(),
@@ -168,6 +174,9 @@ impl Demo {
             return self.ticket_op(op, args, revision);
         }
         match op {
+            "calendar.save" | "calendar.remove" | "calendar.preview" | "calendar.undo" => {
+                self.edit_booking(op, args)
+            }
             "calendar.get" | "calendar.summary" | "calendar.item" | "calendar.forTicket" => {
                 let found = self.calendar_search(args, session, settings, revision)?;
                 let utc: chrono::DateTime<chrono::Utc> = std::time::SystemTime::now().into();
@@ -203,7 +212,7 @@ impl Demo {
                 let allowed = scope(&self.table, args)?;
                 if allowed.len() != self.table.rows().len() {
                     let mut indices = Vec::new();
-                    if let Some(chosen) = args.get("indices") {
+                    if let Some(chosen) = args.get("indices").filter(|x| !x.is_null()) {
                         for id in chosen.as_array().ok_or(BAD)? {
                             let i = usize::try_from(id.as_u64().ok_or(BAD)?).map_err(|_| BAD)?;
                             if i >= self.table.rows().len() {
@@ -215,6 +224,14 @@ impl Demo {
                         }
                     } else {
                         indices = allowed
+                    }
+                    // Only the server-generated projection may inherit a revision.
+                    // Never attach today's revision to row handles from another view.
+                    if ["indices", "revision", "transform", "locateRow", "rows"]
+                        .iter()
+                        .all(|k| args.get(k).is_none())
+                    {
+                        input["revision"] = session["revision"].clone();
                     }
                     input["indices"] = json!(indices);
                 }
@@ -315,6 +332,47 @@ mod tests {
     use super::*;
     fn exercise() -> Demo {
         Demo::at(Value::Null, time("01/03/2024 08:00").unwrap()).unwrap()
+    }
+    #[test]
+    fn filtered_projection_accepts_missing_revision_only_for_internal_indices() {
+        let mut d = exercise();
+        let s = d.describe(json!({"revision":7}));
+        let mut query = |v: Value| d.read("records.list", &v, &s, &Value::Null, 7);
+        // All seven, including two resolved. The home counter only includes five active.
+        for args in [
+            json!({"technicianKeys":["@unassigned"]}),
+            json!({"technicianKeys":["@unassigned"],"revision":7,"indices":null}),
+        ] {
+            let result = query(args).unwrap();
+            assert_eq!(result["total"], 7);
+            assert_eq!(result["rows"].as_array().unwrap().len(), 7);
+        }
+        let empty = query(json!({"technicianKeys":["@unassigned"],"search":"absent-xyz"})).unwrap();
+        assert_eq!(empty["total"], 0);
+        assert_eq!(empty["rows"], json!([]));
+        for v in [
+            json!({"indices":[7]}),
+            json!({"revision":6}),
+            json!({"rows":[]}),
+            json!({"locateRow":7}),
+            json!({"transform":null}),
+        ] {
+            let mut args = v;
+            args["technicianKeys"] = json!(["@unassigned"]);
+            assert!(query(args).is_err());
+        }
+    }
+    #[test]
+    fn null_key_is_omitted_but_an_unrecognized_ticket_key_is_rejected() {
+        let mut d = exercise();
+        let mut a = json!({"rowIndex":3,"revision":7,"ticketKey":null});
+        let ticket = d.ticket_op("workplace.ticket.open", &a, 7).unwrap();
+        assert_eq!(ticket["rowIndex"], 3);
+        assert_eq!(ticket["listedNumber"], "4");
+        for bad in [json!("another-ticket"), json!(false)] {
+            a["ticketKey"] = bad;
+            assert!(d.ticket_op("workplace.ticket.open", &a, 7).is_err());
+        }
     }
     #[test]
     fn overview_ticket_open_requires_consistent_number_and_source() {
