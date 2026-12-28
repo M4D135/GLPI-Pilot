@@ -1,7 +1,7 @@
 //! File copies and suggestions stay in the native window, outside WebView2.
 use super::*;
 use crate::{
-    files::{Owner, STALE, Session},
+    files::{Owner, STALE, Session, public},
     team::{self, Result as Local},
 };
 use std::{
@@ -22,6 +22,9 @@ pub(super) const CHOICES: &[&str] = &[
     "Ouvrir le dossier de la copie",
     "Rédiger un texte avec Relais",
     "Effacer la sélection et arrêter",
+    "Recherche publique • Learn et Wikipédia…",
+    "Recherche publique • ouvrir Bing…",
+    "Recherche publique • ouvrir une source…",
 ];
 const FORMAT: &str = "Modifiez le format (csv, tsv, md, txt, xlsx, docx), les numéros des colonnes à vider et le nettoyage du texte libre. Exemples : csv;1,3;oui ou txt;;non. Appliquez pour relire.";
 const EMPTY: &str = "Choisissez d’abord un fichier ou chargez du texte.";
@@ -30,6 +33,7 @@ enum Reply {
     Loaded(Box<Session>),
     Proposal(Local<String>),
     Draft(String),
+    Web(public::Results),
 }
 struct Job {
     stop: Arc<AtomicBool>,
@@ -45,6 +49,7 @@ pub(super) struct Files {
     owner: Option<Owner>,
     job: Option<Job>,
     session: Option<Session>,
+    results: Option<public::Results>,
     plan: String,
     preview: Option<(String, String)>,
 }
@@ -202,12 +207,16 @@ fn current(win: &Window, browser: Option<&Browser>, demo: bool) -> Local<Owner> 
     let site = browser
         .map(|b| b.site.clone())
         .or_else(|| Site::parse(&win.get(HOST)));
-    Owner::new(
+    let mut owner = Owner::new(
         site.as_ref().map_or("", |s| s.home()),
         policy::profile().active(),
         policy::blocked(),
         demo,
-    )
+    )?;
+    if let Some(b) = browser {
+        owner.generation = Some(b.current().ok_or(STALE)?)
+    }
+    Ok(owner)
 }
 impl App {
     pub(super) fn verify_copy(&self) -> Local<()> {
@@ -312,10 +321,16 @@ impl App {
                 4=>files.preview.as_ref().ok_or("Préparez d’abord un aperçu.")?.1.clone(),
                 5=>"Ouvrez le dossier local de la dernière copie enregistrée dans ce volet.".into(),
                 6=>"Indiquez le document à rédiger. Seule votre consigne est envoyée au modèle local. Le brouillon remplace la sélection après confirmation.".into(),
+                8|9=>"Écrivez seulement les termes publics, sans données internes ni identifiants. Vous relirez la recherche avant tout envoi. Le contenu des fichiers reste sur le poste.".into(),
+                10=>format!("Saisissez le numéro de la source à ouvrir dans le navigateur.\r\n\r\n{}",files.results.as_ref().ok_or("Commencez par une recherche publique dans ce volet.")?.show(&owner)?),
                 _=>"Abandonner la sélection, la proposition et l’aperçu sur ce poste.".into()
             };
             win.set(OUTPUT, &text);
-            win.status("Copies locales • aucune écriture dans GLPI.");
+            win.status(if op >= 8 {
+                "Accès externe uniquement sur confirmation."
+            } else {
+                "Copies locales • aucune écriture dans GLPI."
+            });
             return Ok(());
         }
         let input = win.get(ENTRY);
@@ -326,7 +341,54 @@ impl App {
             }
             Ok(now)
         };
+        if op < 8 {
+            files.results = None
+        }
         match op {
+            8 | 9 => {
+                files.results = None;
+                let question = glpi_pilot::copies::public::Question::parse(&input)?;
+                let action = if op == 8 {
+                    "Envoyer ces termes à Microsoft Learn et Wikipédia pour consulter les extraits publics ?"
+                } else {
+                    "Ouvrir cette recherche Bing dans le navigateur par défaut, avec son historique et ses réglages ?"
+                };
+                if !win.confirm(&format!("{action}\n\n{input}\n\nVérifiez qu’aucun nom, secret, numéro de ticket ou renseignement interne n’apparaît ici.")){return Err("Recherche annulée.")}
+                let current = check()?;
+                if op == 9 {
+                    public::open(win.hwnd, &question.browser())?;
+                    win.set(ENTRY, "");
+                    win.set(OUTPUT, "Recherche ouverte dans le navigateur.");
+                    return Ok(());
+                }
+                files.launch(move |stop| {
+                    public::Results::search(current, &question, &stop).map(Reply::Web)
+                })?;
+                win.set(ENTRY, "");
+                win.set(
+                    OUTPUT,
+                    "Recherche publique en cours. Effacer abandonne la consultation.",
+                );
+                win.status("Les pages des résultats ne seront pas téléchargées.");
+                return Ok(());
+            }
+            10 => {
+                let hits = files
+                    .results
+                    .as_ref()
+                    .ok_or("Commencez par une recherche publique dans ce volet.")?;
+                let url = hits.link(&owner, &input)?;
+                if !win.confirm(&format!(
+                    "Ouvrir cette source publique dans le navigateur par défaut ?\n{url}"
+                )) {
+                    return Err("Ouverture annulée.");
+                }
+                let active = check()?;
+                public::open(win.hwnd, hits.link(&active, &input)?)?;
+                win.set(ENTRY, "");
+                win.status("Source ouverte dans le navigateur.");
+                return Ok(());
+            }
             0 | 1 => {
                 let path = if op == 0 {
                     Some(file_dialog(win, None)?)
@@ -440,6 +502,15 @@ impl App {
             .and_then(|mut j| j.handle.take())
             .ok_or(STALE)?;
         match handle.join().map_err(|_| team::IO)?? {
+            Reply::Web(results) => {
+                if win.selected(OPTION) != 8 {
+                    return Err(STALE);
+                }
+                let text = results.show(&owner)?;
+                win.set(OUTPUT, &text);
+                win.status("Pour consulter une page, choisissez Ouvrir une source.");
+                files.results = Some(results);
+            }
             Reply::Loaded(s) => files.install(win, *s)?,
             Reply::Proposal(reply) => {
                 let (suggestion, model) = files

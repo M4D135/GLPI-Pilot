@@ -12,6 +12,8 @@ use glpi_pilot::{
     permissions::{self, Profile, Role},
     reading, session, ticket, web,
 };
+#[cfg(windows)]
+pub use public_http::fetch_public;
 use serde::Deserialize;
 use serde_json::{Value, json};
 use std::collections::BTreeMap;

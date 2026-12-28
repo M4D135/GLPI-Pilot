@@ -15,6 +15,7 @@ sha2 = "0.10"
 base64 = "0.22"
 
 [target.'cfg(windows)'.dependencies]
+pilot-desktop = { path = "../desktop" }
 redb = "3"
 zeroize = "1"
 postgres = "0.19"

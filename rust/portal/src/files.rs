@@ -1,4 +1,5 @@
 //! A local copy never replaces the source and lives only for the current technical session.
+pub mod public;
 use crate::{codec, team::Result};
 use glpi_pilot::copies::{LIMIT, Table};
 fn parse(bytes: &[u8], ext: &str) -> Result<Table> {
@@ -74,6 +75,7 @@ const TTL: Duration = Duration::from_secs(1200);
 pub struct Owner {
     pub site: String,
     pub role: Role,
+    pub generation: Option<u64>,
 }
 impl Owner {
     pub fn new(site: &str, role: Role, blocked: bool, demo: bool) -> Result<Self> {
@@ -86,6 +88,7 @@ impl Owner {
         }
         Ok(Self {
             site: site.into(),
+            generation: None,
             role,
         })
     }

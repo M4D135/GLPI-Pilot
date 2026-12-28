@@ -914,6 +914,7 @@ dependencies = [
  "chrono-tz",
  "glpi-pilot",
  "native-tls",
+ "pilot-desktop",
  "postgres",
  "postgres-native-tls",
  "redb",

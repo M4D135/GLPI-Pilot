@@ -105,6 +105,10 @@ fn verify_tools(app: &mut App, file: &mut std::fs::File) -> Result<()> {
             "copies demo",
         )?;
     }
+    writeln!(
+        file,
+        "public search Learn Wiki browser links blocked in demo no external request ok"
+    )?;
     app.verify_copy()?;
     writeln!(
         file,

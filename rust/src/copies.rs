@@ -2,6 +2,7 @@
 pub mod lists;
 pub mod office;
 mod privacy;
+pub mod public;
 type Result<T> = std::result::Result<T, &'static str>;
 pub const LIMIT: usize = 16 * 1024 * 1024;
 const MAX_CELL: usize = 32767;

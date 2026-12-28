@@ -39,6 +39,8 @@ fn endpoint(provider: u32, query: &[u8]) -> Option<(&'static str, String)> {
 }
 
 #[cfg(windows)]
+pub use native::fetch_public;
+#[cfg(windows)]
 mod native {
     use super::*;
     use std::{
@@ -193,6 +195,18 @@ mod native {
             }
             None
         }
+    }
+
+    /// Typed entry point for the standalone client. No free-form endpoint.
+    pub fn fetch_public(
+        provider: u32,
+        question: &glpi_pilot::copies::public::Question,
+    ) -> Option<Vec<u8>> {
+        let start = Instant::now();
+        let mut bytes = vec![0; LIMIT + 1];
+        let count = Request::prepare(provider, question.encoded())?.read(&mut bytes, start)?;
+        bytes.truncate(count);
+        Some(bytes)
     }
 
     /// One call sends at most one GET. The extra byte detects oversize bodies.
