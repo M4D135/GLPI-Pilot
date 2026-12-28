@@ -388,6 +388,34 @@ fn verify_tools(app: &mut App, file: &mut std::fs::File) -> Result<()> {
         (25, "", "Copies hors connexion effacées"),
         (24, "", "Aucune liste conservée"),
         (8, "2;2", "Note"),
+        (26, "", "Réglages de synthèse"),
+        (27, "{}", "Réglages invalides"),
+        (
+            28,
+            "synthèse par titre",
+            "tickets retenus 2 • lignes du périmètre 2",
+        ),
+        (29, "synthèse par catégorie", "expiré"),
+        (
+            28,
+            "synthèse par titre;42",
+            "tickets retenus 1 • lignes du périmètre 2",
+        ),
+        (29, "synthèse par titre;42", "#42 • title •"),
+        (29, "synthèse par titre;42", "expiré"),
+        (
+            28,
+            "résumé par titre",
+            "tickets retenus 2 • lignes du périmètre 2",
+        ),
+        (6, "Signal", "1 sélectionnée"),
+        (29, "résumé par titre", "expiré"),
+        (
+            28,
+            "résumé par titre",
+            "tickets retenus 1 • lignes du périmètre 1",
+        ),
+        (30, "", "Préparation annulée"),
     ] {
         pick(app, OPTION, op)?;
         if op != 14 || !line.is_empty() {
@@ -413,6 +441,10 @@ fn verify_tools(app: &mut App, file: &mut std::fs::File) -> Result<()> {
     writeln!(
         file,
         "retained file reload full list mapping empty basket simulated access refused clear ok"
+    )?;
+    writeln!(
+        file,
+        "local summary preview selected citation stale refusal no POST ok"
     )?;
     writeln!(file, "offline map tour admin team privacy ok")?;
     pick(app, PANEL, CASES)?;
@@ -1346,6 +1378,11 @@ pub(super) fn verify(app: &mut App, file: &mut std::fs::File, step: &mut i32) ->
             pick(app, PANEL, ANALYSIS)?;
             app.win.set(ENTRY, "tickets en attente par statut");
             app.command(PRIMARY)?;
+            if !app.win.get(OUTPUT).contains("Brouillon de requête")
+                || !app.win.get(OUTPUT).contains("Regroupement • ")
+            {
+                return Err("Brouillon absent".into());
+            }
             app.win.set(ENTRY, "tickets clos");
             app.command(SECOND)?;
             if !app.win.get(STATUS).starts_with("Question modifiée") {

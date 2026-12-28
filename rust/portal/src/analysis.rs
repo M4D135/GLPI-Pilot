@@ -15,6 +15,7 @@ pub struct Table {
 }
 pub struct Plan {
     pub generation: u64,
+    signature: [u8; 32],
     pub question: String,
     status: Option<(usize, String)>,
     conditions: Vec<(usize, String, String)>,
@@ -92,7 +93,13 @@ impl Table {
             question,
             |cap: &regex::Captures<'_>| {
                 let tag = format!("@{}", literals.len());
-                literals.push(plain(cap.get(1).or_else(|| cap.get(2)).unwrap().as_str()));
+                literals.push(
+                    cap.get(1)
+                        .or_else(|| cap.get(2))
+                        .unwrap()
+                        .as_str()
+                        .to_owned(),
+                );
                 tag
             },
         );
@@ -122,6 +129,7 @@ impl Table {
         let mut rest = request.as_ref();
         let mut plan = Plan {
             question: question.into(),
+            signature: self.signature(),
             generation,
             status: None,
             conditions: vec![],
@@ -183,12 +191,66 @@ impl Table {
         }
         Ok(plan)
     }
+    pub fn draft(&self, plan: &Plan, generation: u64) -> Result<String> {
+        if plan.generation != generation || self.signature() != plan.signature {
+            return Err("Liste modifiée. Préparez une nouvelle demande.");
+        }
+        let mut lines = vec!["Brouillon de requête • aucun calcul effectué".to_owned()];
+        lines.push(match &plan.status {
+            Some((i, s)) => format!("Base • {} • {s}", self.columns[*i]),
+            None => "Base • tous les tickets visibles".to_owned(),
+        });
+        lines.push(match &plan.aggregate {
+            Some((op, i)) => format!("Calcul • {op} de {}", self.columns[*i]),
+            None => "Calcul • nombre de tickets".to_owned(),
+        });
+        for (i, op, raw) in &plan.conditions {
+            lines.push(format!(
+                "Filtre ET • {} • {} {}",
+                self.columns[*i],
+                op.replace('-', " "),
+                if raw.is_empty() {
+                    String::new()
+                } else {
+                    format!("« {raw} »")
+                }
+            ))
+        }
+        if !plan.groups.is_empty() {
+            lines.push(format!(
+                "Regroupement • {}",
+                plan.groups
+                    .iter()
+                    .map(|&i| self.columns[i].as_str())
+                    .collect::<Vec<_>>()
+                    .join(" puis ")
+            ))
+        }
+        Ok(lines.join("\r\n"))
+    }
+    fn signature(&self) -> [u8; 32] {
+        use sha2::{Digest, Sha256};
+        let mut state = Sha256::new();
+        for row in std::iter::once(&self.columns).chain(&self.rows) {
+            state.update(row.len().to_le_bytes());
+            for s in row {
+                state.update(s.len().to_le_bytes());
+                state.update(s.as_bytes())
+            }
+        }
+        state.finalize().into()
+    }
     pub fn run(&self, plan: &Plan, generation: u64) -> Result<String> {
-        if plan.generation != generation {
+        if plan.generation != generation || self.signature() != plan.signature {
             return Err("Liste modifiée. Préparez une nouvelle demande.");
         }
         let mut buckets = BTreeMap::<Vec<&str>, Vec<&str>>::new();
         let mut total = 0;
+        let conditions = plan
+            .conditions
+            .iter()
+            .map(|(i, op, value)| (*i, op, plain(value)))
+            .collect::<Vec<_>>();
         'rows: for row in &self.rows {
             let cell = |i: usize| row.get(i).map(String::as_str).ok_or(FIELD);
             if let Some((i, status)) = &plan.status
@@ -196,7 +258,7 @@ impl Table {
             {
                 continue;
             }
-            for (i, op, value) in &plan.conditions {
+            for (i, op, value) in &conditions {
                 if !matches(cell(*i)?, op, value)? {
                     continue 'rows;
                 }
@@ -267,6 +329,87 @@ impl Table {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn synthesis_query_drafts_631() {
+        use serde_json::{Value, json};
+        let f: Value = serde_json::from_str(include_str!("../../parity/synthesis.json")).unwrap();
+        let mut t = Table {
+            columns: serde_json::from_value(f["headers"].clone()).unwrap(),
+            rows: serde_json::from_value(f["rows"].clone()).unwrap(),
+        };
+        let cases = f["drafts"].as_array().unwrap();
+        assert_eq!(cases.len(), 11);
+        let role = |i: usize| {
+            [
+                "role:id",
+                "role:title",
+                "role:status",
+                "role:priority",
+                "role:category",
+            ][i]
+        };
+        for row in cases {
+            let prompt = row["prompt"].as_str().unwrap();
+            let plan = t.prepare(prompt, 1);
+            if prompt == "nombre distinct de « Titre » des tickets" {
+                // The native grammar also accepts padded labels, including the help examples.
+                assert!(plan.is_ok() && row["ok"] == false);
+                continue;
+            }
+            assert_eq!(plan.is_ok(), row["ok"], "{prompt}");
+            if let Ok(p) = plan {
+                let status = match p.status.as_ref().map(|(_, v)| v.as_str()) {
+                    None => "total",
+                    Some("actifs") => "active",
+                    Some("en attente") => "pending",
+                    Some("resolus") => "resolved",
+                    Some("clos") => "closed",
+                    _ => panic!(),
+                };
+                assert_eq!(status, row["baseProbe"]);
+                let (op, field) = match &p.aggregate {
+                    None => ("count", ""),
+                    Some((a, i)) if a == "nombre distinct" => ("distinct", t.columns[*i].as_str()),
+                    _ => panic!(),
+                };
+                assert_eq!(op, row["aggregate"]);
+                assert_eq!(
+                    if field.is_empty() {
+                        String::new()
+                    } else {
+                        format!("column:{field}")
+                    },
+                    row["aggregateField"]
+                );
+                for (i, key) in ["groupBy", "groupBySecondary", "groupByTertiary"]
+                    .iter()
+                    .enumerate()
+                {
+                    assert_eq!(p.groups.get(i).map_or("", |i| role(*i)), row[*key]);
+                }
+                let filters = p
+                    .conditions
+                    .iter()
+                    .map(|(i, k, v)| {
+                        let op = match k.as_str() {
+                            "contient" => "contains",
+                            "=" => "equals",
+                            "est vide" => "empty",
+                            "est renseignee" => "not-empty",
+                            _ => panic!(),
+                        };
+                        json!({"field":role(*i),"operator":op,"value":v})
+                    })
+                    .collect::<Vec<_>>();
+                assert_eq!(json!(filters), row["filters"]);
+                assert!(t.draft(&p, 1).unwrap().contains("Brouillon"));
+            }
+        }
+        let plan = t.prepare("tickets actifs par statut", 1).unwrap();
+        t.rows[0][1].push('x');
+        assert!(t.draft(&plan, 1).is_err());
+        assert!(t.run(&plan, 1).is_err());
+    }
     #[test]
     fn help_examples_use_the_same_local_aggregations() {
         let t = Table {

@@ -1,6 +1,7 @@
 //! Separate, transient local views. No imported row can become a verified GLPI entry.
 use super::*;
 mod retained;
+mod synthesis;
 use crate::{
     codec,
     team::{self, Result as Local},
@@ -51,9 +52,25 @@ pub(super) const CHOICES: &[&str] = &[
     "Hors connexion • conserver la liste…",
     "Hors connexion • restaurer…",
     "Hors connexion • effacer les copies…",
+    "Synthèse • réglages",
+    "Synthèse • enregistrer les réglages…",
+    "Synthèse • préparer sur la sélection",
+    "Synthèse • calculer avec citations",
+    "Synthèse • annuler la préparation",
 ];
 fn help(n: usize) -> &'static str {
     match n {
+        26 => "Afficher le profil local de synthèse. Aucune clé et aucun envoi.",
+        27 => {
+            "Modifier les réglages affichés. Conserver la révision. Maximum de 1 à 200 tickets et délai de 10 à 180 s. Seul le calcul local est actif."
+        }
+        28 => {
+            "Exemple • synthèse par catégorie. Pour limiter les identifiants, ajouter un point-virgule et des numéros séparés par des virgules."
+        }
+        29 => {
+            "Afficher la répartition des seules valeurs préparées. Gardez la demande d’origine. La préparation est valable cinq minutes."
+        }
+        30 => "Détruire la préparation en mémoire sans modifier la liste.",
         22 => {
             "Vérifier la dernière liste importée conservée par ce profil Windows. Les simulations sont exclues."
         }
@@ -459,6 +476,7 @@ impl View {
 }
 #[derive(Default)]
 pub(super) struct Lists {
+    synthesis: Option<(String, synthesis::Plan)>,
     owner: Option<Role>,
     pending: Option<Pending>,
     file: Option<View>,
@@ -580,6 +598,9 @@ impl App {
         if !guard() {
             return Err(EXPIRED);
         }
+        if op != 29 {
+            lists.synthesis = None;
+        }
         if op != 14 {
             lists.proposal = None
         }
@@ -588,6 +609,46 @@ impl App {
         }
         let mut form = String::new();
         let result = match op {
+            26..=30 => {
+                if lists.simulation.is_some() {
+                    return Err("Quittez la simulation avant d’utiliser la synthèse.");
+                }
+                let base = work::local(self.check)?;
+                let cfg = synthesis::Settings::load(&base, role)?;
+                match op {
+                    26 => {
+                        form = cfg.form()?;
+                        format!(
+                            "Réglages de synthèse • aucune activation externe. Ni clé ni mot de passe.\r\n{}",
+                            form
+                        )
+                    }
+                    27 => {
+                        if !self.check&&!win.confirm("Enregistrer ce profil de synthèse sur ce poste ? Seul le moteur local peut calculer. Aucune clé ne sera conservée."){return Err("Opération annulée.")}
+                        form = synthesis::Settings::save(&base, role, input, guard)?.form()?;
+                        "Réglages enregistrés. La préparation précédente est annulée.".into()
+                    }
+                    28 => {
+                        let plan = synthesis::Plan::build(
+                            lists.file.as_ref().ok_or(MISSING)?,
+                            &cfg,
+                            input,
+                        )?;
+                        let preview = plan.preview()?;
+                        form = input.into();
+                        lists.synthesis = Some((form.clone(), plan));
+                        preview
+                    }
+                    29 => {
+                        let (asked, plan) = lists.synthesis.take().ok_or(EXPIRED)?;
+                        if input != asked {
+                            return Err(EXPIRED);
+                        }
+                        plan.finish(&cfg)?
+                    }
+                    _ => "Préparation annulée.".into(),
+                }
+            }
             0 | 1 => {
                 lists.pending = None;
                 let choice = files::Selection::LoadList.path(win, input, self.check)?;

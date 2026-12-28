@@ -916,7 +916,7 @@ impl App {
                     PRIMARY => {
                         self.plan = None;
                         let plan = table.prepare(&text, revision)?;
-                        win.set(OUTPUT,&format!("Aperçu de la demande\r\n{}\r\n\r\n{} tickets sur la page courante\r\nColonnes • {}\r\n\r\nCalcul sur ce poste uniquement.",text,table.rows.len(),table.columns.join(", ")));
+                        win.set(OUTPUT,&format!("{}\r\n\r\n{} tickets sur la page courante\r\nColonnes • {}\r\n\r\nCalcul sur ce poste uniquement.",table.draft(&plan,revision)?,table.rows.len(),table.columns.join(", ")));
                         self.plan = Some(plan);
                     }
                     SECOND => {
