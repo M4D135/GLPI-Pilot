@@ -470,6 +470,7 @@ impl App {
                         crate::history::matching::ACTIONS,
                         crate::workspace::objects::ITEMS,
                         crate::workspace::enrichment::ITEMS,
+                        collect::REPORTS,
                     ]
                     .concat(),
                 ),

@@ -15,9 +15,13 @@ use std::fmt::Write;
 use std::path::{Component, Path, Prefix};
 use windows_sys::Win32::Storage::FileSystem::GetDriveTypeW;
 const FILE: &str = "Chemin local absolu d’un fichier JSON sur disque fixe. L’import affiche un bilan avant confirmation. L’export en clair exige un nouveau nom.";
+mod report;
 const PROBES: &str = "total, active, new, processing, pending, resolved, closed, unknown-status";
 pub(super) fn help(op: usize) -> &'static str {
     match op {
+        125..=127 => {
+            "Dans Tableau actif, relevez sa révision et les identifiants des indicateurs. Saisissez la révision puis chaque identifiant dans l’ordre du rapport, séparés par des points-virgules. Seuls ces indicateurs seront inclus."
+        }
         12 => "Sites, identifiants et effectifs. Décalage facultatif, par pages de 50.",
         13 => {
             "Identifiant du site ; people ou workstations ; début ; fin ; nombre ; référence facultative ; révision pour remplacer. Dates AAAA-MM-JJ incluses."
@@ -296,7 +300,7 @@ impl Context<'_> {
             return Err(FILE);
         }
         let mut book = before.clone();
-        let Plan { output, export } = Model {
+        let Plan { output, mut export } = Model {
             run: self.run,
             sample: self.sample,
             day: self.day,
@@ -327,6 +331,31 @@ impl Context<'_> {
             }
             return Ok(format!("Copie demandée • {n} numéro(s)\r\n{output}"));
         }
+        let test_report = self.check
+            && matches!(op, 126 | 127)
+            && self.browser.site.home() == crate::fixture::HOME;
+        if matches!(op, 126 | 127) {
+            if self.check && !test_report {
+                return Err(FILE);
+            }
+            let (ext, name, filter) = if op == 126 {
+                ("html", "GLPI-rapport.html", "Rapport HTML\0*.html\0")
+            } else {
+                ("csv", "GLPI-rapport.csv", "Rapport CSV\0*.csv\0")
+            };
+            let chosen = if test_report {
+                std::env::current_dir().map_err(|_| FILE)?.join(name)
+            } else {
+                match super::files::dialog(self.win, Some(ext), name, filter) {
+                    Ok(path) => path,
+                    Err("Choix annulé.") => return Err("Export annulé."),
+                    Err(e) => return Err(e),
+                }
+            };
+            let file = chosen.to_str().ok_or(FILE)?;
+            file_path(file, ext)?;
+            export.as_mut().ok_or(INVALID)?.0 = file.to_owned();
+        }
         let write = before != book;
         if write || export.is_some() {
             let prompt = if let Some((file, _)) = &export {
@@ -334,7 +363,7 @@ impl Context<'_> {
             } else {
                 format!("Confirmer cette modification locale ?\n{output}")
             };
-            if prompt.len() > 6000 || self.check || !self.win.confirm(&prompt) {
+            if prompt.len() > 6000 || (!test_report && (self.check || !self.win.confirm(&prompt))) {
                 return Err("Opération annulée. Aucune modification.");
             }
             let store = open()?;
@@ -347,7 +376,24 @@ impl Context<'_> {
                 return Err(STALE);
             }
             if let Some((file, data)) = export {
-                team::write(path(&file)?, &data, false)?;
+                if matches!(op, 126 | 127) {
+                    let ext = if op == 126 { "html" } else { "csv" };
+                    team::write_checked(file_path(&file, ext)?, &data, false, || {
+                        if policy::blocked()
+                            || policy::profile().active() != self.role
+                            || self.role == Role::User
+                            || self.browser.current() != Some(page)
+                            || self.win.get(super::ENTRY) != input
+                            || self.win.selected(super::PANEL) != super::COLLECT
+                            || self.win.selected(super::OPTION) != op
+                        {
+                            return Err(STALE);
+                        }
+                        Ok(())
+                    })?
+                } else {
+                    team::write(path(&file)?, &data, false)?;
+                }
             } else {
                 store.save_analytics(self.role, &before, book)?;
             }
@@ -366,6 +412,9 @@ struct Model<'a> {
 }
 impl Model<'_> {
     fn prepare(&self, b: &mut Book, sites: &Sites, op: usize, input: &str) -> Result<Plan> {
+        if (125..=127).contains(&op) {
+            return self.report(b, op, input);
+        }
         if op >= 76 {
             return Ok(Plan {
                 output: b.business_view(self.run, self.sample, op, input)?,

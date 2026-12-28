@@ -11,6 +11,11 @@ use crate::{
 use crate::{harvest::selection, signals};
 use glpi_pilot::ticket::treatment::Section;
 pub(super) use planning::Watch;
+pub(super) const REPORTS: &[&str] = &[
+    "Rapport de réunion • prévisualiser",
+    "Rapport de réunion • exporter en HTML",
+    "Rapport de réunion • exporter en CSV",
+];
 pub(super) const CHOICES: &[&str] = &[
     "Collecter titres et conversations",
     "Chercher un symptôme",
@@ -1041,6 +1046,7 @@ impl App {
                 112 | 113 => crate::history::matching::hint(op),
                 114..=119 => crate::workspace::objects::hint(op),
                 120..=124 => crate::workspace::enrichment::hint(op),
+                125..=127 => metrics::help(op),
                 87..=92 => navigation::hint(op),
                 76.. => crate::analytics::business::help(op),
                 64.. => crate::harvest::records::help(op),
@@ -1052,6 +1058,8 @@ impl App {
             self.win.set(
                 PRIMARY,
                 match op {
+                    125 => "Prévisualiser",
+                    126 | 127 => "Exporter…",
                     120 => "Préparer…",
                     121 => "Afficher",
                     122 => "Modifier…",
@@ -1281,7 +1289,7 @@ impl App {
                         Some(session.run.sample(session.signal_id, session.confirmed())?)
                 }
                 let sample = session.sample.as_ref().ok_or(INTERRUPT)?;
-                if (12..109).contains(&op) {
+                if (12..109).contains(&op) || (125..=127).contains(&op) {
                     if !session.confirmed() || session.role == Role::User {
                         return Err(PROFILE);
                     }

@@ -1471,6 +1471,10 @@ pub(super) fn verify(app: &mut App, file: &mut std::fs::File, step: &mut i32) ->
                 (20, "", "role:title"),
                 (27, "", "active • Actifs • 1"),
                 (28, "", "Pilotage"),
+                (125, "0;pending;active", "1. En attente • 1 ticket"),
+                (125, "0;active;pending", "2. En attente • 1 ticket"),
+                (126, "0;active;pending;resolved", "2. En attente • 1 ticket"),
+                (127, "0;active;pending;resolved", "2. En attente • 1 ticket"),
                 (36, "", "null"),
                 (41, "active;percent;messagerie", "100.00 percent"),
                 (42, "", "archivé en mémoire"),
@@ -1498,6 +1502,26 @@ pub(super) fn verify(app: &mut App, file: &mut std::fs::File, step: &mut i32) ->
             writeln!(
                 file,
                 "matching live titles and repeated archived observations scoped no POST ok"
+            )?;
+            let folder = std::env::current_dir()?;
+            let html = std::fs::read_to_string(folder.join("GLPI-rapport.html"))?;
+            let csv = std::fs::read_to_string(folder.join("GLPI-rapport.csv"))?;
+            if !html.contains("Content-Security-Policy")
+                || html.matches("data-widget-id=").count() != 3
+                || !csv.starts_with("\u{feff}\"Ordre\"")
+                || csv.matches("\"Indicateur\"").count() != 3
+                || html.contains("data-widget-id=\"closed\"")
+                || csv.contains("\"Clos\"")
+            {
+                return Err("Rapport de réunion incomplet ou bloc supplémentaire.".into());
+            }
+            writeln!(
+                file,
+                "report HTML and CSV exported three selected blocks only no POST ok"
+            )?;
+            writeln!(
+                file,
+                "report selected metrics ordered twice from confirmed collection no POST ok"
             )?;
             writeln!(
                 file,
