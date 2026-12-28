@@ -237,22 +237,22 @@ queries.results.export	src/GlpiPilot/Runtime/PilotApplication.Analytics.Queries.
 queries.rows	src/GlpiPilot/Runtime/PilotApplication.Analytics.Queries.cs:29	partielle	analysis.rs	Questions locales et résultats sur la page ouverte	non	—
 queries.save	src/GlpiPilot/Runtime/PilotApplication.Analytics.Queries.cs:31	partielle	queries.rs	Comptage ou part sur huit cohortes avec filtre de titre	partielle	analytics.json • Validation des bases de requête
 queries.widget.add	src/GlpiPilot/Runtime/PilotApplication.Analytics.Queries.cs:36	partielle	queries.rs	Lier une requête locale à un indicateur du tableau actif	non	—
-records.basket	src/GlpiPilot/Runtime/PilotApplication.Foundation.cs:50	non portée	—	Aucun équivalent autonome identifié	non	—
-records.cell	src/GlpiPilot/Runtime/PilotApplication.Foundation.cs:45	non portée	—	Aucun équivalent autonome identifié	non	—
-records.columns	src/GlpiPilot/Runtime/PilotApplication.Foundation.cs:46	non portée	—	Aucun équivalent autonome identifié	non	—
+records.basket	src/GlpiPilot/Runtime/PilotApplication.Foundation.cs:50	partielle	harvest/records.rs	Ajout par numéro, dédoublonnage, consultation et vidage par contexte	partielle	records.json • Ajout de quatre numéros avec répétitions, indices présents et vidage
+records.cell	src/GlpiPilot/Runtime/PilotApplication.Foundation.cs:45	partielle	harvest/records.rs	Consultation par numéro et champ, interprétation des dates et du statut	non	—
+records.columns	src/GlpiPilot/Runtime/PilotApplication.Foundation.cs:46	partielle	harvest/records.rs	Ordre et visibilité des huit colonnes de la projection	non	—
 records.divergences	src/GlpiPilot/Runtime/PilotApplication.Foundation.cs:61	non portée	—	Aucun équivalent autonome identifié	non	—
 records.divergences.export	src/GlpiPilot/Runtime/PilotApplication.Foundation.cs:62	non portée	—	Aucun équivalent autonome identifié	non	—
-records.export	src/GlpiPilot/Runtime/PilotApplication.Foundation.cs:44	non portée	—	Aucun équivalent autonome identifié	non	—
+records.export	src/GlpiPilot/Runtime/PilotApplication.Foundation.cs:44	partielle	harvest/records.rs	CSV local des colonnes affichées avec filtre ou panier, sans classeur Excel	partielle	records.json • Égalité binaire du CSV des quatre lignes fictives
 records.file.close	src/GlpiPilot/Runtime/PilotApplication.Foundation.cs:40	non portée	—	Aucun équivalent autonome identifié	non	—
 records.import	src/GlpiPilot/Runtime/PilotApplication.Foundation.cs:39	non portée	—	Aucun équivalent autonome identifié	non	—
-records.list	src/GlpiPilot/Runtime/PilotApplication.Foundation.cs:43	non portée	—	Aucun équivalent autonome identifié	non	—
-records.quality	src/GlpiPilot/Runtime/PilotApplication.Foundation.cs:60	non portée	—	Aucun équivalent autonome identifié	non	—
-records.removeView	src/GlpiPilot/Runtime/PilotApplication.Foundation.cs:49	non portée	—	Aucun équivalent autonome identifié	non	—
-records.saveView	src/GlpiPilot/Runtime/PilotApplication.Foundation.cs:48	non portée	—	Aucun équivalent autonome identifié	non	—
-records.schema	src/GlpiPilot/Runtime/PilotApplication.Foundation.cs:38	non portée	—	Aucun équivalent autonome identifié	non	—
+records.list	src/GlpiPilot/Runtime/PilotApplication.Foundation.cs:43	partielle	harvest/records.rs	Huit champs vérifiés, recherche multicolonne et pages de 50	partielle	records.json • 12 recherches et ordre des indices
+records.quality	src/GlpiPilot/Runtime/PilotApplication.Foundation.cs:60	partielle	harvest/records.rs	Présences, absences, erreurs de date et de statut, diversité plafonnée	partielle	records.json • 4 compteurs par champ sur 8 champs fictifs
+records.removeView	src/GlpiPilot/Runtime/PilotApplication.Foundation.cs:49	partielle	harvest/records.rs	Retrait par nom dans la structure courante après confirmation	partielle	records.json • Nombre de vues après retrait
+records.saveView	src/GlpiPilot/Runtime/PilotApplication.Foundation.cs:48	partielle	harvest/records.rs	Recherche nommée, colonnes et remplacement par nom, sans tri composé	partielle	records.json • Création, remplacement de la recherche et quatre limites de saisie
+records.schema	src/GlpiPilot/Runtime/PilotApplication.Foundation.cs:38	partielle	harvest/records.rs	Référence locale sur accord, ajouts, retraits et permutations avec doublons	partielle	records.json • 6 changements de structure, sans suggestion de renommage
 records.test.exit	src/GlpiPilot/Runtime/PilotApplication.Foundation.cs:42	non portée	—	Aucun équivalent autonome identifié	non	—
 records.test.import	src/GlpiPilot/Runtime/PilotApplication.Foundation.cs:41	non portée	—	Aucun équivalent autonome identifié	non	—
-records.views	src/GlpiPilot/Runtime/PilotApplication.Foundation.cs:47	non portée	—	Aucun équivalent autonome identifié	non	—
+records.views	src/GlpiPilot/Runtime/PilotApplication.Foundation.cs:47	partielle	harvest/records.rs	Catalogue par contexte et empreinte des en-têtes, réouverture sur données actuelles	partielle	records.json • Empreinte, présence après création et absence sous autre structure
 relais.agent.adopt	src/GlpiPilot/Runtime/PilotApplication.RelaisAgent.cs:324	non portée	—	Aucun équivalent autonome identifié	non	—
 relais.agent.ask	src/GlpiPilot/Runtime/PilotApplication.RelaisAgent.cs:364	non portée	—	Aucun équivalent autonome identifié	non	—
 relais.agent.browser	src/GlpiPilot/Runtime/PilotApplication.RelaisAgent.cs:307	non portée	—	Aucun équivalent autonome identifié	non	—

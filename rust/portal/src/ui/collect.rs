@@ -73,6 +73,18 @@ pub(super) const CHOICES: &[&str] = &[
     "Collecte • bilan et solutions",
     "Collecte • journal de lecture",
     "Sélection • fiches restantes",
+    "Relevé • parcourir et chercher",
+    "Relevé • détail de cellule",
+    "Relevé • colonnes affichées",
+    "Relevé • qualité des données",
+    "Relevé • gérer le panier",
+    "Relevé • afficher le panier",
+    "Relevé • enregistrer une vue",
+    "Relevé • consulter les vues",
+    "Relevé • supprimer une vue",
+    "Relevé • vérifier les en-têtes",
+    "Relevé • exporter en CSV",
+    "Relevé • exporter le panier",
 ];
 const INSTRUCTIONS: &str = "La collecte parcourt la liste des tickets accessibles par numéro croissant, ouvre leurs fiches et vérifie de nouveau toute la liste. Les résultats restent en mémoire jusqu’au changement de page ou à la déconnexion.";
 pub(super) const FILTER_HELP: &str = "Symptôme ; début ; fin (facultatifs). Exemple • écran bleu;2026-03-01;2026-03-31\r\nLe titre et la description utilisent la date d’ouverture. Les suivis utilisent leur propre date. Les dates absentes ne sont pas retenues quand une borne est précisée.";
@@ -322,6 +334,7 @@ impl App {
                 1..=3 => FILTER_HELP,
                 5 => signals::RULE_HELP,
                 7..=10 => signals::ACTION_HELP,
+                64.. => crate::harvest::records::help(op),
                 56.. => selection::help(op),
                 12..=55 => metrics::help(op),
                 _ => signals::HELP,
@@ -333,7 +346,7 @@ impl App {
                     0 | 56 => "Collecter…",
                     58 => "Prévisualiser",
                     60 => "Lire…",
-                    57 | 59 | 61..=63 => "Afficher",
+                    57 | 59 | 61..=65 | 67 | 69 | 71 => "Afficher",
                     1..=3 => "Rechercher",
                     4 | 10 | 11 | 12 | 17..=20 | 27 | 28 | 36 | 41 | 43 | 44 | 46..=52 => {
                         "Afficher"
@@ -399,7 +412,7 @@ impl App {
                 self.collection = None;
                 return Err(INTERRUPT);
             }
-            if op >= 56 {
+            if (56..=63).contains(&op) {
                 if !session.confirmed() || session.role == Role::User || policy::blocked() {
                     return Err(PROFILE);
                 }
@@ -485,7 +498,7 @@ impl App {
                         day: &session.day,
                     };
                     let input = self.win.get(ENTRY);
-                    let out = if op >= 42 {
+                    let out = if (42..=55).contains(&op) {
                         context.history(
                             &mut session.history,
                             session.sequence,

@@ -90,6 +90,37 @@ impl Store {
             _lock: lock,
         })
     }
+    pub fn records(&self, role: Role, key: &str) -> Result<crate::harvest::records::Settings> {
+        require(role, false)?;
+        if key.len() != 64 || !key.bytes().all(|c| c.is_ascii_hexdigit()) {
+            return Err(INVALID);
+        }
+        let path = self.root.join(format!("records-{key}.v1"));
+        let prefs = if path.try_exists().map_err(|_| IO)? {
+            decode(&path)?
+        } else {
+            crate::harvest::records::Settings::new(key)
+        };
+        prefs.validate(key)?;
+        Ok(prefs)
+    }
+    pub fn save_records(
+        &self,
+        role: Role,
+        before: &crate::harvest::records::Settings,
+        mut next: crate::harvest::records::Settings,
+    ) -> Result<()> {
+        if self.records(role, &before.key)? != *before || next.revision != before.revision {
+            return Err(crate::analytics::STALE);
+        }
+        next.revision = before.revision.checked_add(1).ok_or(INVALID)?;
+        next.validate(&before.key)?;
+        team::write(
+            &self.root.join(format!("records-{}.v1", before.key)),
+            &sealed(&next)?,
+            before.revision != 0,
+        )
+    }
     pub fn analytics(&self, role: Role, key: &str) -> Result<crate::analytics::Book> {
         require(role, false)?;
         if key.len() != 64 || !key.bytes().all(|c| c.is_ascii_hexdigit()) {
@@ -377,6 +408,54 @@ pub fn item_text(x: &Item) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn encrypted_records_refuse_other_scope_and_stale_view() {
+        let root = std::env::temp_dir().join(format!("glpi-rows-{}", team::guid().unwrap()));
+        let k = "a".repeat(64);
+        let store = Store::open(&root, "fixture", Role::Tech).unwrap();
+        let before = store.records(Role::Tech, &k).unwrap();
+        let mut next = before.clone();
+        let mut run = crate::harvest::Run::default();
+        run.titles_only();
+        for _ in 0..2 {
+            run.page(
+                &["ID".into(), "Titre".into()],
+                &[vec!["24".into(), "Donnée fictive".into()]],
+                Some(1),
+                false,
+            )
+            .unwrap();
+        }
+        run.records(&mut next, 70, "Fictif;imprimante").unwrap();
+        assert!(
+            store
+                .save_records(Role::User, &before, next.clone())
+                .is_err()
+        );
+        assert!(store.records(Role::Tech, "../other").is_err());
+        store.save_records(Role::Tech, &before, next).unwrap();
+        assert!(
+            store
+                .save_records(Role::Tech, &before, before.clone())
+                .is_err()
+        );
+        drop(store);
+        let store = Store::open(&root, "fixture", Role::Tech).unwrap();
+        let mut loaded = store.records(Role::Tech, &k).unwrap();
+        assert!(
+            run.records(&mut loaded, 71, "")
+                .unwrap()
+                .output
+                .contains("Fictif")
+        );
+        let raw = fs::read(store.root.join(format!("records-{k}.v1"))).unwrap();
+        assert!(!String::from_utf8_lossy(&raw).contains("imprimante"));
+        let other = "b".repeat(64);
+        fs::write(store.root.join(format!("records-{other}.v1")), raw).unwrap();
+        assert!(store.records(Role::Tech, &other).is_err());
+        drop(store);
+        fs::remove_dir_all(root).unwrap()
+    }
     #[test]
     fn analytics_reject_concurrent_commit_and_other_profile() {
         let root = std::env::temp_dir().join(format!("glpi-analytics-{}", team::guid().unwrap()));

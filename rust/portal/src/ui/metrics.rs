@@ -251,6 +251,47 @@ impl Context<'_> {
             )
         };
         let store = open()?;
+        if op >= 64 {
+            let before = store.records(self.role, &key)?;
+            drop(store);
+            let mut next = before.clone();
+            let crate::harvest::records::Plan { output, export } =
+                self.run.records(&mut next, op, input.trim())?;
+            next.validate(&key)?;
+            let changed = before != next;
+            if changed || export.is_some() {
+                let prompt = if let Some((file, _)) = &export {
+                    file_path(file, "csv")?;
+                    format!("Créer un nouveau fichier en clair ?\n{file}\n{output}")
+                } else {
+                    format!("Enregistrer sur ce poste la modification du relevé ?\n{output}")
+                };
+                if self.check
+                    || prompt.len() > 5000
+                    || prompt.lines().count() > 25
+                    || prompt
+                        .chars()
+                        .any(|c| matches!(c,'\0'|'\u{202a}'..='\u{202e}'|'\u{2066}'..='\u{2069}'))
+                    || !self.win.confirm(&prompt)
+                {
+                    return Err("Opération annulée. Aucune modification.");
+                }
+                let store = open()?;
+                if store.records(self.role, &key)? != before {
+                    return Err(STALE);
+                }
+                if let Some((file, data)) = export {
+                    team::write(file_path(&file, "csv")?, &data, false)?;
+                } else {
+                    store.save_records(self.role, &before, next)?;
+                }
+            }
+            return Ok(format!(
+                "Relevé • réglages R{} • {}\r\n{output}",
+                before.revision + u64::from(changed),
+                self.day
+            ));
+        }
         let before = store.analytics(self.role, &key)?;
         let sites = places(&store);
         drop(store);

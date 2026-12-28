@@ -1,6 +1,7 @@
 //! Two identical ID-ordered passes surround the conversation reads.
 //! URLs and offsets are created locally. No page-supplied link is followed.
 use crate::conversations::{Entry, Query};
+pub mod records;
 pub mod selection;
 use glpi_pilot::{connector, ticket::treatment::Section};
 type Result<T> = std::result::Result<T, &'static str>;

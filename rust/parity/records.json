@@ -1,0 +1,222 @@
+{
+  "basket": {
+    "added": 2,
+    "rows": [
+      0,
+      3
+    ],
+    "cleared": []
+  },
+  "views": {
+    "first": "\u00E9cran",
+    "edited": "vpn",
+    "wrong": 0,
+    "removed": 0,
+    "valid": [
+      false,
+      true,
+      false,
+      false
+    ]
+  },
+  "queries": [
+    {
+      "q": "",
+      "ids": [
+        0,
+        1,
+        2,
+        3
+      ]
+    },
+    {
+      "q": "vpn",
+      "ids": [
+        0,
+        1,
+        3
+      ]
+    },
+    {
+      "q": "ACCES",
+      "ids": [
+        1,
+        3
+      ]
+    },
+    {
+      "q": "alice est",
+      "ids": [
+        0,
+        2
+      ]
+    },
+    {
+      "q": "\u00AB acc\u00E8s VPN \u00BB",
+      "ids": [
+        3
+      ]
+    },
+    {
+      "q": "#102",
+      "ids": [
+        1
+      ]
+    },
+    {
+      "q": "Support imprimante",
+      "ids": []
+    },
+    {
+      "q": "2025-01-31 R\u00E9solu",
+      "ids": [
+        1
+      ]
+    },
+    {
+      "q": "inconnu",
+      "ids": [
+        3
+      ]
+    },
+    {
+      "q": "vpn refus\u00E9",
+      "ids": [
+        1
+      ]
+    },
+    {
+      "q": "Infra;Alice",
+      "ids": []
+    },
+    {
+      "q": "vpn Alice",
+      "ids": [
+        0
+      ]
+    }
+  ],
+  "quality": [
+    [
+      4,
+      0,
+      0,
+      4
+    ],
+    [
+      4,
+      0,
+      0,
+      4
+    ],
+    [
+      4,
+      0,
+      1,
+      4
+    ],
+    [
+      4,
+      0,
+      0,
+      2
+    ],
+    [
+      4,
+      0,
+      0,
+      3
+    ],
+    [
+      4,
+      0,
+      0,
+      2
+    ],
+    [
+      4,
+      0,
+      0,
+      4
+    ],
+    [
+      4,
+      0,
+      0,
+      3
+    ]
+  ],
+  "csv": "77u/IklEIjsiVGl0cmUiOyJEYXRlIGQnb3V2ZXJ0dXJlIjsiRGVybmnDqHJlIG1vZGlmaWNhdGlvbiI7IkF0dHJpYnXDqSDDoCAtIEdyb3VwZSI7IkF0dHJpYnXDqSDDoCAtIFRlY2huaWNpZW4iOyJTdGF0dXQiOyJMaWV1Ig0KIjEwMSI7IlBhbm5lIFZQTiBCb3JkZWF1eCI7IjIwMjUtMDEtMDEgMDA6MDEiOyIyMDI1LTAyLTAxIDExOjAwIjsiU3VwcG9ydDtJbmZyYSI7IkFsaWNlIjsiTm91dmVhdSI7IkVzdCINCiIxMDIiOyJWUE4gYWNjw6hzIHJlZnVzw6kiOyIyMDI1LTAxLTMxIDIzOjU5IjsiMjAyNS0wMi0wMSAxMTowMCI7IlN1cHBvcnQiOyJFdmUiOyJSw6lzb2x1IjsiRXN0Ig0KIjEwMyI7IkltcHJpbWFudGUgaG9ycyBzZXJ2aWNlIjsiMjAyNC0xMi0zMSAyMzo1OSI7IjIwMjUtMDEtMDIgMTI6MDAiOyJJbmZyYSI7IkFsaWNlIjsiQ2xvcyI7Ik91ZXN0Ig0KIjEwNCI7IsOJY2hlYyBhY2PDqHMgVlBOIjsiRGF0ZSBpbmNvbm51ZSI7IjIwMjUtMDItMDEgMTE6MDAiOyJTdXBwb3J0IjsiRXZlIjsiRW4gYXR0ZW50ZSI7Ik5vcmQiDQo=",
+  "fingerprint": "DDFD43042CE25C71B9184E3DEDEFEC2B1611CCF1A85059408F975F06FE2A5FFA",
+  "schemas": [
+    {
+      "h": [
+        "ID",
+        "Titre"
+      ],
+      "Added": [],
+      "Removed": [
+        "ID"
+      ],
+      "Reordered": false
+    },
+    {
+      "h": [
+        "ID",
+        "ID",
+        "Titre"
+      ],
+      "Added": [],
+      "Removed": [],
+      "Reordered": true
+    },
+    {
+      "h": [
+        "Titre",
+        "ID",
+        "ID"
+      ],
+      "Added": [],
+      "Removed": [],
+      "Reordered": true
+    },
+    {
+      "h": [
+        "Titre",
+        "ID",
+        "Nom"
+      ],
+      "Added": [
+        "Nom"
+      ],
+      "Removed": [
+        "ID"
+      ],
+      "Reordered": false
+    },
+    {
+      "h": [
+        "Titre",
+        "Nom"
+      ],
+      "Added": [
+        "Nom"
+      ],
+      "Removed": [
+        "ID",
+        "ID"
+      ],
+      "Reordered": false
+    },
+    {
+      "h": [
+        "ID",
+        "Titre",
+        "ID"
+      ],
+      "Added": [],
+      "Removed": [],
+      "Reordered": false
+    }
+  ]
+}

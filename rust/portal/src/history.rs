@@ -43,31 +43,32 @@ impl Snapshot {
     }
     fn export(&self) -> Result<Vec<u8>> {
         let mut data = String::from("\u{feff}");
-        let format = regex::Regex::new(r"^[\s\p{Cc}\p{Cf}]*[=+@-]").map_err(|_| INVALID)?;
-        let mut line = |cells: [&str; 4]| {
-            for (i, s) in cells.iter().enumerate() {
-                if i > 0 {
-                    data.push(';')
-                }
-                data.push('"');
-                if s.starts_with(['\t', '\r', '\n']) || format.is_match(s) {
-                    data.push('\'');
-                }
-                data.push_str(&s.replace('"', "\"\""));
-                data.push('"');
-            }
-            data.push_str("\r\n");
-            if data.len() > 16 * 1024 * 1024 {
-                return Err("Export limité à 16 Mio.");
-            }
-            Ok(())
-        };
-        line(HEADERS)?;
+        csv_row(&mut data, &HEADERS)?;
         for r in &self.rows {
-            line(r.each_ref().map(String::as_str))?;
+            csv_row(&mut data, &r.each_ref().map(String::as_str))?;
         }
         Ok(data.into_bytes())
     }
+}
+pub(crate) fn csv_row(data: &mut String, cells: &[&str]) -> Result<()> {
+    static FORMULA: std::sync::LazyLock<regex::Regex> =
+        std::sync::LazyLock::new(|| regex::Regex::new(r"^[\s\p{Cc}\p{Cf}]*[=+@-]").unwrap());
+    for (i, s) in cells.iter().enumerate() {
+        if i > 0 {
+            data.push(';')
+        }
+        data.push('"');
+        if s.starts_with(['\t', '\r', '\n']) || FORMULA.is_match(s) {
+            data.push('\'');
+        }
+        data.push_str(&s.replace('"', "\"\""));
+        data.push('"');
+    }
+    data.push_str("\r\n");
+    if data.len() > 16 * 1024 * 1024 {
+        return Err("Export limité à 16 Mio.");
+    }
+    Ok(())
 }
 fn number(row: &Row) -> u64 {
     row[0].parse().unwrap_or_default()

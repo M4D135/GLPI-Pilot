@@ -347,6 +347,29 @@ pub(super) fn verify(app: &mut App, file: &mut std::fs::File, step: &mut i32) ->
                 file,
                 "titles only preview targeted conversation full recheck no POST ok"
             )?;
+            for (op, input, marker) in [
+                (64, "#42", "1 correspondances sur 2 tickets"),
+                (65, "42;1", "Ticket #42"),
+                (67, "", "non interprétés"),
+                (68, "42", "Opération annulée"),
+                (69, "", "0 correspondances"),
+                (71, "", "0 vues"),
+            ] {
+                pick(app, OPTION, op)?;
+                app.win.set(ENTRY, input);
+                app.command(PRIMARY)?;
+                if !app.win.get(OUTPUT).contains(marker) && !app.win.get(STATUS).contains(marker) {
+                    writeln!(file, "records {op} • {}", app.win.get(STATUS))?;
+                    return Err("records".into());
+                }
+            }
+            if fixture::posts() != 0 {
+                return Err("records POST".into());
+            }
+            writeln!(
+                file,
+                "records list cell quality basket cancelled views no POST ok"
+            )?;
             app.command(SECOND)?;
             pick(app, OPTION, 0)?;
             app.command(PRIMARY)?;

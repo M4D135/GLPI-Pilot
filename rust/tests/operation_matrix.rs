@@ -3,6 +3,8 @@
 fn every_operation_has_one_reviewable_status() {
     let list = include_str!("../parity/operations.txt");
     let table = include_str!("../parity/operations.tsv");
+    let mut ports = std::collections::BTreeMap::new();
+    let mut proofs = std::collections::BTreeMap::new();
     let mut seen = std::collections::BTreeSet::new();
     let mut lines = table.lines().skip(1);
     for op in list.lines() {
@@ -34,6 +36,23 @@ fn every_operation_has_one_reviewable_status() {
             "non" | "partielle" | "interopérabilité" | "complète"
         ));
         assert_eq!(cols[5] == "non", cols[6] == "—");
+        *ports.entry(cols[2]).or_insert(0usize) += 1;
+        *proofs.entry(cols[5]).or_insert(0usize) += 1;
+        if cols[5] == "partielle" {
+            let proof = cols[6].split_whitespace().next().unwrap();
+            let name = proof.strip_prefix("parity/").unwrap_or(proof);
+            assert!(
+                name.ends_with(".json") && !name.contains(['/', '\\']),
+                "{op}"
+            );
+            assert!(
+                std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+                    .join("parity")
+                    .join(name)
+                    .is_file(),
+                "missing reference data for {op}"
+            );
+        }
         if cols[2] == "non portée" {
             assert_eq!(cols[5], "non")
         }
@@ -46,4 +65,28 @@ fn every_operation_has_one_reviewable_status() {
     }
     assert!(lines.next().is_none());
     assert_eq!(seen.len(), 537);
+    let doc = include_str!("../parity/LECTURE.md");
+    for (name, label) in [
+        ("portée", "Portée"),
+        ("partielle", "Partielle"),
+        ("non portée", "Non portée"),
+    ] {
+        assert!(
+            doc.contains(&format!("| {label} | {} |", ports[name])),
+            "stale {name} count"
+        )
+    }
+    assert!(doc.contains(&format!(
+        "{} opérations ont des comparaisons partielles",
+        proofs["partielle"]
+    )));
+    assert!(doc.contains(&format!("Les {} autres", proofs["non"])));
+    assert_eq!(
+        proofs["interopérabilité"], 3,
+        "review the interoperability paragraph"
+    );
+    assert!(
+        !proofs.contains_key("complète"),
+        "review the claim about full parity"
+    );
 }
