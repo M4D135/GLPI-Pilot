@@ -103,7 +103,7 @@ pub fn inventory() -> String {
             )
         });
     format!(
-        "{} fiches de dépannage • recherche locale\r\n{models}\r\n\r\nLa génération vérifie chaque fichier avant démarrage. Le moteur local reçoit votre question et la fiche de dépannage ou la solution publique choisie. Dans le volet Guides, il reçoit uniquement la question et l’extrait confirmé. Pour les copies, seuls la consigne, les titres de colonnes et le nombre de lignes sont utiles. Le chat sur fiche peut inclure les préférences techniques du site. Aucun envoi vers GLPI.",
+        "{} fiches de dépannage • recherche locale\r\n{models}\r\n\r\nLa génération vérifie chaque fichier avant démarrage. Le moteur local reçoit votre question et la fiche de dépannage ou la solution publique choisie. Dans le volet Guides, il reçoit uniquement la question et l’extrait confirmé. Pour les copies, seuls la consigne, les titres de colonnes et le nombre de lignes sont utiles. Le chat sur fiche utilise le contexte commun du site et le profil actif uniquement. Aucun envoi vers GLPI.",
         sheets::all().len()
     )
 }
@@ -216,14 +216,9 @@ impl Assistant {
             #[cfg(windows)]
             {
                 // Read only after urgent or sensitive questions have been handled.
-                let profile = if role == Role::User {
-                    None
-                } else if let Some((base, home)) = site {
-                    let p = crate::workspace::Store::open(&base, &home, role)?.chat(role)?;
-                    p.configured().then_some(p)
-                } else {
-                    None
-                };
+                let profile = site
+                    .map(|(base, home)| crate::workspace::chat::active(&base, &home, role))
+                    .transpose()?;
                 let path = pack()?;
                 let stop = Arc::new(AtomicBool::new(false));
                 let ready = Arc::new(AtomicBool::new(false));

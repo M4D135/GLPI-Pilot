@@ -926,6 +926,21 @@ pub(super) fn verify(app: &mut App, file: &mut std::fs::File, step: &mut i32) ->
             if !app.win.get(OUTPUT).contains("Note locale de contrôle") {
                 return Err("offline case".into());
             }
+            {
+                let base = work::local(true)?;
+                let site = app.site().ok_or("simulation chat site")?;
+                if site.home() != fixture::HOME || policy::profile().active() == Role::User {
+                    return Err("simulation chat scope".into());
+                }
+                let store = crate::workspace::Store::open(&base, fixture::HOME, Role::Tech)?;
+                let old = store.chat(Role::Tech)?;
+                let mut form: serde_json::Value = serde_json::from_str(&old.form())?;
+                form["technical"]["context"] = serde_json::json!("Marqueur interne de test");
+                form["user"]["context"] = serde_json::json!("Accueil fictif");
+                form["mainContext"] = serde_json::json!("Service de test");
+                let next = old.edit(&form.to_string())?;
+                store.save_chat(Role::Tech, &old, &next)?;
+            }
             pick(app, PANEL, PROFILE_VIEW)?;
             let user = policy::cap().choices().len() - 1;
             pick(app, OPTION, user)?;
@@ -933,6 +948,15 @@ pub(super) fn verify(app: &mut App, file: &mut std::fs::File, step: &mut i32) ->
             if policy::profile().active() != Role::User {
                 return Err("profile".into());
             }
+            let shown = app.win.get(OUTPUT);
+            if !shown.contains("Accueil fictif")
+                || !shown.contains("Service de test")
+                || shown.contains("Marqueur interne de test")
+                || shown.contains("Chat technique")
+            {
+                return Err("requester details".into());
+            }
+            writeln!(file, "requester profile shown, internal profile absent ok")?;
             pick(app, PANEL, CASES)?;
             if app.win.get(STATUS) != PROFILE || !app.win.get(OUTPUT).is_empty() {
                 return Err("profile protection".into());
@@ -1016,13 +1040,31 @@ pub(super) fn verify(app: &mut App, file: &mut std::fs::File, step: &mut i32) ->
                 let store = crate::workspace::Store::open(&base, fixture::HOME, Role::Tech)?;
                 let old = store.chat(Role::Tech)?;
                 let mut form: serde_json::Value = serde_json::from_str(&old.form())?;
-                form["context"] = serde_json::json!("Poste de démonstration Windows.");
-                form["rules"] = serde_json::json!("Réponse courte en français.");
+                form["technical"]["context"] = serde_json::json!("Poste de démonstration Windows.");
+                form["user"]["context"] = serde_json::json!("Accueil fictif");
+                form["mainContext"] = serde_json::json!("Service de test");
+                form["technical"]["rules"] = serde_json::json!("Réponse courte en français.");
                 let next = old.edit(&form.to_string())?;
                 store.save_chat(Role::Tech, &old, &next)?;
                 if !store.chat(Role::Tech)?.configured() || store.chat(Role::User).is_ok() {
                     return Err("chat role".into());
                 }
+                let public =
+                    crate::workspace::chat::active(&base, fixture::HOME, Role::User)?.summary();
+                let private =
+                    crate::workspace::chat::active(&base, fixture::HOME, Role::Tech)?.summary();
+                if !public.contains("Service de test")
+                    || !public.contains("Accueil fictif")
+                    || public.contains("Poste de démonstration")
+                    || !private.contains("Poste de démonstration")
+                    || private.contains("Accueil fictif")
+                {
+                    return Err("chat separation".into());
+                }
+                writeln!(
+                    file,
+                    "two profiles share common context and keep audiences separate ok"
+                )?;
                 writeln!(file, "technical chat context loaded, user denied ok")?;
             }
             pick(app, PANEL, ASSIST)?;

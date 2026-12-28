@@ -805,6 +805,7 @@ impl Window {
 struct App {
     guides: guides::Guides,
     files: files::Files,
+    chat_edit: Option<(String, Role, String)>,
     copy_check: Option<std::thread::JoinHandle<crate::team::Result<bool>>>,
     terrain: Option<crate::atlas::draft::Draft>,
     collection: Option<collect::Session>,
@@ -828,6 +829,7 @@ struct App {
 }
 impl App {
     fn reset(&mut self, status: &str) {
+        self.chat_edit = None;
         self.guides = Default::default();
         self.files = Default::default();
         self.collection = None;
@@ -1162,6 +1164,7 @@ fn run_window(mut report: Option<&mut std::fs::File>) -> Result<()> {
     let mut app = App {
         guides: Default::default(),
         files: Default::default(),
+        chat_edit: None,
         copy_check: None,
         terrain: None,
         collection: None,

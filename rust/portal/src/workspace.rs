@@ -1,6 +1,6 @@
 //! Per-site, per-Windows-user local store. Only pending public changes may
 //! cross the shared-folder boundary. Admin backups do not rewind the journal.
-mod chat;
+pub mod chat;
 mod ratings;
 mod roster;
 pub mod trial;

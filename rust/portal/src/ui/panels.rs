@@ -173,8 +173,8 @@ impl App {
                             "Vocabulaire • corriger une définition",
                             "Vocabulaire • aperçu avant oubli",
                             "Vocabulaire • exporter en texte",
-                            "Relais • charger le chat technique",
-                            "Relais • enregistrer le chat technique",
+                            "Relais • charger les deux chats",
+                            "Relais • enregistrer les deux chats",
                         ][..],
                         crate::workspace::trial::ACTIONS,
                         bench::ACTIONS,
@@ -218,8 +218,31 @@ impl App {
         let option = win.selected(OPTION);
         let text = win.get(ENTRY);
         let role = policy::profile().active();
+        if self.chat_edit.is_some()
+            && (mode != ASSIST || role == Role::User || cmd == SECOND || !matches!(option, 12 | 13))
+        {
+            self.chat_edit = None;
+            win.set(ENTRY, "");
+            win.set(OUTPUT, "");
+            if mode == ASSIST && cmd == PRIMARY {
+                return Ok(());
+            }
+        }
+        if mode == ASSIST && matches!(cmd, OPTION | PANEL) {
+            let limit = if role != Role::User && matches!(option, 12 | 13) {
+                131072
+            } else {
+                8000
+            };
+            unsafe {
+                SendMessageW(win.item(ENTRY), EM_SETLIMITTEXT, limit, 0);
+            }
+        }
         if mode == ASSIST && option >= 4 && cmd != SECOND {
             if role == Role::User || self.assistant.busy() || self.ocr.is_some() {
+                if role == Role::User {
+                    win.set(ENTRY, "");
+                }
                 win.set(OUTPUT, "");
                 win.status("Cette commande nécessite un profil technique disponible.");
                 return Ok(());
@@ -252,7 +275,7 @@ impl App {
                 win.set(
                     OUTPUT,
                     if option==12||option==13{
-                        "Chargez le formulaire technique. Modifiez les champs name, context et rules sans changer la révision. Limites • 80, 3 000 et 3 000 caractères. Aucune donnée personnelle ou secrète. Les consignes portent uniquement sur la rédaction à partir de la fiche."
+                        "Gardez la révision. Le champ mainContext (4 000 caractères) est partagé avec le demandeur. Dans technical et user, modifiez name (80), context et rules (3 000 chacun). Gardez les éléments internes dans technical. Aucune donnée personnelle ou secrète."
                     }else if option==11{
                         "Nouveau fichier texte en clair. Chemin absolu .txt sur un disque local."
                     }else if option==10{"Afficher les définitions qui seraient concernées par un oubli global, sans les effacer."}
@@ -306,22 +329,36 @@ impl App {
                 let before = store.chat(role)?;
                 if option == 12 {
                     win.set(OUTPUT, &before.summary());
-                    win.set(ENTRY, &before.form());
-                    win.status("Conservez la révision. Modifiez le formulaire puis choisissez Enregistrer le chat technique.");
+                    let form = before.form();
+                    self.chat_edit = Some((site.home().to_owned(), role, form.clone()));
+                    win.set(ENTRY, &form);
+                    win.status("Conservez la révision. Modifiez les deux profils et le contexte commun, puis choisissez Enregistrer les deux chats.");
                 } else {
+                    if !self.chat_edit.as_ref().is_some_and(|(home, active, form)| {
+                        home == site.home() && *active == role && *form == before.form()
+                    }) {
+                        self.chat_edit = None;
+                        win.set(ENTRY, "");
+                        win.set(OUTPUT, "");
+                        return Err(
+                            "Site, profil ou révision modifiés. Rechargez les deux chats.".into(),
+                        );
+                    }
                     let proposal = before.edit(&text)?;
-                    if self.check||!win.confirm(&format!("Enregistrer le profil technique local et effacer le dialogue courant ?\n{}\n{}",site.home(),proposal.summary())){
+                    win.set(OUTPUT, &proposal.summary());
+                    if self.check||!win.confirm(&format!("Enregistrer les deux chats du site {} et effacer le dialogue courant ?\nLe contexte commun et le profil demandeur seront visibles par le demandeur. Vérifiez le contenu dans la fenêtre avant de confirmer.",site.home())){
                         win.status("Profil inchangé.");
                         return Ok(());
                     }
                     verify()?;
                     store.save_chat(role, &before, &proposal)?;
+                    self.chat_edit = None;
                     self.assistant = Assistant::default();
                     self.plan = None;
                     self.publication = None;
                     win.set(ENTRY, "");
                     win.set(OUTPUT, &proposal.summary());
-                    win.status("Profil technique local enregistré.");
+                    win.status("Les deux profils ont été enregistrés sur le poste.");
                 }
                 return Ok(());
             }
@@ -410,7 +447,7 @@ impl App {
                     status = "Lecture locale de la capture…";
                 }
                 PRIMARY => {
-                    let location = if option == 1 && role != Role::User {
+                    let location = if option == 1 {
                         if let Some(site) = self.site() {
                             if self.check && site.home() != fixture::HOME {
                                 return Err("Site hors simulation.".into());
@@ -462,7 +499,17 @@ impl App {
                     .status("Profil appliqué pour cette fenêtre. Session GLPI fermée.");
                 return Ok(());
             }
-            win.set(OUTPUT,&format!("Profil actif • {}\r\nPlafond du client • {}\r\n\r\nChanger de profil ferme la connexion et efface les brouillons. Le réglage est limité à cette fenêtre.\r\n\r\n{}",policy::label(role),policy::label(policy::cap()),crate::assistant::inventory()));
+            let details = if !policy::blocked()
+                && let Some(site) = self.site()
+                && (!self.check || site.home() == fixture::HOME)
+            {
+                crate::workspace::chat::active(&work::local(self.check)?, site.home(), role)
+                    .map(|p| p.summary())
+                    .unwrap_or_else(str::to_owned)
+            } else {
+                "Sélectionnez un site pour afficher le contexte actif.".to_owned()
+            };
+            win.set(OUTPUT,&format!("Profil actif • {}\r\nPlafond du client • {}\r\n\r\n{details}\r\n\r\nChanger de profil ferme la connexion et efface les brouillons. Le réglage est limité à cette fenêtre.\r\n\r\n{}",policy::label(role),policy::label(policy::cap()),crate::assistant::inventory()));
             return Ok(());
         }
         if role == Role::User {
