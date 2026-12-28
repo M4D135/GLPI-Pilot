@@ -454,7 +454,10 @@ impl App {
                         .map(policy::label)
                         .collect::<Vec<_>>(),
                 ),
-                CASES => win.choices(OPTION, &CASE_TASKS),
+                CASES => win.choices(
+                    OPTION,
+                    &[CASE_TASKS.as_slice(), desk::workplace::ITEMS].concat(),
+                ),
                 LIBRARY => win.choices(OPTION, work::TICKETS),
                 COLLECT => win.choices(
                     OPTION,
@@ -1109,6 +1112,53 @@ impl App {
                             "Copies locales • modifiez les rappels et la file dans Dossiers locaux.",
                         );
                     }
+                    if mode == CASES && option >= 30 && matches!(cmd, OPTION | PRIMARY) {
+                        use desk::workplace::{Screen, hint};
+                        if cmd == OPTION {
+                            win.set(OUTPUT, hint(option));
+                            return Ok("Espace privé de ce site.");
+                        }
+                        let source = if option == 35 {
+                            Some(self.agenda_source(site.home())?)
+                        } else {
+                            None
+                        };
+                        let number = win.get(NUMBER);
+                        let screen = Screen {
+                            site: site.home(),
+                            role,
+                            check: self.check,
+                            number: &number,
+                            run: source.map(|(r, _, _)| r),
+                        };
+                        let guard = || {
+                            self.site()
+                                .as_ref()
+                                .is_some_and(|s| s.home() == site.home())
+                                && source.is_none_or(|(_, rev, seq)| {
+                                    self.agenda_source(site.home())
+                                        .is_ok_and(|(_, r, s)| r == rev && s == seq)
+                                })
+                        };
+                        if option == 36
+                            && !text.trim().is_empty()
+                            && !self.check
+                            && !win.confirm("Remplacer la saisie par vos préférences ?")
+                        {
+                            return Ok("Saisie conservée.");
+                        }
+                        let (report, entry) = screen.command(
+                            option,
+                            &text,
+                            |prompt| self.check || win.confirm(prompt),
+                            guard,
+                        )?;
+                        if let Some(value) = entry {
+                            win.set(ENTRY, &value)
+                        }
+                        win.set(OUTPUT, &report);
+                        return Ok("Dossiers locaux uniquement.");
+                    }
                     if mode == CASES && option >= 22 && matches!(cmd, OPTION | PRIMARY) {
                         use crate::workspace::{
                             Store,
@@ -1266,25 +1316,62 @@ impl App {
                             let id = connector::read_id(win.get(NUMBER).trim()).map_err(
                                 |_| "Indiquez le numéro du dossier en haut de la fenêtre.",
                             )?;
-                            let edit=match task{
-                                2=>{focus=Some(id);None},
-                                3=>{focus=Some(id);Some(Edit::Note(&text))},
-                                4=>Some(Edit::Pin),
-                                5=>Some(Edit::Remind),
-                                6=>Some(Edit::ClearReminder),
-                                8=>Some(Edit::Schedule(crate::schedule::parse(&text)?)),
-                                9=>Some(Edit::Queue),
-                                10=>Some(Edit::First),
-                                11=>{
-                                    let clean=desk::draft_text(&text)?;
-                                    let question=if clean.is_empty(){format!("Effacer le brouillon privé du dossier #{id} ?")}else{format!("Remplacer le brouillon privé du dossier #{id} par le texte saisi ?")};
-                                    if !self.check&&!win.confirm(&question){return Ok("Annulé.")}
-                                    if policy::blocked()||policy::profile().active()!=role||win.selected(PANEL)!=CASES||win.selected(OPTION)!=task||win.get(ENTRY)!=text
-                                        ||connector::read_id(win.get(NUMBER).trim()).ok()!=Some(id)||self.site().is_none_or(|s|s.home()!=site.home()){return Err("Dossier ou profil modifié.")}
-                                    focus=Some(id);Some(Edit::Draft(&text))
-                                },
-                                7 if !self.check&&win.confirm(&format!("Supprimer la copie locale et les notes privées du ticket #{id} de {} ?",site.home()))=>Some(Edit::Remove),
-                                _=>return Ok("Opération annulée.")
+                            let edit = match task {
+                                2 => {
+                                    focus = Some(id);
+                                    None
+                                }
+                                3 => {
+                                    focus = Some(id);
+                                    Some(Edit::Note(&text))
+                                }
+                                4 => Some(Edit::Pin),
+                                5 => Some(Edit::Remind),
+                                6 => Some(Edit::ClearReminder),
+                                8 => Some(Edit::Schedule(crate::schedule::parse(&text)?)),
+                                9 => Some(Edit::Queue),
+                                10 => Some(Edit::First),
+                                11 => {
+                                    let clean = desk::draft_text(&text)?;
+                                    let question = if clean.is_empty() {
+                                        format!("Effacer le brouillon privé du dossier #{id} ?")
+                                    } else {
+                                        format!(
+                                            "Remplacer le brouillon privé du dossier #{id} par le texte saisi ?"
+                                        )
+                                    };
+                                    if !self.check && !win.confirm(&question) {
+                                        return Ok("Annulé.");
+                                    }
+                                    if policy::blocked()
+                                        || policy::profile().active() != role
+                                        || win.selected(PANEL) != CASES
+                                        || win.selected(OPTION) != task
+                                        || win.get(ENTRY) != text
+                                        || connector::read_id(win.get(NUMBER).trim()).ok()
+                                            != Some(id)
+                                        || self.site().is_none_or(|s| s.home() != site.home())
+                                    {
+                                        return Err("Dossier ou profil modifié.");
+                                    }
+                                    focus = Some(id);
+                                    Some(Edit::Draft(&text))
+                                }
+                                7 => {
+                                    if self.check||!win.confirm(&format!("Supprimer le dossier #{id} de {}, sa copie, ses notes, ses tâches, son brouillon et son rappel locaux ? Le ticket GLPI restera intact.",site.home())){return Ok("Opération annulée.")}
+                                    if policy::blocked()
+                                        || policy::profile().active() != role
+                                        || win.selected(PANEL) != CASES
+                                        || win.selected(OPTION) != task
+                                        || connector::read_id(win.get(NUMBER).trim()).ok()
+                                            != Some(id)
+                                        || self.site().is_none_or(|s| s.home() != site.home())
+                                    {
+                                        return Err("Dossier ou profil modifié.");
+                                    }
+                                    Some(Edit::Remove)
+                                }
+                                _ => return Ok("Opération annulée."),
                             };
                             edit.map(|op| (id, op))
                         }

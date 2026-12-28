@@ -89,6 +89,51 @@ fn verify_tools(app: &mut App, file: &mut std::fs::File) -> Result<()> {
     pick(app, PANEL, DAY)?;
     check(app.win.get(OUTPUT).contains("★ Ticket #42"), "pin")?;
     writeln!(file, "DPAPI case note pin day ok")?;
+    pick(app, PANEL, CASES)?;
+    for (op, needle) in [
+        (31, "Actif • #42"),
+        (30, "1/12 onglets"),
+        (32, "0/12 onglets"),
+        (36, "Préférences • révision 0"),
+    ] {
+        pick(app, OPTION, op)?;
+        app.command(PRIMARY)?;
+        if !app.win.get(OUTPUT).contains(needle) {
+            writeln!(file, "workplace {op} {}", app.win.get(STATUS))?;
+            return Err("espace personnel".into());
+        }
+    }
+    let old = app.win.get(ENTRY);
+    if !old.contains("FavoriteSections") {
+        return Err("préférences illisibles".into());
+    }
+    pick(app, OPTION, 37)?;
+    app.win.set(ENTRY, &old.replace("\"team\"", "\"personal\""));
+    app.command(PRIMARY)?;
+    if !app.win.get(OUTPUT).contains("Espace personal") {
+        return Err("enregistrement des préférences".into());
+    }
+    app.win.set(ENTRY, &old);
+    app.command(PRIMARY)?;
+    if !app.win.get(STATUS).contains("périmées") {
+        return Err("préférences anciennes acceptées".into());
+    }
+    pick(app, OPTION, 36)?;
+    app.command(PRIMARY)?;
+    if !app.win.get(ENTRY).contains("personal") {
+        return Err("relecture des préférences".into());
+    }
+    pick(app, OPTION, 2)?;
+    app.command(PRIMARY)?;
+    if !app.win.get(OUTPUT).contains("Note locale de contrôle") || fixture::posts() != 0 {
+        return Err("dossier perdu".into());
+    }
+    app.win.set(ENTRY, "");
+    writeln!(
+        file,
+        "workplace open close preferences encrypted reload stale refused notes retained no POST ok"
+    )?;
+
     {
         let dir = std::env::current_dir()?.join("test-workspace");
         let mut st = crate::workspace::Store::open(&dir, fixture::HOME, Role::Tech)?;
@@ -1159,6 +1204,33 @@ pub(super) fn verify(app: &mut App, file: &mut std::fs::File, step: &mut i32) ->
                 file,
                 "enrichment queue encrypted reload priority stale denied targeted receipt no replay no POST ok"
             )?;
+            pick(app, PANEL, CASES)?;
+            pick(app, OPTION, 35)?;
+            app.win.set(ENTRY, "42,75,42");
+            app.command(PRIMARY)?;
+            if !app.win.get(OUTPUT).contains("2 ajout(s)") {
+                return Err("ajout en file".into());
+            }
+            app.win.set(NUMBER, "75");
+            for (op, needle) in [(33, "file 1"), (34, "file 2")] {
+                pick(app, OPTION, op)?;
+                app.command(PRIMARY)?;
+                if !app
+                    .win
+                    .get(OUTPUT)
+                    .lines()
+                    .any(|l| l.starts_with("#75 ") && l.contains(needle))
+                {
+                    return Err("ordre file".into());
+                }
+            }
+            for number in ["75", "42"] {
+                app.win.set(NUMBER, number);
+                pick(app, OPTION, 9)?;
+                app.command(PRIMARY)?;
+            }
+            pick(app, PANEL, COLLECT)?;
+            writeln!(file, "workplace batch add move up and down ok")?;
             app.command(SECOND)?;
             pick(app, OPTION, 93)?;
             app.command(PRIMARY)?;

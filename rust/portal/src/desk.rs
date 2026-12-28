@@ -30,6 +30,8 @@ struct Copy {
     tasks: Vec<templates::Task>,
     reminder: Option<i64>,
     modified: i64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    tab: Option<workplace::Tab>,
 }
 impl Copy {
     fn reference(id: u64) -> Self {
@@ -43,10 +45,12 @@ impl Copy {
             tasks: vec![],
             reminder: None,
             modified: now(),
+            tab: None,
         }
     }
 }
 pub(crate) mod templates;
+pub(crate) mod workplace;
 type Library = BTreeMap<u64, Copy>;
 fn now() -> i64 {
     SystemTime::now()
@@ -283,6 +287,12 @@ pub fn library(
                 row.modified = now();
             }
             Edit::Remove => {
+                if !db.contains_key(&id) {
+                    return Err(
+                        "Ce dossier n’est plus conservé. Ouvrez-le à nouveau depuis le relevé.",
+                    );
+                }
+                workplace::close(&mut db, id);
                 db.remove(&id);
             }
             op => {
@@ -583,6 +593,7 @@ mod tests {
                 tasks: vec![],
                 reminder: (id == 44).then(|| crate::schedule::parse("2026-10-26 10:30").unwrap()),
                 modified: 0,
+                tab: None,
             };
             assert_eq!(passation(id, value("Url"), &c), value("expected"));
         }
@@ -644,6 +655,7 @@ mod maintenance_tests {
                 queue: Some(3),
                 reminder: Some(12),
                 modified: 1,
+                tab: None,
             },
         )]);
         persist(&locked.path, &db).unwrap();

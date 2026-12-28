@@ -6,13 +6,13 @@ La matrice `operations.tsv` reprend dans l’ordre les 537 entrées de `operatio
 
 | État du portage | Nombre | Critère |
 | --- | ---: | --- |
-| Portée | 43 | Le client autonome réalise la fonction ciblée dans son interface. |
+| Portée | 45 | Le client autonome réalise la fonction ciblée dans son interface. |
 | Partielle | 373 | Le code indiqué couvre une partie du besoin ou un périmètre plus étroit. |
-| Non portée | 121 | Aucun équivalent opérationnel du client autonome n’a été identifié dans cette revue. |
+| Non portée | 119 | Aucun équivalent opérationnel du client autonome n’a été identifié dans cette revue. |
 
 La correspondance est une revue fonctionnelle conservatrice. Les 537 noms de commandes du pont JavaScript sont présents dans le dépôt. Leur présence, les tests de routage ou les ressources de la fenêtre d’origine ne démontrent pas que le gestionnaire Windows a été réécrit. Un calcul réutilisable dans la DLL hybride peut être disponible sans que son écran soit raccordé. Les fonctions de l’application historique, les ressources graphiques, les permissions, l’apprentissage manuel et OpenCode restent à leur emplacement d’origine.
 
-La colonne de comparaison est indépendante de celle du portage. 174 opérations ont des comparaisons partielles avec les sorties de référence. Trois ont une preuve d’interopérabilité ciblée issue du rapport Windows de la révision `1d937b9`. Les 360 autres ne disposent pas ici de preuve croisée attribuable à l’opération. Aucune ligne ne certifie toute la parité, y compris les erreurs, les profils et le rendu de l’écran.
+La colonne de comparaison est indépendante de celle du portage. 178 opérations ont des comparaisons partielles avec les sorties de référence. Trois ont une preuve d’interopérabilité ciblée issue du rapport Windows de la révision `1d937b9`. Les 356 autres ne disposent pas ici de preuve croisée attribuable à l’opération. Aucune ligne ne certifie toute la parité, y compris les erreurs, les profils et le rendu de l’écran.
 
 - [Tournées et planning](TOURNEES.md) documente la portée locale, les horaires et les comparaisons de `tours.json`.
 - [Agenda et ressources](AGENDA.md) précise les calculs comparés, les contrôles de tournée et la portée locale des préférences.
@@ -53,6 +53,7 @@ La colonne de comparaison est indépendante de celle du portage. 174 opérations
 - [Création de tickets](CREATION.md) décrit les limites du formulaire, les refus et les reçus relus.
 - [Archives des objets](OBJECTS.md) décrit les profils, la découverte, la continuité des pages et les comparaisons SQLite et JSONL.
 - [Lecture ciblée](ENRICHMENT.md) décrit la file persistante, les priorités, les motifs de refus et les résultats comparés.
+- [Espace personnel](DOSSIERS.md) décrit les ouvertures, les déplacements de file et la conservation des notes.
 - [Relevé et vues](RELEVE.md) détaille les huit champs, les changements de structure, le panier et la référence CSV de `records.json`.
 - [Sélection, index et solutions](INDEXATION.md) décrit les parcours natifs et les comparaisons de `index.json`.
 - [Effectifs, requêtes, tableaux et historique](ANALYSES.md) décrit les limites du client et les sorties de référence de `analytics.json`.
