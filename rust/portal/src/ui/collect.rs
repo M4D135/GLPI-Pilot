@@ -96,6 +96,12 @@ pub(super) const CHOICES: &[&str] = &[
     "Métier • retirer les seuils",
     "Métier • copier les numéros",
     "Métier • tester une sélection",
+    "Navigateur • afficher GLPI",
+    "Navigateur • masquer GLPI",
+    "Navigateur • page active",
+    "Navigateur • inspecter la liste",
+    "Navigateur • choisir le tableau",
+    "Navigateur • relire uniquement ce tableau",
 ];
 const INSTRUCTIONS: &str = "La collecte parcourt la liste des tickets accessibles par numéro croissant, ouvre leurs fiches et vérifie de nouveau toute la liste. Les résultats restent en mémoire jusqu’au changement de page ou à la déconnexion.";
 pub(super) const FILTER_HELP: &str = "Symptôme ; début ; fin (facultatifs). Exemple • écran bleu;2026-03-01;2026-03-31\r\nLe titre et la description utilisent la date d’ouverture. Les suivis utilisent leur propre date. Les dates absentes ne sont pas retenues quand une borne est précisée.";
@@ -665,6 +671,7 @@ impl App {
                 1..=3 => FILTER_HELP,
                 5 => signals::RULE_HELP,
                 7..=10 => signals::ACTION_HELP,
+                87..=92 => navigation::hint(op),
                 76.. => crate::analytics::business::help(op),
                 64.. => crate::harvest::records::help(op),
                 56.. => selection::help(op),
@@ -697,6 +704,9 @@ impl App {
             .ok_or("Connectez-vous d’abord à GLPI.")?;
         if self.check && b.site.home() != fixture::HOME {
             return Err(INTERRUPT);
+        }
+        if (87..=92).contains(&op) {
+            return self.navigation(op);
         }
         if op == 0 || op == 56 {
             if self.sync_job.is_some() || self.transfer.is_some() || self.started.is_some() {

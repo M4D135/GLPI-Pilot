@@ -1173,6 +1173,7 @@ mod collect;
 mod files;
 mod guides;
 mod metrics;
+mod navigation;
 mod panels;
 mod proposals;
 mod work;

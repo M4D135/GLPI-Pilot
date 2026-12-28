@@ -871,6 +871,52 @@ pub(super) fn verify(app: &mut App, file: &mut std::fs::File, step: &mut i32) ->
             app.command(LIST)?;
         }
         1 if app.view.is_some() => {
+            let generation = app
+                .browser
+                .as_ref()
+                .and_then(Browser::current)
+                .ok_or("révision navigateur")?;
+            let selection = format!("{generation};1");
+            pick(app, PANEL, COLLECT)?;
+            for (op, raw, needle) in [
+                (88, "", "GLPI masqué"),
+                (89, "", "Liste de tickets"),
+                (87, "", "GLPI affiché"),
+                (91, selection.as_str(), "révision a changé"),
+                (90, "", "2 lignes"),
+                (91, "invalide", "révision a changé"),
+                (91, selection.as_str(), "Tableau sélectionné"),
+                (89, "", "Liste de tickets"),
+                (92, selection.as_str(), "révision a changé"),
+                (90, "", "2 lignes"),
+                (91, selection.as_str(), "Tableau sélectionné"),
+            ] {
+                pick(app, OPTION, op)?;
+                app.win.set(ENTRY, raw);
+                app.command(PRIMARY)?;
+                if !app.win.get(OUTPUT).contains(needle) {
+                    writeln!(file, "navigation {op} • {}", app.win.get(STATUS))?;
+                    return Err("contrôle navigateur".into());
+                }
+            }
+            pick(app, OPTION, 92)?;
+            app.win.set(ENTRY, &selection);
+            app.command(PRIMARY)?;
+            if app.view.is_some() || app.started.is_none() {
+                return Err("relecture du tableau".into());
+            }
+            *step = -5;
+            return Ok(false);
+        }
+        -5 if app.view.is_some() => {
+            *step = 1;
+            if fixture::posts() != 0 {
+                return Err("soumission pendant la relecture".into());
+            }
+            writeln!(
+                file,
+                "browser visibility page choice stale table refused manual visible reread no POST ok"
+            )?;
             for term in ["#42", "Messagerie bloquée", "#75", "Installation du poste"] {
                 if !output.contains(term) {
                     writeln!(file, "list missing {term}")?;

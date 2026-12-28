@@ -60,17 +60,17 @@ calendar.undo	src/GlpiPilot/Runtime/PilotApplication.Calendar.cs:22	partielle	te
 collect.campaign	src/GlpiPilot/Runtime/PilotApplication.Collection.cs:128	non portée	—	Aucun équivalent autonome identifié	non	—
 collect.captureDownload	src/GlpiPilot/Runtime/PilotApplication.Collection.cs:129	non portée	—	Aucun équivalent autonome identifié	non	—
 collect.connect	src/GlpiPilot/Runtime/PilotApplication.Collection.cs:33	partielle	browser.rs	Session privée dans la fenêtre WebView2	non	—
-collect.hide	src/GlpiPilot/Runtime/PilotApplication.Collection.cs:35	non portée	—	Aucun équivalent autonome identifié	non	—
-collect.inspect	src/GlpiPilot/Runtime/PilotApplication.Collection.cs:37	partielle	read.rs	Lecture du tableau de tickets et vérification des identifiants	non	—
-collect.manual	src/GlpiPilot/Runtime/PilotApplication.Collection.cs:85	non portée	—	Aucun équivalent autonome identifié	non	—
-collect.pages	src/GlpiPilot/Runtime/PilotApplication.Collection.cs:36	partielle	ui/collect.rs	Titres et conversations en mémoire, limites de pages et de tickets par source et contrôle du total attendu	non	—
+collect.hide	src/GlpiPilot/Runtime/PilotApplication.Collection.cs:35	portée	browser.rs	Masquer le navigateur actif sans fermeture et conserver son état au redimensionnement	non	—
+collect.inspect	src/GlpiPilot/Runtime/PilotApplication.Collection.cs:37	partielle	ui/navigation.rs	Inspection du tableau de tickets reconnu sur la dernière liste lue, contrôle des colonnes et des lignes	non	—
+collect.manual	src/GlpiPilot/Runtime/PilotApplication.Collection.cs:85	partielle	ui/navigation.rs	Relecture explicite du tableau courant dans le navigateur, sans extension automatique ni archivage	non	—
+collect.pages	src/GlpiPilot/Runtime/PilotApplication.Collection.cs:36	partielle	ui/navigation.rs	Page et révision du navigateur actif avec invalidation du choix précédent, sans onglets multiples	non	—
 collect.pick	src/GlpiPilot/Runtime/PilotApplication.Collection.cs:56	non portée	—	Aucun équivalent autonome identifié	non	—
 collect.run	src/GlpiPilot/Runtime/PilotApplication.Collection.cs:57	partielle	ui/collect.rs	Collecte contrôlée par site avec bornes de la source, relecture finale et interruption avant validation si dépassement	non	—
-collect.selection	src/GlpiPilot/Runtime/PilotApplication.Collection.cs:68	non portée	—	Aucun équivalent autonome identifié	non	—
-collect.show	src/GlpiPilot/Runtime/PilotApplication.Collection.cs:34	non portée	—	Aucun équivalent autonome identifié	non	—
+collect.selection	src/GlpiPilot/Runtime/PilotApplication.Collection.cs:68	portée	workspace/sources.rs	Sélection des profils par identifiant, refus des doublons et révisions obsolètes, sauvegarde sans altérer la source active	partielle	navigation.json • quatre ensembles de profils après normalisation et ordre de consultation des alertes
+collect.show	src/GlpiPilot/Runtime/PilotApplication.Collection.cs:34	portée	browser.rs	Rendre le navigateur actif visible sans réauthentification, contrôle de visibilité WebView2	non	—
 collect.startup	src/GlpiPilot/Runtime/PilotApplication.StartupCollection.cs:26	non portée	—	Aucun équivalent autonome identifié	non	—
 collect.startup.interrupt	src/GlpiPilot/Runtime/PilotApplication.StartupCollection.cs:27	non portée	—	Aucun équivalent autonome identifié	non	—
-collect.table	src/GlpiPilot/Runtime/PilotApplication.Collection.cs:46	partielle	read.rs	Lecture du tableau de tickets et vérification des identifiants	non	—
+collect.table	src/GlpiPilot/Runtime/PilotApplication.Collection.cs:46	partielle	ui/navigation.rs	Choix du tableau inspecté attaché à la page et à sa révision, sans mémorisation ni surbrillance	non	—
 components.install	src/GlpiPilot/Runtime/PilotApplication.Components.cs:24	non portée	—	Aucun équivalent autonome identifié	non	—
 components.list	src/GlpiPilot/Runtime/PilotApplication.Components.cs:14	non portée	—	Aucun équivalent autonome identifié	non	—
 configuration.apply	src/GlpiPilot/Runtime/PilotApplication.Foundation.cs:65	non portée	—	Aucun équivalent autonome identifié	non	—

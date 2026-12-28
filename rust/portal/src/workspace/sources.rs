@@ -14,9 +14,13 @@ pub const ACTIONS: &[&str] = &[
     "Sélectionner avant connexion…",
     "Retirer une source…",
     "Régler la collecte…",
+    "Sélectionner les sources de campagne…",
 ];
 pub fn help(op: usize) -> &'static str {
     match op {
+        6 => {
+            "Révision ; identifiants séparés par des virgules. Une liste vide retire toutes les sélections. Aucune connexion ni collecte."
+        }
         1 => {
             "Révision ; identifiant vide pour créer ; nom ; répertoire HTTPS ; pages ; tickets ; total attendu facultatif. Exemple • 0;;Support;https://exemple.invalid/glpi/;200;100000"
         }
@@ -103,10 +107,15 @@ impl Limits {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Source {
+    #[serde(default = "default_included")]
+    included: bool,
     id: String,
     name: String,
     home: String,
     limits: Limits,
+}
+fn default_included() -> bool {
+    true
 }
 fn home(url: &str) -> Result<String> {
     if url.encode_utf16().count() > 1024 {
@@ -181,12 +190,21 @@ impl Catalog {
         }
         Ok(())
     }
+    fn included(&self) -> impl Iterator<Item = &Source> {
+        self.items.iter().filter(|v| v.included)
+    }
     pub fn list(&self) -> String {
         let mut out = format!(
             "Sources • révision {} • {} sur 100",
             self.revision,
             self.items.len()
         );
+        write!(
+            out,
+            "\r\nCampagne • {} source(s) sélectionnée(s) dans l’ordre du catalogue",
+            self.included().count()
+        )
+        .unwrap();
         for s in &self.items {
             write!(
                 out,
@@ -200,7 +218,15 @@ impl Catalog {
                 s.home,
                 self.revision,
                 s.id,
-                s.limits.describe()
+                format_args!(
+                    "{} • {}",
+                    s.limits.describe(),
+                    if s.included {
+                        "retenue"
+                    } else {
+                        "hors campagne"
+                    }
+                )
             )
             .unwrap();
         }
@@ -231,11 +257,13 @@ impl Catalog {
                     Some(row) => row.id.clone(),
                     None => team::guid()?,
                 };
+                let included = prior.is_none_or(|v| v.included);
                 let source = if op == 1 {
                     let [name, url, acq @ ..] = args else {
                         return Err(help(op));
                     };
                     Source {
+                        included,
                         id,
                         name: label(name)?,
                         home: home(url)?,
@@ -245,6 +273,7 @@ impl Catalog {
                     let [name] = args else { return Err(help(op)) };
                     let root = home(current)?;
                     let s = Source {
+                        included,
                         id,
                         name: label(name)?,
                         limits: self.limits(&root).unwrap_or_default(),
@@ -306,6 +335,28 @@ impl Catalog {
                     s.limits.describe()
                 )
             }
+            6 if args.is_empty() => {
+                let mut ids = std::collections::BTreeSet::new();
+                if !id.is_empty() {
+                    for value in id.split(',').map(str::trim) {
+                        if ids.len() >= 100 || !ids.insert(value) {
+                            return Err(INVALID_SOURCE);
+                        }
+                        self.source(value)?;
+                    }
+                }
+                for v in &mut next.items {
+                    v.included = ids.contains(v.id.as_str());
+                }
+                format!(
+                    "Retenir {} source(s) pour la campagne ? Les réglages de collecte et la source active restent inchangés. Aucun lancement.\n{}",
+                    ids.len(),
+                    next.included()
+                        .map(|s| s.name.as_str())
+                        .collect::<Vec<_>>()
+                        .join(", ")
+                )
+            }
             _ => return Err(help(op)),
         };
         next.revision = self.revision.checked_add(1).ok_or(CHANGED)?;
@@ -356,6 +407,71 @@ impl Change {
 mod tests {
     use super::*;
     const ROOT: &str = "https://first.example/glpi/";
+
+    #[test]
+    fn published_selection_persists_order_updates_no_recipe_and_rejects_stale_requests() {
+        let fixture: Vec<serde_json::Value> =
+            serde_json::from_str(include_str!("../../../parity/navigation.json")).unwrap();
+        assert_eq!(fixture.len(), 4);
+        let mut c = Catalog::default();
+        for n in 1..=4 {
+            c.items.push(Source {
+                id: format!("{n:032x}"),
+                name: format!("Site {n}"),
+                home: format!("https://glpi{n}.example/"),
+                limits: Limits::default(),
+                included: true,
+            })
+        }
+        let mut old = serde_json::to_value(&c).unwrap();
+        old["items"][0].as_object_mut().unwrap().remove("included");
+        assert!(serde_json::from_value::<Catalog>(old).unwrap().items[0].included);
+        for case in fixture {
+            let ids = case["pick"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|n| format!("{:032x}", n.as_u64().unwrap()))
+                .collect::<Vec<_>>()
+                .join(",");
+            let next = c.edit(6, &format!("0;{ids}"), "").unwrap().next;
+            let stored: Catalog =
+                serde_json::from_slice(&serde_json::to_vec(&next).unwrap()).unwrap();
+            let flags = stored
+                .items
+                .iter()
+                .map(|item| item.included)
+                .collect::<Vec<_>>();
+            assert_eq!(serde_json::json!(flags), case["selected"]);
+            let expected = case["alerts"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|s| s.as_str().unwrap().split(" : ").next().unwrap())
+                .collect::<Vec<_>>();
+            let names = stored
+                .included()
+                .map(|v| v.name.as_str())
+                .collect::<Vec<_>>();
+            assert_eq!(names, expected);
+            assert!(stored.edit(6, "0;", "").is_err());
+            let recaptured = stored
+                .edit(2, &format!("1;{};Nom modifié", stored.items[0].id), ROOT)
+                .unwrap();
+            assert_eq!(recaptured.next.items[0].included, stored.items[0].included);
+            assert_eq!(stored.items[0].home, c.items[0].home);
+        }
+        let id = &c.items[0].id;
+        for bad in [
+            format!("0;{id},{id}"),
+            format!("0;{id},"),
+            "0;absent".to_owned(),
+            "0;invalide;autre".to_owned(),
+        ] {
+            assert!(c.edit(6, &bad, "").is_err())
+        }
+    }
+
     #[test]
     fn published_capture_normalize_apply_and_keep_limits() {
         let cases: Vec<serde_json::Value> =
@@ -381,6 +497,7 @@ mod tests {
             }
             let mut catalog = Catalog::default();
             catalog.items.push(Source {
+                included: false,
                 id: id.to_owned(),
                 name: "Antérieur".into(),
                 home: home(url).unwrap(),

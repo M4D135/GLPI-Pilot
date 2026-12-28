@@ -8,6 +8,8 @@ Dans **Sources GLPI**, consulter la révision du catalogue avant d’agir. Ce pa
 - **Retirer** supprime le raccourci et retire sa sélection s’il était actif. L’adresse actuellement affichée, les copies, les tickets et la configuration de l’installation sont conservés.
 - **Régler la collecte** accepte par exemple `2;identifiant;5;500;219`. Les deux bornes sont obligatoires. L’absence de total désactive ce contrôle supplémentaire. La prochaine collecte de ce répertoire doit respecter les valeurs présentées au départ. Chaque parcours de l’index repart à la première page, y compris la relecture. Le programme interrompt le relevé si le nombre annoncé ou observé, ou une pagination encore ouverte à la limite, le rend incompatible avec les réglages.
 
+La [sélection pour la campagne](NAVIGATION.md) est enregistrée séparément de la source active.
+
 ## Cas de référence
 
 La sonde 6.3.1 normalise cinq profils fictifs et applique leurs réglages. Le test Rust compare les noms et adresses, puis l’identifiant et les limites appliquées pour quatre entrées admissibles. Le cinquième nom vide est refusé pour enregistrement. Les tests natifs vérifient le plafond, les révisions, la sélection, la désélection, le refus après changement de rôle et la relecture du fichier privé. La fenêtre de simulation contrôle l’interdiction du catalogue réel.
@@ -28,4 +30,4 @@ cargo test --locked --workspace --all-features --manifest-path rust/Cargo.toml -
 
 ## Limites
 
-Le client conserve son navigateur Windows et sa lecture paginée. Les URL de recherches enregistrées, la configuration par sélecteurs, les requêtes de l’espace, l’inclusion dans une campagne, les exports automatiques et la récupération des profils du logiciel historique restent à traiter. Les sources créées ici sont locales. Le plafond général de 100 000 tickets et de 64 Mio du lecteur natif reste en vigueur. Aucune connexion externe n’est nécessaire aux essais.
+Le client conserve son navigateur Windows et sa lecture paginée. Les URL de recherches enregistrées, la configuration par sélecteurs, les requêtes de l’espace, l’exécution des campagnes, les exports automatiques et la récupération des profils du logiciel historique restent à traiter. Les sources créées ici sont locales. Le plafond général de 100 000 tickets et de 64 Mio du lecteur natif reste en vigueur. Aucune connexion externe n’est nécessaire aux essais.

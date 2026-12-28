@@ -102,6 +102,8 @@ pub struct Browser {
     state: Rc<RefCell<State>>,
     pub site: Site,
     _folder: Folder,
+    hidden: std::cell::Cell<bool>,
+    table: std::cell::Cell<Option<(u64, bool)>>,
 }
 impl Drop for Browser {
     fn drop(&mut self) {
@@ -160,6 +162,8 @@ impl Browser {
             site,
             state: Rc::default(),
             _folder: folder,
+            hidden: Default::default(),
+            table: Default::default(),
         };
         browser.configure()?;
         if check {
@@ -279,9 +283,47 @@ impl Browser {
         Ok(())
     }
 
+    pub fn page(&self) -> Option<(u64, Page)> {
+        let revision = self.current()?;
+        let state = self.state.borrow();
+        if state.pending.is_some() {
+            return None;
+        }
+        Some((revision, self.site.classify(state.ready.as_deref()?)?))
+    }
+    pub fn inspect_table(&self, revision: Option<u64>) {
+        self.table.set(revision.map(|id| (id, false)))
+    }
+    pub fn select_table(&self, revision: u64) -> bool {
+        if self.table.get().map(|t| t.0) != Some(revision)
+            || self.page() != Some((revision, Page::List))
+        {
+            return false;
+        }
+        self.table.set(Some((revision, true)));
+        true
+    }
+    pub fn chosen(&self, revision: u64) -> bool {
+        self.table.get() == Some((revision, true)) && self.page() == Some((revision, Page::List))
+    }
+    pub fn displayed(&self) -> bool {
+        !self.hidden.get()
+    }
+    pub fn set_displayed(&self, show: bool) -> Result<()> {
+        let mut visible = BOOL::default();
+        unsafe {
+            self.controller.SetIsVisible(show)?;
+            self.controller.IsVisible(&mut visible)?;
+        }
+        if visible.as_bool() != show {
+            return Err(CHANGED.into());
+        }
+        self.hidden.set(!show);
+        Ok(())
+    }
     pub fn visible(&self, on: bool) -> Result<()> {
         unsafe {
-            self.controller.SetIsVisible(on)?;
+            self.controller.SetIsVisible(on && self.displayed())?;
         }
         Ok(())
     }
