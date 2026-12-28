@@ -51,6 +51,14 @@ fn verify_tools(app: &mut App, file: &mut std::fs::File) -> Result<()> {
     app.win.set(ENTRY, "PAR,LYO");
     app.command(PRIMARY)?;
     check(app.win.get(OUTPUT).contains("2 étapes"), "route")?;
+    pick(app, OPTION, 7)?;
+    check(app.win.get(OUTPUT).contains("ambiguous"), "review filters")?;
+    pick(app, OPTION, 8)?;
+    check(
+        app.win.get(OUTPUT).contains("Numéro de ligne"),
+        "review detail",
+    )?;
+    writeln!(file, "terrain review filter and detail controls ok")?;
     pick(app, PANEL, TEAM)?;
     check(
         !app.win.get(OUTPUT).contains("Note locale de contrôle")

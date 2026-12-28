@@ -3,6 +3,7 @@ use glpi_pilot::context::plain;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeSet;
 
+pub mod draft;
 pub type Result<T> = std::result::Result<T, &'static str>;
 const INVALID: &str = "Référence invalide. Vérifiez le nom du lieu, la latitude et la longitude.";
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
@@ -18,6 +19,8 @@ pub struct Place {
 pub struct Atlas {
     pub places: Vec<Place>,
     pub tour: Vec<String>,
+    #[serde(default, skip_serializing_if = "draft::Catalog::empty")]
+    catalog: draft::Catalog,
 }
 impl Place {
     fn validate(&self) -> Result<()> {
@@ -64,10 +67,14 @@ impl Place {
     }
 }
 impl Atlas {
+    pub fn has_catalog(&self) -> bool {
+        !self.catalog.empty()
+    }
     pub fn validate(&self) -> Result<()> {
         if self.places.len() > 8000 || self.tour.len() > 250 {
             return Err(INVALID);
         }
+        self.catalog.verify_map(&self.places)?;
         let mut ids = BTreeSet::new();
         for p in &self.places {
             p.validate()?;
@@ -216,7 +223,7 @@ impl Atlas {
         let places: Vec<Place> = serde_json::from_slice(bytes).map_err(|_| INVALID)?;
         let new = Self {
             places,
-            tour: vec![],
+            ..Self::default()
         };
         if new.places.is_empty() {
             return Err(INVALID);
@@ -267,7 +274,7 @@ impl Atlas {
         }
         let mut result = Self {
             places: next,
-            tour: vec![],
+            ..Self::default()
         };
         result.validate()?;
         std::mem::swap(self, &mut result);

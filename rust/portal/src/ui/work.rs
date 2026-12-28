@@ -58,6 +58,8 @@ pub(super) const MAPS: &[&str] = &[
     "Sélectionner par identifiants",
     "Tickets de la page par lieu",
     "Lieux à proximité",
+    "Relire les localisations de la page",
+    "Voir la localisation d’une ligne",
 ];
 pub(super) const ADMIN_TASKS: &[&str] = &[
     "Diagnostic local",
@@ -74,6 +76,22 @@ pub(super) const ADMIN_TASKS: &[&str] = &[
     "Dossiers • réinitialiser",
     "Importer les repères (JSON)",
     "Mise à jour • règle de signature",
+    "Référentiel • état du brouillon",
+    "Référentiel • rechercher et lister",
+    "Référentiel • détail",
+    "Référentiel • créer ou modifier",
+    "Référentiel • retirer",
+    "Référentiel • comparer un CSV",
+    "Référentiel • parcourir la comparaison",
+    "Référentiel • fusionner le CSV",
+    "Référentiel • tester un titre",
+    "Référentiel • simuler les changements",
+    "Référentiel • parcourir la simulation",
+    "Référentiel • appliquer après simulation",
+    "Référentiel • abandonner le brouillon",
+    "Référentiel • exporter le brouillon",
+    "Référentiel • ajouter une règle de ville",
+    "Référentiel • configurer la détection",
 ];
 fn role() -> Role {
     policy::profile().active()
@@ -262,6 +280,9 @@ impl App {
     pub(super) fn work(&mut self, mode: usize, cmd: usize) -> team::Result<()> {
         let win = &self.win;
         let admin = mode == ADMIN;
+        if role() != Role::Admin {
+            self.terrain = None;
+        }
         require(role(), admin)?;
         let site = self
             .site()
@@ -699,6 +720,8 @@ impl App {
                 let mut hint=match i{
                     1=>"Saisissez le nom ou l’identifiant d’un lieu.",
                     5=>"Indiquez le nom de la colonne de lieu. Le calcul utilise uniquement les tickets de la page courante.",
+                    7=>"Filtre;recherche;page. Filtres • review, all, matched, unmatched, ambiguous. Par défaut, les lignes à vérifier.",
+                    8=>"Numéro de ligne de la liste de tickets ouverte, à partir de 1.",
                     6=>"Indiquez un identifiant et un rayon en km, séparés par un point-virgule.",
                     2|4=>"Saisissez les identifiants dans l’ordre, séparés par des virgules.",
                     _=>"Repères locaux du référentiel. Les coordonnées manquantes sont signalées."
@@ -721,7 +744,7 @@ impl App {
                     message = "Tournée locale enregistrée.";
                 }
                 let ordered = i == 3 || run && i == 2;
-                let rows = if run && i == 5 {
+                let rows = if run && matches!(i, 5 | 7 | 8) {
                     if self.generation.is_none()
                         || self.generation != self.browser.as_ref().and_then(Browser::current)
                     {
@@ -732,10 +755,21 @@ impl App {
                         .as_ref()
                         .and_then(|v| v.table.as_ref())
                         .ok_or("Ouvrez une liste de tickets.")?;
-                    let (result, report) =
+                    let (result, report) = if i == 5 {
                         store
                             .atlas()
-                            .group_page(&table.columns, &table.rows, text)?;
+                            .group_page(&table.columns, &table.rows, text)?
+                    } else {
+                        store.atlas().review(
+                            atlas::draft::Page {
+                                generation: self.generation.ok_or(team::INVALID)?,
+                                columns: &table.columns,
+                                rows: &table.rows,
+                            },
+                            i == 8,
+                            text,
+                        )?
+                    };
                     hint = report;
                     result
                 } else if run && i == 6 {
@@ -779,6 +813,64 @@ impl App {
                 }
                 cartography::update(win.item(CANVAS), rows, ordered);
                 lines.join("\r\n\r\n")
+            }
+            ADMIN if (14..=29).contains(&i) => {
+                if !run {
+                    atlas::draft::help(i).to_owned()
+                } else {
+                    if self.check {
+                        return Err("Administration désactivée pendant la simulation.");
+                    }
+                    let page = match self.view.as_ref().and_then(|v| v.table.as_ref()) {
+                        Some(table) if matches!(i, 23..=25) => {
+                            let generation =
+                                self.generation.ok_or("Relisez la page des tickets.")?;
+                            if self.browser.as_ref().and_then(Browser::current) != Some(generation)
+                            {
+                                return Err("Relisez la page des tickets.");
+                            }
+                            Some(atlas::draft::Page {
+                                generation,
+                                columns: &table.columns,
+                                rows: &table.rows,
+                            })
+                        }
+                        _ => None,
+                    };
+                    let confirm = |msg: &str| {
+                        approved(win, false, &format!("{}\n{msg}", site.home()))?;
+                        let current = self
+                            .browser
+                            .as_ref()
+                            .map(|b| b.site.clone())
+                            .or_else(|| Site::parse(&win.get(HOST)));
+                        if policy::blocked()
+                            || current.as_ref().is_none_or(|s| s.home() != site.home())
+                        {
+                            return Err("Session modifiée. Reprenez l’opération.");
+                        }
+                        if i == 25
+                            && self.generation != self.browser.as_ref().and_then(Browser::current)
+                        {
+                            return Err("La page a changé pendant la confirmation.");
+                        }
+                        Ok(())
+                    };
+                    let response = atlas::draft::Draft::run(
+                        &mut self.terrain,
+                        atlas::draft::Request {
+                            action: i,
+                            text,
+                            page,
+                            store: &mut store,
+                            role,
+                            confirm: &confirm,
+                        },
+                    )?;
+                    refresh = true;
+                    message = "Référentiel local. Les modifications du brouillon restent en mémoire jusqu’à l’application.";
+                    response
+                }
             }
             ADMIN if i == 13 => {
                 let old = store.update_policy(role())?;
@@ -846,6 +938,11 @@ impl App {
                     match i {
                         3 | 12 => {
                             team::directory(path.parent().ok_or(team::IO)?)?;
+                            if store.atlas().has_catalog() {
+                                return Err(
+                                    "Un référentiel est actif. Utilisez la comparaison CSV du brouillon pour le mettre à jour.",
+                                );
+                            }
                             let data = team::read(path, 4 * 1024 * 1024)?;
                             let mut preview = store.atlas().clone();
                             let n = if i == 12 {

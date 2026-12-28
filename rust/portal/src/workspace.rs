@@ -251,9 +251,14 @@ impl Store {
     pub fn save(&mut self, role: Role, admin: bool) -> Result<()> {
         require(role, admin)?;
         self.data.atlas.validate()?;
-        self.data.revision = self.data.revision.checked_add(1).ok_or(INVALID)?;
-        let bytes = sealed(&self.data)?;
-        team::write(&self.root.join("workspace.v1"), &bytes, true)
+        let old = self.data.revision;
+        self.data.revision = old.checked_add(1).ok_or(INVALID)?;
+        let result = sealed(&self.data)
+            .and_then(|bytes| team::write(&self.root.join("workspace.v1"), &bytes, true));
+        if result.is_err() {
+            self.data.revision = old;
+        }
+        result
     }
     pub fn attach(&mut self, path: &Path, create: bool, role: impl Fn() -> Role) -> Result<()> {
         require(role(), create)?;
@@ -325,6 +330,9 @@ impl Store {
         self.data
             .cache
             .exchange(&self.data.folder, false, send, role)
+    }
+    pub fn scope(&self) -> &str {
+        &self.data.site
     }
     pub fn atlas(&self) -> &Atlas {
         &self.data.atlas

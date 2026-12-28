@@ -375,26 +375,26 @@ study.view	src/GlpiPilot/Runtime/PilotApplication.Study.cs:59	non portée	—	Au
 terrain.correction.apply	src/GlpiPilot/Runtime/PilotApplication.TerrainCorrections.cs:19	non portée	—	Aucun équivalent autonome identifié	non	—
 terrain.correction.prepare	src/GlpiPilot/Runtime/PilotApplication.TerrainCorrections.cs:17	non portée	—	Aucun équivalent autonome identifié	non	—
 terrain.correction.sites	src/GlpiPilot/Runtime/PilotApplication.TerrainCorrections.cs:18	non portée	—	Aucun équivalent autonome identifié	non	—
-terrain.reference.apply	src/GlpiPilot/Runtime/PilotApplication.Terrain.cs:35	non portée	—	Aucun équivalent autonome identifié	non	—
-terrain.reference.configure	src/GlpiPilot/Runtime/PilotApplication.Terrain.cs:29	non portée	—	Aucun équivalent autonome identifié	non	—
-terrain.reference.delete	src/GlpiPilot/Runtime/PilotApplication.Terrain.cs:28	non portée	—	Aucun équivalent autonome identifié	non	—
-terrain.reference.detail	src/GlpiPilot/Runtime/PilotApplication.Terrain.cs:25	non portée	—	Aucun équivalent autonome identifié	non	—
-terrain.reference.export	src/GlpiPilot/Runtime/PilotApplication.Terrain.cs:39	non portée	—	Aucun équivalent autonome identifié	non	—
-terrain.reference.import	src/GlpiPilot/Runtime/PilotApplication.Terrain.cs:36	partielle	atlas.rs	Référentiel local de villes et sites	non	—
-terrain.reference.importApply	src/GlpiPilot/Runtime/PilotApplication.Terrain.cs:38	non portée	—	Aucun équivalent autonome identifié	non	—
-terrain.reference.importPage	src/GlpiPilot/Runtime/PilotApplication.Terrain.cs:37	non portée	—	Aucun équivalent autonome identifié	non	—
-terrain.reference.list	src/GlpiPilot/Runtime/PilotApplication.Terrain.cs:24	partielle	atlas.rs	Référentiel local de villes et sites	non	—
-terrain.reference.lookup	src/GlpiPilot/Runtime/PilotApplication.Terrain.cs:26	partielle	atlas.rs	Référentiel local de villes et sites	non	—
-terrain.reference.preview	src/GlpiPilot/Runtime/PilotApplication.Terrain.cs:33	non portée	—	Aucun équivalent autonome identifié	non	—
-terrain.reference.previewPage	src/GlpiPilot/Runtime/PilotApplication.Terrain.cs:34	non portée	—	Aucun équivalent autonome identifié	non	—
-terrain.reference.promote	src/GlpiPilot/Runtime/PilotApplication.Terrain.cs:32	non portée	—	Aucun équivalent autonome identifié	non	—
-terrain.reference.reset	src/GlpiPilot/Runtime/PilotApplication.Terrain.cs:30	non portée	—	Aucun équivalent autonome identifié	non	—
-terrain.reference.simulate	src/GlpiPilot/Runtime/PilotApplication.Terrain.cs:31	non portée	—	Aucun équivalent autonome identifié	non	—
-terrain.reference.state	src/GlpiPilot/Runtime/PilotApplication.Terrain.cs:23	non portée	—	Aucun équivalent autonome identifié	non	—
-terrain.reference.upsert	src/GlpiPilot/Runtime/PilotApplication.Terrain.cs:27	partielle	atlas.rs	Référentiel local de villes et sites	non	—
+terrain.reference.apply	src/GlpiPilot/Runtime/PilotApplication.Terrain.cs:35	partielle	atlas/draft.rs	Code de simulation, révision, génération, confirmation et sauvegarde chiffrée	non	—
+terrain.reference.configure	src/GlpiPilot/Runtime/PilotApplication.Terrain.cs:29	partielle	atlas/draft.rs	Activation, colonnes et priorité entre titre et lieu	non	—
+terrain.reference.delete	src/GlpiPilot/Runtime/PilotApplication.Terrain.cs:28	partielle	atlas/draft.rs	Suppression dans le brouillon sans cascade, protection des tournées	non	—
+terrain.reference.detail	src/GlpiPilot/Runtime/PilotApplication.Terrain.cs:25	partielle	atlas/draft.rs	Champs renseignés de la référence sélectionnée par identifiant typé	non	—
+terrain.reference.export	src/GlpiPilot/Runtime/PilotApplication.Terrain.cs:39	partielle	atlas/draft.rs	Dictionnaire CSV seul avec protection des cellules	partielle	terrain.json • 21 en-têtes et valeurs logiques des lignes exportées par la référence
+terrain.reference.import	src/GlpiPilot/Runtime/PilotApplication.Terrain.cs:36	partielle	atlas/draft.rs	Prévisualisation du CSV hiérarchique avant fusion	partielle	terrain.json • 20 séquences, acceptation ou refus, nature et identité des changements
+terrain.reference.importApply	src/GlpiPilot/Runtime/PilotApplication.Terrain.cs:38	partielle	atlas/draft.rs	Application confirmée de la version comparée au brouillon	non	—
+terrain.reference.importPage	src/GlpiPilot/Runtime/PilotApplication.Terrain.cs:37	partielle	atlas/draft.rs	Comparatif en mémoire avec totaux et pagination	non	—
+terrain.reference.list	src/GlpiPilot/Runtime/PilotApplication.Terrain.cs:24	partielle	atlas/draft.rs	Recherche et pagination des villes, sites et bâtiments dans le brouillon	non	—
+terrain.reference.lookup	src/GlpiPilot/Runtime/PilotApplication.Terrain.cs:26	partielle	atlas/draft.rs	Filtrage et résolution des parents par identifiant ou nom unique	non	—
+terrain.reference.preview	src/GlpiPilot/Runtime/PilotApplication.Terrain.cs:33	partielle	atlas/draft.rs	Comparaison des références et des détections sur la page active	non	—
+terrain.reference.previewPage	src/GlpiPilot/Runtime/PilotApplication.Terrain.cs:34	partielle	atlas/draft.rs	Consultation des changements locaux par pages de vingt	non	—
+terrain.reference.promote	src/GlpiPilot/Runtime/PilotApplication.Terrain.cs:32	partielle	atlas/draft.rs	Création explicite de règle avec contexte facultatif	partielle	terrain.json • règle exportée après promotion et effet sur deux titres
+terrain.reference.reset	src/GlpiPilot/Runtime/PilotApplication.Terrain.cs:30	partielle	atlas/draft.rs	Abandon confirmé et relecture de la carte locale	non	—
+terrain.reference.simulate	src/GlpiPilot/Runtime/PilotApplication.Terrain.cs:31	partielle	atlas/draft.rs	Détection par mots entiers, contexte, rattachements et ambiguïtés	partielle	terrain.json • 16 titres, état de détection et trois identifiants
+terrain.reference.state	src/GlpiPilot/Runtime/PilotApplication.Terrain.cs:23	partielle	atlas/draft.rs	Brouillon de session, révision, décompte et codes des aperçus	non	—
+terrain.reference.upsert	src/GlpiPilot/Runtime/PilotApplication.Terrain.cs:27	partielle	atlas/draft.rs	Formulaire local et fusion CSV, simulation avant enregistrement	non	—
 terrain.review.correct	src/GlpiPilot/Runtime/PilotApplication.Terrain.cs:42	non portée	—	Aucun équivalent autonome identifié	non	—
-terrain.review.detail	src/GlpiPilot/Runtime/PilotApplication.Terrain.cs:41	non portée	—	Aucun équivalent autonome identifié	non	—
-terrain.review.list	src/GlpiPilot/Runtime/PilotApplication.Terrain.cs:40	non portée	—	Aucun équivalent autonome identifié	non	—
+terrain.review.detail	src/GlpiPilot/Runtime/PilotApplication.Terrain.cs:41	partielle	atlas/draft.rs	Localisation et champs de la ligne sélectionnée de la page active	non	—
+terrain.review.list	src/GlpiPilot/Runtime/PilotApplication.Terrain.cs:40	partielle	atlas/draft.rs	Détection et filtrage des localisations de la page, projection des lieux sur la carte	non	—
 terrain.services.get	src/GlpiPilot/Runtime/PilotApplication.TerrainTours.cs:58	non portée	—	Aucun équivalent autonome identifié	non	—
 terrain.services.save	src/GlpiPilot/Runtime/PilotApplication.TerrainTours.cs:59	non portée	—	Aucun équivalent autonome identifié	non	—
 terrain.tours.allocate	src/GlpiPilot/Runtime/PilotApplication.TerrainTours.cs:47	partielle	harvest/tours/commands.rs	Équilibrage de la charge et répartition locale sur 31 jours au plus	partielle	tours.json • Affectations de trois étapes entre deux techniciens avec Distribute

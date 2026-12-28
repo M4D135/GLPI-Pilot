@@ -775,6 +775,7 @@ impl Window {
     }
 }
 struct App {
+    terrain: Option<crate::atlas::draft::Draft>,
     collection: Option<collect::Session>,
     sync_job: Option<work::Job>,
     publication: Option<(String, Instant)>,
@@ -812,6 +813,7 @@ impl App {
         self.win.status(status);
     }
     fn disconnect(&mut self) {
+        self.terrain = None;
         self.sync_job = None;
         self.publication = None;
         self.outcome = None;
@@ -1107,6 +1109,7 @@ mod work;
 fn run_window(mut report: Option<&mut std::fs::File>) -> Result<()> {
     let check = report.is_some();
     let mut app = App {
+        terrain: None,
         collection: None,
         sync_job: None,
         publication: None,
