@@ -63,9 +63,9 @@ collect.connect	src/GlpiPilot/Runtime/PilotApplication.Collection.cs:33	partiell
 collect.hide	src/GlpiPilot/Runtime/PilotApplication.Collection.cs:35	non portée	—	Aucun équivalent autonome identifié	non	—
 collect.inspect	src/GlpiPilot/Runtime/PilotApplication.Collection.cs:37	partielle	read.rs	Lecture du tableau de tickets et vérification des identifiants	non	—
 collect.manual	src/GlpiPilot/Runtime/PilotApplication.Collection.cs:85	non portée	—	Aucun équivalent autonome identifié	non	—
-collect.pages	src/GlpiPilot/Runtime/PilotApplication.Collection.cs:36	partielle	harvest.rs	Collecte en mémoire des titres et conversations des tickets accessibles	non	—
+collect.pages	src/GlpiPilot/Runtime/PilotApplication.Collection.cs:36	partielle	ui/collect.rs	Titres et conversations en mémoire, limites de pages et de tickets par source et contrôle du total attendu	non	—
 collect.pick	src/GlpiPilot/Runtime/PilotApplication.Collection.cs:56	non portée	—	Aucun équivalent autonome identifié	non	—
-collect.run	src/GlpiPilot/Runtime/PilotApplication.Collection.cs:57	partielle	harvest.rs	Collecte en mémoire des titres et conversations des tickets accessibles	non	—
+collect.run	src/GlpiPilot/Runtime/PilotApplication.Collection.cs:57	partielle	ui/collect.rs	Collecte contrôlée par site avec bornes de la source, relecture finale et interruption avant validation si dépassement	non	—
 collect.selection	src/GlpiPilot/Runtime/PilotApplication.Collection.cs:68	non portée	—	Aucun équivalent autonome identifié	non	—
 collect.show	src/GlpiPilot/Runtime/PilotApplication.Collection.cs:34	non portée	—	Aucun équivalent autonome identifié	non	—
 collect.startup	src/GlpiPilot/Runtime/PilotApplication.StartupCollection.cs:26	non portée	—	Aucun équivalent autonome identifié	non	—
@@ -362,10 +362,10 @@ sharing.business.resolve	src/GlpiPilot/Runtime/PilotApplication.SharedBusiness.c
 sharing.business.status	src/GlpiPilot/Runtime/PilotApplication.SharedBusiness.cs:43	non portée	—	Aucun équivalent autonome identifié	non	—
 sharing.dataset.load	src/GlpiPilot/Runtime/PilotApplication.SharedBusiness.cs:35	non portée	—	Aucun équivalent autonome identifié	non	—
 sharing.datasets	src/GlpiPilot/Runtime/PilotApplication.SharedBusiness.cs:33	non portée	—	Aucun équivalent autonome identifié	non	—
-sources.capture	src/GlpiPilot/Runtime/PilotApplication.Foundation.cs:35	non portée	—	Aucun équivalent autonome identifié	non	—
-sources.remove	src/GlpiPilot/Runtime/PilotApplication.Foundation.cs:37	non portée	—	Aucun équivalent autonome identifié	non	—
-sources.save	src/GlpiPilot/Runtime/PilotApplication.Foundation.cs:34	non portée	—	Aucun équivalent autonome identifié	non	—
-sources.select	src/GlpiPilot/Runtime/PilotApplication.Foundation.cs:36	non portée	—	Aucun équivalent autonome identifié	non	—
+sources.capture	src/GlpiPilot/Runtime/PilotApplication.Foundation.cs:35	partielle	workspace/sources.rs	Capture explicite du répertoire courant et des limites, sans session, requête ni identifiant de connexion	partielle	sources.json • Noms, adresses et limites après capture dans le sous-ensemble paginé
+sources.remove	src/GlpiPilot/Runtime/PilotApplication.Foundation.cs:37	portée	workspace/sources.rs	Retrait du profil choisi avec contrôle de révision et désélection éventuelle, conservation des données du site	non	—
+sources.save	src/GlpiPilot/Runtime/PilotApplication.Foundation.cs:34	partielle	workspace/sources.rs	Enregistrement et modification de 100 sources HTTPS du poste avec révision et limites, hors sélecteurs d’acquisition	partielle	sources.json • Noms et racines normalisés sur cinq profils fictifs dont un nom vide rejeté
+sources.select	src/GlpiPilot/Runtime/PilotApplication.Foundation.cs:36	partielle	workspace/sources.rs	Sélection par identifiant avant connexion, adresse et limites par source, aucun accès automatique	partielle	sources.json • Quatre profils appliqués avec adresse, identifiant, limites et total facultatif
 study.feedback	src/GlpiPilot/Runtime/PilotApplication.Study.cs:112	non portée	—	Aucun équivalent autonome identifié	non	—
 study.idle	src/GlpiPilot/Runtime/PilotApplication.Study.cs:78	non portée	—	Aucun équivalent autonome identifié	non	—
 study.review	src/GlpiPilot/Runtime/PilotApplication.Study.cs:89	non portée	—	Aucun équivalent autonome identifié	non	—

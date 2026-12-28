@@ -5,6 +5,7 @@ mod ratings;
 pub mod reading;
 pub mod recovery;
 mod roster;
+pub mod sources;
 pub mod trial;
 use crate::{
     atlas::Atlas,

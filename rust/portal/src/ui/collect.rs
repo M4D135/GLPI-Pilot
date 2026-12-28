@@ -108,6 +108,8 @@ enum Action {
 }
 pub(super) struct Session {
     run: Run,
+    limits: Option<crate::workspace::sources::Limits>,
+    pages: usize,
     selection: Option<selection::Plan>,
     tours: crate::harvest::tours::Desk,
     sequence: u64,
@@ -148,6 +150,8 @@ impl Session {
         let now = Instant::now();
         Self {
             run: Run::default(),
+            limits: None,
+            pages: 0,
             selection: None,
             tours: Default::default(),
             sequence: 1,
@@ -211,8 +215,12 @@ impl Session {
                     self.scope = Some(scope)
                 }
                 match self.run.step() {
-                    Step::Index(_) => {
+                    Step::Index(start) => {
                         let table = view.table.ok_or(INTERRUPT)?;
+                        if let Some(cap) = self.limits {
+                            self.pages = if start == 0 { 1 } else { self.pages + 1 };
+                            cap.check(self.pages, start as usize + table.rows.len(), total, more)?;
+                        }
                         if self.schema.as_ref().is_some_and(|s| *s != table.columns) {
                             return Err("Les colonnes ont changé. Relancez une nouvelle série.");
                         }
@@ -694,13 +702,24 @@ impl App {
             if self.sync_job.is_some() || self.transfer.is_some() || self.started.is_some() {
                 return Err("Attendez la fin de l’échange en cours.");
             }
+            let active = policy::profile().active();
+            let limits = if self.check {
+                None
+            } else {
+                crate::workspace::sources::load(&work::local(false)?, active)?.limits(b.site.home())
+            };
+            let hint = limits.map_or_else(String::new, |v| format!("\n{}", v.describe()));
             let instructions = if op == 56 {
                 selection::help(56)
             } else {
                 INSTRUCTIONS
             };
-            if !self.check&&!self.win.confirm(&format!("{}\n\n{instructions}\n\nRelancer la lecture ? Les alertes et les relevés mémorisés restent disponibles si le profil, l’entité et les colonnes sont inchangés.",b.site.home())){return Err("Collecte annulée.")}
+            if !self.check&&!self.win.confirm(&format!("{}\n\n{instructions}{hint}\n\nRelancer la lecture ? Les alertes et les relevés mémorisés restent disponibles si le profil, l’entité et les colonnes sont inchangés.",b.site.home())){return Err("Collecte annulée.")}
+            if policy::blocked() || active != policy::profile().active() {
+                return Err(PROFILE);
+            }
             let mut session = Session::new();
+            session.limits = limits;
             if op == 56 {
                 session.run.titles_only()
             }

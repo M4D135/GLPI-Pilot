@@ -82,7 +82,8 @@ const TOURS: usize = 16;
 const DISPATCH: usize = 17;
 const GUIDES: usize = 18;
 const FILES: usize = 19;
-const PANELS: [&str; 20] = [
+const SOURCES: usize = 20;
+const PANELS: [&str; 21] = [
     "Lecture",
     "Actions GLPI",
     "Assistant",
@@ -103,6 +104,7 @@ const PANELS: [&str; 20] = [
     "Techniciens • répartition",
     "Relais • guides du poste",
     "Relais • copies de fichiers",
+    "Sources GLPI",
 ];
 const CASE_TASKS: [&str; 30] = [
     "Voir les copies",
@@ -439,6 +441,7 @@ impl Window {
                             | DISPATCH
                             | GUIDES
                             | FILES
+                            | SOURCES
                     ),
                     OPTION => matches!(
                         mode,
@@ -455,6 +458,7 @@ impl Window {
                             | DISPATCH
                             | GUIDES
                             | FILES
+                            | SOURCES
                     ),
                     PRIMARY => mode != READER,
                     SECOND => matches!(
@@ -473,6 +477,7 @@ impl Window {
                             | DISPATCH
                             | GUIDES
                             | FILES
+                            | SOURCES
                     ),
                     _ => mode == READER,
                 };
@@ -487,6 +492,7 @@ impl Window {
             COLLECT => ("Collecter…", "Effacer"),
             GUIDES => ("Appliquer…", "Arrêter"),
             FILES => ("Appliquer…", "Effacer"),
+            SOURCES => ("Appliquer…", "Actualiser"),
             TOURS | DISPATCH => ("Appliquer…", "État"),
             MAP => ("Afficher / valider", "Tous les lieux"),
             CASES => ("Appliquer", "Liste"),
@@ -716,11 +722,12 @@ impl Window {
                     | DISPATCH
                     | GUIDES
                     | FILES
+                    | SOURCES
             );
             let start = match mode {
                 READER => 216,
                 ACTIONS | ASSIST | CASES | PROFILE_VIEW | TEAM | MAP | ADMIN | LIBRARY
-                | COLLECT | TOURS | DISPATCH | GUIDES | FILES => 177,
+                | COLLECT | TOURS | DISPATCH | GUIDES | FILES | SOURCES => 177,
                 _ => 140,
             };
             let bottom = if compose { h - 183 } else { h - 93 };
@@ -744,6 +751,7 @@ impl Window {
                     | DISPATCH
                     | GUIDES
                     | FILES
+                    | SOURCES
             );
             place(
                 PRIMARY,
@@ -1084,6 +1092,7 @@ impl App {
                     | ADMIN
                     | GUIDES
                     | FILES
+                    | SOURCES
                     | LIBRARY
             ))
             && self.next_policy <= Instant::now()

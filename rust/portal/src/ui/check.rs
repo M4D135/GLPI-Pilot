@@ -247,6 +247,19 @@ fn verify_tools(app: &mut App, file: &mut std::fs::File) -> Result<()> {
         file,
         "backup commands denied outside authorized admin use no export ok"
     )?;
+    pick(app, PANEL, SOURCES)?;
+    for index in 0..crate::workspace::sources::ACTIONS.len() {
+        pick(app, OPTION, index)?;
+        app.command(PRIMARY)?;
+        check(
+            app.win.get(OUTPUT).contains("Sources privées désactivées"),
+            "sources demo",
+        )?;
+    }
+    writeln!(
+        file,
+        "source catalog isolated from simulation no host change ok"
+    )?;
     writeln!(file, "offline map tour admin team privacy ok")?;
     pick(app, PANEL, CASES)?;
     pick(app, OPTION, 8)?;

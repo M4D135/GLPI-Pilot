@@ -123,6 +123,71 @@ impl App {
         });
         Ok(())
     }
+    fn sources_command(&self, cmd: usize) -> crate::team::Result<()> {
+        use crate::workspace::{require, sources};
+        let win = &self.win;
+        let op = win.selected(OPTION);
+        let role = policy::profile().active();
+        require(role, false)?;
+        if policy::blocked() {
+            return Err(PROFILE);
+        }
+        if self.check {
+            return Err("Sources privées désactivées pendant la simulation.");
+        }
+        if self.sync_job.is_some() {
+            return Err("Terminez l’échange en cours.");
+        }
+        let base = work::local(false)?;
+        let catalog = sources::load(&base, role)?;
+        if policy::blocked() || policy::profile().active() != role {
+            return Err(PROFILE);
+        }
+        if op == 0 || cmd != PRIMARY {
+            if cmd == PANEL || cmd == SECOND {
+                win.set(ENTRY, "")
+            }
+            win.set(
+                OUTPUT,
+                &format!("{}\r\n\r\n{}", sources::help(op), catalog.list()),
+            );
+            win.status("Sources locales • aucune connexion automatique.");
+            return Ok(());
+        }
+        let input = win.get(ENTRY);
+        let host = win.get(HOST);
+        if op == 3 && self.browser.is_some() {
+            return Err("Déconnectez-vous avant de choisir une autre adresse.");
+        }
+        let current = self.site().map(|s| s.home().to_owned()).unwrap_or_default();
+        let change = catalog.edit(op, input.trim(), &current)?;
+        if !win.confirm(&change.prompt) {
+            return Err("Modification des sources annulée.");
+        }
+        let guard = || {
+            !policy::blocked()
+                && policy::profile().active() == role
+                && win.selected(PANEL) == SOURCES
+                && win.selected(OPTION) == op
+                && win.get(ENTRY) == input
+                && win.get(HOST) == host
+                && (op != 3 || self.browser.is_none())
+        };
+        sources::save(&base, role, &catalog, &change, guard)?;
+        if !guard() {
+            return Err(PROFILE);
+        }
+        if let Some(home) = &change.host {
+            win.set(HOST, home);
+            win.set(QUERY, "");
+            win.set(NUMBER, "");
+            win.set(FILTER, "");
+        }
+        win.set(ENTRY, "");
+        win.set(OUTPUT, &change.report());
+        win.status("Sources enregistrées. Aucune connexion ouverte par cette action.");
+        Ok(())
+    }
     pub(super) fn tools(&mut self, cmd: usize) -> Result<()> {
         let mode = self.win.selected(PANEL);
         if mode != LIBRARY || cmd != PRIMARY || self.win.selected(OPTION) != 6 {
@@ -197,6 +262,7 @@ impl App {
                 COLLECT => win.choices(OPTION, collect::CHOICES),
                 GUIDES => win.choices(OPTION, guides::CHOICES),
                 FILES => win.choices(OPTION, files::CHOICES),
+                SOURCES => win.choices(OPTION, crate::workspace::sources::ACTIONS),
                 DISPATCH => win.choices(OPTION, crate::harvest::dispatch::CHOICES),
                 TOURS => win.choices(OPTION, crate::harvest::tours::CHOICES),
                 TEAM => win.choices(OPTION, work::SHARING),
@@ -516,6 +582,16 @@ impl App {
         if role == Role::User {
             self.disconnect();
             self.win.status(PROFILE);
+            return Ok(());
+        }
+        if mode == SOURCES {
+            if let Err(e) = self.sources_command(cmd) {
+                if policy::blocked() || policy::profile().active() == Role::User || self.check {
+                    self.win.set(ENTRY, "");
+                }
+                self.win.set(OUTPUT, e);
+                self.win.status(e)
+            }
             return Ok(());
         }
         if mode == FILES {
