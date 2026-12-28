@@ -2,6 +2,10 @@
 pub mod lists;
 pub mod office;
 mod privacy;
+/// Detect sensitive values before considering a local study sentence.
+pub fn contains_private_value(s: &str) -> bool {
+    privacy::private(s)
+}
 pub mod public;
 type Result<T> = std::result::Result<T, &'static str>;
 pub const LIMIT: usize = 16 * 1024 * 1024;

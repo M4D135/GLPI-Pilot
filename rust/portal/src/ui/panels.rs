@@ -377,6 +377,7 @@ impl App {
         }
         let win = &self.win;
         if cmd == PANEL {
+            self.study = Default::default();
             if mode != LISTS && self.lists.active() {
                 self.lists = Default::default();
                 win.set(ENTRY, "");
@@ -460,6 +461,7 @@ impl App {
                 GUIDES => win.choices(OPTION, guides::CHOICES),
                 FILES => win.choices(OPTION, files::CHOICES),
                 LISTS => win.choices(OPTION, lists::CHOICES),
+                STUDY => win.choices(OPTION, study::CHOICES),
                 SOURCES => win.choices(OPTION, crate::workspace::sources::ACTIONS),
                 DISPATCH => win.choices(OPTION, crate::harvest::dispatch::CHOICES),
                 TOURS => win.choices(OPTION, crate::harvest::tours::CHOICES),
@@ -807,6 +809,17 @@ impl App {
         if role == Role::User {
             self.disconnect();
             self.win.status(PROFILE);
+            return Ok(());
+        }
+        if mode == STUDY {
+            if let Err(e) = self.study_command(cmd, option, role) {
+                if role == Role::User || policy::blocked() || self.check {
+                    self.study = Default::default();
+                    self.win.set(ENTRY, "");
+                }
+                self.win.set(OUTPUT, e);
+                self.win.status(e)
+            }
             return Ok(());
         }
         if mode == LISTS {

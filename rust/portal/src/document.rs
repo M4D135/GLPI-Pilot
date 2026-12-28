@@ -392,6 +392,15 @@ impl Doc {
         doc.validate(site)?;
         Ok(doc)
     }
+    pub(super) fn study_authors(&self) -> impl Iterator<Item = &str> {
+        self.detail
+            .iter()
+            .flat_map(|d| &d.sections)
+            .filter(|s| s["kind"] == "timeline")
+            .filter_map(|s| s["data"]["rows"].as_array())
+            .flatten()
+            .filter_map(|row| row[2].as_str())
+    }
     pub fn searchable(&self) -> Result<crate::conversations::Entry> {
         let id = self.seed.ticket.id.parse::<u64>().map_err(|_| BAD)?;
         let opened = self

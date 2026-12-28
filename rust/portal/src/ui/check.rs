@@ -114,6 +114,16 @@ fn verify_tools(app: &mut App, file: &mut std::fs::File) -> Result<()> {
         file,
         "copy controls protected, synthetic mask and expired preview ok"
     )?;
+    pick(app, PANEL, STUDY)?;
+    for op in 0..study::CHOICES.len() {
+        pick(app, OPTION, op)?;
+        app.command(PRIMARY)?;
+        check(
+            app.win.selected(OPTION) == op && app.win.get(OUTPUT) == study::DEMO,
+            "study blocked in simulation",
+        )?;
+    }
+    writeln!(file, "study controls blocked in simulation no data read ok")?;
     pick(app, PANEL, GUIDES)?;
     check(
         app.win
@@ -1513,6 +1523,22 @@ pub(super) fn verify(app: &mut App, file: &mut std::fs::File, step: &mut i32) ->
                 }
             }
             writeln!(file, "trial and bench access denied for user ok")?;
+            pick(app, PANEL, STUDY)?;
+            for op in 0..study::CHOICES.len() {
+                // The common panel guard disconnects a requester before study_command.
+                if app.win.selected(PANEL) != READER
+                    || app.win.get(STATUS) != PROFILE
+                    || !app.win.get(OUTPUT).is_empty()
+                    || !app.win.get(ENTRY).is_empty()
+                    || app.browser.is_some()
+                {
+                    return Err("study requester not disconnected".into());
+                }
+                if app.study_command(PRIMARY, op, policy::profile().active()) != Err(study::TECH) {
+                    return Err("study user".into());
+                }
+            }
+            writeln!(file, "study access denied for user ok")?;
             if !app.check_ai {
                 return Ok(true);
             }

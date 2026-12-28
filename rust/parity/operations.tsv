@@ -366,12 +366,12 @@ sources.capture	src/GlpiPilot/Runtime/PilotApplication.Foundation.cs:35	partiell
 sources.remove	src/GlpiPilot/Runtime/PilotApplication.Foundation.cs:37	portée	workspace/sources.rs	Retrait du profil choisi avec contrôle de révision et désélection éventuelle, conservation des données du site	non	—
 sources.save	src/GlpiPilot/Runtime/PilotApplication.Foundation.cs:34	partielle	workspace/sources.rs	Enregistrement et modification de 100 sources HTTPS du poste avec révision et limites, hors sélecteurs d’acquisition	partielle	sources.json • Noms et racines normalisés sur cinq profils fictifs dont un nom vide rejeté
 sources.select	src/GlpiPilot/Runtime/PilotApplication.Foundation.cs:36	partielle	workspace/sources.rs	Sélection par identifiant avant connexion, adresse et limites par source, aucun accès automatique	partielle	sources.json • Quatre profils appliqués avec adresse, identifiant, limites et total facultatif
-study.feedback	src/GlpiPilot/Runtime/PilotApplication.Study.cs:112	non portée	—	Aucun équivalent autonome identifié	non	—
-study.idle	src/GlpiPilot/Runtime/PilotApplication.Study.cs:78	non portée	—	Aucun équivalent autonome identifié	non	—
-study.review	src/GlpiPilot/Runtime/PilotApplication.Study.cs:89	non portée	—	Aucun équivalent autonome identifié	non	—
-study.start	src/GlpiPilot/Runtime/PilotApplication.Study.cs:60	non portée	—	Aucun équivalent autonome identifié	non	—
-study.stop	src/GlpiPilot/Runtime/PilotApplication.Study.cs:70	non portée	—	Aucun équivalent autonome identifié	non	—
-study.view	src/GlpiPilot/Runtime/PilotApplication.Study.cs:59	non portée	—	Aucun équivalent autonome identifié	non	—
+study.feedback	src/GlpiPilot/Runtime/PilotApplication.Study.cs:112	partielle	library/study.rs	Retrait après deux échecs de conversations distinctes et annulation par reçu local, hors dialogue automatique	partielle	study.json • deux conversations dont une répétée. Annulation vérifiée séparément en Rust
+study.idle	src/GlpiPilot/Runtime/PilotApplication.Study.cs:78	partielle	ui/study.rs	Reprise au repos sur choix explicite dans le volet Savoir, sans création automatique de sujets	partielle	study.json • 384 décisions de disponibilité et reprise de l’autorisation en base
+study.review	src/GlpiPilot/Runtime/PilotApplication.Study.cs:89	partielle	library/study.rs	Décisions, corrections avec sources et refus du sujet. Rapprochement lexical et protections distincts	partielle	study.json • états et réponses après validation, correction, remplacement, refus et cinq limites de saisie
+study.start	src/GlpiPilot/Runtime/PilotApplication.Study.cs:60	partielle	library/study/engine.rs	Lecture progressive d’un sujet nommé sur les solutions publiques uniques, regroupement exact, sans moteur génératif	partielle	study.json • assemblage de quatre rubriques à partir de deux notes, hors sélection du corpus
+study.stop	src/GlpiPilot/Runtime/PilotApplication.Study.cs:70	partielle	ui/study.rs	Arrêt aux frontières de lots, progression conservée, sans priorité automatique des sujets	non	—
+study.view	src/GlpiPilot/Runtime/PilotApplication.Study.cs:59	partielle	library/study.rs	Sujets manuels, état de lecture, sources et retours du site, sans historique des examens	partielle	study.json • projection de 19 réouvertures SQLite comparée au magasin redb
 terrain.correction.apply	src/GlpiPilot/Runtime/PilotApplication.TerrainCorrections.cs:19	non portée	—	Aucun équivalent autonome identifié	non	—
 terrain.correction.prepare	src/GlpiPilot/Runtime/PilotApplication.TerrainCorrections.cs:17	non portée	—	Aucun équivalent autonome identifié	non	—
 terrain.correction.sites	src/GlpiPilot/Runtime/PilotApplication.TerrainCorrections.cs:18	non portée	—	Aucun équivalent autonome identifié	non	—

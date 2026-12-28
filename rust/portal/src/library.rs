@@ -4,6 +4,7 @@ mod folder;
 pub mod index;
 pub mod paper;
 pub mod resolution;
+pub mod study;
 use crate::{
     central::{self, Endpoint, Proposal},
     document::{BAD, Doc, hash},
