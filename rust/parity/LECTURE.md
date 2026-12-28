@@ -7,13 +7,14 @@ La matrice `operations.tsv` reprend dans l’ordre les 537 entrées de `operatio
 | État du portage | Nombre | Critère |
 | --- | ---: | --- |
 | Portée | 2 | Le client autonome réalise la fonction ciblée dans son interface. |
-| Partielle | 110 | Le code indiqué couvre une partie du besoin ou un périmètre plus étroit. |
-| Non portée | 425 | Aucun équivalent opérationnel du client autonome n’a été identifié dans cette revue. |
+| Partielle | 150 | Le code indiqué couvre une partie du besoin ou un périmètre plus étroit. |
+| Non portée | 385 | Aucun équivalent opérationnel du client autonome n’a été identifié dans cette revue. |
 
 La correspondance est une revue fonctionnelle conservatrice. Les 537 noms de commandes du pont JavaScript sont présents dans le dépôt. Leur présence, les tests de routage ou les ressources de la fenêtre d’origine ne démontrent pas que le gestionnaire Windows a été réécrit. Un calcul réutilisable dans la DLL hybride peut être disponible sans que son écran soit raccordé. Les fonctions de l’application historique, les ressources graphiques, les permissions, l’apprentissage manuel et OpenCode restent à leur emplacement d’origine.
 
-La colonne de comparaison est indépendante de celle du portage. Quatorze opérations ont des comparaisons partielles avec les sorties de référence. Trois ont une preuve d’interopérabilité ciblée issue du rapport Windows de la révision `1d937b9`. Les 520 autres ne disposent pas ici de preuve croisée attribuable à l’opération. Aucune ligne ne certifie toute la parité, y compris les erreurs, les profils et le rendu de l’écran.
+La colonne de comparaison est indépendante de celle du portage. 27 opérations ont des comparaisons partielles avec les sorties de référence. Trois ont une preuve d’interopérabilité ciblée issue du rapport Windows de la révision `1d937b9`. Les 507 autres ne disposent pas ici de preuve croisée attribuable à l’opération. Aucune ligne ne certifie toute la parité, y compris les erreurs, les profils et le rendu de l’écran.
 
+- [Effectifs, requêtes, tableaux et historique](ANALYSES.md) décrit les limites du client et les sorties de référence de `analytics.json`.
 - [Alertes, assistant et réglages](ALERTES.md) documente les comparaisons sur la version publiée 6.3.1. Les lignes marquées `alerts.json` concernent des valeurs et des transitions précises. Une vérification du profil seule ne suffit pas pour compter une opération comme comparée.
 - `conversation_reference.rs` compare le texte et les coordonnées de six recherches C# puis les lignes, les dates illisibles et les totaux de huit filtres. Ces filtres portent sur les passages d’une fiche. Les statistiques sur plusieurs fiches relèvent des essais Rust.
 - `actions.json` concerne les libellés, les destinataires et les effets attendus des six écritures. La référence antérieure reste inchangée.

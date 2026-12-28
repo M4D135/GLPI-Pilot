@@ -90,6 +90,34 @@ impl Store {
             _lock: lock,
         })
     }
+    pub fn analytics(&self, role: Role, key: &str) -> Result<crate::analytics::Book> {
+        require(role, false)?;
+        if key.len() != 64 || !key.bytes().all(|c| c.is_ascii_hexdigit()) {
+            return Err(INVALID);
+        }
+        let path = self.root.join(format!("analytics-{key}.v1"));
+        let book = if path.try_exists().map_err(|_| IO)? {
+            decode(&path)?
+        } else {
+            crate::analytics::Book::new(key)
+        };
+        book.validate(key)?;
+        Ok(book)
+    }
+    pub fn save_analytics(
+        &self,
+        role: Role,
+        previous: &crate::analytics::Book,
+        mut next: crate::analytics::Book,
+    ) -> Result<()> {
+        if self.analytics(role, &previous.key)? != *previous || previous.revision != next.revision {
+            return Err(crate::analytics::STALE);
+        }
+        next.validate(&previous.key)?;
+        next.revision = previous.revision.checked_add(1).ok_or(INVALID)?;
+        let path = self.root.join(format!("analytics-{}.v1", previous.key));
+        team::write(&path, &sealed(&next)?, previous.revision != 0)
+    }
     pub fn vocabulary(&self, role: Role) -> Result<crate::vocabulary::Vocabulary> {
         require(role, false)?;
         let p = self.root.join("vocabulary.v1");
@@ -349,6 +377,41 @@ pub fn item_text(x: &Item) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn analytics_reject_concurrent_commit_and_other_profile() {
+        let root = std::env::temp_dir().join(format!("glpi-analytics-{}", team::guid().unwrap()));
+        let store = Store::open(&root, "fixture", Role::Tech).unwrap();
+        let k = "a".repeat(64);
+        assert!(store.analytics(Role::User, &k).is_err());
+        assert!(store.analytics(Role::Tech, "../other").is_err());
+        let before = store.analytics(Role::Tech, &k).unwrap();
+        let mut next = before.clone();
+        next.journal.current.active().unwrap().name = "Tableau fictif".into();
+        assert!(
+            store
+                .save_analytics(Role::User, &before, next.clone())
+                .is_err()
+        );
+        store
+            .save_analytics(Role::Tech, &before, next.clone())
+            .unwrap();
+        drop(store);
+        let store = Store::open(&root, "fixture", Role::Tech).unwrap();
+        assert!(
+            store
+                .save_analytics(Role::Tech, &before, before.clone())
+                .is_err()
+        );
+        next.revision = 1;
+        assert_eq!(store.analytics(Role::Tech, &k).unwrap(), next);
+        let raw = fs::read(store.root.join(format!("analytics-{k}.v1"))).unwrap();
+        assert!(!String::from_utf8_lossy(&raw).contains("fictif"));
+        let other = "b".repeat(64);
+        fs::write(store.root.join(format!("analytics-{other}.v1")), raw).unwrap();
+        assert!(store.analytics(Role::Tech, &other).is_err());
+        drop(store);
+        fs::remove_dir_all(root).unwrap()
+    }
     #[test]
     fn encrypted_admin_backups_are_scoped_and_locked() {
         let root = std::env::temp_dir().join(format!("glpi-admin-{}", team::guid().unwrap()));

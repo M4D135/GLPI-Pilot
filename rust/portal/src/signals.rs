@@ -26,7 +26,7 @@ pub const METRICS: [(&str, &str); 9] = [
     ("unknown-status", "Statuts non classés"),
     ("completed-share", "Part résolue ou close (%)"),
 ];
-fn status(text: &str) -> u8 {
+pub(crate) fn status(text: &str) -> u8 {
     let words = plain(text);
     let token = words
         .split(|c: char| !c.is_alphanumeric())
@@ -55,6 +55,21 @@ pub struct Sample {
     metrics: Vec<Metric>,
 }
 impl Sample {
+    pub fn cohort(&self, key: &str) -> Result<&[usize]> {
+        if !self.complete {
+            return Err(INCOMPLETE);
+        }
+        let i = METRICS[..8]
+            .iter()
+            .position(|m| m.0 == key)
+            .ok_or("Cohorte inconnue.")?;
+        let metric = &self.metrics[i];
+        metric
+            .value
+            .ok_or("Statuts indisponibles pour cette cohorte.")?;
+        Ok(&metric.rows)
+    }
+
     pub fn new<'a>(
         run: u64,
         complete: bool,

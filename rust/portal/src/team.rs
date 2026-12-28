@@ -342,7 +342,9 @@ pub fn write(path: &Path, data: &[u8], replace: bool) -> Result<()> {
     {
         return Err(IO);
     }
-    let tmp = path.with_extension(format!("{}.tmp", guid()?));
+    // MoveFileExW also needs the staging path to fit on Windows hosts
+    // without long paths. Keep the random sibling independent of the target.
+    let tmp = path.with_file_name(format!("{}.tmp", guid()?));
     let mut f = File::create_new(&tmp).map_err(|_| IO)?;
     let flushed = f.write_all(data).and_then(|_| f.sync_all());
     drop(f);

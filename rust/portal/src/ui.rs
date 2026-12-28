@@ -1031,6 +1031,7 @@ impl App {
 
 mod check;
 mod collect;
+mod metrics;
 mod panels;
 mod work;
 fn run_window(mut report: Option<&mut std::fs::File>) -> Result<()> {

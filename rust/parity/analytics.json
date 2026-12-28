@@ -1,0 +1,687 @@
+{
+  "transfers": {
+    "start": [
+      [
+        "1",
+        "\u00C9cran",
+        "Nouveau",
+        "",
+        "Anne",
+        "Nord"
+      ],
+      [
+        "2",
+        "Wifi",
+        "Nouveau",
+        "",
+        "Anne",
+        "Nord"
+      ]
+    ],
+    "end": [
+      [
+        "1",
+        "\u00C9cran",
+        "R\u00E9solu",
+        "",
+        "Luc",
+        "Est"
+      ],
+      [
+        "2",
+        "Wifi",
+        "Nouveau",
+        "",
+        "Luc",
+        "Nord"
+      ]
+    ],
+    "Transfers": [
+      {
+        "Dimension": "Techniciens",
+        "Before": "Anne",
+        "After": "Luc",
+        "Count": 2,
+        "Tickets": [
+          "1",
+          "2"
+        ]
+      },
+      {
+        "Dimension": "Groupes",
+        "Before": "Nord",
+        "After": "Est",
+        "Count": 1,
+        "Tickets": [
+          "1"
+        ]
+      }
+    ]
+  },
+  "history": {
+    "first": [
+      [
+        "1",
+        "\u00C9cran",
+        "Nouveau",
+        ""
+      ],
+      [
+        "2",
+        "=a;b",
+        "Clos",
+        ""
+      ],
+      [
+        "3",
+        "Wifi",
+        "En attente",
+        ""
+      ],
+      [
+        "4",
+        "Bureau",
+        "R\u00E9solu",
+        ""
+      ]
+    ],
+    "last": [
+      [
+        "1",
+        "\u00C9cran bleu",
+        "R\u00E9solu",
+        ""
+      ],
+      [
+        "2",
+        "=a;b",
+        "Nouveau",
+        ""
+      ],
+      [
+        "4",
+        "Bureau",
+        "R\u00E9solu",
+        ""
+      ],
+      [
+        "8",
+        "@Alpha",
+        "Nouveau",
+        ""
+      ]
+    ],
+    "Compatible": true,
+    "Added": 1,
+    "Absent": 1,
+    "Changed": 2,
+    "Unchanged": 1,
+    "ResolutionsObserved": 1,
+    "ReopeningsObserved": 1,
+    "ActiveStock": {
+      "Before": 2,
+      "Entered": 1,
+      "Resolved": 1,
+      "Reopened": 1,
+      "LeftScope": 1,
+      "After": 2,
+      "Unknown": 0,
+      "Unexplained": 0
+    },
+    "Changes": [
+      {
+        "Kind": "Modifi\u00E9",
+        "TicketId": "1",
+        "Field": "Titre",
+        "Before": "\u00C9cran",
+        "After": "\u00C9cran bleu",
+        "PreviousRow": 0,
+        "CurrentRow": 0
+      },
+      {
+        "Kind": "Modifi\u00E9",
+        "TicketId": "1",
+        "Field": "Statut",
+        "Before": "Nouveau",
+        "After": "R\u00E9solu",
+        "PreviousRow": 0,
+        "CurrentRow": 0
+      },
+      {
+        "Kind": "Modifi\u00E9",
+        "TicketId": "2",
+        "Field": "Statut",
+        "Before": "Clos",
+        "After": "Nouveau",
+        "PreviousRow": 1,
+        "CurrentRow": 1
+      },
+      {
+        "Kind": "Apparu",
+        "TicketId": "8",
+        "Field": "Pr\u00E9sence",
+        "Before": "Absent du relev\u00E9 pr\u00E9c\u00E9dent",
+        "After": "Pr\u00E9sent",
+        "PreviousRow": null,
+        "CurrentRow": 3
+      },
+      {
+        "Kind": "Absent du relev\u00E9",
+        "TicketId": "3",
+        "Field": "Pr\u00E9sence",
+        "Before": "Pr\u00E9sent",
+        "After": "Statut inconnu hors du relev\u00E9",
+        "PreviousRow": 2,
+        "CurrentRow": null
+      }
+    ],
+    "badOrder": false,
+    "csv": "77u/IklEIjsiVGl0cmUiOyJTdGF0dXQiOyJEYXRlIGQnb3V2ZXJ0dXJlIg0KIjEiOyLDiWNyYW4gYmxldSI7IlLDqXNvbHUiOyIiDQoiMiI7Iic9YTtiIjsiTm91dmVhdSI7IiINCiI0IjsiQnVyZWF1IjsiUsOpc29sdSI7IiINCiI4IjsiJ0BBbHBoYSI7Ik5vdXZlYXUiOyIiDQo="
+  },
+  "layouts": [
+    {
+      "n": 0,
+      "ok": false
+    },
+    {
+      "n": 1,
+      "ok": true
+    },
+    {
+      "n": 12,
+      "ok": true
+    },
+    {
+      "n": 13,
+      "ok": false
+    }
+  ],
+  "appended": [
+    "File 0",
+    "File 0 (import\u00E9)"
+  ],
+  "active": true,
+  "slides": [
+    {
+      "deck": {
+        "Version": 1,
+        "Slides": [
+          {
+            "Id": "s",
+            "Title": "Service",
+            "Items": [
+              {
+                "Id": "i",
+                "WidgetId": "w",
+                "X": 0,
+                "Y": 0,
+                "Width": 1000,
+                "Height": 1000
+              }
+            ]
+          }
+        ]
+      },
+      "ok": true
+    },
+    {
+      "deck": {
+        "Version": 1,
+        "Slides": [
+          {
+            "Id": "s",
+            "Title": "Service",
+            "Items": [
+              {
+                "Id": "i",
+                "WidgetId": "w",
+                "X": 920,
+                "Y": 0,
+                "Width": 80,
+                "Height": 1000
+              }
+            ]
+          }
+        ]
+      },
+      "ok": true
+    },
+    {
+      "deck": {
+        "Version": 1,
+        "Slides": [
+          {
+            "Id": "s",
+            "Title": "Service",
+            "Items": [
+              {
+                "Id": "i",
+                "WidgetId": "w",
+                "X": 921,
+                "Y": 0,
+                "Width": 80,
+                "Height": 1000
+              }
+            ]
+          }
+        ]
+      },
+      "ok": false
+    },
+    {
+      "deck": {
+        "Version": 1,
+        "Slides": [
+          {
+            "Id": "s",
+            "Title": "Service",
+            "Items": [
+              {
+                "Id": "i",
+                "WidgetId": "w",
+                "X": 0,
+                "Y": 0,
+                "Width": 79,
+                "Height": 1000
+              }
+            ]
+          }
+        ]
+      },
+      "ok": false
+    },
+    {
+      "deck": {
+        "Version": 1,
+        "Slides": [
+          {
+            "Id": "s",
+            "Title": "Service",
+            "Items": [
+              {
+                "Id": "i",
+                "WidgetId": "absent",
+                "X": 0,
+                "Y": 0,
+                "Width": 80,
+                "Height": 1000
+              }
+            ]
+          }
+        ]
+      },
+      "ok": false
+    }
+  ],
+  "cases": [
+    {
+      "entries": [
+        {
+          "SourceKey": "fixture",
+          "SiteId": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "SiteLabel": "Nord",
+          "Unit": "people",
+          "FromDate": "2024-02-01",
+          "UntilDate": "2024-02-29",
+          "Count": 25,
+          "Reference": "",
+          "UnitLabel": "personnes"
+        },
+        {
+          "SourceKey": "fixture",
+          "SiteId": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+          "SiteLabel": "Est",
+          "Unit": "people",
+          "FromDate": "2024-02-01",
+          "UntilDate": "2024-02-29",
+          "Count": 75,
+          "Reference": "",
+          "UnitLabel": "personnes"
+        }
+      ],
+      "ok": true
+    },
+    {
+      "entries": [
+        {
+          "SourceKey": "fixture",
+          "SiteId": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "SiteLabel": "Nord",
+          "Unit": "people",
+          "FromDate": "2024-02-01",
+          "UntilDate": "2024-02-29",
+          "Count": 0,
+          "Reference": "",
+          "UnitLabel": "personnes"
+        }
+      ],
+      "ok": false
+    },
+    {
+      "entries": [
+        {
+          "SourceKey": "fixture",
+          "SiteId": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "SiteLabel": "Nord",
+          "Unit": "people",
+          "FromDate": "2024-02-01",
+          "UntilDate": "2024-02-29",
+          "Count": 1000000000,
+          "Reference": "",
+          "UnitLabel": "personnes"
+        }
+      ],
+      "ok": true
+    },
+    {
+      "entries": [
+        {
+          "SourceKey": "fixture",
+          "SiteId": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "SiteLabel": "Nord",
+          "Unit": "people",
+          "FromDate": "2024-02-01",
+          "UntilDate": "2024-02-29",
+          "Count": 1000000001,
+          "Reference": "",
+          "UnitLabel": "personnes"
+        }
+      ],
+      "ok": false
+    },
+    {
+      "entries": [
+        {
+          "SourceKey": "fixture",
+          "SiteId": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "SiteLabel": "Nord",
+          "Unit": "people",
+          "FromDate": "2023-02-29",
+          "UntilDate": "2024-02-29",
+          "Count": 2,
+          "Reference": "",
+          "UnitLabel": "personnes"
+        }
+      ],
+      "ok": false
+    },
+    {
+      "entries": [
+        {
+          "SourceKey": "fixture",
+          "SiteId": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "SiteLabel": "Nord",
+          "Unit": "people",
+          "FromDate": "2024-02-29",
+          "UntilDate": "2024-02-29",
+          "Count": 2,
+          "Reference": "",
+          "UnitLabel": "personnes"
+        }
+      ],
+      "ok": true
+    },
+    {
+      "entries": [
+        {
+          "SourceKey": "fixture",
+          "SiteId": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "SiteLabel": "Nord",
+          "Unit": "people",
+          "FromDate": "2024-03-01",
+          "UntilDate": "2024-02-29",
+          "Count": 2,
+          "Reference": "",
+          "UnitLabel": "personnes"
+        }
+      ],
+      "ok": false
+    },
+    {
+      "entries": [
+        {
+          "SourceKey": "fixture",
+          "SiteId": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "SiteLabel": "Nord",
+          "Unit": "people",
+          "FromDate": "2024-02-01",
+          "UntilDate": "2024-02-29",
+          "Count": 1,
+          "Reference": "",
+          "UnitLabel": "personnes"
+        },
+        {
+          "SourceKey": "fixture",
+          "SiteId": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "SiteLabel": "Nord",
+          "Unit": "people",
+          "FromDate": "2024-02-29",
+          "UntilDate": "2024-03-01",
+          "Count": 2,
+          "Reference": "",
+          "UnitLabel": "personnes"
+        }
+      ],
+      "ok": false
+    },
+    {
+      "entries": [
+        {
+          "SourceKey": "fixture",
+          "SiteId": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "SiteLabel": "Nord",
+          "Unit": "people",
+          "FromDate": "2024-02-01",
+          "UntilDate": "2024-02-29",
+          "Count": 1,
+          "Reference": "",
+          "UnitLabel": "personnes"
+        },
+        {
+          "SourceKey": "fixture",
+          "SiteId": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "SiteLabel": "Nord",
+          "Unit": "people",
+          "FromDate": "2024-03-01",
+          "UntilDate": "2024-04-01",
+          "Count": 2,
+          "Reference": "",
+          "UnitLabel": "personnes"
+        }
+      ],
+      "ok": true
+    },
+    {
+      "entries": [
+        {
+          "SourceKey": "fixture",
+          "SiteId": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "SiteLabel": "Nord",
+          "Unit": "people",
+          "FromDate": "2024-02-01",
+          "UntilDate": "2024-02-29",
+          "Count": 1,
+          "Reference": "",
+          "UnitLabel": "personnes"
+        },
+        {
+          "SourceKey": "fixture",
+          "SiteId": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "SiteLabel": "Nord",
+          "Unit": "workstations",
+          "FromDate": "2024-02-01",
+          "UntilDate": "2024-02-29",
+          "Count": 20,
+          "Reference": "",
+          "UnitLabel": "postes"
+        }
+      ],
+      "ok": true
+    },
+    {
+      "entries": [
+        {
+          "SourceKey": "fixture",
+          "SiteId": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "SiteLabel": "Nord",
+          "Unit": "missing",
+          "FromDate": "2024-02-01",
+          "UntilDate": "2024-02-29",
+          "Count": 1,
+          "Reference": "",
+          "UnitLabel": "postes"
+        }
+      ],
+      "ok": false
+    }
+  ],
+  "rates": [
+    {
+      "filtered": false,
+      "date": "2024-02-29",
+      "Value": 2,
+      "Rows": [
+        0,
+        1
+      ],
+      "Sample": 100
+    },
+    {
+      "filtered": true,
+      "date": "2024-02-29",
+      "Value": 8,
+      "Rows": [
+        0,
+        1
+      ],
+      "Sample": 25
+    },
+    {
+      "filtered": false,
+      "date": "2024-03-01",
+      "Value": null,
+      "Rows": [],
+      "Sample": 0
+    }
+  ],
+  "query": {
+    "Id": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "Name": "File",
+    "Description": "",
+    "Category": "Personnalis\u00E9es",
+    "BaseProbe": "active",
+    "Match": "all",
+    "Aggregate": "count",
+    "AggregateField": "",
+    "GroupBy": "",
+    "Favorite": false,
+    "ConditionExpression": "",
+    "Parameters": [],
+    "ComputedFields": [],
+    "GroupBySecondary": "",
+    "GroupByTertiary": "",
+    "GroupDateBucket": "none",
+    "SecondaryDateBucket": "none",
+    "TertiaryDateBucket": "none",
+    "Percentile": 90,
+    "Conditions": []
+  },
+  "pack": {
+    "Version": 1,
+    "Name": "Test",
+    "Description": "",
+    "ExportedAt": "1970-01-01T00:00:00+00:00",
+    "Queries": [
+      {
+        "Id": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "Name": "File",
+        "Description": "",
+        "Category": "Personnalis\u00E9es",
+        "BaseProbe": "pending",
+        "Match": "all",
+        "Aggregate": "count",
+        "AggregateField": "",
+        "GroupBy": "",
+        "Favorite": false,
+        "ConditionExpression": "",
+        "Parameters": [],
+        "ComputedFields": [],
+        "GroupBySecondary": "",
+        "GroupByTertiary": "",
+        "GroupDateBucket": "none",
+        "SecondaryDateBucket": "none",
+        "TertiaryDateBucket": "none",
+        "Percentile": 90,
+        "Conditions": []
+      },
+      {
+        "Id": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "Name": "File",
+        "Description": "",
+        "Category": "Personnalis\u00E9es",
+        "BaseProbe": "closed",
+        "Match": "all",
+        "Aggregate": "count",
+        "AggregateField": "",
+        "GroupBy": "",
+        "Favorite": false,
+        "ConditionExpression": "",
+        "Parameters": [],
+        "ComputedFields": [],
+        "GroupBySecondary": "",
+        "GroupByTertiary": "",
+        "GroupDateBucket": "none",
+        "SecondaryDateBucket": "none",
+        "TertiaryDateBucket": "none",
+        "Percentile": 90,
+        "Conditions": []
+      }
+    ]
+  },
+  "Added": 2,
+  "Conflicts": 1,
+  "Identical": 1,
+  "Names": [
+    "File \u00B7 import",
+    "File"
+  ],
+  "duplicate": false,
+  "probes": [
+    {
+      "p": "total",
+      "ok": true
+    },
+    {
+      "p": "active",
+      "ok": true
+    },
+    {
+      "p": "new",
+      "ok": true
+    },
+    {
+      "p": "processing",
+      "ok": true
+    },
+    {
+      "p": "pending",
+      "ok": true
+    },
+    {
+      "p": "resolved",
+      "ok": true
+    },
+    {
+      "p": "closed",
+      "ok": true
+    },
+    {
+      "p": "unknown-status",
+      "ok": true
+    },
+    {
+      "p": "bogus",
+      "ok": false
+    }
+  ]
+}

@@ -76,7 +76,7 @@ components.list	src/GlpiPilot/Runtime/PilotApplication.Components.cs:14	non port
 configuration.apply	src/GlpiPilot/Runtime/PilotApplication.Foundation.cs:65	non portée	—	Aucun équivalent autonome identifié	non	—
 configuration.export	src/GlpiPilot/Runtime/PilotApplication.Foundation.cs:63	non portée	—	Aucun équivalent autonome identifié	non	—
 configuration.preview	src/GlpiPilot/Runtime/PilotApplication.Foundation.cs:64	non portée	—	Aucun équivalent autonome identifié	non	—
-dashboard.board.create	src/GlpiPilot/Runtime/PilotApplication.Analytics.cs:58	non portée	—	Aucun équivalent autonome identifié	non	—
+dashboard.board.create	src/GlpiPilot/Runtime/PilotApplication.Analytics.cs:58	partielle	boards.rs	Création de tableau personnel vide	non	—
 dashboard.business.bootstrap	src/GlpiPilot/Runtime/PilotApplication.Analytics.Business.cs:12	non portée	—	Aucun équivalent autonome identifié	non	—
 dashboard.business.copy	src/GlpiPilot/Runtime/PilotApplication.Analytics.Business.cs:16	non portée	—	Aucun équivalent autonome identifié	non	—
 dashboard.business.profile.apply	src/GlpiPilot/Runtime/PilotApplication.WorkbookProfile.cs:16	non portée	—	Aucun équivalent autonome identifié	non	—
@@ -84,20 +84,20 @@ dashboard.business.profile.preview	src/GlpiPilot/Runtime/PilotApplication.Workbo
 dashboard.business.reset	src/GlpiPilot/Runtime/PilotApplication.Analytics.Business.cs:15	non portée	—	Aucun équivalent autonome identifié	non	—
 dashboard.business.settings.get	src/GlpiPilot/Runtime/PilotApplication.Analytics.Business.cs:13	non portée	—	Aucun équivalent autonome identifié	non	—
 dashboard.business.settings.save	src/GlpiPilot/Runtime/PilotApplication.Analytics.Business.cs:14	non portée	—	Aucun équivalent autonome identifié	non	—
-dashboard.catalog	src/GlpiPilot/Runtime/PilotApplication.Analytics.cs:53	non portée	—	Aucun équivalent autonome identifié	non	—
+dashboard.catalog	src/GlpiPilot/Runtime/PilotApplication.Analytics.cs:53	partielle	boards.rs	Huit mesures de la collecte vérifiée	non	—
 dashboard.copyIds	src/GlpiPilot/Runtime/PilotApplication.Analytics.cs:63	non portée	—	Aucun équivalent autonome identifié	non	—
-dashboard.data	src/GlpiPilot/Runtime/PilotApplication.Analytics.cs:64	partielle	analysis.rs	Indicateurs de la page et filtre des lignes	non	—
+dashboard.data	src/GlpiPilot/Runtime/PilotApplication.Analytics.cs:64	partielle	analytics.rs	Indicateurs de page et ratios pour 100 par lieu exact	partielle	analytics.json • Lignes couvertes, dénominateurs et valeurs avec et sans filtre
 dashboard.get	src/GlpiPilot/Runtime/PilotApplication.Analytics.cs:51	partielle	analysis.rs	Indicateurs de la page et filtre des lignes	non	—
-dashboard.history	src/GlpiPilot/Runtime/PilotApplication.Analytics.cs:52	non portée	—	Aucun équivalent autonome identifié	non	—
-dashboard.layout.append	src/GlpiPilot/Runtime/PilotApplication.Analytics.cs:61	non portée	—	Aucun équivalent autonome identifié	non	—
-dashboard.layout.export	src/GlpiPilot/Runtime/PilotApplication.Analytics.cs:59	non portée	—	Aucun équivalent autonome identifié	non	—
-dashboard.layout.get	src/GlpiPilot/Runtime/PilotApplication.Analytics.cs:54	non portée	—	Aucun équivalent autonome identifié	non	—
-dashboard.layout.import	src/GlpiPilot/Runtime/PilotApplication.Analytics.cs:60	non portée	—	Aucun équivalent autonome identifié	non	—
-dashboard.layout.redo	src/GlpiPilot/Runtime/PilotApplication.Analytics.cs:57	non portée	—	Aucun équivalent autonome identifié	non	—
-dashboard.layout.save	src/GlpiPilot/Runtime/PilotApplication.Analytics.cs:55	non portée	—	Aucun équivalent autonome identifié	non	—
-dashboard.layout.undo	src/GlpiPilot/Runtime/PilotApplication.Analytics.cs:56	non portée	—	Aucun équivalent autonome identifié	non	—
-dashboard.presentation.get	src/GlpiPilot/Runtime/PilotApplication.Analytics.Presentation.cs:13	non portée	—	Aucun équivalent autonome identifié	non	—
-dashboard.presentation.save	src/GlpiPilot/Runtime/PilotApplication.Analytics.Presentation.cs:18	non portée	—	Aucun équivalent autonome identifié	non	—
+dashboard.history	src/GlpiPilot/Runtime/PilotApplication.Analytics.cs:52	partielle	history.rs	Série des huit indicateurs de base en mémoire, hors filtres de widgets	non	—
+dashboard.layout.append	src/GlpiPilot/Runtime/PilotApplication.Analytics.cs:61	partielle	boards.rs	Ajouter des tableaux avec résolution des collisions	partielle	analytics.json • Noms et tableau actif après collision
+dashboard.layout.export	src/GlpiPilot/Runtime/PilotApplication.Analytics.cs:59	partielle	boards.rs	JSON des tableaux natifs à indicateurs, sans résultats	non	—
+dashboard.layout.get	src/GlpiPilot/Runtime/PilotApplication.Analytics.cs:54	partielle	boards.rs	Tableaux personnels et valeurs du tableau actif	non	—
+dashboard.layout.import	src/GlpiPilot/Runtime/PilotApplication.Analytics.cs:60	partielle	boards.rs	Charger une disposition native après validation des références	non	—
+dashboard.layout.redo	src/GlpiPilot/Runtime/PilotApplication.Analytics.cs:57	partielle	boards.rs	Rétablir une disposition locale	non	—
+dashboard.layout.save	src/GlpiPilot/Runtime/PilotApplication.Analytics.cs:55	partielle	boards.rs	Activation, renommage et indicateurs du tableau local	partielle	analytics.json • Bornes de 1 à 12 tableaux
+dashboard.layout.undo	src/GlpiPilot/Runtime/PilotApplication.Analytics.cs:56	partielle	boards.rs	Annuler une disposition locale, historique borné à 20	non	—
+dashboard.presentation.get	src/GlpiPilot/Runtime/PilotApplication.Analytics.Presentation.cs:13	partielle	boards.rs	Composition JSON du tableau actif	non	—
+dashboard.presentation.save	src/GlpiPilot/Runtime/PilotApplication.Analytics.Presentation.cs:18	partielle	boards.rs	Importer, compléter ou retirer les diapositives du tableau	partielle	analytics.json • Cinq cas de géométrie et de référence de widget
 dashboard.rows	src/GlpiPilot/Runtime/PilotApplication.Analytics.cs:62	partielle	analysis.rs	Indicateurs de la page et filtre des lignes	non	—
 dashboard.selection.get	src/GlpiPilot/Runtime/PilotApplication.Analytics.SelectionWeather.cs:40	non portée	—	Aucun équivalent autonome identifié	non	—
 dashboard.selection.remember	src/GlpiPilot/Runtime/PilotApplication.Analytics.SelectionWeather.cs:45	non portée	—	Aucun équivalent autonome identifié	non	—
@@ -124,18 +124,18 @@ field.printed	src/GlpiPilot/Runtime/PilotApplication.FieldPreparation.cs:33	non 
 field.report	src/GlpiPilot/Runtime/PilotApplication.FieldPreparation.cs:23	non portée	—	Aucun équivalent autonome identifié	non	—
 field.save	src/GlpiPilot/Runtime/PilotApplication.FieldPreparation.cs:19	non portée	—	Aucun équivalent autonome identifié	non	—
 field.versions	src/GlpiPilot/Runtime/PilotApplication.FieldPreparation.cs:41	non portée	—	Aucun équivalent autonome identifié	non	—
-history.absent.references	src/GlpiPilot/Runtime/PilotApplication.Analytics.History.cs:22	non portée	—	Aucun équivalent autonome identifié	non	—
-history.analysis.page	src/GlpiPilot/Runtime/PilotApplication.Analytics.History.cs:24	non portée	—	Aucun équivalent autonome identifié	non	—
-history.analysis.rows	src/GlpiPilot/Runtime/PilotApplication.Analytics.History.cs:25	non portée	—	Aucun équivalent autonome identifié	non	—
-history.analyze	src/GlpiPilot/Runtime/PilotApplication.Analytics.History.cs:23	non portée	—	Aucun équivalent autonome identifié	non	—
-history.archive	src/GlpiPilot/Runtime/PilotApplication.Analytics.History.cs:18	non portée	—	Aucun équivalent autonome identifié	non	—
-history.changes	src/GlpiPilot/Runtime/PilotApplication.Analytics.History.cs:21	non portée	—	Aucun équivalent autonome identifié	non	—
-history.compare	src/GlpiPilot/Runtime/PilotApplication.Analytics.History.cs:20	non portée	—	Aucun équivalent autonome identifié	non	—
-history.export	src/GlpiPilot/Runtime/PilotApplication.Analytics.History.cs:17	non portée	—	Aucun équivalent autonome identifié	non	—
-history.list	src/GlpiPilot/Runtime/PilotApplication.Analytics.History.cs:15	non portée	—	Aucun équivalent autonome identifié	non	—
-history.open	src/GlpiPilot/Runtime/PilotApplication.Analytics.History.cs:16	non portée	—	Aucun équivalent autonome identifié	non	—
-history.protect	src/GlpiPilot/Runtime/PilotApplication.Analytics.History.cs:19	non portée	—	Aucun équivalent autonome identifié	non	—
-history.ticket	src/GlpiPilot/Runtime/PilotApplication.Analytics.History.cs:26	non portée	—	Aucun équivalent autonome identifié	non	—
+history.absent.references	src/GlpiPilot/Runtime/PilotApplication.Analytics.History.cs:22	partielle	history.rs	Références absentes dans une même série, sans clôture déduite	partielle	analytics.json • Ligne absente et statut hors périmètre
+history.analysis.page	src/GlpiPilot/Runtime/PilotApplication.Analytics.History.cs:24	partielle	history.rs	Pages de mouvements et transferts entre deux relevés	partielle	analytics.json • Groupes, techniciens, comptages et tickets des flux
+history.analysis.rows	src/GlpiPilot/Runtime/PilotApplication.Analytics.History.cs:25	partielle	history.rs	Tickets du transfert encore visibles dans la collecte actuelle	non	—
+history.analyze	src/GlpiPilot/Runtime/PilotApplication.Analytics.History.cs:23	partielle	history.rs	Série de cohortes et mouvements entre relevés de la session	non	—
+history.archive	src/GlpiPilot/Runtime/PilotApplication.Analytics.History.cs:18	partielle	history.rs	Copie en mémoire de session des champs vérifiés et des affectations	non	—
+history.changes	src/GlpiPilot/Runtime/PilotApplication.Analytics.History.cs:21	partielle	history.rs	Modifications par champ, apparition et absence	partielle	analytics.json • Cellules avant et après, lignes et identifiants
+history.compare	src/GlpiPilot/Runtime/PilotApplication.Analytics.History.cs:20	partielle	history.rs	Stock, apparitions et transitions sur deux relevés compatibles	partielle	analytics.json • Ordre, compteurs et rapprochement du stock actif
+history.export	src/GlpiPilot/Runtime/PilotApplication.Analytics.History.cs:17	partielle	history.rs	CSV local limité aux quatre colonnes de base	partielle	analytics.json • Octets, BOM, CRLF et protection des formules
+history.list	src/GlpiPilot/Runtime/PilotApplication.Analytics.History.cs:15	partielle	history.rs	Relevés disponibles dans la même session	non	—
+history.open	src/GlpiPilot/Runtime/PilotApplication.Analytics.History.cs:16	partielle	history.rs	Consultation paginée en lecture seule	non	—
+history.protect	src/GlpiPilot/Runtime/PilotApplication.Analytics.History.cs:19	partielle	history.rs	Épinglage contre l’éviction en mémoire uniquement	non	—
+history.ticket	src/GlpiPilot/Runtime/PilotApplication.Analytics.History.cs:26	partielle	history.rs	Suivi d’un identifiant dans les relevés de session	non	—
 host.assist	src/GlpiPilot/Desktop/MainForm.cs:262	non portée	—	Aucun équivalent autonome identifié	non	—
 host.editor	src/GlpiPilot/Desktop/MainForm.cs:261	non portée	—	Aucun équivalent autonome identifié	non	—
 host.screen	src/GlpiPilot/Desktop/MainForm.cs:258	non portée	—	Aucun équivalent autonome identifié	non	—
@@ -215,28 +215,28 @@ objects.search	src/GlpiPilot/Runtime/PilotApplication.ObjectArchive.cs:23	non po
 operations.acknowledge	src/GlpiPilot/Runtime/PilotApplication.Foundation.cs:67	non portée	—	Aucun équivalent autonome identifié	non	—
 operations.cancel	src/GlpiPilot/Runtime/PilotApplication.Foundation.cs:68	non portée	—	Aucun équivalent autonome identifié	non	—
 operations.list	src/GlpiPilot/Runtime/PilotApplication.Foundation.cs:66	non portée	—	Aucun équivalent autonome identifié	non	—
-populations.delete	src/GlpiPilot/Runtime/PilotApplication.Analytics.History.cs:29	non portée	—	Aucun équivalent autonome identifié	non	—
-populations.export	src/GlpiPilot/Runtime/PilotApplication.Analytics.History.cs:32	non portée	—	Aucun équivalent autonome identifié	non	—
-populations.import.commit	src/GlpiPilot/Runtime/PilotApplication.Analytics.History.cs:31	non portée	—	Aucun équivalent autonome identifié	non	—
-populations.import.preview	src/GlpiPilot/Runtime/PilotApplication.Analytics.History.cs:30	non portée	—	Aucun équivalent autonome identifié	non	—
-populations.list	src/GlpiPilot/Runtime/PilotApplication.Analytics.History.cs:27	non portée	—	Aucun équivalent autonome identifié	non	—
-populations.upsert	src/GlpiPilot/Runtime/PilotApplication.Analytics.History.cs:28	non portée	—	Aucun équivalent autonome identifié	non	—
+populations.delete	src/GlpiPilot/Runtime/PilotApplication.Analytics.History.cs:29	partielle	analytics.rs	Retrait par site, unité et début sous révision	non	—
+populations.export	src/GlpiPilot/Runtime/PilotApplication.Analytics.History.cs:32	partielle	analytics.rs	JSON v1 limité au contexte natif, sans écrasement	non	—
+populations.import.commit	src/GlpiPilot/Runtime/PilotApplication.Analytics.History.cs:31	partielle	analytics.rs	Confirmation du même contenu en mémoire et contrôle de concurrence	non	—
+populations.import.preview	src/GlpiPilot/Runtime/PilotApplication.Analytics.History.cs:30	partielle	analytics.rs	Aperçu de fusion des références du même contexte	partielle	analytics.json • Validation des périodes avant fusion
+populations.list	src/GlpiPilot/Runtime/PilotApplication.Analytics.History.cs:27	partielle	analytics.rs	Sites de la carte locale et effectifs du contexte, par 50	non	—
+populations.upsert	src/GlpiPilot/Runtime/PilotApplication.Analytics.History.cs:28	partielle	analytics.rs	Saisie datée ou remplacement sous révision	partielle	analytics.json • 11 validations, limites et périodes inclusives
 profile.configure	src/GlpiPilot/Runtime/PilotApplication.OperatorProfile.cs:70	non portée	—	Aucun équivalent autonome identifié	non	—
 profile.select	src/GlpiPilot/Runtime/PilotApplication.OperatorProfile.cs:69	partielle	policy.rs	Réduction du profil avec plafond Windows et fermeture de la session	non	—
-queries.delete	src/GlpiPilot/Runtime/PilotApplication.Analytics.Queries.cs:32	non portée	—	Aucun équivalent autonome identifié	non	—
+queries.delete	src/GlpiPilot/Runtime/PilotApplication.Analytics.Queries.cs:32	partielle	queries.rs	Suppression sous révision avec contrôle des widgets actifs	non	—
 queries.explain	src/GlpiPilot/Runtime/PilotApplication.Analytics.Queries.cs:30	partielle	analysis.rs	Questions locales et résultats sur la page ouverte	non	—
-queries.export	src/GlpiPilot/Runtime/PilotApplication.Analytics.Queries.cs:33	non portée	—	Aucun équivalent autonome identifié	non	—
-queries.fields	src/GlpiPilot/Runtime/PilotApplication.Analytics.Queries.cs:25	non portée	—	Aucun équivalent autonome identifié	non	—
-queries.get	src/GlpiPilot/Runtime/PilotApplication.Analytics.Queries.cs:24	non portée	—	Aucun équivalent autonome identifié	non	—
-queries.import.commit	src/GlpiPilot/Runtime/PilotApplication.Analytics.Queries.cs:35	non portée	—	Aucun équivalent autonome identifié	non	—
-queries.import.preview	src/GlpiPilot/Runtime/PilotApplication.Analytics.Queries.cs:34	non portée	—	Aucun équivalent autonome identifié	non	—
-queries.list	src/GlpiPilot/Runtime/PilotApplication.Analytics.Queries.cs:17	non portée	—	Aucun équivalent autonome identifié	non	—
+queries.export	src/GlpiPilot/Runtime/PilotApplication.Analytics.Queries.cs:33	partielle	queries.rs	Pack JSON v1 du sous-ensemble exécutable	non	—
+queries.fields	src/GlpiPilot/Runtime/PilotApplication.Analytics.Queries.cs:25	partielle	queries.rs	Colonnes de la collecte, rôles titre et statut	non	—
+queries.get	src/GlpiPilot/Runtime/PilotApplication.Analytics.Queries.cs:24	partielle	queries.rs	Définition et résultats de la requête exécutée	non	—
+queries.import.commit	src/GlpiPilot/Runtime/PilotApplication.Analytics.Queries.cs:35	partielle	queries.rs	Fusion confirmée avec contrôle de version	non	—
+queries.import.preview	src/GlpiPilot/Runtime/PilotApplication.Analytics.Queries.cs:34	partielle	queries.rs	Validation et simulation de fusion du pack	partielle	analytics.json • Doublon, collision, copie et identité
+queries.list	src/GlpiPilot/Runtime/PilotApplication.Analytics.Queries.cs:17	partielle	queries.rs	Bibliothèque locale des définitions compatibles	non	—
 queries.preview	src/GlpiPilot/Runtime/PilotApplication.Analytics.Queries.cs:26	partielle	analysis.rs	Questions locales et résultats sur la page ouverte	non	—
 queries.results	src/GlpiPilot/Runtime/PilotApplication.Analytics.Queries.cs:27	partielle	analysis.rs	Questions locales et résultats sur la page ouverte	non	—
-queries.results.export	src/GlpiPilot/Runtime/PilotApplication.Analytics.Queries.cs:28	non portée	—	Aucun équivalent autonome identifié	non	—
+queries.results.export	src/GlpiPilot/Runtime/PilotApplication.Analytics.Queries.cs:28	partielle	queries.rs	Export JSON des identifiants et de la valeur, sans texte des tickets	non	—
 queries.rows	src/GlpiPilot/Runtime/PilotApplication.Analytics.Queries.cs:29	partielle	analysis.rs	Questions locales et résultats sur la page ouverte	non	—
-queries.save	src/GlpiPilot/Runtime/PilotApplication.Analytics.Queries.cs:31	non portée	—	Aucun équivalent autonome identifié	non	—
-queries.widget.add	src/GlpiPilot/Runtime/PilotApplication.Analytics.Queries.cs:36	non portée	—	Aucun équivalent autonome identifié	non	—
+queries.save	src/GlpiPilot/Runtime/PilotApplication.Analytics.Queries.cs:31	partielle	queries.rs	Comptage ou part sur huit cohortes avec filtre de titre	partielle	analytics.json • Validation des bases de requête
+queries.widget.add	src/GlpiPilot/Runtime/PilotApplication.Analytics.Queries.cs:36	partielle	queries.rs	Lier une requête locale à un indicateur du tableau actif	non	—
 records.basket	src/GlpiPilot/Runtime/PilotApplication.Foundation.cs:50	non portée	—	Aucun équivalent autonome identifié	non	—
 records.cell	src/GlpiPilot/Runtime/PilotApplication.Foundation.cs:45	non portée	—	Aucun équivalent autonome identifié	non	—
 records.columns	src/GlpiPilot/Runtime/PilotApplication.Foundation.cs:46	non portée	—	Aucun équivalent autonome identifié	non	—

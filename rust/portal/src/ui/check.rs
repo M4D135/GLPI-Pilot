@@ -311,6 +311,20 @@ pub(super) fn verify(app: &mut App, file: &mut std::fs::File, step: &mut i32) ->
                 (7, "1", "Prise en compte"),
                 (8, "1;30", "Reportée"),
                 (9, "1;Contrôle terminé", "Résolue localement"),
+                (12, "", "références"),
+                (18, "", "0 requêtes"),
+                (20, "", "role:title"),
+                (27, "", "active • Actifs • 1"),
+                (28, "", "Pilotage"),
+                (36, "", "null"),
+                (41, "active;percent;messagerie", "100.00 percent"),
+                (42, "", "archivé en mémoire"),
+                (43, "", "1 relevés"),
+                (44, "1", "Messagerie bloquée"),
+                (45, "1;oui", "épinglé"),
+                (49, "42", "#42"),
+                (50, "", "Actifs • 1"),
+                (52, "1;active", "#42"),
             ] {
                 pick(app, OPTION, option)?;
                 app.win.set(ENTRY, input);
@@ -321,7 +335,7 @@ pub(super) fn verify(app: &mut App, file: &mut std::fs::File, step: &mut i32) ->
             }
             writeln!(
                 file,
-                "dashboard incident rows acknowledge snooze resolve without POST ok"
+                "dashboard incident rows acknowledge snooze resolve inventory queries boards presentation preview history without POST ok"
             )?;
             app.command(SECOND)?;
             if app.collection.is_some() || app.win.get(OUTPUT).contains("Diagnostic initial") {

@@ -21,6 +21,50 @@ pub(super) const CHOICES: &[&str] = &[
     "Alertes • résoudre",
     "Alertes • consulter les tickets",
     "Alertes • règles et incidents",
+    "Effectifs • sites et inventaire",
+    "Effectifs • saisir ou modifier",
+    "Effectifs • retirer",
+    "Effectifs • prévisualiser et importer",
+    "Effectifs • exporter",
+    "Effectifs • tickets pour 100",
+    "Requêtes • bibliothèque",
+    "Requêtes • définition et résultats",
+    "Requêtes • champs disponibles",
+    "Requêtes • enregistrer",
+    "Requêtes • supprimer",
+    "Requêtes • exporter le pack",
+    "Requêtes • prévisualiser et importer",
+    "Requêtes • exporter les résultats",
+    "Requêtes • ajouter au tableau",
+    "Tableaux • catalogue",
+    "Tableaux • afficher",
+    "Tableaux • créer",
+    "Tableaux • activer ou renommer",
+    "Tableaux • annuler",
+    "Tableaux • rétablir",
+    "Tableaux • importer et remplacer",
+    "Tableaux • importer et ajouter",
+    "Tableaux • exporter",
+    "Présentation • composition",
+    "Présentation • importer ou retirer",
+    "Présentation • ajouter une diapositive",
+    "Tableaux • retirer un indicateur",
+    "Tableaux • ajouter une cohorte",
+    "Requêtes • aperçu",
+    "Historique • conserver le relevé",
+    "Historique • liste de session",
+    "Historique • ouvrir en lecture",
+    "Historique • épingler ou libérer",
+    "Historique • comparer",
+    "Historique • changements",
+    "Historique • tickets absents",
+    "Historique • retrouver un ticket",
+    "Historique • tendances des statuts",
+    "Historique • mouvements",
+    "Historique • lignes d’une cohorte",
+    "Historique • exporter en CSV",
+    "Historique • transferts",
+    "Historique • tickets du transfert",
 ];
 const INSTRUCTIONS: &str = "La collecte parcourt la liste des tickets accessibles par numéro croissant, ouvre leurs fiches et vérifie de nouveau toute la liste. Les résultats restent en mémoire jusqu’au changement de page ou à la déconnexion.";
 pub(super) const FILTER_HELP: &str = "Symptôme ; début ; fin (facultatifs). Exemple • écran bleu;2026-03-01;2026-03-31\r\nLe titre et la description utilisent la date d’ouverture. Les suivis utilisent leur propre date. Les dates absentes ne sont pas retenues quand une borne est précisée.";
@@ -34,6 +78,9 @@ enum Action {
 pub(super) struct Session {
     run: Run,
     sequence: u64,
+    history: crate::history::History,
+    captured: u64,
+    day: String,
     sample: Option<signals::Sample>,
     board: signals::Board,
     schema: Option<Vec<String>>,
@@ -69,6 +116,9 @@ impl Session {
         Self {
             run: Run::default(),
             sequence: 1,
+            history: crate::history::History::default(),
+            captured: 0,
+            day: String::new(),
             sample: None,
             board: signals::Board::default(),
             schema: None,
@@ -232,6 +282,11 @@ impl App {
             self.win.set(OUTPUT, &status)
         }
         if s.run.step() == Step::Done {
+            s.day = metrics::day();
+            s.captured = std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map(|d| d.as_millis() as u64)
+                .unwrap_or_default();
             self.win.set(SECOND, "Effacer");
             self.win
                 .status("Liste contrôlée. Choisissez une recherche ou les statistiques.");
@@ -257,6 +312,7 @@ impl App {
                 1..=3 => FILTER_HELP,
                 5 => signals::RULE_HELP,
                 7..=10 => signals::ACTION_HELP,
+                12.. => metrics::help(op),
                 _ => signals::HELP,
             };
             self.win.set(OUTPUT, &format!("{hint}\r\n\r\n{summary}"));
@@ -265,7 +321,9 @@ impl App {
                 match op {
                     0 => "Collecter…",
                     1..=3 => "Rechercher",
-                    4 | 10 | 11 => "Afficher",
+                    4 | 10 | 11 | 12 | 17..=20 | 27 | 28 | 36 | 41 | 43 | 44 | 46..=52 => {
+                        "Afficher"
+                    }
                     6 => "Évaluer",
                     _ => "Appliquer",
                 },
@@ -283,7 +341,7 @@ impl App {
             if self.sync_job.is_some() || self.transfer.is_some() || self.started.is_some() {
                 return Err("Attendez la fin de l’échange en cours.");
             }
-            if !self.check&&!self.win.confirm(&format!("{}\n\n{INSTRUCTIONS}\n\nRelancer la lecture ? Les alertes restent disponibles si le profil, l’entité et les colonnes sont inchangés.",b.site.home())){return Err("Collecte annulée.")}
+            if !self.check&&!self.win.confirm(&format!("{}\n\n{INSTRUCTIONS}\n\nRelancer la lecture ? Les alertes et les relevés mémorisés restent disponibles si le profil, l’entité et les colonnes sont inchangés.",b.site.home())){return Err("Collecte annulée.")}
             let mut session = Session::new();
             session.revision = Some(b.current().ok_or(INTERRUPT)?);
             if session.role == Role::User {
@@ -296,6 +354,7 @@ impl App {
                 && old.confirmed()
             {
                 session.board = old.board;
+                session.history = old.history;
                 session.scope = old.scope;
                 session.schema = Some(old.run.schema());
                 session.sequence = old.sequence.checked_add(1).ok_or(INTERRUPT)?;
@@ -324,6 +383,38 @@ impl App {
                         Some(session.run.sample(session.sequence, session.confirmed())?)
                 }
                 let sample = session.sample.as_ref().ok_or(INTERRUPT)?;
+                if op >= 12 {
+                    if !session.confirmed() || session.role == Role::User {
+                        return Err(PROFILE);
+                    }
+                    let context = metrics::Context {
+                        win: &self.win,
+                        browser: b,
+                        check: self.check,
+                        role: session.role,
+                        scope: session.scope.as_deref().ok_or(INTERRUPT)?,
+                        run: &session.run,
+                        sample,
+                        day: &session.day,
+                    };
+                    let input = self.win.get(ENTRY);
+                    let out = if op >= 42 {
+                        context.history(
+                            &mut session.history,
+                            session.sequence,
+                            session.captured,
+                            op,
+                            &input,
+                        )?
+                    } else {
+                        context.command(op, &input)?
+                    };
+                    self.win.set(OUTPUT, &out);
+                    self.win.status(
+                        "Statistiques personnelles de ce contexte. Aucune écriture dans GLPI.",
+                    );
+                    return Ok(());
+                }
                 let now = std::time::SystemTime::now()
                     .duration_since(std::time::UNIX_EPOCH)
                     .map_err(|_| INTERRUPT)?

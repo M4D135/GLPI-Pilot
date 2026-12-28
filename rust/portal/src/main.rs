@@ -31,6 +31,10 @@ use ui::wide;
 mod actions;
 #[cfg(any(windows, test))]
 mod analysis;
+#[cfg(any(windows, test))]
+mod analytics;
+#[cfg(any(windows, test))]
+mod boards;
 #[cfg(windows)]
 mod browser;
 #[cfg(any(windows, test))]
@@ -43,10 +47,14 @@ mod guidance;
 mod harness;
 #[cfg(any(windows, test))]
 mod harvest;
+#[cfg(any(windows, test))]
+mod history;
 #[cfg(windows)]
 mod journal;
 #[cfg(windows)]
 mod policy;
+#[cfg(any(windows, test))]
+mod queries;
 #[cfg(any(windows, test))]
 mod read;
 #[cfg(any(windows, test))]

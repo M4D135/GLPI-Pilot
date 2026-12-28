@@ -20,6 +20,8 @@ pub struct Run {
     columns: Vec<String>,
     entries: Vec<Entry>,
     modified: Vec<String>,
+    locations: Vec<String>,
+    owners: Vec<[String; 2]>,
     total: Option<usize>,
     position: usize,
     cursor: usize,
@@ -39,6 +41,10 @@ fn column(headers: &[String], names: &[&str]) -> Result<Option<usize>> {
         return Err(COLUMNS);
     }
     Ok(index)
+}
+fn location(headers: &[String]) -> Result<Option<usize>> {
+    column(headers, &["lieu", "location", "site", "lieux"])
+        .map_err(|_| "Plusieurs colonnes de lieu possibles.")
 }
 impl Run {
     pub fn step(&self) -> Step {
@@ -61,6 +67,17 @@ impl Run {
             status,
             self.entries.iter().map(|e| (e.id, e.status.as_str())),
         ))
+    }
+    pub fn entries(&self) -> &[Entry] {
+        &self.entries
+    }
+    pub fn owners(&self) -> &[[String; 2]] {
+        &self.owners
+    }
+    pub fn locations(&self) -> Result<&[String]> {
+        location(&self.columns)?
+            .ok_or("Affichez une seule colonne Lieu ou Site dans la liste GLPI.")?;
+        Ok(&self.locations)
     }
     pub fn schema(&self) -> Vec<String> {
         self.columns.clone()
@@ -128,6 +145,30 @@ impl Run {
             ],
         )?;
         let status = column(headers, &["statut", "état", "status"])?;
+        // Ambiguity prevents site rates only, never a title search.
+        let place = location(headers).ok().flatten();
+        let technician = column(
+            headers,
+            &[
+                "attribué à - technicien",
+                "technicien",
+                "assigned to - technician",
+                "technician",
+            ],
+        )
+        .ok()
+        .flatten();
+        let group = column(
+            headers,
+            &[
+                "attribué à - groupe de techniciens",
+                "groupe de techniciens",
+                "assigned to - technician group",
+                "technician group",
+            ],
+        )
+        .ok()
+        .flatten();
         let modified = column(
             headers,
             &[
@@ -150,6 +191,9 @@ impl Run {
                     || old.title != row[title].trim()
                     || old.status != value(status)
                     || opened.is_some() && !value(opened).is_empty() && old.opened != value(opened)
+                    || self.owners[i][0] != value(technician)
+                    || self.owners[i][1] != value(group)
+                    || self.locations[i] != value(place)
                     || self.modified[i] != value(modified)
                 {
                     return Err(DRIFT);
@@ -159,11 +203,18 @@ impl Run {
                     return Err(DRIFT);
                 }
                 let entry = Entry::new(key, &row[title], value(opened), value(status))?;
-                self.bytes += entry.bytes() + value(modified).len();
+                self.bytes += entry.bytes()
+                    + value(modified).len()
+                    + value(place).len()
+                    + value(technician).len()
+                    + value(group).len();
                 if self.bytes > 64 * 1024 * 1024 {
                     return Err(LIMIT);
                 }
                 self.entries.push(entry);
+                self.owners
+                    .push([value(technician).to_owned(), value(group).to_owned()]);
+                self.locations.push(value(place).to_owned());
                 self.modified.push(value(modified).to_owned());
             }
         }
@@ -218,6 +269,33 @@ mod tests {
             Some(total),
             more,
         )
+    }
+    #[test]
+    fn technicians_and_groups_are_stable_across_both_reads() {
+        let mut r = Run::default();
+        let columns = [
+            "ID",
+            "Titre",
+            "Attribué à - Technicien",
+            "Groupe de techniciens",
+        ]
+        .map(String::from);
+        let row = |s: &str| vec!["5".into(), "Wifi".into(), s.into(), "Est".into()];
+        r.page(&columns, &[row("Anne")], Some(1), false).unwrap();
+        r.detail(5, &[], false).unwrap();
+        assert_eq!(r.owners()[0], ["Anne", "Est"]);
+        assert!(r.page(&columns, &[row("Luc")], Some(1), false).is_err());
+    }
+    #[test]
+    fn locations_are_rechecked_and_ambiguity_is_not_guessed() {
+        let mut r = Run::default();
+        let columns = ["ID", "Titre", "Lieu"].map(String::from);
+        let row = |s: &str| vec!["5".into(), "Écran".into(), s.into()];
+        r.page(&columns, &[row("Nord")], Some(1), false).unwrap();
+        r.detail(5, &[], false).unwrap();
+        assert!(r.page(&columns, &[row("Est")], Some(1), false).is_err());
+        assert_eq!(r.locations().unwrap(), ["Nord"]);
+        assert!(location(&["Lieu".into(), "Site".into()]).is_err());
     }
     #[test]
     fn sample_requires_recheck_and_known_scope() {

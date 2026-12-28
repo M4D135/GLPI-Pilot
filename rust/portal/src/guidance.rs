@@ -256,6 +256,21 @@ mod tests {
     #[ignore = "requires the original Git object for the 6.3.1 release"]
     fn released_vectors_on_cold_profile() {
         let read = |file: &str| {
+            if let Some(dir) = std::env::var_os("GLPI_REFERENCE_631") {
+                use sha2::{Digest, Sha256};
+                let raw = std::fs::read(std::path::PathBuf::from(dir).join(file)).unwrap();
+                let expected = match file {
+                    "fiches-generales.json" => {
+                        "26a48fad3e233a20b69651357499c822ac07beeb004eb194b33844ada4de0760"
+                    }
+                    "vecteurs-livres.bin" => {
+                        "be5dff0ad2941ba6aec13895839a195ab370a5d73e42a4a0fd50fe3aedd95cae"
+                    }
+                    _ => panic!("unexpected resource"),
+                };
+                assert_eq!(format!("{:x}", Sha256::digest(&raw)), expected);
+                return raw;
+            }
             let result = std::process::Command::new("git")
                 .args([
                     "show",
