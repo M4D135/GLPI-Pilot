@@ -16,6 +16,61 @@ fn verify_tools(app: &mut App, file: &mut std::fs::File) -> Result<()> {
         Ok(())
     };
     pick(app, PANEL, CASES)?;
+    pick(app, OPTION, 22)?;
+    app.command(PRIMARY)?;
+    let listing = app.win.get(OUTPUT);
+    let code = listing
+        .strip_prefix("Lecture ")
+        .and_then(|s| s.split_ascii_whitespace().next())
+        .filter(|v| v.len() == 12 && v.bytes().all(|c| c.is_ascii_hexdigit()))
+        .ok_or("Code de lecture")?;
+    let view = app.view.as_ref().ok_or("fiche absente")?;
+    let hit = glpi_pilot::ticket::treatment::search(&view.sections, "diagnostic", 1);
+    let hit = hit.first().ok_or("rubrique diagnostic")?;
+    let section = hit.section + 1;
+    let row = hit.row + 1;
+    let col = hit.data.rows[hit.row]
+        .iter()
+        .position(|v| v.contains("Diagnostic initial"))
+        .ok_or("cellule diagnostic")?
+        + 1;
+    for (op, raw, needle) in [
+        (
+            23,
+            format!("{code};{section};1;1;diagnostic"),
+            "Diagnostic initial",
+        ),
+        (
+            24,
+            format!("{code};{section};{row};{col}"),
+            "Diagnostic initial",
+        ),
+        (
+            24,
+            format!("ancien;{section};{row};{col}"),
+            "fiche a changé",
+        ),
+        (25, "diagnostic".to_owned(), "Contenu : Diagnostic initial"),
+        (26, format!("{code};document;1;10"), "Capture.pdf"),
+        (26, format!("{code};relation"), "Poste lié"),
+        (27, String::new(), "Tâches •"),
+        (28, format!("{code};{section}"), "annulé"),
+        (29, String::new(), "Aucune position"),
+    ] {
+        pick(app, OPTION, op)?;
+        app.win.set(ENTRY, &raw);
+        app.command(PRIMARY)?;
+        if !app.win.get(OUTPUT).contains(needle) {
+            writeln!(file, "reading {op} • {}", app.win.get(STATUS))?;
+            return Err("Lecture de la fiche".into());
+        }
+    }
+    app.win.set(ENTRY, "");
+    writeln!(
+        file,
+        "ticket sections focus full cell stale read refused search links insights position cancelled no POST ok"
+    )?;
+    pick(app, PANEL, CASES)?;
     pick(app, OPTION, 1)?;
     app.command(PRIMARY)?;
     if !app.win.get(OUTPUT).contains("#42") {

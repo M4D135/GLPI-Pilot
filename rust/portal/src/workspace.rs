@@ -2,6 +2,7 @@
 //! cross the shared-folder boundary. Admin backups do not rewind the journal.
 pub mod chat;
 mod ratings;
+pub mod reading;
 mod roster;
 pub mod trial;
 use crate::{

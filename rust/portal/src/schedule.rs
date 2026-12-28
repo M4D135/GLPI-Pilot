@@ -34,6 +34,10 @@ fn wall(utc: NaiveDateTime, rules: &TIME_ZONE_INFORMATION) -> Option<NaiveDateTi
         0,
     )
 }
+pub fn local_time(seconds: i64) -> Option<NaiveDateTime> {
+    let dt = DateTime::from_timestamp(seconds, 0)?;
+    wall(dt.naive_utc(), &zone(dt.year())?)?.with_second(dt.second())
+}
 pub fn parse(input: &str) -> Result<i64, &'static str> {
     let local = calendar::parse_local(&input.trim().replace(' ', "T"))?;
     let rules = zone(local.year()).ok_or("Fuseau Windows inaccessible.")?;

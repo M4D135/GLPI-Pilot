@@ -36,6 +36,9 @@ fn fold(s: &str) -> String {
         .flat_map(char::to_lowercase)
         .collect()
 }
+pub fn contains(text: &str, query: &str) -> bool {
+    fold(text).contains(&fold(query))
+}
 pub fn search<'a>(sections: &'a [Section], query: &str, limit: usize) -> Vec<Hit<'a>> {
     let mut hits = vec![];
     let term = fold(query.trim());

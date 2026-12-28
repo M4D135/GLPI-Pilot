@@ -104,7 +104,7 @@ const PANELS: [&str; 20] = [
     "Relais • guides du poste",
     "Relais • copies de fichiers",
 ];
-const CASE_TASKS: [&str; 22] = [
+const CASE_TASKS: [&str; 30] = [
     "Voir les copies",
     "Conserver la fiche ouverte",
     "Lire une copie par numéro",
@@ -127,6 +127,14 @@ const CASE_TASKS: [&str; 22] = [
     "Tâches • ajouter un modèle au dossier…",
     "Tâches • cocher ou décocher par numéro…",
     "Tâches • retirer par numéro…",
+    "Lecture • rubriques et code",
+    "Lecture • filtrer une rubrique",
+    "Lecture • cellule complète",
+    "Lecture • rechercher dans la fiche",
+    "Lecture • documents ou relations",
+    "Lecture • échéances et attentes",
+    "Lecture • mémoriser ma position…",
+    "Lecture • reprendre ma position",
 ];
 const HELP: &str = "Indiquez le répertoire HTTPS de GLPI, puis choisissez Connexion.";
 const FAILED: &str =

@@ -369,6 +369,7 @@ mod tests {
             assert!(lib.show("42", false).unwrap().contains("Redémarrer"));
         }
         let view = View {
+            evidence: Default::default(),
             title: "Réseau <VPN>".into(),
             rows: vec![],
             table: None,

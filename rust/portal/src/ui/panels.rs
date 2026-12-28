@@ -671,6 +671,63 @@ impl App {
                             "Copies locales • modifiez les rappels et la file dans Dossiers locaux.",
                         );
                     }
+                    if mode == CASES && option >= 22 && matches!(cmd, OPTION | PRIMARY) {
+                        use crate::workspace::{
+                            Store,
+                            reading::{self, Reading},
+                        };
+                        if cmd == OPTION {
+                            win.set(OUTPUT, reading::help(option));
+                            return Ok("Lecture locale de la fiche ouverte.");
+                        }
+                        if policy::blocked() || role == Role::User {
+                            return Err(PROFILE);
+                        }
+                        let b = self
+                            .live()?
+                            .binding()
+                            .ok_or("Relisez une fiche de ticket.")?;
+                        if b.installation != site.home() || b.role != role {
+                            return Err(PROFILE);
+                        }
+                        let read = Reading::new(
+                            self.view.as_ref().ok_or(PROFILE)?,
+                            site.home(),
+                            b.ticket,
+                            b.revision,
+                        )?;
+                        let raw = text.trim();
+                        let result = if option >= 28 {
+                            let db = Store::open(&work::local(self.check)?, site.home(), role)?;
+                            if option == 28 {
+                                read.show(23, raw)?;
+                                if self.check||!win.confirm("Enregistrer les filtres et la page sur ce poste sous votre compte Windows ?"){return Err("Enregistrement annulé.")}
+                                if policy::blocked()
+                                    || policy::profile().active() != role
+                                    || win.selected(PANEL) != CASES
+                                    || win.selected(OPTION) != option
+                                    || win.get(ENTRY) != text
+                                    || self.live()?.binding().is_none_or(|now| now != b)
+                                {
+                                    return Err("La fiche a changé.");
+                                }
+
+                                db.save_position(role, &read, raw)?
+                            } else {
+                                db.resume_position(role, &read)?
+                            }
+                        } else {
+                            read.show(option, raw)?
+                        };
+                        if policy::blocked()
+                            || policy::profile().active() != role
+                            || self.live()?.binding().is_none_or(|now| now != b)
+                        {
+                            return Err(PROFILE);
+                        }
+                        win.set(OUTPUT, &result);
+                        return Ok("Fiche ouverte • traitement local sans envoi.");
+                    }
                     if mode == CASES && cmd == OPTION && option >= 16 {
                         win.set(OUTPUT,match option{
                             16=>"Voir les modèles personnels de ce site.",
@@ -815,7 +872,7 @@ impl App {
             Ok(s) => win.status(s),
             Err(s) => {
                 win.status(s);
-                if cmd != PRIMARY {
+                if cmd != PRIMARY || mode == CASES && option >= 22 {
                     win.set(OUTPUT, s)
                 }
             }

@@ -102,8 +102,8 @@ for(const {selector,kind,name} of info.sections) {
     if(!part.found || part.matches!==1) return 'section';
     if(arg.phase && (part.warnings.length || part.totalRows>part.rows.length))limited=true;
     const observations=arg.phase?[]:api.observe(a).filter(o=>['document','relation','task','validation','waiting'].includes(o.kind))
-        .map(({kind,identity,relatedType,title,url,due,plannedEnd,status,owner,waitingEnd})=>
-            ({kind,identity,relatedType,title,url,due,plannedEnd,status,owner,waitingEnd}));
+        .map(({kind,identity,relatedType,title,url,due,plannedEnd,status,owner,waitingEnd,waitingStart,waitingReason,requestedAt,completedAt})=>
+            ({kind,identity,relatedType,title,url,due,plannedEnd,status,owner,waitingEnd,waitingStart,waitingReason,requestedAt,completedAt}));
     count+=part.rows.length+observations.length;
     if(count>4000) return 'limit';
     sections.push({kind,name,headers:part.headers,rows:part.rows,frames:part.frames,warnings:part.warnings,observations});
@@ -170,8 +170,14 @@ pub struct Reference {
     pub identity: String,
     pub filename: String,
 }
+#[derive(Debug, Default)]
+pub struct Evidence {
+    pub stamp: i64,
+    pub items: Vec<serde_json::Value>,
+}
 #[derive(Debug)]
 pub struct View {
+    pub evidence: Box<Evidence>,
     pub table: Option<crate::analysis::Table>,
     pub title: String,
     pub rows: Vec<Vec<String>>,
@@ -307,6 +313,7 @@ fn list(s: Section) -> Read<View> {
     let title = format!("{} ticket(s) sur cette page", rows.len());
     rows.extend(s.warnings.into_iter().map(|w| vec![w]));
     Ok(View {
+        evidence: Default::default(),
         table: Some(crate::analysis::Table {
             columns: s.headers,
             rows: s.rows,
@@ -471,6 +478,13 @@ fn parse(site: &Site, page: Page, raw: &str, scanning: bool) -> Read<View> {
     let mut rows = vec![];
     let mut seen = HashSet::new();
     let mut links = vec![];
+    let mut evidence = Evidence {
+        stamp: std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap_or_default()
+            .as_secs() as i64,
+        items: vec![],
+    };
     let mut sections = vec![];
     for s in data.sections {
         if s.rows.len() > (if scanning { 4000 } else { 1000 })
@@ -501,6 +515,18 @@ fn parse(site: &Site, page: Page, raw: &str, scanning: bool) -> Read<View> {
         }
         sections.push(content);
         for item in s.observations {
+            if matches!(
+                item["kind"].as_str(),
+                Some("task" | "validation" | "waiting")
+            ) {
+                if let Some(row) = observation(site, id, &item)
+                    && seen.insert(row.clone())
+                {
+                    rows.push(row)
+                }
+                evidence.items.push(item);
+                continue;
+            }
             if let Some(row) = observation(site, id, &item)
                 && seen.insert(row.clone())
             {
@@ -535,6 +561,7 @@ fn parse(site: &Site, page: Page, raw: &str, scanning: bool) -> Read<View> {
         }
     }
     Ok(View {
+        evidence: Box::new(evidence),
         table: None,
         title: format!("Ticket #{id}   {}", data.title),
         rows,

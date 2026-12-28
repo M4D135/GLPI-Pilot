@@ -322,6 +322,7 @@ mod tests {
             SITE,
             id,
             &View {
+                evidence: Default::default(),
                 title: format!("Ticket numéro {id}"),
                 rows: vec![],
                 table: None,

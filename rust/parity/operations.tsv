@@ -504,20 +504,20 @@ workplace.technicians.save	src/GlpiPilot/Runtime/PilotApplication.WorkplaceTechn
 workplace.template.remove	src/GlpiPilot/Runtime/PilotApplication.Workplace.cs:41	portée	desk/templates.rs	Suppression par nom exact sans altérer les listes personnelles	partielle	checklist.json • Retrait, second retrait et maintien des autres noms
 workplace.template.save	src/GlpiPilot/Runtime/PilotApplication.Workplace.cs:40	portée	desk/templates.rs	Enregistrement et remplacement des modèles de tâches sur le poste	partielle	checklist.json • Valeurs initiales, contrôles et états des modèles
 workplace.ticket.browser	src/GlpiPilot/Runtime/PilotApplication.WorkplaceTickets.cs:26	partielle	browser.rs	Navigation par numéro et fermeture de session	non	—
-workplace.ticket.cell	src/GlpiPilot/Runtime/PilotApplication.WorkplaceTickets.cs:17	non portée	—	Aucun équivalent autonome identifié	non	—
+workplace.ticket.cell	src/GlpiPilot/Runtime/PilotApplication.WorkplaceTickets.cs:17	portée	workspace/reading.rs	Texte intégral d’une cellule visible avec nom de rubrique, en-tête et contrôle de lecture	non	—
 workplace.ticket.close	src/GlpiPilot/Runtime/PilotApplication.WorkplaceTickets.cs:13	partielle	browser.rs	Navigation par numéro et fermeture de session	non	—
 workplace.ticket.compare	src/GlpiPilot/Runtime/PilotApplication.WorkplaceTickets.cs:21	partielle	desk.rs	Comparaison de copies locales	non	—
 workplace.ticket.handover	src/GlpiPilot/Runtime/PilotApplication.WorkplaceTickets.cs:25	partielle	desk.rs	Passation du dossier chiffré, tâches et rappel ou synthèse du ticket en ligne	partielle	handover.json • Texte de trois passations privées sans données de suivi
-workplace.ticket.insights	src/GlpiPilot/Runtime/PilotApplication.WorkplaceTickets.cs:20	non portée	—	Aucun équivalent autonome identifié	non	—
+workplace.ticket.insights	src/GlpiPilot/Runtime/PilotApplication.WorkplaceTickets.cs:20	partielle	workspace/reading.rs	Retards et états indéterminés, validations et attentes explicites au moment de la lecture	partielle	reading.json • Sept tâches dont dates invalides et six statuts de validation, hors dernier échange
 workplace.ticket.intelligence	src/GlpiPilot/Runtime/PilotApplication.WorkplaceTickets.cs:23	non portée	—	Aucun équivalent autonome identifié	non	—
-workplace.ticket.links	src/GlpiPilot/Runtime/PilotApplication.WorkplaceTickets.cs:22	non portée	—	Aucun équivalent autonome identifié	non	—
+workplace.ticket.links	src/GlpiPilot/Runtime/PilotApplication.WorkplaceTickets.cs:22	partielle	workspace/reading.rs	Pagination des documents et relations validés, limités aux cent premiers liens de la lecture	partielle	reading.json • Six décisions de validation des liens par la référence 6.3.1
 workplace.ticket.list	src/GlpiPilot/Runtime/PilotApplication.WorkplaceTickets.cs:11	partielle	read.rs	Liste, fiche et recherche dans les sections lues	non	—
 workplace.ticket.open	src/GlpiPilot/Runtime/PilotApplication.WorkplaceTickets.cs:12	partielle	browser.rs	Navigation par numéro et fermeture de session	non	—
-workplace.ticket.position	src/GlpiPilot/Runtime/PilotApplication.WorkplaceTickets.cs:18	non portée	—	Aucun équivalent autonome identifié	non	—
-workplace.ticket.read	src/GlpiPilot/Runtime/PilotApplication.WorkplaceTickets.cs:14	partielle	read.rs	Liste, fiche et recherche dans les sections lues	non	—
+workplace.ticket.position	src/GlpiPilot/Runtime/PilotApplication.WorkplaceTickets.cs:18	partielle	workspace/reading.rs	Conservation chiffrée volontaire des filtres et de la page, reprise sous contrôle du contenu, sans défilement pixel	non	—
+workplace.ticket.read	src/GlpiPilot/Runtime/PilotApplication.WorkplaceTickets.cs:14	partielle	read.rs	Fiche et rubriques visibles horodatées, code de lecture et événements, hors onglets non chargés	non	—
 workplace.ticket.recurrence	src/GlpiPilot/Runtime/PilotApplication.WorkplaceTickets.cs:24	non portée	—	Aucun équivalent autonome identifié	non	—
-workplace.ticket.search	src/GlpiPilot/Runtime/PilotApplication.WorkplaceTickets.cs:19	partielle	read.rs	Recherche textuelle dans les sections lues	partielle	parity/conversations.json • 6 recherches, 8 sélections datées ou par type et auteur, texte et coordonnées
-workplace.ticket.section	src/GlpiPilot/Runtime/PilotApplication.WorkplaceTickets.cs:16	partielle	read.rs	Liste, fiche et recherche dans les sections lues	non	—
+workplace.ticket.search	src/GlpiPilot/Runtime/PilotApplication.WorkplaceTickets.cs:19	portée	workspace/reading.rs	Recherche dans les rubriques et cellules visibles, numéros d’origine et résultat limité à 6 000 caractères UTF-16	partielle	reading.json • Douze recherches, rangs et valeurs des lignes, en complément de conversations.json
+workplace.ticket.section	src/GlpiPilot/Runtime/PilotApplication.WorkplaceTickets.cs:16	partielle	workspace/reading.rs	Page filtrée par période, type, auteur et texte, ciblage par ligne initiale, dates non lues et aperçu long	partielle	reading.json • Douze sélections avec numéros des lignes et dates non lues, hors comparaison de versions
 workplace.ticket.tab	src/GlpiPilot/Runtime/PilotApplication.WorkplaceTickets.cs:15	non portée	—	Aucun équivalent autonome identifié	non	—
 workspace.configuration.preview	src/GlpiPilot/Runtime/PilotApplication.SharedWorkspace.cs:44	non portée	—	Aucun équivalent autonome identifié	non	—
 workspace.conflict.compare	src/GlpiPilot/Runtime/PilotApplication.SharedWorkspace.cs:40	partielle	team.rs	Contributions et conflits d’équipe	non	—
