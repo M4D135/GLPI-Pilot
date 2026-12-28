@@ -1,0 +1,528 @@
+{
+  "schemaVersion": 1,
+  "categories": [
+    {
+      "id": "computers",
+      "name": "Ordinateurs et clients légers",
+      "archived": false
+    },
+    {
+      "id": "displays",
+      "name": "Écrans et supports",
+      "archived": false
+    },
+    {
+      "id": "docking",
+      "name": "Stations d’accueil et adaptateurs",
+      "archived": false
+    },
+    {
+      "id": "peripherals",
+      "name": "Claviers, souris et périphériques",
+      "archived": false
+    },
+    {
+      "id": "cables",
+      "name": "Câbles et connectique",
+      "archived": false
+    },
+    {
+      "id": "power",
+      "name": "Alimentation et protection électrique",
+      "archived": false
+    },
+    {
+      "id": "network",
+      "name": "Réseau et Wi-Fi",
+      "archived": false
+    },
+    {
+      "id": "printing",
+      "name": "Impression et numérisation",
+      "archived": false
+    },
+    {
+      "id": "consumables",
+      "name": "Consommables et étiquetage",
+      "archived": false
+    },
+    {
+      "id": "audio-video",
+      "name": "Audio, vidéo et visioconférence",
+      "archived": false
+    },
+    {
+      "id": "telephony",
+      "name": "Téléphonie",
+      "archived": false
+    },
+    {
+      "id": "mobility",
+      "name": "Tablettes et mobilité",
+      "archived": false
+    },
+    {
+      "id": "components",
+      "name": "Stockage, mémoire et composants",
+      "archived": false
+    },
+    {
+      "id": "readers",
+      "name": "Lecteurs, badges et code-barres",
+      "archived": false
+    },
+    {
+      "id": "tools",
+      "name": "Outillage et diagnostic",
+      "archived": false
+    },
+    {
+      "id": "accessories",
+      "name": "Accessoires et transport",
+      "archived": false
+    }
+  ],
+  "references": [
+    {
+      "id": "computer-laptop",
+      "categoryId": "computers",
+      "code": "",
+      "label": "Ordinateur portable",
+      "unit": "piece",
+      "note": "Préciser le modèle et le chargeur adapté.",
+      "archived": false
+    },
+    {
+      "id": "computer-desktop",
+      "categoryId": "computers",
+      "code": "",
+      "label": "Unité centrale",
+      "unit": "piece",
+      "note": "",
+      "archived": false
+    },
+    {
+      "id": "computer-thin-client",
+      "categoryId": "computers",
+      "code": "",
+      "label": "Client léger",
+      "unit": "piece",
+      "note": "",
+      "archived": false
+    },
+    {
+      "id": "display-generic",
+      "categoryId": "displays",
+      "code": "",
+      "label": "Écran",
+      "unit": "piece",
+      "note": "Préciser la taille, les entrées vidéo et les câbles.",
+      "archived": false
+    },
+    {
+      "id": "display-stand",
+      "categoryId": "displays",
+      "code": "",
+      "label": "Support d’écran",
+      "unit": "piece",
+      "note": "Vérifier la fixation et le poids admissible.",
+      "archived": false
+    },
+    {
+      "id": "dock-usbc",
+      "categoryId": "docking",
+      "code": "",
+      "label": "Station d’accueil USB-C",
+      "unit": "piece",
+      "note": "Vérifier la compatibilité du poste, de la vidéo et de l’alimentation.",
+      "archived": false
+    },
+    {
+      "id": "adapter-hdmi-dp",
+      "categoryId": "docking",
+      "code": "",
+      "label": "Adaptateur vidéo",
+      "unit": "piece",
+      "note": "Préciser les connecteurs et le sens de conversion.",
+      "archived": false
+    },
+    {
+      "id": "adapter-usb-ethernet",
+      "categoryId": "docking",
+      "code": "",
+      "label": "Adaptateur USB vers Ethernet",
+      "unit": "piece",
+      "note": "",
+      "archived": false
+    },
+    {
+      "id": "keyboard-usb",
+      "categoryId": "peripherals",
+      "code": "",
+      "label": "Clavier USB",
+      "unit": "piece",
+      "note": "Préciser la disposition du clavier.",
+      "archived": false
+    },
+    {
+      "id": "mouse-usb",
+      "categoryId": "peripherals",
+      "code": "",
+      "label": "Souris USB",
+      "unit": "piece",
+      "note": "",
+      "archived": false
+    },
+    {
+      "id": "keyboard-mouse-wireless",
+      "categoryId": "peripherals",
+      "code": "",
+      "label": "Ensemble clavier et souris sans fil",
+      "unit": "piece",
+      "note": "Prévoir le récepteur et les piles compatibles.",
+      "archived": false
+    },
+    {
+      "id": "cable-rj45",
+      "categoryId": "cables",
+      "code": "",
+      "label": "Cordon Ethernet RJ45",
+      "unit": "piece",
+      "note": "Préciser la longueur et la catégorie du câble.",
+      "archived": false
+    },
+    {
+      "id": "cable-displayport",
+      "categoryId": "cables",
+      "code": "",
+      "label": "Câble DisplayPort",
+      "unit": "piece",
+      "note": "",
+      "archived": false
+    },
+    {
+      "id": "cable-hdmi",
+      "categoryId": "cables",
+      "code": "",
+      "label": "Câble HDMI",
+      "unit": "piece",
+      "note": "",
+      "archived": false
+    },
+    {
+      "id": "cable-usbc",
+      "categoryId": "cables",
+      "code": "",
+      "label": "Câble USB-C",
+      "unit": "piece",
+      "note": "Vérifier les capacités de données, vidéo et puissance nécessaires.",
+      "archived": false
+    },
+    {
+      "id": "cable-usb-printer",
+      "categoryId": "cables",
+      "code": "",
+      "label": "Câble USB pour imprimante",
+      "unit": "piece",
+      "note": "Vérifier les connecteurs.",
+      "archived": false
+    },
+    {
+      "id": "cable-roll",
+      "categoryId": "cables",
+      "code": "",
+      "label": "Câble au mètre",
+      "unit": "metre",
+      "note": "Préciser le type et la longueur nécessaire.",
+      "archived": false
+    },
+    {
+      "id": "charger-laptop",
+      "categoryId": "power",
+      "code": "",
+      "label": "Chargeur de portable",
+      "unit": "piece",
+      "note": "Préciser la référence compatible ; ne pas supposer l’interchangeabilité.",
+      "archived": false
+    },
+    {
+      "id": "power-cord",
+      "categoryId": "power",
+      "code": "",
+      "label": "Cordon secteur",
+      "unit": "piece",
+      "note": "Préciser les connecteurs et respecter les règles du site.",
+      "archived": false
+    },
+    {
+      "id": "power-strip",
+      "categoryId": "power",
+      "code": "",
+      "label": "Bloc multiprise",
+      "unit": "piece",
+      "note": "Utilisation selon les règles électriques du site.",
+      "archived": false
+    },
+    {
+      "id": "ups",
+      "categoryId": "power",
+      "code": "",
+      "label": "Onduleur",
+      "unit": "piece",
+      "note": "Préciser la puissance et les connecteurs requis.",
+      "archived": false
+    },
+    {
+      "id": "network-switch",
+      "categoryId": "network",
+      "code": "",
+      "label": "Commutateur réseau",
+      "unit": "piece",
+      "note": "Préciser la référence autorisée et la configuration prévue.",
+      "archived": false
+    },
+    {
+      "id": "wifi-access-point",
+      "categoryId": "network",
+      "code": "",
+      "label": "Point d’accès Wi-Fi",
+      "unit": "piece",
+      "note": "Préciser la référence et l’alimentation.",
+      "archived": false
+    },
+    {
+      "id": "network-module",
+      "categoryId": "network",
+      "code": "",
+      "label": "Module réseau",
+      "unit": "piece",
+      "note": "Préciser la référence exacte et la compatibilité.",
+      "archived": false
+    },
+    {
+      "id": "printer",
+      "categoryId": "printing",
+      "code": "",
+      "label": "Imprimante",
+      "unit": "piece",
+      "note": "",
+      "archived": false
+    },
+    {
+      "id": "scanner",
+      "categoryId": "printing",
+      "code": "",
+      "label": "Scanner",
+      "unit": "piece",
+      "note": "",
+      "archived": false
+    },
+    {
+      "id": "toner",
+      "categoryId": "consumables",
+      "code": "",
+      "label": "Toner ou cartouche",
+      "unit": "piece",
+      "note": "Choisir une référence précise compatible avant le départ.",
+      "archived": false
+    },
+    {
+      "id": "labels",
+      "categoryId": "consumables",
+      "code": "",
+      "label": "Étiquettes d’identification",
+      "unit": "lot",
+      "note": "Préciser le format du lot.",
+      "archived": false
+    },
+    {
+      "id": "cable-ties",
+      "categoryId": "consumables",
+      "code": "",
+      "label": "Attaches pour câbles",
+      "unit": "lot",
+      "note": "Préciser le contenu du lot.",
+      "archived": false
+    },
+    {
+      "id": "cleaning-kit",
+      "categoryId": "consumables",
+      "code": "",
+      "label": "Kit de nettoyage adapté au matériel",
+      "unit": "piece",
+      "note": "",
+      "archived": false
+    },
+    {
+      "id": "headset",
+      "categoryId": "audio-video",
+      "code": "",
+      "label": "Micro-casque",
+      "unit": "piece",
+      "note": "",
+      "archived": false
+    },
+    {
+      "id": "webcam",
+      "categoryId": "audio-video",
+      "code": "",
+      "label": "Webcam",
+      "unit": "piece",
+      "note": "",
+      "archived": false
+    },
+    {
+      "id": "speakerphone",
+      "categoryId": "audio-video",
+      "code": "",
+      "label": "Haut-parleur de conférence",
+      "unit": "piece",
+      "note": "",
+      "archived": false
+    },
+    {
+      "id": "desk-phone",
+      "categoryId": "telephony",
+      "code": "",
+      "label": "Téléphone de bureau",
+      "unit": "piece",
+      "note": "",
+      "archived": false
+    },
+    {
+      "id": "smartphone",
+      "categoryId": "telephony",
+      "code": "",
+      "label": "Téléphone mobile",
+      "unit": "piece",
+      "note": "",
+      "archived": false
+    },
+    {
+      "id": "tablet",
+      "categoryId": "mobility",
+      "code": "",
+      "label": "Tablette",
+      "unit": "piece",
+      "note": "",
+      "archived": false
+    },
+    {
+      "id": "tablet-case",
+      "categoryId": "mobility",
+      "code": "",
+      "label": "Protection de tablette",
+      "unit": "piece",
+      "note": "Vérifier le modèle.",
+      "archived": false
+    },
+    {
+      "id": "storage-ssd",
+      "categoryId": "components",
+      "code": "",
+      "label": "Disque SSD",
+      "unit": "piece",
+      "note": "Préciser format, interface et capacité ; respecter les procédures de données.",
+      "archived": false
+    },
+    {
+      "id": "memory-module",
+      "categoryId": "components",
+      "code": "",
+      "label": "Barrette mémoire",
+      "unit": "piece",
+      "note": "Préciser génération, format, capacité et compatibilité.",
+      "archived": false
+    },
+    {
+      "id": "external-storage",
+      "categoryId": "components",
+      "code": "",
+      "label": "Support de stockage externe",
+      "unit": "piece",
+      "note": "Utiliser un support autorisé selon la politique de sécurité.",
+      "archived": false
+    },
+    {
+      "id": "smart-card-reader",
+      "categoryId": "readers",
+      "code": "",
+      "label": "Lecteur de carte à puce",
+      "unit": "piece",
+      "note": "",
+      "archived": false
+    },
+    {
+      "id": "barcode-reader",
+      "categoryId": "readers",
+      "code": "",
+      "label": "Lecteur de code-barres",
+      "unit": "piece",
+      "note": "",
+      "archived": false
+    },
+    {
+      "id": "badge-reader",
+      "categoryId": "readers",
+      "code": "",
+      "label": "Lecteur de badge",
+      "unit": "piece",
+      "note": "",
+      "archived": false
+    },
+    {
+      "id": "screwdriver-kit",
+      "categoryId": "tools",
+      "code": "",
+      "label": "Jeu de tournevis",
+      "unit": "piece",
+      "note": "",
+      "archived": false
+    },
+    {
+      "id": "ethernet-tester",
+      "categoryId": "tools",
+      "code": "",
+      "label": "Testeur de liaison réseau",
+      "unit": "piece",
+      "note": "",
+      "archived": false
+    },
+    {
+      "id": "esd-kit",
+      "categoryId": "tools",
+      "code": "",
+      "label": "Protection antistatique",
+      "unit": "piece",
+      "note": "",
+      "archived": false
+    },
+    {
+      "id": "diagnostic-media",
+      "categoryId": "tools",
+      "code": "",
+      "label": "Support de diagnostic autorisé",
+      "unit": "piece",
+      "note": "",
+      "archived": false
+    },
+    {
+      "id": "transport-case",
+      "categoryId": "accessories",
+      "code": "",
+      "label": "Sacoche ou caisse de transport",
+      "unit": "piece",
+      "note": "",
+      "archived": false
+    },
+    {
+      "id": "security-cable",
+      "categoryId": "accessories",
+      "code": "",
+      "label": "Câble antivol",
+      "unit": "piece",
+      "note": "Vérifier la fixation compatible.",
+      "archived": false
+    }
+  ]
+}

@@ -1,6 +1,7 @@
 //! GLPI-Pilot-Shared v1. Only public contributions are serialized.
 //! Unsupported formats stop the exchange before any transaction is appended.
 mod meetings;
+pub(crate) use meetings::ticket_key;
 mod server;
 use chrono::{DateTime, SecondsFormat};
 use glpi_pilot::permissions::Role;

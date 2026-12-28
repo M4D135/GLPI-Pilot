@@ -111,18 +111,18 @@ deployment.parts	src/GlpiPilot/Runtime/PilotApplication.DeploymentConfiguration.
 deployment.preview	src/GlpiPilot/Runtime/PilotApplication.DeploymentConfiguration.cs:35	non portée	—	Aucun équivalent autonome identifié	non	—
 deployment.seed.preview	src/GlpiPilot/Runtime/PilotApplication.DeploymentConfiguration.cs:41	non portée	—	Aucun équivalent autonome identifié	non	—
 deployment.state	src/GlpiPilot/Runtime/PilotApplication.DeploymentConfiguration.cs:17	non portée	—	Aucun équivalent autonome identifié	non	—
-field.catalogue.get	src/GlpiPilot/Runtime/PilotApplication.FieldPreparation.cs:21	non portée	—	Aucun équivalent autonome identifié	non	—
-field.catalogue.save	src/GlpiPilot/Runtime/PilotApplication.FieldPreparation.cs:22	non portée	—	Aucun équivalent autonome identifié	non	—
-field.close	src/GlpiPilot/Runtime/PilotApplication.FieldPreparation.cs:20	non portée	—	Aucun équivalent autonome identifié	non	—
+field.catalogue.get	src/GlpiPilot/Runtime/PilotApplication.FieldPreparation.cs:21	partielle	workspace/field.rs	Catalogue privé des 16 catégories et 49 références d’origine	partielle	field.json • valeurs de toutes les références et catégories initiales
+field.catalogue.save	src/GlpiPilot/Runtime/PilotApplication.FieldPreparation.cs:22	partielle	workspace/field.rs	Validation du catalogue privé par révision, archivage sans retrait, sans synchronisation	partielle	field.json • cinq changements de catalogue
+field.close	src/GlpiPilot/Runtime/PilotApplication.FieldPreparation.cs:20	portée	workspace/field.rs	Fermeture du brouillon sans écriture ni modification des fiches	non	—
 field.conflict.resolve	src/GlpiPilot/Runtime/PilotApplication.FieldCompletion.cs:22	non portée	—	Aucun équivalent autonome identifié	non	—
-field.export	src/GlpiPilot/Runtime/PilotApplication.FieldPreparation.cs:40	non portée	—	Aucun équivalent autonome identifié	non	—
-field.get	src/GlpiPilot/Runtime/PilotApplication.FieldPreparation.cs:17	non portée	—	Aucun équivalent autonome identifié	non	—
-field.kits	src/GlpiPilot/Runtime/PilotApplication.FieldCompletion.cs:21	non portée	—	Aucun équivalent autonome identifié	non	—
-field.open	src/GlpiPilot/Runtime/PilotApplication.FieldPreparation.cs:18	non portée	—	Aucun équivalent autonome identifié	non	—
-field.options	src/GlpiPilot/Runtime/PilotApplication.FieldCompletion.cs:20	non portée	—	Aucun équivalent autonome identifié	non	—
-field.printed	src/GlpiPilot/Runtime/PilotApplication.FieldPreparation.cs:33	non portée	—	Aucun équivalent autonome identifié	non	—
-field.report	src/GlpiPilot/Runtime/PilotApplication.FieldPreparation.cs:23	non portée	—	Aucun équivalent autonome identifié	non	—
-field.save	src/GlpiPilot/Runtime/PilotApplication.FieldPreparation.cs:19	non portée	—	Aucun équivalent autonome identifié	non	—
+field.export	src/GlpiPilot/Runtime/PilotApplication.FieldPreparation.cs:40	partielle	ui/collect.rs	Fichier HTML local protégé contre l’écrasement, sans remplacement ni publication	non	—
+field.get	src/GlpiPilot/Runtime/PilotApplication.FieldPreparation.cs:17	partielle	workspace/field.rs	Liste par ticket vérifié avec état des besoins, sans filtre de calendrier	partielle	field.json • sept préparations ouvertes et trois totaux
+field.kits	src/GlpiPilot/Runtime/PilotApplication.FieldCompletion.cs:21	partielle	workspace/field.rs	Six propositions sans ajout automatique, à partir de cent préparations locales visibles	non	—
+field.open	src/GlpiPilot/Runtime/PilotApplication.FieldPreparation.cs:18	partielle	workspace/field.rs	Brouillon de trente minutes par ticket, lieu et responsables depuis le relevé vérifié	partielle	field.json • clés d’installation, identifiants et libellés des fiches de tickets
+field.options	src/GlpiPilot/Runtime/PilotApplication.FieldCompletion.cs:20	partielle	workspace/field.rs	Sites, techniciens et groupes du relevé visible	non	—
+field.printed	src/GlpiPilot/Runtime/PilotApplication.FieldPreparation.cs:33	partielle	workspace/field.rs	Trace de demande d’impression du dernier aperçu, sans impression automatique ni comparaison détaillée	non	—
+field.report	src/GlpiPilot/Runtime/PilotApplication.FieldPreparation.cs:23	partielle	workspace/field.rs	Aperçu de 1 à 200 fiches avec quantités exactes, dédoublonnage et reste à préparer	partielle	field.json • totaux et matériel réutilisable des préparations sans horaire
+field.save	src/GlpiPilot/Runtime/PilotApplication.FieldPreparation.cs:19	partielle	workspace/field.rs	Matériel et quantités par ticket avec révision chiffrée, contrôle du contexte et libellés historiques	partielle	field.json • neuf validations de quantités et sept états de préparation
 field.versions	src/GlpiPilot/Runtime/PilotApplication.FieldPreparation.cs:41	non portée	—	Aucun équivalent autonome identifié	non	—
 history.absent.references	src/GlpiPilot/Runtime/PilotApplication.Analytics.History.cs:22	partielle	history.rs	Références absentes dans une même série, sans clôture déduite	partielle	analytics.json • Ligne absente et statut hors périmètre
 history.analysis.page	src/GlpiPilot/Runtime/PilotApplication.Analytics.History.cs:24	partielle	history.rs	Pages de mouvements et transferts entre deux relevés	partielle	analytics.json • Groupes, techniciens, comptages et tickets des flux

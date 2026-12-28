@@ -142,6 +142,7 @@ impl App {
                     && s.revision == Some(page)
                     && s.run.step() == Step::Done
                     && !s.tours.dirty()
+                    && !s.material.dirty()
             }) {
                 return Err(
                     "Terminez d’abord un relevé vérifié dans ce contexte et enregistrez la tournée.",

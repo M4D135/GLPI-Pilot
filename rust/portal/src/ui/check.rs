@@ -732,6 +732,42 @@ pub(super) fn verify(app: &mut App, file: &mut std::fs::File, step: &mut i32) ->
             if !out.contains("ticket #42") || out.contains("ticket #75") || fixture::posts() != 0 {
                 return Err("journal ciblé".into());
             }
+            for (op, line, expected) in [
+                (104, "", "Paris"),
+                (102, "", "Clavier USB"),
+                (103, "", "49 références"),
+                (96, "9999", "périmée"),
+                (96, "42", "Matériel à préciser"),
+                (97, "cable-roll;2,125;1,02;non", "Préparation en cours"),
+                (98, "1;2;3;non", "quantités"),
+                (99, "aucun", "quantités"),
+                (100, "", "1.02 / 2.125"),
+                (96, "75", "Matériel à préciser"),
+                (105, "", "cable-roll"),
+                (99, "aucun;Sans intervention", "Aucun matériel"),
+                (101, "", "fermée"),
+                (100, "", "fermée"),
+                (95, "42", "1 fiche"),
+                (106, "42,42", "reste 1.105"),
+                (107, r"C:\Temp\fiches-test.html", "Export annulé"),
+                (108, "", "Demande notée"),
+                (108, "", "nouvel aperçu"),
+                (106, "42", "identique"),
+            ] {
+                pick(app, OPTION, op)?;
+                if op != 103 {
+                    app.win.set(ENTRY, line)
+                }
+                app.command(PRIMARY)?;
+                if !app.win.get(OUTPUT).contains(expected) || fixture::posts() != 0 {
+                    writeln!(file, "field {op} • {}", app.win.get(STATUS))?;
+                    return Err("fiche matériel".into());
+                }
+            }
+            writeln!(
+                file,
+                "field catalog quantities closed draft kits stale report export cancelled no POST ok"
+            )?;
             pick(app, OPTION, 2)?;
             app.win.set(ENTRY, "diagnostic;2026-12-20;2026-12-20");
             app.command(PRIMARY)?;

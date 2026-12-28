@@ -8,7 +8,7 @@ const STALE: &str = "Relevé absent, incomplet ou modifié.";
 const TICKETS: &str =
     "Recherche facultative par numéro, titre ou lieu, puis ;décalage (50 lignes par page).";
 const LINK: &str = "Saisissez identifiant de l’intervention;révision;numéro du ticket.";
-fn key(site: &Site, id: u64) -> Result<String> {
+pub(crate) fn key(site: &Site, id: u64) -> Result<String> {
     let url = site.ticket(id);
     let path = url.split_once('?').ok_or(EDIT)?.0;
     Ok(crate::document::hash(format!("{path}\n{id}")))

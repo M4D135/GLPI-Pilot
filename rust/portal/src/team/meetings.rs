@@ -2,6 +2,7 @@
 use super::*;
 mod agenda;
 mod catalog;
+pub(crate) use catalog::key as ticket_key;
 use glpi_pilot::calendar::{Recurrence, format_local, parse_local, resolve_local, starts};
 use serde_json::{Value as V, json};
 const EDIT: &str = "Vérifiez la fiche de calendrier. Les séries scindées sont protégées.";

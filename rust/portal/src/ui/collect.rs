@@ -118,6 +118,7 @@ enum Action {
 }
 pub(super) struct Session {
     recipe: Option<crate::workspace::automation::Policy>,
+    material: crate::workspace::field::Editor,
     run: Run,
     limits: Option<crate::workspace::sources::Limits>,
     pages: usize,
@@ -161,6 +162,7 @@ impl Session {
         let now = Instant::now();
         Self {
             recipe: None,
+            material: Default::default(),
             run: Run::default(),
             limits: None,
             pages: 0,
@@ -654,13 +656,101 @@ impl App {
         });
         Ok(())
     }
+    fn field_command(&mut self, op: usize) -> crate::team::Result<()> {
+        use crate::workspace::{Store, field};
+        let browser = self.browser.as_ref().ok_or(INTERRUPT)?;
+        let home = browser.site.home();
+        let (_, revision, _) = self.agenda_source(home)?;
+        let s = self.collection.as_mut().ok_or(INTERRUPT)?;
+        let role = s.role;
+        let key = crate::analytics::scope(home, role, s.scope.as_deref().ok_or(INTERRUPT)?)?;
+        let win = &self.win;
+        let raw = win.get(ENTRY);
+        let input = raw.trim();
+        let guard = || {
+            !policy::blocked()
+                && policy::profile().active() == role
+                && browser.current() == Some(revision)
+                && win.selected(PANEL) == COLLECT
+                && win.selected(OPTION) == op
+                && win.get(ENTRY) == raw
+        };
+        let open = || {
+            if !guard() {
+                return Err(field::STALE);
+            }
+            Store::open(&work::local(self.check)?, home, role)
+        };
+        let before = open()?.field(role, &key)?;
+        if op == 107 {
+            let report = s.material.sheet(&before)?;
+            let path = metrics::file_path(input, "html")?;
+            if self.check||!win.confirm(&format!("Créer les fiches HTML privées sur ce poste ? Le document contient des titres et notes d’intervention en clair.\n{input}")){return Err("Export annulé.")}
+            let store = open()?;
+            if store.field(role, &key)? != before {
+                return Err(field::STALE);
+            }
+            crate::team::write_checked(path, report.html.as_bytes(), false, || {
+                if guard() && s.material.sheet(&before).is_ok() {
+                    Ok(())
+                } else {
+                    Err(field::STALE)
+                }
+            })?;
+            win.set(OUTPUT, "Fiches exportées. Aucune impression lancée.");
+            win.set(ENTRY, "");
+            return Ok(());
+        }
+        if op == 101
+            && s.material.dirty()
+            && !self.check
+            && !win.confirm("Fermer le brouillon de matériel sans enregistrer ?")
+        {
+            return Err("Brouillon conservé.");
+        }
+        if !guard() {
+            return Err(field::STALE);
+        }
+        let action = s
+            .material
+            .command(&browser.site, &s.run, &before, op, input)?;
+        if let Some(next) = action.change {
+            let prompt = action.prompt.ok_or(field::STALE)?;
+            if !self.check && !win.confirm(&prompt) {
+                return Err("Enregistrement annulé.");
+            }
+            open()?.save_field(role, &before, &next, guard)?;
+            s.material.saved(op);
+        }
+        if !guard() {
+            return Err(field::STALE);
+        }
+        if let Some(form) = action.form {
+            if form.encode_utf16().count() > 262144 {
+                return Err("Catalogue trop volumineux pour la zone de modification.");
+            }
+            win.set(ENTRY, &form);
+        } else {
+            win.set(ENTRY, "")
+        }
+        win.set(OUTPUT, &action.text);
+        win.status(if s.material.dirty() {
+            "Brouillon matériel ouvert • enregistrer avant de quitter."
+        } else {
+            "Préparation locale • aucun changement dans GLPI ou le stock."
+        });
+        Ok(())
+    }
     pub(super) fn collect_command(&mut self, cmd: usize) -> std::result::Result<(), &'static str> {
         let op = self.win.selected(OPTION);
         if (cmd == SECOND || cmd == PRIMARY && matches!(op, 0 | 56 | 93))
-            && self.collection.as_ref().is_some_and(|s| s.tours.dirty())
-            && !self
-                .win
-                .confirm("Abandonner la tournée non enregistrée en quittant ce relevé ?")
+            && self
+                .collection
+                .as_ref()
+                .is_some_and(|s| s.tours.dirty() || s.material.dirty())
+            && !self.win.confirm(
+                "Abandonner le brouillon de tournée ou de préparation en quittant ce relevé ?",
+            )
         {
             return Err("Brouillon conservé.");
         }
@@ -688,6 +778,7 @@ impl App {
                 94 => {
                     "Terminez une collecte puis activez les horaires de Sources GLPI dans ce volet. Les départs attendent la fin des heures silencieuses et le retour au premier plan. Une autre commande suspend la surveillance."
                 }
+                95..=108 => crate::workspace::field::help(op),
                 87..=92 => navigation::hint(op),
                 76.. => crate::analytics::business::help(op),
                 64.. => crate::harvest::records::help(op),
@@ -699,6 +790,9 @@ impl App {
             self.win.set(
                 PRIMARY,
                 match op {
+                    95 | 102 | 104..=106 => "Afficher",
+                    100 | 103 => "Enregistrer…",
+                    107 => "Exporter…",
                     93 => "Exécuter…",
                     94 => "Activer…",
                     0 | 56 => "Collecter…",
@@ -723,6 +817,9 @@ impl App {
             .ok_or("Connectez-vous d’abord à GLPI.")?;
         if self.check && b.site.home() != fixture::HOME {
             return Err(INTERRUPT);
+        }
+        if (95..=108).contains(&op) {
+            return self.field_command(op);
         }
         if (87..=92).contains(&op) {
             return self.navigation(op);

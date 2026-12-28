@@ -304,7 +304,10 @@ impl App {
                 ),
                 CASES => win.choices(OPTION, &CASE_TASKS),
                 LIBRARY => win.choices(OPTION, work::TICKETS),
-                COLLECT => win.choices(OPTION, collect::CHOICES),
+                COLLECT => win.choices(
+                    OPTION,
+                    &[collect::CHOICES, crate::workspace::field::ACTIONS].concat(),
+                ),
                 GUIDES => win.choices(OPTION, guides::CHOICES),
                 FILES => win.choices(OPTION, files::CHOICES),
                 SOURCES => win.choices(OPTION, crate::workspace::sources::ACTIONS),
@@ -342,6 +345,16 @@ impl App {
         }
         if mode != ASSIST || option < 37 || role == Role::User || cmd == SECOND {
             self.assessment = Default::default();
+        }
+        if mode == COLLECT && matches!(cmd, OPTION | PANEL) {
+            let limit = if matches!(option, 102 | 103) {
+                262144
+            } else {
+                8000
+            };
+            unsafe {
+                SendMessageW(win.item(ENTRY), EM_SETLIMITTEXT, limit, 0);
+            }
         }
         if mode == ASSIST && matches!(cmd, OPTION | PANEL) {
             let limit = if role != Role::User && matches!(option, 12 | 13) {

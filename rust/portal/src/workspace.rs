@@ -3,6 +3,7 @@
 pub mod assessment;
 pub mod automation;
 pub mod chat;
+pub mod field;
 mod ratings;
 pub mod reading;
 pub mod recovery;
