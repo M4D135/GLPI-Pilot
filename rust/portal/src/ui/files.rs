@@ -105,6 +105,7 @@ pub(super) enum Selection {
     Report,
     LoadList,
     ExportList,
+    Corpus,
     Differences,
     LoadSources,
     ExportSources,
@@ -123,6 +124,11 @@ impl Selection {
                 Some("json"),
                 "ecarts-glpi.json",
                 "Diagnostic privé JSON\0*.json\0",
+            ),
+            Self::Corpus => (
+                Some("jsonl"),
+                "GLPI-Pilot-corpus.jsonl",
+                "Bibliothèque JSONL\0*.jsonl\0",
             ),
             Self::ExportList => (
                 Some("csv"),
@@ -153,7 +159,9 @@ fn dialog(win: &Window, extension: Option<&str>, suggested: &str, filter: &str) 
     name.resize(32768, 0);
     let ext = wide(extension.unwrap_or_default());
     let filter = wide(filter);
+    let initial = extension.and_then(|_| super::folders::initial());
     let mut dialog = OPENFILENAMEW {
+        lpstrInitialDir: initial.as_ref().map_or(std::ptr::null(), |p| p.as_ptr()),
         lStructSize: size_of::<OPENFILENAMEW>() as u32,
         hwndOwner: win.hwnd,
         lpstrFile: name.as_mut_ptr(),

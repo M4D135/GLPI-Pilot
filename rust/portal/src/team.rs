@@ -355,13 +355,26 @@ pub(super) fn write_checked(
     replace: bool,
     check: impl FnOnce() -> Result<()>,
 ) -> Result<()> {
+    if data.len() > MAX * 4 {
+        return Err(INVALID);
+    }
+    stream_checked(
+        path,
+        replace,
+        |file| file.write_all(data).map_err(|_| IO),
+        check,
+    )
+}
+pub(super) fn stream_checked(
+    path: &Path,
+    replace: bool,
+    write: impl FnOnce(&mut File) -> Result<()>,
+    check: impl FnOnce() -> Result<()>,
+) -> Result<()> {
     use std::os::windows::ffi::OsStrExt;
     use windows_sys::Win32::Storage::FileSystem::{
         MOVEFILE_REPLACE_EXISTING, MOVEFILE_WRITE_THROUGH, MoveFileExW,
     };
-    if data.len() > MAX * 4 {
-        return Err(INVALID);
-    }
     directory(path.parent().ok_or(IO)?)?;
     if let Ok(meta) = path.symlink_metadata()
         && (!replace || !meta.is_file() || meta.file_attributes() & 0x400 != 0)
@@ -372,7 +385,7 @@ pub(super) fn write_checked(
     // without long paths. Keep the random sibling independent of the target.
     let tmp = path.with_file_name(format!("{}.tmp", guid()?));
     let mut f = File::create_new(&tmp).map_err(|_| IO)?;
-    let flushed = f.write_all(data).and_then(|_| f.sync_all());
+    let flushed = write(&mut f).and_then(|_| f.sync_all().map_err(|_| IO));
     drop(f);
     let wide = |p: &Path| p.as_os_str().encode_wide().chain([0]).collect::<Vec<_>>();
     let flags = MOVEFILE_WRITE_THROUGH
@@ -385,9 +398,11 @@ pub(super) fn write_checked(
         let _ = fs::remove_file(tmp);
         return Err(e);
     }
-    if flushed.is_err()
-        || unsafe { MoveFileExW(wide(&tmp).as_ptr(), wide(path).as_ptr(), flags) } == 0
-    {
+    if let Err(e) = flushed {
+        let _ = fs::remove_file(tmp);
+        return Err(e);
+    }
+    if unsafe { MoveFileExW(wide(&tmp).as_ptr(), wide(path).as_ptr(), flags) } == 0 {
         let _ = fs::remove_file(tmp);
         return Err(IO);
     }

@@ -163,8 +163,8 @@ library.collection.settings	src/GlpiPilot/Runtime/PilotApplication.LibraryCollec
 library.collection.status	src/GlpiPilot/Runtime/PilotApplication.LibraryCollection.cs:49	partielle	harvest.rs	Collecte en mémoire des titres et conversations des tickets accessibles	non	—
 library.conflicts	src/GlpiPilot/Runtime/PilotApplication.Library.cs:45	partielle	library.rs	Lecture des versions concurrentes	non	—
 library.connection.test	src/GlpiPilot/Runtime/PilotApplication.Library.cs:68	partielle	central.rs	Vérification lors de l’association	non	—
-library.export	src/GlpiPilot/Runtime/PilotApplication.Library.cs:51	non portée	—	Aucun équivalent autonome identifié	non	—
-library.folder.pick	src/GlpiPilot/Runtime/PilotApplication.Library.cs:57	non portée	—	Aucun équivalent autonome identifié	non	—
+library.export	src/GlpiPilot/Runtime/PilotApplication.Library.cs:51	partielle	library/corpus.rs	Flux JSONL avec manifeste, révisions reçues et extraits cités. Sans reprise directe des bases SQLite historiques ni écrasement	partielle	corpus.json • 20 lignes de deux tickets et 17 extraits, ordre, clés, métadonnées et statut de solution
+library.folder.pick	src/GlpiPilot/Runtime/PilotApplication.Library.cs:57	portée	ui/folders.rs	Choix natif du dossier local existant, refus des chemins réseau et liaisons, chemin rendu dans la saisie sans déplacer le cache	partielle	corpus.json • validation locale des chemins absolus, relatifs, de partage et caractères interdits
 library.get	src/GlpiPilot/Runtime/PilotApplication.Library.cs:31	partielle	library.rs	Consultation de la réplique locale des tickets et de leurs versions	non	—
 library.history.get	src/GlpiPilot/Runtime/PilotApplication.AutoHistory.cs:45	partielle	library.rs	Consultation de la réplique locale des tickets et de leurs versions	non	—
 library.history.package	src/GlpiPilot/Runtime/PilotApplication.AutoHistory.cs:44	non portée	—	Aucun équivalent autonome identifié	non	—
@@ -188,7 +188,7 @@ library.relais.status	src/GlpiPilot/Runtime/PilotApplication.LibraryResolution.c
 library.resolution	src/GlpiPilot/Runtime/PilotApplication.LibraryResolution.cs:35	partielle	library/resolution.rs	Classement local de précédents confirmés avec termes communs et extrait de solution	partielle	index.json • 5 classements de précédents sur une base SQLite fictive
 library.search	src/GlpiPilot/Runtime/PilotApplication.Library.cs:32	partielle	conversations.rs	Filtre local par symptôme et date sur titres et conversations, sans index vectoriel	non	—
 library.settings.save	src/GlpiPilot/Runtime/PilotApplication.Library.cs:67	non portée	—	Aucun équivalent autonome identifié	non	—
-library.sharedFolder.pick	src/GlpiPilot/Runtime/PilotApplication.Library.cs:62	non portée	—	Aucun équivalent autonome identifié	non	—
+library.sharedFolder.pick	src/GlpiPilot/Runtime/PilotApplication.Library.cs:62	portée	ui/folders.rs	Choix natif d’un dossier commun, validation structurelle de chemin absolu local ou UNC sans association ni synchronisation implicite	partielle	corpus.json • six chemins de partage vérifiés sans contacter la cible UNC
 library.sync	src/GlpiPilot/Runtime/PilotApplication.Library.cs:48	partielle	central.rs	Réception et envoi par PostgreSQL ou dossier	interopérabilité	roundtrip-ordered.log et folderinterop.log • deux sens avec fiches fictives
 library.tick	src/GlpiPilot/Runtime/PilotApplication.Library.cs:49	non portée	—	Aucun équivalent autonome identifié	non	—
 library.ticket	src/GlpiPilot/Runtime/PilotApplication.Library.cs:37	partielle	library.rs	Consultation de la réplique locale des tickets et de leurs versions	non	—
@@ -353,7 +353,7 @@ reports.export	src/GlpiPilot/Runtime/PilotApplication.Analytics.cs:65	non porté
 reports.preview	src/GlpiPilot/Runtime/PilotApplication.Analytics.cs:66	non portée	—	Aucun équivalent autonome identifié	non	—
 session.get	src/GlpiPilot/Runtime/PilotApplication.OperatorProfile.cs:68	partielle	browser.rs	Suivi de la navigation et de la session du portail	non	—
 settings.backups	src/GlpiPilot/Runtime/PilotApplication.Foundation.cs:33	portée	workspace/sources/transfer.rs	Liste chronologique et restauration des trente dernières versions des réglages natifs	partielle	transfer.json • même plafond de trente versions après 34 écritures
-settings.folder	src/GlpiPilot/Runtime/PilotApplication.Foundation.cs:32	non portée	—	Aucun équivalent autonome identifié	non	—
+settings.folder	src/GlpiPilot/Runtime/PilotApplication.Foundation.cs:32	partielle	ui/folders.rs	Dossier des exports Windows retenu par compte, proposé à l’enregistrement de fichiers. Hors recettes automatiques et reprise du réglage historique	non	—
 settings.get	src/GlpiPilot/Runtime/PilotApplication.Foundation.cs:30	partielle	ui/configuration.rs	Consultation et formulaire local pour les sources et la planification, sans les autres rubriques	non	—
 settings.save	src/GlpiPilot/Runtime/PilotApplication.Foundation.cs:31	partielle	workspace/sources/transfer.rs	Réglages du catalogue et horaires validés, révision, désélection, historique et application après aperçu	non	—
 sharing.business.conflict	src/GlpiPilot/Runtime/PilotApplication.SharedBusiness.cs:44	non portée	—	Aucun équivalent autonome identifié	non	—

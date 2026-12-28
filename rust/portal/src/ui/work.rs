@@ -1318,6 +1318,10 @@ pub(super) const TICKETS: &[&str] = &[
     "Solution • sans effet…",
     "Solution • consulter mon avis",
     "Solution • oublier mon avis…",
+    "Choisir un dossier local de bibliothèque…",
+    "Choisir un dossier commun…",
+    "Préférences • dossier des exports…",
+    "Exporter la bibliothèque JSONL…",
 ];
 use crate::{central::Endpoint, document::Doc, library::Library};
 struct Exchange {
@@ -1375,6 +1379,79 @@ impl App {
         let i = win.selected(OPTION);
         let text = win.get(ENTRY);
         let input = text.trim();
+        if (31..=34).contains(&i) {
+            let active = role();
+            require(active, false)?;
+            let valid = || {
+                !policy::blocked()
+                    && role() == active
+                    && win.selected(PANEL) == LIBRARY
+                    && win.selected(OPTION) == i
+                    && win.get(ENTRY) == text
+                    && self
+                        .site()
+                        .as_ref()
+                        .is_some_and(|s| s.home().trim_end_matches('/') == site)
+            };
+            if cmd != PRIMARY {
+                win.set(OUTPUT,match i{
+                    31=>"Choisir un dossier local existant. Le chemin sera placé dans la saisie sans déplacer ni modifier la bibliothèque.",
+                    32=>"Sélectionner un dossier commun. Copiez le chemin dans le volet Équipe pour l’associer explicitement. Aucune synchronisation automatique.",
+                    33=>"Choisir le dossier local proposé dans les prochaines fenêtres d’export. Le réglage est associé à ce compte Windows.",
+                    _=>"Exporter les révisions reçues pour ce site et leurs extraits. Les données GLPI seront en clair. Les copies personnelles et les versions concurrentes sont exclues.",
+                });
+                return Ok(());
+            }
+            if i < 34 {
+                let selected = super::folders::pick(win, self.check, i)?;
+                if !valid() {
+                    return Err("Choix expiré.");
+                }
+                let label = selected.to_str().ok_or(team::IO)?;
+                if i == 33 {
+                    if self.check {
+                        return Err("Choix annulé.");
+                    }
+                    super::folders::remember(&selected, active, valid)?;
+                }
+                win.set(ENTRY, label);
+                win.set(
+                    OUTPUT,
+                    if i == 33 {
+                        "Dossier des exports enregistré."
+                    } else {
+                        "Chemin sélectionné. Aucune donnée déplacée."
+                    },
+                );
+                win.status("Choix terminé.");
+                return Ok(());
+            }
+            let chosen = files::Selection::Corpus.path(win, input, self.check)?;
+            if !valid() {
+                return Err("Choix expiré.");
+            }
+            let path = metrics::file_path(&chosen, "jsonl")?.to_owned();
+            if self.check {
+                return Err("Export annulé.");
+            }
+            approved(
+                win,
+                false,
+                &format!(
+                    "Créer un nouveau fichier en clair contenant la bibliothèque et ses extraits ?\n{site}\n{chosen}"
+                ),
+            )?;
+            if !valid() {
+                return Err("Choix expiré.");
+            }
+            let db = Library::open(&local(false)?, site, active)?;
+            self.sync_job = Some(Job::launch(site, LIBRARY, move |effective| {
+                db.export_corpus(&path, active, effective)
+            })?);
+            win.set(SECOND, "Arrêter");
+            win.status("Export JSONL en cours.");
+            return Ok(());
+        }
         let mut db = Library::open(&local(self.check)?, site, role())?;
         let help = match i {
             1 | 2 => {

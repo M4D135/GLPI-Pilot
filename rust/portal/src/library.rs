@@ -1,5 +1,6 @@
 //! Per-site transactional local projection. Each received revision, retained
 //! candidate and cursor commits together. Outbox UUIDs survive acknowledgements lost in transit.
+mod corpus;
 mod folder;
 pub mod index;
 pub mod paper;

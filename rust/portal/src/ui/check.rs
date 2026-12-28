@@ -298,6 +298,27 @@ fn verify_tools(app: &mut App, file: &mut std::fs::File) -> Result<()> {
     )?;
     pick(app, PANEL, LIBRARY)?;
     check(app.win.get(OUTPUT).contains("0 tickets"), "library initial")?;
+    for op in 31..=34 {
+        pick(app, OPTION, op)?;
+        app.win.set(ENTRY, "");
+        app.command(PRIMARY)?;
+        if !app.win.get(OUTPUT).contains("Choix annulé") {
+            writeln!(file, "folder control {op} {}", app.win.get(STATUS))?;
+            return Err("folder controls".into());
+        }
+    }
+    let export = work::local(true)?.join("tickets.jsonl");
+    app.win.set(ENTRY, export.to_str().ok_or("Chemin fictif")?);
+    app.command(PRIMARY)?;
+    check(
+        !export.exists() && app.win.get(OUTPUT).contains("Export annulé") && app.sync_job.is_none(),
+        "cancel corpus",
+    )?;
+    app.win.set(ENTRY, "");
+    writeln!(
+        file,
+        "library private local shared and export folder choices cancelled no new file no POST ok"
+    )?;
     pick(app, OPTION, 14)?;
     app.command(PRIMARY)?;
     check(app.win.get(OUTPUT).contains("Aucun index"), "index status")?;

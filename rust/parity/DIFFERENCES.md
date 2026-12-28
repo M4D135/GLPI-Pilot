@@ -13,7 +13,7 @@ New-Item -ItemType Directory $dir
 git archive --format=tar --output="$dir/ref.tar" $pin src/GlpiPilot tests/AssistantChecks/AssistantChecks.csproj tests/Directory.Build.props tests/Directory.Build.targets tests/TicketResolutionChecks/RelaisInventedLibrary.cs tests/TicketResolutionChecks/fixtures/bibliotheque.json
 tar.exe -xf "$dir/ref.tar" -C $dir
 Copy-Item tests/DifferencesReference/Probe.cs "$dir/tests/AssistantChecks/"
-dotnet build "$dir/tests/AssistantChecks/AssistantChecks.csproj" -c Release -p:PlaywrightPlatform=none -p:NuGetAudit=false
+dotnet build "$dir/tests/AssistantChecks/AssistantChecks.csproj" --no-incremental -c Release -p:PlaywrightPlatform=none -p:NuGetAudit=false
 dotnet "$dir/tests/AssistantChecks/bin/Release/net10.0/AssistantChecks.dll" "$dir/differences.json"
 if ((Get-FileHash "$dir/differences.json").Hash -ne (Get-FileHash rust/parity/differences.json).Hash) { throw 'Référence différente' }
 $env:GLPI_REFERENCE_631 = "$dir/src/GlpiPilot/Resources"

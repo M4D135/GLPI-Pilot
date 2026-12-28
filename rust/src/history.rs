@@ -14,6 +14,10 @@ macro_rules! patterns {
 }
 
 mod closure;
+/// Keep administrative closing messages out of technical solution evidence.
+pub fn administrative_closure(body: &str) -> bool {
+    closure::only(body)
+}
 mod proof;
 mod quote;
 

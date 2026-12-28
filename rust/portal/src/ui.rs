@@ -1322,6 +1322,7 @@ mod clipboard;
 mod collect;
 mod configuration;
 mod files;
+mod folders;
 mod guides;
 mod lists;
 mod metrics;
