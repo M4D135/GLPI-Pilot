@@ -38,6 +38,7 @@ pub const CHOICES: &[&str] = &[
     "Exporter le calendrier ICS",
     "Créer un briefing imprimable",
     "Vérifier le départ",
+    "Comparer avec l’agenda d’équipe",
 ];
 pub fn help(op: usize) -> &'static str {
     match op {
@@ -100,6 +101,9 @@ pub fn help(op: usize) -> &'static str {
         }
         34 => {
             "Chemin absolu vers un nouveau fichier .html local. Horaires, lieux, techniciens et numéros de tickets en clair."
+        }
+        36 => {
+            "Indiquez le fuseau IANA de la tournée (exemple • Europe/Paris). Vérification indicative des horaires et des trajets sur le registre local."
         }
         35 => {
             "Comparer les visites et les tickets avec le dernier briefing exporté dans cette session."

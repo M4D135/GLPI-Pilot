@@ -33,6 +33,22 @@ pub(super) const SHARING: &[&str] = &[
     "Occurrence • déplacer",
     "Occurrence • annuler",
     "Occurrence • rétablir",
+    "Agenda • bilan de la période",
+    "Agenda • planning de la période",
+    "Agenda • interventions d’un ticket",
+    "Agenda • rappels en cours",
+    "Agenda • exporter en iCalendar",
+    "Agenda • fiche imprimable HTML",
+    "Agenda • proposer des créneaux",
+    "Agenda • préparer un retrait",
+    "Agenda • retirer ma proposition",
+    "Agenda • exporter un conflit",
+    "Agenda • rechercher un ticket",
+    "Agenda • lier un ticket",
+    "Agenda • ressources locales",
+    "Agenda • enregistrer une ressource",
+    "Agenda • mon identité locale",
+    "Agenda • mes rappels",
 ];
 pub(super) const MAPS: &[&str] = &[
     "Afficher les lieux",
@@ -280,6 +296,140 @@ impl App {
         let mut message = "Lecture locale.";
         let mut refresh = false;
         let result = match mode {
+            TEAM if (37..=40).contains(&i) => {
+                if !run {
+                    crate::workspace::Roster::help(i).to_owned()
+                } else {
+                    let active = role();
+                    let mut roster = store.roster(active)?;
+                    if i == 40 {
+                        if text.contains('\n') || text.split(';').count() != 3 {
+                            return Err(crate::workspace::Roster::help(i));
+                        }
+                        let key = roster.personal()?;
+                        let r = store.cache()?.agenda(
+                            28,
+                            &format!("{text};{key}"),
+                            std::time::SystemTime::now().into(),
+                        )?;
+                        format!("Rappels pour {key}\r\n{}", r.text)
+                    } else {
+                        if i == 37 {
+                            if !text.is_empty() {
+                                win.set(ENTRY, &roster.form(text)?);
+                            }
+                        } else {
+                            let preview = roster.update(i, text)?;
+                            approved(win, self.check, &preview)?;
+                            if policy::blocked()
+                                || role() != active
+                                || win.selected(PANEL) != TEAM
+                                || win.selected(OPTION) != i
+                                || win.get(ENTRY) != input
+                                || self.site().is_none_or(|s| s.home() != site.home())
+                            {
+                                return Err("Contexte modifié. Recommencez.");
+                            }
+                            store.save_roster(active, &roster)?;
+                            message = "Préférences locales enregistrées.";
+                        }
+                        roster.summary()
+                    }
+                }
+            }
+            TEAM if i == 35 || i == 36 => {
+                if !run {
+                    if i==35{"Relevé vérifié • recherche facultative par numéro, titre ou lieu, puis ;décalage (50 lignes par page). La dernière colonne contient la clé du ticket."}
+                    else{"Relevé vérifié • identifiant de l’intervention;révision;numéro du ticket. Intervention simple sans récurrence. Le titre et l’adresse seront proposés au partage."}.to_string()
+                } else {
+                    let active = role();
+                    let (run, revision, sequence) = self.agenda_source(site.home())?;
+                    if i == 35 {
+                        run.calendar_catalog(&site, text)?
+                    } else {
+                        let preview = store.cache()?.link_ticket(&site, run, text)?;
+                        approved(win, self.check, &preview)?;
+                        let (_, now, current) = self.agenda_source(site.home())?;
+                        if (now, current) != (revision, sequence)
+                            || role() != active
+                            || win.selected(PANEL) != TEAM
+                            || win.selected(OPTION) != i
+                            || win.get(ENTRY) != input
+                            || self.site().is_none_or(|s| s.home() != site.home())
+                        {
+                            return Err("Contexte modifié. Recommencez.");
+                        }
+                        store.save(active, false)?;
+                        "Lien préparé. Pour le partager, utilisez Publier et recevoir.".into()
+                    }
+                }
+            }
+            TEAM if (25..=34).contains(&i) => {
+                if !run {
+                    team::Cache::agenda_help(i)
+                } else {
+                    let active = role();
+                    let confirm = |message: &str| -> team::Result<()> {
+                        approved(win, self.check, message)?;
+                        if policy::blocked()
+                            || role() != active
+                            || win.selected(PANEL) != TEAM
+                            || win.selected(OPTION) != i
+                            || win.get(ENTRY) != input
+                            || self.site().is_none_or(|s| s.home() != site.home())
+                        {
+                            return Err("Contexte modifié. Recommencez.");
+                        }
+                        Ok(())
+                    };
+                    if i == 32 {
+                        store.cache()?.meeting(32, text)?;
+                        let id = text.split_once(';').ok_or(team::INVALID)?.0;
+                        let (_, title) = store.cache()?.withdrawal(id)?;
+                        confirm(&format!(
+                            "Préparer le retrait de toute l’intervention, série comprise ?\n{title}\n{text}\nLa publication sera séparée."
+                        ))?;
+                        store.save(active, false)?;
+                        format!(
+                            "Retrait en attente • {id}. Avant publication, utilisez « Retirer ma proposition » pour annuler."
+                        )
+                    } else if i == 33 {
+                        let (token, title) = store.cache()?.withdrawal(text)?;
+                        confirm(&format!(
+                            "Abandonner la modification locale non publiée ?\n{title}\n{text}"
+                        ))?;
+                        store.cache()?.discard(text, &token)?;
+                        store.save(active, false)?;
+                        "Proposition retirée localement.".into()
+                    } else {
+                        let mut lines = text.lines();
+                        let report = store.cache()?.agenda(
+                            i,
+                            lines.next().unwrap_or_default(),
+                            std::time::SystemTime::now().into(),
+                        )?;
+                        if let Some((ext, bytes)) = report.export {
+                            let file = lines
+                                .next()
+                                .ok_or("Deuxième ligne attendue • fichier à créer.")?
+                                .trim();
+                            let path = metrics::file_path(file, ext)?;
+                            if lines.next().is_some() {
+                                return Err(team::INVALID);
+                            }
+                            confirm(&format!(
+                                "Créer un fichier en clair avec les données partagées ?\n{file}\n{}",
+                                report.text
+                            ))?;
+                            team::write(path, &bytes, false)?;
+                            message = "Fichier créé.";
+                        } else if lines.next().is_some() {
+                            return Err(team::INVALID);
+                        }
+                        report.text
+                    }
+                }
+            }
             TEAM if i == 15 => store.appointments(),
             TEAM if i == 21 => {
                 if run {

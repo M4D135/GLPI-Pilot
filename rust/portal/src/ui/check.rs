@@ -62,6 +62,17 @@ fn verify_tools(app: &mut App, file: &mut std::fs::File) -> Result<()> {
         app.win.get(OUTPUT).contains("Calendrier partagé"),
         "calendar display",
     )?;
+    for option in 25..=34 {
+        pick(app, OPTION, option)?;
+        check(
+            app.win.get(OUTPUT).contains(if option >= 32 {
+                "Identifiant"
+            } else {
+                "93 jours"
+            }),
+            "agenda help",
+        )?;
+    }
     pick(app, OPTION, 16)?;
     check(
         app.win.get(OUTPUT).contains("Europe/Paris"),
@@ -376,6 +387,14 @@ pub(super) fn verify(app: &mut App, file: &mut std::fs::File, step: &mut i32) ->
                 st.edit().enter("PAR;Paris;48.85;2.35")?;
                 st.save(Role::Tech, false)?;
             }
+            pick(app, PANEL, TEAM)?;
+            pick(app, OPTION, 35)?;
+            app.win.set(ENTRY, "Messagerie;0");
+            app.command(PRIMARY)?;
+            if !app.win.get(OUTPUT).contains("#42") || fixture::posts() != 0 {
+                return Err("agenda catalog".into());
+            }
+            writeln!(file, "agenda catalog verified titles no POST ok")?;
             pick(app, PANEL, TOURS)?;
             for (op, input, marker) in [
                 (2, "Messagerie", "#42"),

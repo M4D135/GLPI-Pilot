@@ -1,11 +1,13 @@
 //! Per-site, per-Windows-user local store. Only pending public changes may
 //! cross the shared-folder boundary. Admin backups do not rewind the journal.
+mod roster;
 use crate::{
     atlas::Atlas,
     desk,
     team::{self, Cache, INVALID, IO, Item, Result},
 };
 use glpi_pilot::permissions::Role;
+pub use roster::Roster;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::{

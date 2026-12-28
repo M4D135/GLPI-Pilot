@@ -1,5 +1,7 @@
 //! Atomic edits to appointments, recurring series and their exceptions on the shared v1 calendar.
 use super::*;
+mod agenda;
+mod catalog;
 use glpi_pilot::calendar::{Recurrence, format_local, parse_local, resolve_local, starts};
 use serde_json::{Value as V, json};
 const EDIT: &str = "Vérifiez la fiche de calendrier. Les séries scindées sont protégées.";
@@ -66,7 +68,11 @@ fn zone(v: &V) -> Result<chrono_tz::Tz> {
         name => name.parse().map_err(|_| EDIT),
     }
 }
-fn duration(v: &V, start: chrono::NaiveDateTime, end: chrono::NaiveDateTime) -> Result<i64> {
+fn instants(
+    v: &V,
+    start: chrono::NaiveDateTime,
+    end: chrono::NaiveDateTime,
+) -> Result<(chrono::DateTime<chrono::Utc>, chrono::DateTime<chrono::Utc>)> {
     if v["allDay"].as_bool().ok_or(EDIT)?
         && (start.time() != chrono::NaiveTime::MIN || end.time() != chrono::NaiveTime::MIN)
     {
@@ -89,9 +95,19 @@ fn duration(v: &V, start: chrono::NaiveDateTime, end: chrono::NaiveDateTime) -> 
     if !(1..=44640).contains(&minutes) {
         return Err("Durée réelle invalide dans cette série.");
     }
-    Ok(minutes)
+    Ok((a, b))
+}
+fn duration(v: &V, start: chrono::NaiveDateTime, end: chrono::NaiveDateTime) -> Result<i64> {
+    let (a, b) = instants(v, start, end)?;
+    Ok((b - a).num_minutes())
 }
 fn occurrences(v: &V) -> Result<String> {
+    walk(v, |_, _, _, _, _| Ok(()))
+}
+fn walk(
+    v: &V,
+    mut visit: impl FnMut(&V, &str, chrono::NaiveDateTime, chrono::NaiveDateTime, bool) -> Result<()>,
+) -> Result<String> {
     let first = strings(v, "startLocal")?;
     let span = parse_local(&strings(v, "endLocal")?)? - parse_local(&first)?;
     let zone = zone(v)?;
@@ -117,6 +133,7 @@ fn occurrences(v: &V) -> Result<String> {
         if let Some(ex) = exceptions.remove(&original) {
             let changed = &ex["replacement"];
             if ex["cancelled"] == true && changed.is_null() {
+                visit(v, &original, start, end, true)?;
                 if n <= 50 {
                     lines.push(format!("{original} • annulée"))
                 }
@@ -131,6 +148,13 @@ fn occurrences(v: &V) -> Result<String> {
                 let a = strings(changed, "startLocal")?;
                 let b = strings(changed, "endLocal")?;
                 let actual = duration(changed, parse_local(&a)?, parse_local(&b)?)?;
+                visit(
+                    changed,
+                    &original,
+                    parse_local(&a)?,
+                    parse_local(&b)?,
+                    false,
+                )?;
                 if n <= 50 {
                     lines.push(format!(
                         "{original} • déplacée au {a} → {b} • {} • {actual} min",
@@ -138,7 +162,11 @@ fn occurrences(v: &V) -> Result<String> {
                     ))
                 }
             }
-        } else if n <= 50 {
+        } else {
+            visit(v, &original, start, end, false)?;
+            if n > 50 {
+                continue;
+            }
             lines.push(format!(
                 "{original} → {} • {minutes} min",
                 format_local(end)
@@ -190,7 +218,9 @@ fn validate(v: &V) -> Result<()> {
 }
 impl Item {
     pub(super) fn appointment_change(mut self) -> Result<Change> {
-        validate(&payload(&self)?)?;
+        let mut visible = self.clone();
+        visible.deleted = false;
+        validate(&payload(&visible)?)?;
         self.validate()?;
         self.updated_at = stamp();
         Ok(Change {
@@ -329,7 +359,12 @@ impl Cache {
             let d = payload(&item)?;
             (item, d)
         };
-        if (22..=24).contains(&operation) {
+        if operation == 32 {
+            if lines.next().is_some() {
+                return Err(EDIT);
+            }
+            item.deleted = true;
+        } else if (22..=24).contains(&operation) {
             exception(&mut data, operation, lines.next().ok_or(EDIT)?)?;
             if lines.next().is_some() {
                 return Err(EDIT);

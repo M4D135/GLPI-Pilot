@@ -335,3 +335,41 @@ fn lifecycle_and_projection_reject_changed_context() {
             .is_err()
     );
 }
+
+#[test]
+fn agenda_checks_travel_turnaround_and_ambiguous_identity() {
+    let (run, a, _) = example();
+    let mut t = tour(&Source::new(&run, &a).unwrap());
+    t.stops.truncate(1);
+    t.baseline.retain(|id, _| t.stops[0].ids.contains(id));
+    t.stops[0].work = 30;
+    t.stops[0].travel = 20;
+    let desk = Desk {
+        draft: Some(t),
+        ..Default::default()
+    };
+    let mut cache = crate::team::Cache::default();
+    let report = |c: &crate::team::Cache| desk.check_agenda(&run, &a, c, "UTC").unwrap();
+    assert!(report(&cache).contains("inconnue"));
+    for row in [
+        "Avant\n2026-10-26T08:30;2026-10-26T09:00;UTC;Alice",
+        "Aller\n2026-10-26T09:05;2026-10-26T09:10;UTC;Alice",
+        "Retour\n2026-10-26T10:15;2026-10-26T10:20;UTC;Alice",
+        "Après\n2026-10-26T10:20;2026-10-26T10:35;UTC;Alice",
+    ] {
+        cache.meeting(16, row).unwrap()
+    }
+    let result = report(&cache);
+    assert!(
+        result.contains("2 alerte(s)")
+            && result.contains("Aller")
+            && result.contains("Retour")
+            && !result.contains("Après")
+            && !result.contains("Avant"),
+        "{result}"
+    );
+    cache
+        .meeting(16, "Autre\n2026-10-26T09:00;2026-10-26T09:10;UTC;ALICE")
+        .unwrap();
+    assert!(report(&cache).contains("ambiguë"));
+}

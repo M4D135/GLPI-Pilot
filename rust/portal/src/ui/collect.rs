@@ -316,6 +316,28 @@ impl App {
                 .status("Liste contrôlée. Choisissez une recherche ou les statistiques.");
         }
     }
+    pub(super) fn agenda_source(
+        &self,
+        home: &str,
+    ) -> std::result::Result<(&Run, u64, u64), &'static str> {
+        let b = self.browser.as_ref().ok_or(INTERRUPT)?;
+        let s = self.collection.as_ref().ok_or(INTERRUPT)?;
+        let revision = s.revision.ok_or(INTERRUPT)?;
+        if policy::blocked()
+            || s.role == Role::User
+            || s.role != policy::profile().active()
+            || !s.confirmed()
+            || s.run.step() != Step::Done
+            || b.site.home() != home
+            || b.current() != Some(revision)
+            || self.sync_job.is_some()
+            || self.transfer.is_some()
+            || self.started.is_some()
+        {
+            return Err(INTERRUPT);
+        }
+        Ok((&s.run, revision, s.sequence))
+    }
     pub(super) fn tour_command(&mut self, cmd: usize) -> std::result::Result<(), &'static str> {
         use crate::{
             analytics::{STALE, scope},
@@ -373,7 +395,25 @@ impl App {
             }
             Store::open(&work::local(self.check)?, b.site.home(), role)
         };
-        let store = open()?;
+        let mut store = open()?;
+        if op == 36 {
+            let atlas = store.atlas().clone();
+            let report = session.tours.check_agenda(
+                &session.run,
+                &atlas,
+                store.cache()?,
+                win.get(ENTRY).trim(),
+            )?;
+            if policy::blocked()
+                || policy::profile().active() != role
+                || b.current() != Some(revision)
+            {
+                return Err(STALE);
+            }
+            win.set(OUTPUT, &report);
+            win.status("Agenda local contrôlé. Aucune réservation.");
+            return Ok(());
+        }
         let before = store.tours(role, &key)?;
         let atlas = store.atlas().clone();
         drop(store);

@@ -1,0 +1,346 @@
+{
+  "summary": [
+    {
+      "indices": [],
+      "expected": {
+        "Interventions": 0,
+        "Unavailabilities": 0,
+        "Completed": 0,
+        "Cancelled": 0,
+        "Unassigned": 0,
+        "LinkedTickets": 0,
+        "InterventionHours": 0,
+        "PersonHours": 0,
+        "UnavailabilityHours": 0
+      }
+    },
+    {
+      "indices": [
+        0
+      ],
+      "expected": {
+        "Interventions": 1,
+        "Unavailabilities": 0,
+        "Completed": 0,
+        "Cancelled": 0,
+        "Unassigned": 0,
+        "LinkedTickets": 2,
+        "InterventionHours": 0.5,
+        "PersonHours": 1,
+        "UnavailabilityHours": 0
+      }
+    },
+    {
+      "indices": [
+        0,
+        0
+      ],
+      "expected": {
+        "Interventions": 1,
+        "Unavailabilities": 0,
+        "Completed": 0,
+        "Cancelled": 0,
+        "Unassigned": 0,
+        "LinkedTickets": 2,
+        "InterventionHours": 0.5,
+        "PersonHours": 1,
+        "UnavailabilityHours": 0
+      }
+    },
+    {
+      "indices": [
+        1,
+        2
+      ],
+      "expected": {
+        "Interventions": 1,
+        "Unavailabilities": 0,
+        "Completed": 1,
+        "Cancelled": 1,
+        "Unassigned": 0,
+        "LinkedTickets": 1,
+        "InterventionHours": 1.5,
+        "PersonHours": 1.5,
+        "UnavailabilityHours": 0
+      }
+    },
+    {
+      "indices": [
+        3,
+        4
+      ],
+      "expected": {
+        "Interventions": 1,
+        "Unavailabilities": 1,
+        "Completed": 0,
+        "Cancelled": 0,
+        "Unassigned": 1,
+        "LinkedTickets": 0,
+        "InterventionHours": 1,
+        "PersonHours": 0,
+        "UnavailabilityHours": 1
+      }
+    },
+    {
+      "indices": [
+        0,
+        1,
+        2,
+        3,
+        4
+      ],
+      "expected": {
+        "Interventions": 3,
+        "Unavailabilities": 1,
+        "Completed": 1,
+        "Cancelled": 1,
+        "Unassigned": 1,
+        "LinkedTickets": 2,
+        "InterventionHours": 3,
+        "PersonHours": 2.5,
+        "UnavailabilityHours": 1
+      }
+    }
+  ],
+  "keys": [
+    {
+      "site": "https://one.example",
+      "key": "312f13961e70b6bae3d92e82463aed865f84e4768e8933f45ddccd03894c74e0",
+      "installation": "https://one.example"
+    },
+    {
+      "site": "https://two.example",
+      "key": "a6ab87ff8a6c1ca0ee588cb1a9c7d0e690586de04713d564f36f950154143917",
+      "installation": "https://two.example"
+    },
+    {
+      "site": "https://one.example/other",
+      "key": "84c434228c3882e364d156bff760f6891b71f7b649334a538fd7ae563db65928",
+      "installation": "https://one.example/other"
+    }
+  ],
+  "resources": [
+    {
+      "item": {
+        "key": "alice",
+        "label": "Alice",
+        "teamKeys": [],
+        "timeZoneId": "UTC",
+        "workPeriods": [],
+        "capacityDays": [],
+        "active": true
+      },
+      "valid": true,
+      "id": "543f52d42c2dd30b320b89825f033534"
+    },
+    {
+      "item": {
+        "key": "b",
+        "label": "B",
+        "teamKeys": [],
+        "timeZoneId": "UTC",
+        "workPeriods": [
+          {
+            "day": 1,
+            "startMinute": 480,
+            "endMinute": 720,
+            "capacityMinutes": 120
+          },
+          {
+            "day": 1,
+            "startMinute": 720,
+            "endMinute": 780,
+            "capacityMinutes": null
+          }
+        ],
+        "capacityDays": [],
+        "active": true
+      },
+      "valid": true,
+      "id": "33aff4949470e3b960359d8568978db3"
+    },
+    {
+      "item": {
+        "key": "c",
+        "label": "C",
+        "teamKeys": [],
+        "timeZoneId": "UTC",
+        "workPeriods": [
+          {
+            "day": 1,
+            "startMinute": 540,
+            "endMinute": 720,
+            "capacityMinutes": null
+          },
+          {
+            "day": 1,
+            "startMinute": 540,
+            "endMinute": 720,
+            "capacityMinutes": null
+          }
+        ],
+        "capacityDays": [],
+        "active": true
+      },
+      "valid": false,
+      "id": "53bcc12046d611b10ac33a01531651ce"
+    },
+    {
+      "item": {
+        "key": "d",
+        "label": "D",
+        "teamKeys": [],
+        "timeZoneId": "UTC",
+        "workPeriods": [
+          {
+            "day": 7,
+            "startMinute": 540,
+            "endMinute": 720,
+            "capacityMinutes": 181
+          }
+        ],
+        "capacityDays": [],
+        "active": true
+      },
+      "valid": false,
+      "id": "f3f78f1851f049db2d69eb7a730b8d75"
+    },
+    {
+      "item": {
+        "key": "e",
+        "label": "E",
+        "teamKeys": [],
+        "timeZoneId": "UTC",
+        "workPeriods": [],
+        "capacityDays": [
+          {
+            "date": "2026-10-26",
+            "morningMinutes": 0,
+            "afternoonMinutes": null
+          }
+        ],
+        "active": true
+      },
+      "valid": true,
+      "id": "f35950258f91ee7e5855c40ebb463479"
+    },
+    {
+      "item": {
+        "key": "f",
+        "label": "F",
+        "teamKeys": [],
+        "timeZoneId": "UTC",
+        "workPeriods": [],
+        "capacityDays": [
+          {
+            "date": "2026-10-26",
+            "morningMinutes": null,
+            "afternoonMinutes": null
+          }
+        ],
+        "active": true
+      },
+      "valid": false,
+      "id": "1dc742785924ea0730a02fe5ff701d2b"
+    },
+    {
+      "item": {
+        "key": "g",
+        "label": "G",
+        "teamKeys": [],
+        "timeZoneId": "UTC",
+        "workPeriods": [],
+        "capacityDays": [
+          {
+            "date": "2026-10-26",
+            "morningMinutes": 60,
+            "afternoonMinutes": null
+          },
+          {
+            "date": "2026-10-26",
+            "morningMinutes": null,
+            "afternoonMinutes": 90
+          }
+        ],
+        "active": true
+      },
+      "valid": false,
+      "id": "015bafceac4a0c8bfb81d7dad91d4465"
+    },
+    {
+      "item": {
+        "key": "h",
+        "label": "H",
+        "teamKeys": [],
+        "timeZoneId": "UTC",
+        "workPeriods": [],
+        "capacityDays": [
+          {
+            "date": "2101-02-02",
+            "morningMinutes": 60,
+            "afternoonMinutes": null
+          }
+        ],
+        "active": true
+      },
+      "valid": false,
+      "id": "2f1a61104dd621332e46f847e74fa52c"
+    },
+    {
+      "item": {
+        "key": "i",
+        "label": " ",
+        "teamKeys": [],
+        "timeZoneId": "UTC",
+        "workPeriods": [],
+        "capacityDays": [],
+        "active": true
+      },
+      "valid": false,
+      "id": "4c491cb67acb801519a0fc212f0161f4"
+    },
+    {
+      "item": {
+        "key": "j",
+        "label": "J",
+        "teamKeys": [
+          "tech"
+        ],
+        "timeZoneId": "UTC",
+        "workPeriods": [],
+        "capacityDays": [],
+        "active": false
+      },
+      "valid": true,
+      "id": "95a1db364c9f07c5230b08ce7bcde217"
+    }
+  ],
+  "export": [
+    "SEQUENCE:1",
+    "DTSTART:20261026T080000Z",
+    "DTEND:20261026T083000Z",
+    "SUMMARY:Essai 1",
+    "STATUS:TENTATIVE",
+    "TRIGGER:-PT15M",
+    "SEQUENCE:2",
+    "DTSTART:20261026T083000Z",
+    "DTEND:20261026T100000Z",
+    "SUMMARY:Essai 2",
+    "STATUS:CONFIRMED",
+    "SEQUENCE:3",
+    "DTSTART:20261026T094000Z",
+    "DTEND:20261026T104000Z",
+    "SUMMARY:Essai 3",
+    "STATUS:CANCELLED",
+    "SEQUENCE:4",
+    "DTSTART:20261026T101000Z",
+    "DTEND:20261026T111000Z",
+    "SUMMARY:Essai 4",
+    "STATUS:CONFIRMED",
+    "SEQUENCE:5",
+    "DTSTART:20261026T112000Z",
+    "DTEND:20261026T122000Z",
+    "SUMMARY:Essai 5",
+    "STATUS:TENTATIVE"
+  ]
+}

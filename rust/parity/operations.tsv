@@ -38,25 +38,25 @@ backup.settings	src/GlpiPilot/Runtime/PilotApplication.Backups.cs:44	non portée
 cache.clear	src/GlpiPilot/Runtime/PilotApplication.SourceCache.cs:25	non portée	—	Aucun équivalent autonome identifié	non	—
 cache.restore	src/GlpiPilot/Runtime/PilotApplication.SourceCache.cs:19	non portée	—	Aucun équivalent autonome identifié	non	—
 cache.state	src/GlpiPilot/Runtime/PilotApplication.SourceCache.cs:18	non portée	—	Aucun équivalent autonome identifié	non	—
-calendar.conflicts.export	src/GlpiPilot/Runtime/PilotApplication.Calendar.cs:34	non portée	—	Aucun équivalent autonome identifié	non	—
+calendar.conflicts.export	src/GlpiPilot/Runtime/PilotApplication.Calendar.cs:34	partielle	team/meetings/agenda.rs	Synthèse JSON de deux versions en conflit sans les notes	non	—
 calendar.conflicts.get	src/GlpiPilot/Runtime/PilotApplication.Calendar.cs:32	partielle	team.rs	Conflits de versions et choix explicite	non	—
 calendar.conflicts.list	src/GlpiPilot/Runtime/PilotApplication.Calendar.cs:31	partielle	team.rs	Conflits de versions et choix explicite	non	—
 calendar.conflicts.resolve	src/GlpiPilot/Runtime/PilotApplication.Calendar.cs:33	partielle	team.rs	Conflits de versions et choix explicite	non	—
-calendar.export	src/GlpiPilot/Runtime/PilotApplication.Calendar.cs:25	non portée	—	Aucun équivalent autonome identifié	non	—
-calendar.forTicket	src/GlpiPilot/Runtime/PilotApplication.Calendar.cs:29	non portée	—	Aucun équivalent autonome identifié	non	—
+calendar.export	src/GlpiPilot/Runtime/PilotApplication.Calendar.cs:25	partielle	team/meetings/agenda.rs	iCalendar ou HTML de la période visible, sans notes	partielle	agenda.json • Séquence, horaires UTC, titre, statut et alarme sur cinq visites
+calendar.forTicket	src/GlpiPilot/Runtime/PilotApplication.Calendar.cs:29	partielle	team/meetings/agenda.rs	Occurrences de la période filtrées par clé d’installation et de ticket	non	—
 calendar.get	src/GlpiPilot/Runtime/PilotApplication.Calendar.cs:16	partielle	team/meetings.rs	Affichage de la série et des occurrences	non	—
-calendar.identity	src/GlpiPilot/Runtime/PilotApplication.Calendar.cs:27	non portée	—	Aucun équivalent autonome identifié	non	—
+calendar.identity	src/GlpiPilot/Runtime/PilotApplication.Calendar.cs:27	partielle	workspace/roster.rs	Choix local d’une ressource active pour les rappels, isolé par registre et site	non	—
 calendar.item	src/GlpiPilot/Runtime/PilotApplication.Calendar.cs:18	partielle	team/meetings.rs	Affichage de la série et des occurrences	non	—
 calendar.preview	src/GlpiPilot/Runtime/PilotApplication.Calendar.cs:20	partielle	team/meetings.rs	Affichage de la série et des occurrences	non	—
-calendar.reminders.check	src/GlpiPilot/Runtime/PilotApplication.Calendar.cs:30	non portée	—	Aucun équivalent autonome identifié	non	—
-calendar.remove	src/GlpiPilot/Runtime/PilotApplication.Calendar.cs:21	non portée	—	Aucun équivalent autonome identifié	non	—
-calendar.resource.save	src/GlpiPilot/Runtime/PilotApplication.Calendar.cs:26	non portée	—	Aucun équivalent autonome identifié	non	—
+calendar.reminders.check	src/GlpiPilot/Runtime/PilotApplication.Calendar.cs:30	partielle	team/meetings/agenda.rs	Rappels en cours, pour toute l’équipe ou une identité locale, sans notification	non	—
+calendar.remove	src/GlpiPilot/Runtime/PilotApplication.Calendar.cs:21	partielle	team/meetings.rs	Proposition de retrait pour une intervention ou une série entière, révision contrôlée	non	—
+calendar.resource.save	src/GlpiPilot/Runtime/PilotApplication.Calendar.cs:26	partielle	workspace/roster.rs	Ressources locales, équipes, plages et exceptions de capacité avec révision	partielle	agenda.json • Identifiants et validation de dix ressources fictives, dont six refus
 calendar.save	src/GlpiPilot/Runtime/PilotApplication.Calendar.cs:19	partielle	team/meetings.rs	Création, édition, annulation et exceptions	interopérabilité	roundtrip-ordered.log • réédition C# et conservation d’une occurrence déplacée
 calendar.shift	src/GlpiPilot/Runtime/PilotApplication.Calendar.cs:23	partielle	team/meetings.rs	Déplacement d’une occurrence	non	—
-calendar.suggest	src/GlpiPilot/Runtime/PilotApplication.Calendar.cs:24	non portée	—	Aucun équivalent autonome identifié	non	—
-calendar.summary	src/GlpiPilot/Runtime/PilotApplication.Calendar.cs:17	non portée	—	Aucun équivalent autonome identifié	non	—
-calendar.tickets	src/GlpiPilot/Runtime/PilotApplication.Calendar.cs:28	non portée	—	Aucun équivalent autonome identifié	non	—
-calendar.undo	src/GlpiPilot/Runtime/PilotApplication.Calendar.cs:22	non portée	—	Aucun équivalent autonome identifié	non	—
+calendar.suggest	src/GlpiPilot/Runtime/PilotApplication.Calendar.cs:24	partielle	team/meetings/agenda.rs	Suggestions indicatives par participant avec indisponibilités et temps de trajet déclarés	non	—
+calendar.summary	src/GlpiPilot/Runtime/PilotApplication.Calendar.cs:17	partielle	team/meetings/agenda.rs	Bilan des occurrences du registre local, propositions incluses	partielle	agenda.json • Neuf indicateurs sur six jeux incluant un doublon
+calendar.tickets	src/GlpiPilot/Runtime/PilotApplication.Calendar.cs:28	partielle	team/meetings/catalog.rs	Recherche paginée sur relevé vérifié et lien avec une intervention simple	partielle	agenda.json • Clés WorkplaceStore et installations sur trois adresses pour le même numéro
+calendar.undo	src/GlpiPilot/Runtime/PilotApplication.Calendar.cs:22	partielle	team/meetings/agenda.rs	Abandon d’une proposition locale avant envoi, contrôle de la mutation	non	—
 collect.campaign	src/GlpiPilot/Runtime/PilotApplication.Collection.cs:128	non portée	—	Aucun équivalent autonome identifié	non	—
 collect.captureDownload	src/GlpiPilot/Runtime/PilotApplication.Collection.cs:129	non portée	—	Aucun équivalent autonome identifié	non	—
 collect.connect	src/GlpiPilot/Runtime/PilotApplication.Collection.cs:33	partielle	browser.rs	Session privée dans la fenêtre WebView2	non	—

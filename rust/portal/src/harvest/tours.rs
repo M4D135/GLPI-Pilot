@@ -201,6 +201,49 @@ pub struct Desk {
     briefing: Option<(String, String)>,
 }
 impl Desk {
+    pub fn check_agenda(
+        &self,
+        run: &Run,
+        atlas: &Atlas,
+        cache: &crate::team::Cache,
+        timezone: &str,
+    ) -> Result<String> {
+        let t = self.current()?;
+        let src = Source::new(run, atlas)?;
+        if !src.changes(t).is_empty() {
+            return Err(SHIFT);
+        }
+        let zone = timezone.parse::<chrono_tz::Tz>().map_err(|_| BAD)?;
+        let schedule = t.schedule(None);
+        let mut visits = Vec::new();
+        for (s, v) in t.stops.iter().zip(&schedule.visits) {
+            let base = NaiveDate::parse_from_str(&s.date, "%Y-%m-%d")
+                .map_err(|_| BAD)?
+                .and_time(chrono::NaiveTime::MIN);
+            let instant = |min: u32| {
+                glpi_pilot::calendar::resolve_local(
+                    base + chrono::Duration::minutes(min.into()),
+                    &zone,
+                    None,
+                )
+            };
+            let load = schedule
+                .loads
+                .get(&(s.date.as_str(), s.tech.as_str()))
+                .ok_or(BAD)?;
+            let end = if v.finish + t.back == load.finish {
+                load.finish
+            } else {
+                v.finish
+            };
+            visits.push((
+                s.tech.clone(),
+                instant(v.arrival - s.travel)?,
+                instant(end)?,
+            ));
+        }
+        cache.check_visits(&visits)
+    }
     pub fn dirty(&self) -> bool {
         self.dirty
     }
@@ -544,6 +587,10 @@ impl Tour {
                 from: utc(v.start)?,
                 to: utc(v.finish)?,
                 cancelled: false,
+                confirmed: false,
+                dates: None,
+                reminder: None,
+                revision: 0,
                 description: format!(
                     "Technicien • {}\nTickets • {}\nDurées de trajet estimées. {}",
                     s.tech,

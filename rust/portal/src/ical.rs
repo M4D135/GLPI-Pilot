@@ -10,6 +10,10 @@ pub struct Event {
     pub place: String,
     pub description: String,
     pub cancelled: bool,
+    pub confirmed: bool,
+    pub dates: Option<(chrono::NaiveDate, chrono::NaiveDate)>,
+    pub reminder: Option<u32>,
+    pub revision: u64,
 }
 fn escape(s: &str) -> String {
     s.replace('\\', "\\\\")
@@ -50,9 +54,26 @@ pub fn render(mut events: Vec<Event>) -> Result<Vec<u8>> {
         let uid = crate::document::hash(&e.key);
         line(&mut out, "BEGIN:VEVENT");
         line(&mut out, &format!("UID:{uid}@glpi-pilot.local"));
-        for (k, v) in [("DTSTAMP", stamp), ("DTSTART", e.from), ("DTEND", e.to)] {
-            line(&mut out, &format!("{k}:{}", v.format("%Y%m%dT%H%M%SZ")));
+        line(
+            &mut out,
+            &format!("DTSTAMP:{}", stamp.format("%Y%m%dT%H%M%SZ")),
+        );
+        line(&mut out, &format!("SEQUENCE:{}", e.revision));
+        if let Some((from, to)) = e.dates {
+            line(
+                &mut out,
+                &format!("DTSTART;VALUE=DATE:{}", from.format("%Y%m%d")),
+            );
+            line(
+                &mut out,
+                &format!("DTEND;VALUE=DATE:{}", to.format("%Y%m%d")),
+            );
+        } else {
+            for (k, v) in [("DTSTART", e.from), ("DTEND", e.to)] {
+                line(&mut out, &format!("{k}:{}", v.format("%Y%m%dT%H%M%SZ")));
+            }
         }
+        let title = escape(&e.title);
         for (k, v) in [
             ("SUMMARY", e.title),
             ("LOCATION", e.place),
@@ -64,10 +85,22 @@ pub fn render(mut events: Vec<Event>) -> Result<Vec<u8>> {
             &mut out,
             if e.cancelled {
                 "STATUS:CANCELLED"
+            } else if e.confirmed {
+                "STATUS:CONFIRMED"
             } else {
                 "STATUS:TENTATIVE"
             },
         );
+        line(&mut out, "TRANSP:OPAQUE");
+        if !e.cancelled
+            && let Some(minutes) = e.reminder
+        {
+            line(&mut out, "BEGIN:VALARM");
+            line(&mut out, &format!("TRIGGER:-PT{minutes}M"));
+            line(&mut out, "ACTION:DISPLAY");
+            line(&mut out, &format!("DESCRIPTION:{title}"));
+            line(&mut out, "END:VALARM");
+        }
         line(&mut out, "END:VEVENT");
         if out.len() > 15 * 1024 * 1024 {
             return Err("Calendrier trop volumineux. Réduisez la période.");
