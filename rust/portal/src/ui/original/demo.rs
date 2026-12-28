@@ -4,6 +4,8 @@ mod config;
 pub(super) use config::OPS as CONFIG_OPS;
 mod library;
 mod notes;
+mod people;
+pub(super) use people::OPS as PEOPLE_OPS;
 mod sharing;
 pub(super) use library::OPS as LIBRARY_OPS;
 pub(super) use sharing::OPS as SHARED_OPS;
@@ -74,6 +76,7 @@ pub(super) struct Demo {
     configuration_draft: Option<config::Draft>,
     library: library::Snapshot,
     notes: notes::Notes,
+    people: people::People,
     actions: forms::Actions,
     seed_people: BTreeMap<String, String>,
     instance: String,
@@ -98,11 +101,25 @@ fn technicians(table: &List) -> BTreeMap<String, String> {
         .map(|r| (r[7].to_uppercase(), r[7].clone()))
         .collect()
 }
-fn scope(table: &List, args: &Value) -> Local<Vec<usize>> {
+fn classify(r: &[String], at: NaiveDateTime) -> Local<[bool; 6]> {
+    if matches!(r[2].as_str(), "Résolu" | "Clos") {
+        return Ok([false; 6]);
+    }
+    let pending = r[2] == "En attente";
+    Ok([
+        true,
+        matches!(r[5].as_str(), "Haute" | "Très haute" | "Majeure"),
+        !pending && time(&r[21])? < at,
+        (at - time(&r[3])?).num_days() >= 7,
+        (at - time(&r[4])?).num_days() >= 30,
+        pending,
+    ])
+}
+fn scope(table: &List, args: &Value, identity: &str) -> Local<Vec<usize>> {
     if args.get("mine").is_some_and(|v| !v.is_boolean()) {
         return Err(BAD);
     }
-    if args["mine"] == true {
+    if args["mine"] == true && identity.is_empty() {
         return Err("Sélectionner une identité pour filtrer les tickets attribués.");
     }
     if args
@@ -128,6 +145,9 @@ fn scope(table: &List, args: &Value) -> Local<Vec<usize>> {
         .iter()
         .enumerate()
         .filter(|(_, r)| {
+            if args["mine"] == true && r[7].to_uppercase() != identity {
+                return false;
+            }
             keys.is_empty()
                 || if r[7].is_empty() {
                     keys.contains("@unassigned")
@@ -161,6 +181,7 @@ impl Demo {
             configuration_draft: None,
             library: Default::default(),
             notes: Default::default(),
+            people: Default::default(),
             instance: team::guid()?,
             selection: None,
         })
@@ -168,6 +189,9 @@ impl Demo {
     pub(super) fn open_shared(&mut self, args: &Value, choose: bool) -> Local<()> {
         let next = self.common.load(args, choose, &self.table)?;
         self.seed_people = technicians(&next);
+        if !self.seed_people.contains_key(&self.people.identity) {
+            self.people.identity.clear();
+        }
         self.table = next;
         self.selection = None;
         self.configuration_draft = None;
@@ -203,6 +227,9 @@ impl Demo {
         settings: &Value,
         revision: u64,
     ) -> Local<Value> {
+        if PEOPLE_OPS.contains(&op) {
+            return self.people_op(op, args, revision);
+        }
         if LIBRARY_OPS.contains(&op) {
             return self.library(op, args);
         }
@@ -253,14 +280,16 @@ impl Demo {
                     settings,
                     revision,
                 )?;
-                Ok(json!({"profile":profile,"personalTechnician":"","technicians":roster}))
+                Ok(
+                    json!({"profile":profile,"personalTechnician":self.people.identity,"technicians":roster}),
+                )
             }
             "workplace.overview" => self.overview(args, revision, now()?),
             "workplace.overview.rows" => self.rows(args, revision),
             "records.quality" => super::super::lists::exercise_quality(&self.table, self.opened),
             "records.list" => {
                 let mut input = args.clone();
-                let allowed = scope(&self.table, args)?;
+                let allowed = scope(&self.table, args, &self.people.identity)?;
                 if allowed.len() != self.table.rows().len() {
                     let mut indices = Vec::new();
                     if let Some(chosen) = args.get("indices").filter(|x| !x.is_null()) {
@@ -313,7 +342,7 @@ impl Demo {
         let token = team::guid()?;
         let mut rows: [Vec<usize>; 7] = Default::default();
         let mut priority = Vec::new();
-        let allowed = scope(&self.table, args)?;
+        let allowed = scope(&self.table, args, &self.people.identity)?;
         let mut people = BTreeMap::<String, [usize; 4]>::new();
         for &i in &allowed {
             let r = &self.table.rows()[i];
@@ -321,14 +350,10 @@ impl Demo {
             if assigned {
                 people.entry(r[7].clone()).or_default()[0] += 1;
             }
-            if matches!(r[2].as_str(), "Résolu" | "Clos") {
+            let [active, high, late, stale, old, pending] = classify(r, at)?;
+            if !active {
                 continue;
             }
-            let pending = r[2] == "En attente";
-            let late = !pending && time(&r[21])? < at;
-            let high = matches!(r[5].as_str(), "Haute" | "Très haute" | "Majeure");
-            let stale = (at - time(&r[3])?).num_days() >= 7;
-            let old = (at - time(&r[4])?).num_days() >= 30;
             if let Some(person) = people.get_mut(&r[7]) {
                 person[1] += 1;
                 person[2] += usize::from(late);
@@ -369,7 +394,7 @@ impl Demo {
             .enumerate()
             .map(|(i, r)| json!({"key":KEYS[i],"label":LABELS[i],"value":r.len(),"unit":"tickets"}))
             .collect::<Vec<_>>();
-        let result = json!({"hasSource":true,"revision":revision,"token":token,"metrics":metrics,"priority":priority,"people":people,"total":allowed.len(),"sourceTotal":self.table.rows().len(),"personalTechnician":"","assignmentAvailable":true,"warnings":[]});
+        let result = json!({"hasSource":true,"revision":revision,"token":token,"metrics":metrics,"priority":priority,"people":people,"total":allowed.len(),"sourceTotal":self.table.rows().len(),"personalTechnician":self.people.identity,"assignmentAvailable":true,"warnings":[]});
         self.selection = Some(Selection {
             token,
             revision,

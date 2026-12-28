@@ -1,7 +1,7 @@
 //! Single-use review of saved notes, scoped to one in-memory demonstration.
 use super::{BAD, Demo, Local, Value, json, library::field, team};
 use std::time::{Duration, Instant};
-const INSTALLATION: &str = "https://simulation.glpi-pilot.invalid";
+pub(super) const INSTALLATION: &str = "https://simulation.glpi-pilot.invalid";
 const SCHEMA: &str = "glpi-pilot.business-document";
 const MAX_TICKETS: usize = 500;
 const NOT_SAVED: &str = "Enregistrez la note de ce ticket avant de la partager.";
@@ -141,6 +141,19 @@ impl Demo {
                 self.notes.0 = None;
                 let id = field(args, "id", 64)?;
                 let item = json!(self.space.get(id)?);
+                if item["kind"] == "technicians" {
+                    let token = team::guid()?;
+                    let answer = self.preview_people(&item, &token)?;
+                    self.notes.0 = Some(Review {
+                        token,
+                        id: id.into(),
+                        item,
+                        baseline: self.people.baseline()?,
+                        revision,
+                        started: Instant::now(),
+                    });
+                    return Ok(answer);
+                }
                 let plan = self.plan(&item)?;
                 let can_apply = plan.warnings.is_empty();
                 let token = if can_apply {
@@ -175,6 +188,12 @@ impl Demo {
                 let item = json!(self.space.get(&review.id).map_err(|_| CHANGED)?);
                 if item != review.item {
                     return Err(CHANGED);
+                }
+                if item["kind"] == "technicians" {
+                    if review.baseline != self.people.baseline()? {
+                        return Err(LOCAL_CHANGED);
+                    }
+                    return self.apply_people(&item);
                 }
                 let plan = self.plan(&item)?;
                 if !plan.warnings.is_empty() || review.baseline != self.baseline()? {

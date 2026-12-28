@@ -535,9 +535,58 @@ impl Check {
                     f,
                     "original calendar warning deliberate save and undo restored ticket 4 no POST ok"
                 )?;
+                web.probe("document.querySelector('.nav-item[data-page=home]').click()");
+            }
+            80=>{
+                if web.probe("[...document.querySelectorAll('.home-personal-tools button')].some(b=>b.textContent.includes('Équipe et charge'))")!=Some(json!(true)){return Ok(())}
+                web.probe("document.querySelector('.home-personal-tools').open=true;[...document.querySelectorAll('.home-personal-tools button')].find(b=>b.textContent.includes('Équipe et charge')).click()");
+            }
+            81=>{
+                if web.probe("document.body.innerText.includes('7 sans technicien')&&document.querySelectorAll('[aria-label^=\"Comparer \"]').length>=6&&document.body.innerText.includes('Alex Exemple')")!=Some(json!(true)){return Ok(())}
+                web.probe("[...document.querySelectorAll('button')].find(b=>b.textContent.includes('7 sans technicien')).click()");
+            }
+            82=>{
+                if web.probe("[...document.querySelectorAll('dialog[open]:not(.workspace-tool-panel) button')].filter(b=>b.textContent.trim()==='Ouvrir').length===7")!=Some(json!(true)){return Ok(())}
+                writeln!(f,"original technicians six people seven unassigned linked rows ok")?;
+                web.probe("[...document.querySelectorAll('dialog[open]:not(.workspace-tool-panel) button')].find(b=>b.textContent.trim()==='Fermer').click()");
+            }
+            83=>{
+                web.probe("[...document.querySelectorAll('button')].find(b=>b.textContent.trim()==='Alex Exemple').click()");
+            }
+            84=>{
+                if web.probe("document.querySelectorAll('dialog[open]:not(.workspace-tool-panel) textarea').length===5")!=Some(json!(true)){return Ok(())}
+                web.probe(r#"(()=>{let d=document.querySelector('dialog[open]:not(.workspace-tool-panel)'),t=d.querySelectorAll('textarea');t[0].value='Privé exercice';t[1].value='Réseau\nImpression';t[2].value='Est';d.querySelector('input[max="1440"]').value='240';d.querySelector('input[max="100000"]').value='8';d.querySelector('input[type="checkbox"]').checked=true})()"#);
+            }
+            85=>{
+                web.capture("declarations.png")?;
+                web.probe("[...document.querySelectorAll('dialog[open]:not(.workspace-tool-panel) button')].find(b=>b.textContent.includes('Enregistrer les déclarations')).click()");
+            }
+            86=>{
+                if web.probe("!document.querySelector('dialog[open]:not(.workspace-tool-panel)')&&document.body.innerText.includes('★ Alex Exemple')&&document.body.innerText.includes('125 %')&&document.body.innerText.includes('240')")!=Some(json!(true)){return Ok(())}
+                web.probe("[...document.querySelectorAll('button')].find(b=>b.textContent.includes('Partager les compétences')).click()");
+            }
+            87=>{
+                if web.probe("document.body.innerText.includes('Contribution enregistrée')")!=Some(json!(true)){return Ok(())}
+                writeln!(f,"original technicians declared capacity 240 target 8 load 125 percent published in exercise ok")?;
+            }
+            88=>{
+                web.capture("techniciens.png")?;
+                web.probe("[...document.querySelectorAll('button')].find(b=>b.textContent.includes('Couverture sur 7 jours')).click()");
+            }
+            89=>{
+                if web.probe("document.querySelector('dialog[open]:not(.workspace-tool-panel)')?.innerText.includes('Matin')&&document.querySelector('dialog[open]:not(.workspace-tool-panel)')?.innerText.includes('Après-midi')&&document.querySelector('dialog[open]:not(.workspace-tool-panel)')?.innerText.includes('Alex Exemple')")!=Some(json!(true)){return Ok(())}
+                web.capture("couverture.png")?;
+                writeln!(f,"original technicians coverage seven days morning afternoon ok")?;
+                web.probe("[...document.querySelectorAll('dialog[open]:not(.workspace-tool-panel) button')].find(b=>b.textContent.trim()==='Fermer').click()");
+            }
+            90=>{
+                web.probe("document.querySelector('.workspace-tool-panel .modal-heading button').click()");
+            }
+            91=>{
+                if web.probe("!document.querySelector('dialog[open]')")!=Some(json!(true)){return Ok(())}
                 web.probe("document.querySelector('.local-test-banner button').click()");
             }
-            80 => {
+            92 => {
                 if host.demo.is_some()||web.probe("!!document.querySelector('.home-workspace')&&document.querySelector('.local-test-banner').hidden&&!document.body.innerText.includes('cas fictif')")!=Some(json!(true)){return Ok(())}
                 writeln!(f, "original exercise exit restored empty source ok")?;
                 host.close(web)?;

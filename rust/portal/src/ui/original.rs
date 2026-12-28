@@ -47,6 +47,7 @@ static OPS: LazyLock<Vec<&str>> = LazyLock::new(|| {
     list.extend_from_slice(demo::OPS);
     list.extend_from_slice(demo::READER_OPS);
     list.extend_from_slice(demo::FORM_OPS);
+    list.extend_from_slice(demo::PEOPLE_OPS);
     list.extend_from_slice(demo::LIBRARY_OPS);
     list.extend_from_slice(demo::SHARED_OPS);
     list.extend_from_slice(demo::CONFIG_OPS);
@@ -370,7 +371,8 @@ impl Host {
         if demo::SHARED_OPS.contains(&op) && role == Role::User {
             return Err(PROFILE);
         }
-        if demo::LIBRARY_OPS.contains(&op)
+        if demo::PEOPLE_OPS.contains(&op)
+            || demo::LIBRARY_OPS.contains(&op)
             || demo::SHARED_OPS.contains(&op)
             || demo::READER_OPS.contains(&op)
             || demo::FORM_OPS.contains(&op)
@@ -563,6 +565,7 @@ impl Host {
                             | "workspace.remove"
                             | "workspace.publishConfiguration"
                             | "workspace.publishStatistics"
+                            | "workspace.publishTechnicians"
                             | "workspace.publishPersonalNote" => {
                                 event(web, "library.changed", json!({"team":true}))?
                             }
@@ -731,14 +734,19 @@ mod tests {
                 role == Role::User
             );
             assert_eq!(caps.contains(&json!("app.appearance")), role != Role::User);
-            for &op in demo::CONFIG_OPS.iter().chain(pilot::OPS).chain(&[
-                "sharing.datasets",
-                "sharing.dataset.load",
-                "sharing.business.conflict",
-                "sharing.business.status",
-                "sharing.business.resolve",
-                "sharing.business.export",
-            ]) {
+            for &op in demo::CONFIG_OPS
+                .iter()
+                .chain(demo::PEOPLE_OPS)
+                .chain(pilot::OPS)
+                .chain(&[
+                    "sharing.datasets",
+                    "sharing.dataset.load",
+                    "sharing.business.conflict",
+                    "sharing.business.status",
+                    "sharing.business.resolve",
+                    "sharing.business.export",
+                ])
+            {
                 assert_eq!(caps.contains(&json!(op)), role != Role::User, "{op}");
             }
         }

@@ -11,6 +11,7 @@ pub(super) const OPS: &[&str] = &[
     "alerts.measures",
     "alerts.rows",
     "dashboard.business.bootstrap",
+    "dashboard.selection.get",
 ];
 
 pub(super) fn session(revision: u64) -> serde_json::Value {
@@ -80,6 +81,7 @@ pub(super) fn read(
         "alerts.measures" => Ok(json!([])),
         "alerts.rows" => alerts_rows(args),
         "dashboard.business.bootstrap" => Ok(bootstrap(revision)),
+        "dashboard.selection.get" => dashboard_selection(args, settings),
         _ => Err("Opération inconnue."),
     }
 }
@@ -236,6 +238,49 @@ fn alerts_rows(args: &Map<String, Value>) -> Result<Value, &'static str> {
     Err("Alerte introuvable.")
 }
 
+fn dashboard_selection(args: &Map<String, Value>, settings: &Value) -> Result<Value, &'static str> {
+    const MISSING: &str = "Tableau de bord introuvable.";
+    let dashboard = &settings["dashboard"];
+    let personal = optional_bool(args, "personal")?.unwrap_or_default();
+    let business = optional_string(args, "businessView", 40)?.unwrap_or_default();
+    let requested = optional_string(args, "boardId", 96)?.unwrap_or_default();
+    let (active, boards) = match business.as_str() {
+        "workspace" => (
+            "business-workspace",
+            &dashboard["business"]["boardOverrides"],
+        ),
+        "" => {
+            let layout = &dashboard[if personal { "personalLayout" } else { "layout" }];
+            (
+                layout["activeBoardId"].as_str().unwrap_or_default(),
+                &layout["boards"],
+            )
+        }
+        _ => return Err("Rubrique de pilotage inconnue."),
+    };
+    let id = if requested.is_empty() {
+        active
+    } else {
+        &requested
+    };
+    if id.is_empty() || business == "workspace" && id != active {
+        return Err(MISSING);
+    }
+    let board = boards
+        .as_array()
+        .into_iter()
+        .flatten()
+        .find(|b| b["id"] == id);
+    if board.is_none() && business.is_empty() {
+        return Err(MISSING);
+    }
+    let selected = board.map(|b| &b["savedSelection"]).unwrap_or(&Value::Null);
+    if !selected.is_null() && !selected.is_object() {
+        return Err("Sélection enregistrée invalide.");
+    }
+    Ok(json!({"boardId":id,"selection":selected}))
+}
+
 fn bootstrap(revision: u64) -> Value {
     json!({
         "revision": revision,
@@ -363,6 +408,29 @@ mod tests {
         json!({"dashboard": {"personalTechnician": ""}})
     }
 
+    #[test]
+    fn original_restore_selection_is_scoped_to_the_actual_board() {
+        let mut s = settings();
+        let show = |s: &Value, a: Value| read("dashboard.selection.get", &a, s, 2);
+        let args = json!({"businessView":"workspace"});
+        assert_eq!(
+            show(&s, args.clone()).unwrap(),
+            json!({"boardId":"business-workspace","selection":null})
+        );
+        s["dashboard"]["business"] = json!({"boardOverrides":[{"id":"business-workspace","savedSelection":{"focusKeys":["exemple"]}}]});
+        s["dashboard"]["personalLayout"] = json!({"activeBoardId":"moi","boards":[{"id":"moi","savedSelection":{"technicianKey":"ALEX EXEMPLE"}}]});
+        assert_eq!(
+            show(&s, args).unwrap()["selection"]["focusKeys"][0],
+            "exemple"
+        );
+        assert_eq!(
+            show(&s, json!({"personal":true})).unwrap()["selection"]["technicianKey"],
+            "ALEX EXEMPLE"
+        );
+        assert!(show(&s, json!({"boardId":"moi"})).is_err());
+        assert!(show(&s, json!({"businessView":"workspace","boardId":"moi"})).is_err());
+        assert!(show(&s, json!({"personal":0})).is_err());
+    }
     #[test]
     fn ops_are_reads_only() {
         for op in [
