@@ -231,6 +231,9 @@ impl App {
     }
     pub(super) fn tools(&mut self, cmd: usize) -> Result<()> {
         let mode = self.win.selected(PANEL);
+        if mode != SOURCES || self.win.selected(OPTION) < 10 {
+            self.configuration = None
+        }
         if mode != LIBRARY || cmd != PRIMARY || self.win.selected(OPTION) != 6 {
             self.publication = None;
         }
@@ -637,7 +640,12 @@ impl App {
             return Ok(());
         }
         if mode == SOURCES {
-            if let Err(e) = self.sources_command(cmd) {
+            let result = if option >= 10 {
+                self.configure_sources(cmd, option, role)
+            } else {
+                self.sources_command(cmd)
+            };
+            if let Err(e) = result {
                 if policy::blocked() || policy::profile().active() == Role::User || self.check {
                     self.win.set(ENTRY, "");
                 }

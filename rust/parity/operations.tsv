@@ -73,9 +73,9 @@ collect.startup.interrupt	src/GlpiPilot/Runtime/PilotApplication.StartupCollecti
 collect.table	src/GlpiPilot/Runtime/PilotApplication.Collection.cs:46	partielle	ui/navigation.rs	Choix du tableau inspecté attaché à la page et à sa révision, sans mémorisation ni surbrillance	non	—
 components.install	src/GlpiPilot/Runtime/PilotApplication.Components.cs:24	non portée	—	Aucun équivalent autonome identifié	non	—
 components.list	src/GlpiPilot/Runtime/PilotApplication.Components.cs:14	non portée	—	Aucun équivalent autonome identifié	non	—
-configuration.apply	src/GlpiPilot/Runtime/PilotApplication.Foundation.cs:65	non portée	—	Aucun équivalent autonome identifié	non	—
-configuration.export	src/GlpiPilot/Runtime/PilotApplication.Foundation.cs:63	non portée	—	Aucun équivalent autonome identifié	non	—
-configuration.preview	src/GlpiPilot/Runtime/PilotApplication.Foundation.cs:64	non portée	—	Aucun équivalent autonome identifié	non	—
+configuration.apply	src/GlpiPilot/Runtime/PilotApplication.Foundation.cs:65	partielle	workspace/sources/transfer.rs	Application unique du correctif de sources vérifié en conservant la planification privée	partielle	transfer.json • fusion et remplacement des sources, plafonds, sélection réinitialisée et intervalle conservé
+configuration.export	src/GlpiPilot/Runtime/PilotApplication.Foundation.cs:63	partielle	workspace/sources/transfer.rs	Émission d’un correctif 6.3.1 des seules sources HTTPS paginées, sans réglages privés	partielle	transfer.json • relecture du JSON natif par ConfigurationTransferService 6.3.1 et vérification après application
+configuration.preview	src/GlpiPilot/Runtime/PilotApplication.Foundation.cs:64	partielle	ui/configuration.rs	Aperçu de fusion ou remplacement des sources avec détection des conflits, révision et relecture du fichier	partielle	transfer.json • projet de liste pour les deux modes, doublon local et nouvelle entrée
 dashboard.board.create	src/GlpiPilot/Runtime/PilotApplication.Analytics.cs:58	partielle	boards.rs	Création de tableau personnel vide	non	—
 dashboard.business.bootstrap	src/GlpiPilot/Runtime/PilotApplication.Analytics.Business.cs:12	partielle	analytics/business.rs	Bilan des volumes et météo sur une vue métier du relevé vérifié	partielle	weather.json • 26 états et libellés de météo sur volumes fictifs
 dashboard.business.copy	src/GlpiPilot/Runtime/PilotApplication.Analytics.Business.cs:16	partielle	analytics/business.rs	Copie des indicateurs de volume dans un tableau indépendant, sans règle ou filtre	non	—
@@ -352,10 +352,10 @@ relais.warm	src/GlpiPilot/Runtime/PilotApplication.RelaisMeaning.cs:50	non port�
 reports.export	src/GlpiPilot/Runtime/PilotApplication.Analytics.cs:65	non portée	—	Aucun équivalent autonome identifié	non	—
 reports.preview	src/GlpiPilot/Runtime/PilotApplication.Analytics.cs:66	non portée	—	Aucun équivalent autonome identifié	non	—
 session.get	src/GlpiPilot/Runtime/PilotApplication.OperatorProfile.cs:68	partielle	browser.rs	Suivi de la navigation et de la session du portail	non	—
-settings.backups	src/GlpiPilot/Runtime/PilotApplication.Foundation.cs:33	non portée	—	Aucun équivalent autonome identifié	non	—
+settings.backups	src/GlpiPilot/Runtime/PilotApplication.Foundation.cs:33	portée	workspace/sources/transfer.rs	Liste chronologique et restauration des trente dernières versions des réglages natifs	partielle	transfer.json • même plafond de trente versions après 34 écritures
 settings.folder	src/GlpiPilot/Runtime/PilotApplication.Foundation.cs:32	non portée	—	Aucun équivalent autonome identifié	non	—
-settings.get	src/GlpiPilot/Runtime/PilotApplication.Foundation.cs:30	non portée	—	Aucun équivalent autonome identifié	non	—
-settings.save	src/GlpiPilot/Runtime/PilotApplication.Foundation.cs:31	non portée	—	Aucun équivalent autonome identifié	non	—
+settings.get	src/GlpiPilot/Runtime/PilotApplication.Foundation.cs:30	partielle	ui/configuration.rs	Consultation et formulaire local pour les sources et la planification, sans les autres rubriques	non	—
+settings.save	src/GlpiPilot/Runtime/PilotApplication.Foundation.cs:31	partielle	workspace/sources/transfer.rs	Réglages du catalogue et horaires validés, révision, désélection, historique et application après aperçu	non	—
 sharing.business.conflict	src/GlpiPilot/Runtime/PilotApplication.SharedBusiness.cs:44	non portée	—	Aucun équivalent autonome identifié	non	—
 sharing.business.export	src/GlpiPilot/Runtime/PilotApplication.SharedBusiness.cs:46	non portée	—	Aucun équivalent autonome identifié	non	—
 sharing.business.resolve	src/GlpiPilot/Runtime/PilotApplication.SharedBusiness.cs:45	non portée	—	Aucun équivalent autonome identifié	non	—

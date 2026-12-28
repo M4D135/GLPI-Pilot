@@ -417,7 +417,7 @@ impl Window {
                 self.item(ENTRY),
                 EM_SETLIMITTEXT,
                 match mode {
-                    DISPATCH | GUIDES => 262144,
+                    DISPATCH | GUIDES | SOURCES => 262144,
                     FILES => glpi_pilot::copies::LIMIT,
                     CASES => 24000,
                     _ => 8000,
@@ -824,6 +824,7 @@ struct App {
     chat_edit: Option<(String, Role, String)>,
     copy_check: Option<std::thread::JoinHandle<crate::team::Result<bool>>>,
     terrain: Option<crate::atlas::draft::Draft>,
+    configuration: Option<configuration::Review>,
     watch: Option<collect::Watch>,
     collection: Option<collect::Session>,
     sync_job: Option<work::Job>,
@@ -848,6 +849,7 @@ struct App {
 impl App {
     fn reset(&mut self, status: &str) {
         self.assessment = Default::default();
+        self.configuration = None;
         self.watch = None;
         self.chat_edit = None;
         self.guides = Default::default();
@@ -1203,6 +1205,7 @@ mod bench;
 mod check;
 mod clipboard;
 mod collect;
+mod configuration;
 mod files;
 mod guides;
 mod metrics;
@@ -1218,6 +1221,7 @@ fn run_window(mut report: Option<&mut std::fs::File>) -> Result<()> {
         chat_edit: None,
         copy_check: None,
         terrain: None,
+        configuration: None,
         watch: None,
         collection: None,
         sync_job: None,

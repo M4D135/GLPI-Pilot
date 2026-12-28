@@ -248,7 +248,7 @@ fn verify_tools(app: &mut App, file: &mut std::fs::File) -> Result<()> {
         "backup commands denied outside authorized admin use no export ok"
     )?;
     pick(app, PANEL, SOURCES)?;
-    for index in 0..crate::workspace::sources::ACTIONS.len() {
+    for index in 0..10 {
         pick(app, OPTION, index)?;
         app.command(PRIMARY)?;
         check(
@@ -259,6 +259,51 @@ fn verify_tools(app: &mut App, file: &mut std::fs::File) -> Result<()> {
     writeln!(
         file,
         "source catalog isolated from simulation no host change ok"
+    )?;
+    let demo = work::local(true)?.join("configuration.json");
+    let file_name = demo.to_str().ok_or("répertoire fictif")?;
+    let original_host = app.win.get(HOST);
+    pick(app, OPTION, 10)?;
+    app.command(PRIMARY)?;
+    let mut form: serde_json::Value = serde_json::from_str(&app.win.get(ENTRY))?;
+    form["items"] = serde_json::json!([{"id":"00000000000000000000000000000001","name":"Centre","home":"https://centre.example/","included":true,"limits":{"pages":5,"rows":100,"expected":null}}]);
+    let private = form.to_string();
+    let data: crate::workspace::sources::Catalog = serde_json::from_value(form)?;
+    crate::team::write(&demo, &data.export()?, false)?;
+    for (op, line, expected) in [
+        (11, private.as_str(), "Ajout • Centre"),
+        (17, "", "révision 1"),
+        (15, file_name, "Fusion des sources"),
+        (17, "", "périmé"),
+        (16, file_name, "Remplacement de la liste"),
+        (17, "", "révision 2"),
+        (17, "", "périmé"),
+        (12, "", "1 sur 30"),
+        (13, "1", "Restaurer la révision 1"),
+        (17, "", "révision 3"),
+        (14, file_name, "Opération annulée"),
+    ] {
+        pick(app, OPTION, op)?;
+        if op != 17 {
+            app.win.set(ENTRY, line)
+        }
+        app.command(PRIMARY)?;
+        if !app.win.get(OUTPUT).contains(expected)
+            || app.win.get(HOST) != original_host
+            || fixture::posts() != 0
+        {
+            writeln!(file, "configuration {op} • {}", app.win.get(STATUS))?;
+            return Err("configuration du poste".into());
+        }
+        if op == 15 {
+            let mut spaced = data.export()?;
+            spaced.push(b' ');
+            crate::team::write(&demo, &spaced, true)?;
+        }
+    }
+    writeln!(
+        file,
+        "portable configuration before after stale file refused backup restore no POST ok"
     )?;
     writeln!(file, "offline map tour admin team privacy ok")?;
     pick(app, PANEL, CASES)?;

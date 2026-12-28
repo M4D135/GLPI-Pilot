@@ -1,4 +1,5 @@
 //! Explicit GLPI roots, never cookies, Browser state, login URLs or queries.
+pub mod transfer;
 use super::*;
 use crate::site::Site;
 use std::fmt::Write as _;
@@ -18,9 +19,37 @@ pub const ACTIONS: &[&str] = &[
     "Planification • consulter et préparer",
     "Planification • enregistrer…",
     "Planification • préparer un exemple local",
+    "Réglages • consulter le poste",
+    "Réglages • préparer une modification",
+    "Réglages • versions précédentes",
+    "Réglages • préparer une restauration",
+    "Équipe • exporter les sources…",
+    "Équipe • comparer et fusionner",
+    "Équipe • comparer et remplacer",
+    "Réglages • appliquer l’aperçu…",
 ];
 pub fn help(op: usize) -> &'static str {
     match op {
+        10 => {
+            "Réglages des sources et de la planification. Leur version modifiable est copiée dans la saisie."
+        }
+        11 => {
+            "Préparer les réglages JSON de ce poste en conservant la révision. Fermez la connexion puis vérifiez l’aperçu avant application."
+        }
+        12 => "Consulter les trente dernières versions locales chiffrées des sources et horaires.",
+        13 => {
+            "Numéro de révision à restaurer après vérification. La source active sera désélectionnée."
+        }
+        14 => {
+            "Chemin complet vers un nouveau fichier JSON. Seuls les noms, identifiants, adresses, sélections de campagne et plafonds sont portables."
+        }
+        15 => {
+            "Chemin complet vers le JSON 6.3.1 des sources. En cas de conflit, conserver les sources locales."
+        }
+        16 => {
+            "Chemin complet vers le JSON 6.3.1 des sources. Remplacer toutes les sources, y compris les sélections de campagne."
+        }
+        17 => "Confirmer la dernière comparaison. L’aperçu expire après cinq minutes.",
         7 => {
             "Consulter les réglages et copier leur version modifiable dans la saisie. Gardez le numéro de révision devant le JSON."
         }
@@ -436,7 +465,7 @@ pub fn save(
     role: Role,
     old: &Catalog,
     change: &Change,
-    guard: impl FnOnce() -> bool,
+    guard: impl Fn() -> bool,
 ) -> Result<()> {
     require(role, false)?;
     team::make_local(base)?;
@@ -445,6 +474,10 @@ pub fn save(
         return Err(CHANGED);
     }
     change.next.validate()?;
+    if !guard() {
+        return Err(CHANGED);
+    }
+    transfer::preserve(base, old, &guard)?;
     team::write_checked(
         &base.join("sources.v1"),
         &sealed(&change.next)?,
