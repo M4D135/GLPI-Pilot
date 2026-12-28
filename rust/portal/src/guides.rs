@@ -1,7 +1,7 @@
 //! Windows reference guides. The encrypted catalog and original bytes are committed together.
 //! No content, names or queries are written to the shared GLPI ticket library.
 pub mod scan;
-mod text;
+pub(crate) mod text;
 use crate::{
     desk,
     team::{self, Result},
@@ -129,6 +129,8 @@ pub struct Guide {
     edition: String,
     reviewed: String,
     legacy: bool,
+    #[serde(default)]
+    images: bool,
     index: Option<(String, usize)>,
 }
 impl Guide {
@@ -159,7 +161,9 @@ impl Guide {
             },
             self.imported,
             self.size,
-            if self.legacy {
+            if self.images {
+                "DOCX • images non reconnues"
+            } else if self.legacy {
                 "Windows-1252"
             } else {
                 &self.format
@@ -266,7 +270,7 @@ impl Hub {
     pub fn status(&self) -> String {
         let (n, b, p) = self.catalog.usage();
         format!(
-            "Guides du poste • révision {}\r\n{n}/400 guides • {b} octets sur 1 Gio • {p}/32 768 passages\r\nTXT, Markdown et transcriptions OCR relues. Aucune synchronisation.\r\n\r\n{}",
+            "Guides du poste • révision {}\r\n{n}/400 guides • {b} octets sur 1 Gio • {p}/32 768 passages\r\nTXT, Markdown, DOCX et transcriptions OCR relues. Aucune synchronisation.\r\n\r\n{}",
             self.revision(),
             self.catalog
                 .items
@@ -290,7 +294,7 @@ impl Hub {
     }
     pub fn parts(&self, id: &str) -> Result<Vec<Part>> {
         let g = self.guide(id)?;
-        let (parts, _) = text::extract(&self.blob(id, "src", g.size, &g.hash)?)?;
+        let (parts, _) = text::read(&self.blob(id, "src", g.size, &g.hash)?, &g.format)?;
         if parts.len() != g.count {
             return Err(IO);
         }
@@ -436,7 +440,9 @@ struct Candidate {
 }
 fn inspect(name: &str, bytes: &[u8]) -> Result<Guide> {
     let format = text::format(name)?;
-    let (parts, legacy) = text::extract(bytes)?;
+    let (parts, warning) = text::read(bytes, &format)?;
+    let legacy = format != "docx" && warning;
+    let images = format == "docx" && warning;
     Ok(Guide {
         id: team::guid()?,
         name: name.into(),
@@ -445,6 +451,7 @@ fn inspect(name: &str, bytes: &[u8]) -> Result<Guide> {
         size: bytes.len(),
         count: parts.len(),
         legacy,
+        images,
         imported: team::stamp(),
         enabled: true,
         successor: String::new(),
@@ -494,7 +501,9 @@ impl Selection {
                         1 + files.len() / 40,
                         guide.size,
                         guide.count,
-                        if guide.legacy {
+                        if guide.images {
+                            " • images non reconnues"
+                        } else if guide.legacy {
                             " • Windows-1252"
                         } else {
                             ""

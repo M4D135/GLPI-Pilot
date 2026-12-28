@@ -142,7 +142,7 @@ fn copies_no_rows_in_assistant_or_weakened_mask() {
         r#"{"columns":[],"format":"exe"}"#,
         r#"{"columns":[],"format":"csv","path":"out.csv"}"#,
     ] {
-        assert_eq!(s.suggest(input).unwrap(), ("csv;1;oui".to_owned(), false));
+        assert_eq!(s.suggest(input).unwrap(), ("xlsx;1;oui".to_owned(), false));
     }
     assert_eq!(
         s.suggest(r#"{"format":"md","columns":[2]}"#).unwrap(),
@@ -172,4 +172,68 @@ fn copies_failure_after_staging_preserves_other_creator() {
     assert_eq!(std::fs::read_to_string(&dst).unwrap(), "concurrent");
     assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 1);
     std::fs::remove_dir_all(dir).unwrap();
+}
+
+fn office_cases() -> Vec<Value> {
+    serde_json::from_str(include_str!("../../../parity/office.json")).unwrap()
+}
+fn compare_office(c: &Value, body: &[u8]) {
+    let ext = c["ext"].as_str().unwrap();
+    let name = c["name"].as_str().unwrap();
+    let actual = match parse(body, ext) {
+        Err(_) => Value::Null,
+        Ok(table) => {
+            let plan = table.plan("txt", vec![], false).unwrap();
+            json!({"headers":table.headers,"rowCount":table.count(),"tabular":table.tabular,"suggestedColumns":table.suggested,"warnings":table.warnings,"rows":table.preview(&plan).unwrap()})
+        }
+    };
+    assert_eq!(actual, c["table"], "office {name}");
+    if ext == "docx" {
+        let parts = crate::guides::text::docx(body).ok().map(|(parts, _)| {
+            parts
+                .into_iter()
+                .map(|p| [p.source, p.text])
+                .collect::<Vec<_>>()
+        });
+        assert_eq!(json!(parts), c["guides"], "guide {name}")
+    }
+}
+#[test]
+fn office_reference_631_values_warnings_and_refusals() {
+    let cases = office_cases();
+    assert_eq!(cases.len(), 12);
+    assert_eq!(cases.iter().filter(|c| c["table"].is_null()).count(), 4);
+    for c in cases {
+        let body = STANDARD.decode(c["body"].as_str().unwrap()).unwrap();
+        compare_office(&c, &body);
+        assert!(parse(&body[..body.len() / 2], c["ext"].as_str().unwrap()).is_err())
+    }
+}
+#[test]
+fn office_value_only_roundtrip() {
+    let mut exported = 0;
+    for c in office_cases() {
+        let Some(raw) = c["source"].as_str() else {
+            continue;
+        };
+        let ext = c["ext"].as_str().unwrap();
+        let mask = c["mask"].as_bool().unwrap();
+        let table = Table::parse(raw, "", false).unwrap();
+        let plan = table
+            .plan(ext, if mask { vec![0] } else { vec![] }, mask)
+            .unwrap();
+        let body = table.export(&plan).unwrap();
+        compare_office(&c, &body);
+        exported += 1;
+        if let Some(dir) = std::env::var_os("GLPI_OFFICE_ROUNDTRIP") {
+            let name = c["name"].as_str().unwrap();
+            assert!(matches!(
+                name,
+                "xlsx-all" | "xlsx-masked" | "docx-all" | "docx-masked"
+            ));
+            let path = std::path::PathBuf::from(dir).join(format!("{name}.{ext}"));
+            team::write(&path, &body, false).unwrap();
+        }
+    }
+    assert_eq!(exported, 4);
 }

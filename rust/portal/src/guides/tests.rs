@@ -282,3 +282,31 @@ fn windows_pdf_readback_and_revision_guard() {
     assert!(preview.import(&mut h, "Interdit", true, tech).is_err());
     assert_eq!(h.revision(), 1);
 }
+
+#[test]
+fn office_word_coordinates_survive_encrypted_reopen() {
+    let cases: Vec<Value> =
+        serde_json::from_str(include_str!("../../../parity/office.json")).unwrap();
+    let c = cases.iter().find(|c| c["name"] == "word-table").unwrap();
+    let body = STANDARD.decode(c["body"].as_str().unwrap()).unwrap();
+    let dir = Dir::new();
+    let path = dir.0.join("notes.docx");
+    fs::write(&path, &body).unwrap();
+    let mut hub = dir.hub();
+    assert_eq!(add(&mut hub, path.to_str().unwrap()), Ok(1));
+    let id = hub.catalog.items[0].id.clone();
+    hub.prepare(&id, tech).unwrap();
+    drop(hub);
+    fs::remove_file(&path).unwrap();
+    let hub = dir.hub();
+    let parts = hub.parts(&id).unwrap();
+    assert_eq!(parts.len(), 2);
+    assert_eq!(
+        parts[1].source,
+        "Tableau 1, ligne 1, cellule 1 · paragraphe 2"
+    );
+    assert_eq!(parts[1].text, "Seul");
+    assert!(hub.search("Retiré", tech).unwrap().is_empty());
+    assert_eq!(hub.search("Seul", tech).unwrap().len(), 1);
+    assert!(hub.search("Seul", || Role::User).is_err());
+}

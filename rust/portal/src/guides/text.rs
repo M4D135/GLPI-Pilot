@@ -17,20 +17,39 @@ pub(super) fn format(name: &str) -> Result<String> {
     {
         "md" | "markdown" => Ok("md".into()),
         "txt" => Ok("txt".into()),
-        _ => {
-            Err("Utilisez TXT ou Markdown. Pour un PDF scanné, ouvrez la reconnaissance de texte.")
-        }
+        "docx" => Ok("docx".into()),
+        _ => Err(
+            "Utilisez TXT, Markdown ou DOCX. Pour un PDF scanné, ouvrez la reconnaissance de texte.",
+        ),
     }
 }
 use crate::codec::{decode, legacy};
 const MAX: usize = 900;
 fn add(parts: &mut Vec<Part>, start: usize, last: usize, s: &str) -> Result<()> {
-    let mut body = s.trim();
     let location = if start == last {
         format!("Ligne {start}")
     } else {
         format!("Lignes {start}–{last}")
     };
+    split_at(parts, location, s)
+}
+pub(crate) fn docx(bytes: &[u8]) -> Result<(Vec<Part>, bool)> {
+    let (paragraphs, images) = glpi_pilot::copies::office::paragraphs(bytes)?;
+    let mut parts = Vec::new();
+    for (location, body) in paragraphs {
+        split_at(&mut parts, location, &body)?
+    }
+    Ok((parts, images))
+}
+pub(super) fn read(bytes: &[u8], format: &str) -> Result<(Vec<Part>, bool)> {
+    if format == "docx" {
+        docx(bytes)
+    } else {
+        extract(bytes)
+    }
+}
+fn split_at(parts: &mut Vec<Part>, location: String, s: &str) -> Result<()> {
+    let mut body = s.trim();
     let split = body.encode_utf16().count() > MAX;
     let mut number = 0;
     while !body.is_empty() {

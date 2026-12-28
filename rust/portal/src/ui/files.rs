@@ -23,9 +23,9 @@ pub(super) const CHOICES: &[&str] = &[
     "Rédiger un texte avec Relais",
     "Effacer la sélection et arrêter",
 ];
-const FORMAT: &str = "Modifiez le format (csv, tsv, md, txt), les numéros des colonnes à vider et le nettoyage du texte libre. Exemples : csv;1,3;oui ou txt;;non. Appliquez pour relire.";
+const FORMAT: &str = "Modifiez le format (csv, tsv, md, txt, xlsx, docx), les numéros des colonnes à vider et le nettoyage du texte libre. Exemples : csv;1,3;oui ou txt;;non. Appliquez pour relire.";
 const EMPTY: &str = "Choisissez d’abord un fichier ou chargez du texte.";
-const START: &str = "CSV, TSV, Markdown, TXT ou LOG • 16 Mio au maximum. Le fichier original reste intact. Le contenu en mémoire est oublié après 20 minutes ou en quittant ce volet.";
+const START: &str = "CSV, TSV, Markdown, TXT, LOG, DOCX ou XLSX • 16 Mio au maximum. Le fichier original reste intact. Le contenu en mémoire est oublié après 20 minutes ou en quittant ce volet.";
 enum Reply {
     Loaded(Box<Session>),
     Proposal(Local<String>),
@@ -91,7 +91,7 @@ fn file_dialog(win: &Window, extension: Option<&str>) -> Local<PathBuf> {
     name.resize(32768, 0);
     let ext = wide(extension.unwrap_or_default());
     let filter = wide(&extension.map_or_else(
-        || "Fichiers texte\0*.txt;*.md;*.csv;*.tsv;*.log\0".to_owned(),
+        || "Textes, tableaux et Word\0*.txt;*.md;*.csv;*.tsv;*.log;*.docx;*.xlsx\0".to_owned(),
         |v| format!("Copie {v}\0*.{v}\0"),
     ));
     let mut dialog = OPENFILENAMEW {
@@ -178,7 +178,7 @@ impl App {
         if self.win.get(OUTPUT) != report
             || report.contains("Fictif")
             || !report.contains("Nord")
-            || sample.format(&code)? != "csv"
+            || sample.format(&code)? != "xlsx"
         {
             return Err(STALE);
         }

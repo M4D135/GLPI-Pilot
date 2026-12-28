@@ -1,0 +1,260 @@
+use super::*;
+use std::sync::LazyLock;
+fn address(s: &str, number: usize) -> Result<usize> {
+    let n = s.bytes().take_while(u8::is_ascii_uppercase).count();
+    if !(1..=3).contains(&n) || s[n..].parse().ok() != Some(number) {
+        return Err(BOOK);
+    }
+    Ok(s[..n]
+        .bytes()
+        .fold(0usize, |x, b| x * 26 + (b - b'A' + 1) as usize)
+        - 1)
+}
+fn hidden(n: Node<'_, '_>, field: &str) -> bool {
+    matches!(n.attribute("hidden"), Some("1" | "true"))
+        || n.attribute(field).and_then(|v| v.parse::<f64>().ok()) == Some(0.0)
+}
+fn decode(s: &str) -> Result<String> {
+    static RUN: LazyLock<regex::Regex> =
+        LazyLock::new(|| regex::Regex::new(r"(?i)_x([a-f0-9]{4})_").unwrap());
+    if !s.contains("_x") && !s.contains("_X") {
+        return Ok(s.to_owned());
+    }
+    let mut units = Vec::new();
+    let mut start = 0;
+    for m in RUN.captures_iter(s) {
+        let range = m.get(0).ok_or(BOOK)?.range();
+        units.extend(s[start..range.start].encode_utf16());
+        units.push(u16::from_str_radix(&m[1], 16).map_err(|_| BOOK)?);
+        start = range.end;
+    }
+    units.extend(s[start..].encode_utf16());
+    String::from_utf16(&units).map_err(|_| BOOK)
+}
+fn value(
+    cell: Node<'_, '_>,
+    kind: &str,
+    ns: &str,
+    strings: &[String],
+    formulas: &mut bool,
+) -> Result<String> {
+    let mut text = String::new();
+    if cell.descendants().any(|c| c.has_tag_name((ns, "f"))) {
+        *formulas = true;
+        return Ok(text);
+    }
+    for n in cell.descendants().filter(Node::is_element) {
+        let include = match kind {
+            "inlineStr" | "shared" => {
+                n.has_tag_name((ns, "t"))
+                    && n.parent().is_some_and(|p| {
+                        p.has_tag_name((ns, "r")) || p.has_tag_name((ns, "is")) || p == cell
+                    })
+            }
+            _ => n.has_tag_name((ns, "v")) && n.parent() == Some(cell),
+        };
+        if include {
+            text.push_str(n.text().unwrap_or_default());
+            if text.len() > 4 * MAX_CELL {
+                return Err(TOO_LARGE);
+            }
+        }
+    }
+    if kind == "s" {
+        strings
+            .get(text.parse::<usize>().map_err(|_| BOOK)?)
+            .cloned()
+            .ok_or(BOOK)
+    } else {
+        decode(&text)
+    }
+}
+pub(super) fn read(bytes: &[u8]) -> Result<Table> {
+    let mut zip = package(bytes)?;
+    let workbook = part(&mut zip, "xl/workbook.xml", MIB)?;
+    let workbook = document(&workbook)?;
+    let root = workbook.root_element();
+    let ns = root.tag_name().namespace().ok_or(BOOK)?;
+    if !matches!(ns, S | "http://purl.oclc.org/ooxml/spreadsheetml/main")
+        || !root.has_tag_name((ns, "workbook"))
+    {
+        return Err(BOOK);
+    }
+    let sheets = root
+        .children()
+        .find(|n| n.has_tag_name((ns, "sheets")))
+        .ok_or(BOOK)?
+        .children()
+        .filter(|n| n.has_tag_name((ns, "sheet")))
+        .collect::<Vec<_>>();
+    let sheet = sheets
+        .iter()
+        .find(|s| matches!(s.attribute("state"), None | Some("visible")))
+        .ok_or(BOOK)?;
+    let id = sheet
+        .attribute((R, "id"))
+        .or_else(|| {
+            sheet.attribute((
+                "http://purl.oclc.org/ooxml/officeDocument/relationships",
+                "id",
+            ))
+        })
+        .filter(|s| !s.is_empty())
+        .ok_or(BOOK)?;
+    let rel = part(&mut zip, "xl/_rels/workbook.xml.rels", MIB)?;
+    let rel = document(&rel)?;
+    let mut links = rel
+        .root_element()
+        .children()
+        .filter(|n| n.has_tag_name((P, "Relationship")) && n.attribute("Id") == Some(id));
+    let link = links.next().ok_or(BOOK)?;
+    if links.next().is_some()
+        || !matches!(link.attribute("TargetMode"), None | Some("Internal"))
+        || !matches!(
+            link.attribute("Type"),
+            Some(
+                "http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet"
+                    | "http://purl.oclc.org/ooxml/officeDocument/relationships/worksheet"
+            )
+        )
+    {
+        return Err(BOOK);
+    }
+    let target = link.attribute("Target").ok_or(BOOK)?;
+    let path = target
+        .strip_prefix('/')
+        .map_or_else(|| format!("xl/{target}"), str::to_owned);
+    if !regex::Regex::new(r"\Axl/worksheets/[\p{L}\d_.-]+\.xml\z")
+        .unwrap()
+        .is_match(&path)
+    {
+        return Err(BOOK);
+    }
+    let mut notices = vec![
+        "Excel est lu en valeurs brutes. Les dates peuvent apparaître en numéros. La copie exclut mise en forme, macros, liens actifs et commentaires.",
+    ];
+    if sheets.len() > 1 {
+        notices.push("Seule la première feuille visible est reprise. Toutes les autres feuilles sont exclues.")
+    }
+    let mut formulas = false;
+    let mut shared = vec![];
+    if zip
+        .file_names()
+        .flatten()
+        .any(|s| s == "xl/sharedStrings.xml")
+    {
+        let xml = part(&mut zip, "xl/sharedStrings.xml", 32 * MIB)?;
+        let doc = document(&xml)?;
+        let mut size = 0;
+        for node in doc.descendants().filter(|n| n.has_tag_name((ns, "si"))) {
+            let text = value(node, "shared", ns, &[], &mut formulas)?;
+            let units = text.encode_utf16().count();
+            size += units;
+            if units > MAX_CELL || size > LIMIT || shared.len() >= 1_000_000 {
+                return Err(TOO_LARGE);
+            }
+            shared.push(text)
+        }
+    }
+    let xml = part(&mut zip, &path, 64 * MIB)?;
+    let doc = document(&xml)?;
+    let sheet = doc.root_element();
+    if !sheet.has_tag_name((ns, "worksheet")) {
+        return Err(BOOK);
+    }
+    let mut omit = [false; 256];
+    let mut any_hidden = false;
+    let mut data = None;
+    for n in sheet.descendants().filter(Node::is_element) {
+        if n.has_tag_name((ns, "sheetFormatPr"))
+            && matches!(n.attribute("zeroHeight"), Some("1" | "true"))
+        {
+            return Err(BOOK);
+        }
+        if n.has_tag_name((ns, "col")) && hidden(n, "width") {
+            let min = n
+                .attribute("min")
+                .and_then(|s| s.parse::<usize>().ok())
+                .ok_or(BOOK)?;
+            let max = n
+                .attribute("max")
+                .and_then(|s| s.parse::<usize>().ok())
+                .ok_or(BOOK)?;
+            if data.is_some() || min == 0 || min > max || max > 16384 {
+                return Err(BOOK);
+            }
+            if min <= 256 {
+                omit[min - 1..max.min(256)].fill(true)
+            }
+            any_hidden = true;
+        }
+        if n.has_tag_name((ns, "sheetData"))
+            && n.parent() == Some(sheet)
+            && data.replace(n).is_some()
+        {
+            return Err(BOOK);
+        }
+    }
+    let mut rows = Rows::default();
+    let mut last = 0;
+    let mut scanned = 0;
+    for row in data
+        .ok_or(BOOK)?
+        .children()
+        .filter(|n| n.has_tag_name((ns, "row")))
+    {
+        let number = match row.attribute("r") {
+            None => last + 1,
+            Some(s) => s.parse::<usize>().map_err(|_| BOOK)?,
+        };
+        if number <= last || number > 1_048_576 {
+            return Err(BOOK);
+        }
+        last = number;
+        if hidden(row, "ht") {
+            any_hidden = true;
+            continue;
+        }
+        let mut fields = Vec::new();
+        for cell in row.children().filter(|n| n.has_tag_name((ns, "c"))) {
+            scanned += 1;
+            let col = match cell.attribute("r") {
+                None => fields.len(),
+                Some(s) => address(s, number)?,
+            };
+            if col < fields.len() {
+                return Err(BOOK);
+            }
+            if col >= 256 || scanned > 1_000_000 {
+                return Err(TOO_LARGE);
+            }
+            fields.resize(col, String::new());
+            fields.push(if omit[col] {
+                String::new()
+            } else {
+                value(
+                    cell,
+                    cell.attribute("t").unwrap_or("n"),
+                    ns,
+                    &shared,
+                    &mut formulas,
+                )?
+            });
+        }
+        let visible = fields
+            .into_iter()
+            .enumerate()
+            .filter_map(|(i, v)| (!omit[i]).then_some(v))
+            .collect::<Vec<_>>();
+        if visible.iter().any(|s| !s.is_empty()) {
+            rows.push(visible)?
+        }
+    }
+    if formulas {
+        notices.push("Les formules et leurs résultats en cache sont exclus. Les cellules correspondantes restent vides.")
+    }
+    if any_hidden {
+        notices.push("Les lignes et les colonnes masquées sont exclues.")
+    }
+    Table::from_rows(rows, true, notices)
+}

@@ -6,8 +6,14 @@ fn parse(bytes: &[u8], ext: &str) -> Result<Table> {
     if bytes.is_empty() || bytes.len() > LIMIT {
         return Err(BAD);
     }
+    if ext == "xlsx" {
+        return Table::from_workbook(bytes);
+    }
+    if ext == "docx" {
+        return from_word(bytes);
+    }
     if !matches!(ext, "txt" | "log" | "csv" | "md" | "tsv") {
-        return Err("Choisissez un CSV, TSV, TXT, LOG ou Markdown.");
+        return Err("Choisissez un CSV, TSV, TXT, LOG, Markdown, DOCX ou XLSX.");
     }
     let (body, legacy) = match codec::decode(bytes, false) {
         Some(s) => (s, false),
@@ -27,6 +33,24 @@ fn parse(bytes: &[u8], ext: &str) -> Result<Table> {
         }
     })
 }
+fn from_word(bytes: &[u8]) -> Result<Table> {
+    let (parts, images) = crate::guides::text::docx(bytes)
+        .map_err(|_| "Document Word illisible, protégé ou sans texte extractible.")?;
+    let text = parts
+        .iter()
+        .map(|p| p.text.as_str())
+        .collect::<Vec<_>>()
+        .join("\n");
+    let mut table = Table::parse(&text, "txt", false)?;
+    table.warnings.insert(0,"Seul le texte extractible est repris. Les images, la pagination et la disposition d’origine sont perdues. Des passages peuvent être séparés.");
+    if images {
+        table.warnings.insert(
+            1,
+            "Certains éléments n’ont pas pu être lus, notamment les images ou pages sans texte.",
+        )
+    }
+    Ok(table)
+}
 #[cfg(test)]
 mod tests;
 
@@ -44,7 +68,7 @@ pub const STALE: &str =
     "Le fichier ou son aperçu a changé ou a expiré. Rouvrez le fichier pour continuer.";
 pub const DEMO: &str = "Copies désactivées pendant la simulation.";
 const PATH: &str = "Choisissez un fichier inédit, sur un disque local sans lien ni téléchargement.";
-const OPTIONS: &str = "Format (csv, tsv, md, txt) ; numéros des colonnes à vider séparés par des virgules ; nettoyage oui ou non.";
+const OPTIONS: &str = "Format (csv, tsv, md, txt, xlsx, docx) ; numéros des colonnes à vider séparés par des virgules ; nettoyage oui ou non.";
 const TTL: Duration = Duration::from_secs(1200);
 #[derive(Clone, PartialEq, Eq)]
 pub struct Owner {
@@ -180,7 +204,7 @@ impl Session {
         }
         let t = self.table()?;
         let mut mask = t.suggested.clone();
-        let mut format = if t.tabular { "csv" } else { "txt" }.to_owned();
+        let mut format = if t.tabular { "xlsx" } else { "txt" }.to_owned();
         let mut model = false;
         if reply.len() <= 4096
             && let Ok(p) = serde_json::from_str::<Answer>(reply)

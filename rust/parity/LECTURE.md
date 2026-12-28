@@ -26,6 +26,7 @@ La colonne de comparaison est indépendante de celle du portage. 98 opérations 
 - [Diffusion et mises à jour des sites](DIFFUSION.md) détaille les comparaisons de manifestes et la relecture du CSV dans les deux sens.
 - [Guides Relais du poste](GUIDES.md) documente la gestion des versions, la recherche locale, les comparaisons 6.3.1 et les contrôles OCR sur PDF.
 - [Copies de fichiers](FILES.md) décrit les limites du volet, les précautions de masquage et les comparaisons de `files.json`.
+- [Word et Excel](OFFICE.md) décrit les lectures, la qualification croisée et les restrictions de `office.json`.
 - [Relevé et vues](RELEVE.md) détaille les huit champs, les changements de structure, le panier et la référence CSV de `records.json`.
 - [Sélection, index et solutions](INDEXATION.md) décrit les parcours natifs et les comparaisons de `index.json`.
 - [Effectifs, requêtes, tableaux et historique](ANALYSES.md) décrit les limites du client et les sorties de référence de `analytics.json`.

@@ -1,4 +1,5 @@
 //! Bounded value-only copy of an explicitly selected local text file.
+pub mod office;
 mod privacy;
 type Result<T> = std::result::Result<T, &'static str>;
 pub const LIMIT: usize = 16 * 1024 * 1024;
@@ -7,7 +8,7 @@ const TOO_LARGE: &str = "Limites de la copie dépassées. Maximum 16 Mio en entr
 const BAD: &str =
     "Texte illisible ou tableau mal formé. Vérifiez le séparateur, les guillemets et l’encodage.";
 const EMPTY: &str = "Aucune donnée lisible dans cette entrée.";
-pub const FORMATS: [&str; 4] = ["csv", "tsv", "txt", "md"];
+pub const FORMATS: [&str; 6] = ["csv", "tsv", "txt", "md", "xlsx", "docx"];
 pub struct Table {
     pub headers: Vec<String>,
     rows: Vec<Vec<String>>,
@@ -170,6 +171,17 @@ impl Table {
         let tabular = sep.is_some();
         let mut rows = Rows::default();
         rows.read(&body[start..], sep)?;
+        let mut warnings = vec![];
+        if legacy {
+            warnings.push("Texte lu en Windows-1252. Vérifiez les accents.")
+        }
+        if tabular && rows.data.iter().any(|row| row.len() != rows.width) {
+            warnings
+                .push("Lignes de longueurs différentes. Les cases absentes sont laissées vides.")
+        }
+        Self::from_rows(rows, tabular, warnings)
+    }
+    fn from_rows(rows: Rows, tabular: bool, mut warnings: Vec<&'static str>) -> Result<Self> {
         let Rows {
             mut data, width, ..
         } = rows;
@@ -179,16 +191,7 @@ impl Table {
         if !tabular && data.len() > 100_000 {
             return Err(TOO_LARGE);
         }
-        let mut warnings = vec![];
-        if legacy {
-            warnings.push("Texte lu en Windows-1252. Vérifiez les accents.")
-        }
         let headers = if tabular {
-            if data.iter().any(|row| row.len() != width) {
-                warnings.push(
-                    "Lignes de longueurs différentes. Les cases absentes sont laissées vides.",
-                )
-            }
             warnings.push("La première ligne sert d’en-tête. Les colonnes masquées sont vidées et renommées dans la copie.");
             let mut first = data.remove(0);
             first.resize(width, String::new());
@@ -278,6 +281,9 @@ impl Table {
     }
     pub fn export(&self, plan: &Plan) -> Result<Vec<u8>> {
         let format = plan.format.as_str();
+        if matches!(format, "xlsx" | "docx") {
+            return office::export(self, plan);
+        }
         let mut output = String::new();
         if matches!(format, "csv" | "tsv") {
             output.push('\u{feff}')

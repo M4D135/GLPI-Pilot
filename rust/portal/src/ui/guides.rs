@@ -14,7 +14,7 @@ use std::{
 };
 pub(super) const CHOICES: &[&str] = &[
     "État et capacité",
-    "Choisir un fichier texte",
+    "Choisir un texte ou un DOCX",
     "Comparer les fichiers à importer",
     "Confirmer l’import",
     "Lire un guide ou un passage",
@@ -40,7 +40,7 @@ fn hint(i: usize) -> &'static str {
             "Confidentiel • guides du poste pour cette installation. Copiez un identifiant dans le champ pour consulter une édition."
         }
         1 => {
-            "Choisissez un fichier TXT ou Markdown. Sélectionnez ensuite « Comparer les fichiers à importer »."
+            "Choisissez un fichier TXT, Markdown ou Word DOCX. Sélectionnez ensuite « Comparer les fichiers à importer »."
         }
         2 => {
             "Un chemin absolu par ligne. Les fichiers admissibles ne seront importés qu’après relecture du comparatif."
@@ -149,7 +149,7 @@ impl Window {
             lpstrFilter: if pdf {
                 w!("PDF\0*.pdf\0\0")
             } else {
-                w!("Textes et Markdown\0*.txt;*.md;*.markdown\0\0")
+                w!("Textes, Markdown et Word\0*.txt;*.md;*.markdown;*.docx\0\0")
             },
             Flags: OFN_PATHMUSTEXIST | OFN_NOCHANGEDIR | OFN_NODEREFERENCELINKS | OFN_FILEMUSTEXIST,
             ..Default::default()
