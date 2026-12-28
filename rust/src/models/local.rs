@@ -228,6 +228,31 @@ pub fn prepare_ticket(
     prepare_input(root, Some(id), pipe, cancelled, TICKET_SYSTEM, (), prompt)
 }
 
+/// Read the exact files used by generation into the OS page cache. Never retain
+/// a trust decision across opens, even if a warm-up just completed.
+pub fn preload(root: &Path, id: &str, cancelled: &dyn Fn() -> bool) -> Result<(), &'static str> {
+    if cancelled() {
+        return Err(CANCELLED);
+    }
+    verified_pack(root, Some(id), cancelled).map(drop)
+}
+
+fn verified_pack(
+    root: &Path,
+    id: Option<&str>,
+    cancelled: &dyn Fn() -> bool,
+) -> Result<(PathBuf, String, PathBuf, Vec<File>), &'static str> {
+    let dir = weights::checked_directory(&root.join("bin"))?;
+    let mut files = runtime(&dir, cancelled)?;
+    let model = match id {
+        Some(id) => id.to_owned(),
+        None => weights::installation(root)?.selected_id,
+    };
+    let (path, parts) = weights::verified(&model, &root.join("models"), cancelled)?;
+    files.extend(parts);
+    Ok((dir, model, path, files))
+}
+
 fn prepare_input<S>(
     root: &Path,
     id: Option<&str>,
@@ -237,14 +262,7 @@ fn prepare_input<S>(
     sheet: S,
     prompt: Vec<u8>,
 ) -> Result<Prepared<S>, &'static str> {
-    let dir = weights::checked_directory(&root.join("bin"))?;
-    let mut files = runtime(&dir, cancelled)?;
-    let model = match id {
-        Some(id) => id.to_owned(),
-        None => weights::installation(root)?.selected_id,
-    };
-    let (path, parts) = weights::verified(&model, &root.join("models"), cancelled)?;
-    files.extend(parts);
+    let (dir, model, path, files) = verified_pack(root, id, cancelled)?;
     let args = plan(&model).arguments(
         path.to_str().ok_or("Chemin de modèle illisible.")?,
         system,

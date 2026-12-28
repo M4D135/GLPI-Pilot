@@ -1,0 +1,185 @@
+use super::*;
+pub(super) struct Check {
+    start: Instant,
+    phase: u8,
+    last: Instant,
+}
+impl Default for Check {
+    fn default() -> Self {
+        Self {
+            start: Instant::now(),
+            phase: 0,
+            last: Instant::now(),
+        }
+    }
+}
+impl Check {
+    pub(super) fn step(
+        &mut self,
+        web: &Original,
+        host: &mut Host,
+        f: &mut std::fs::File,
+    ) -> Result<()> {
+        if self.start.elapsed() > Duration::from_secs(150) {
+            let details = web.probe("document.body.innerText.slice(0,1200)");
+            writeln!(f, "gui stage {} {details:?}", self.phase)?;
+            let _ = web.capture("interface-error.png");
+            return Err("Interface inactive.".into());
+        }
+        if host.close.ready() || !host.ready || self.last.elapsed() < Duration::from_millis(1100) {
+            return Ok(());
+        }
+        match self.phase {
+            0 => {
+                if web.probe("document.querySelectorAll('.home-counter').length && [...document.querySelectorAll('.home-counter,[data-source-cache]')].every(e=>getComputedStyle(e).filter==='none'||getComputedStyle(e).filter==='blur(0px)')")!=Some(json!(true)){return Ok(())}
+                let Some(v)=web.probe(r#"document.body.dataset.ready==='true'&&!!document.querySelector('.home-workspace')&&document.querySelector('.brand-symbol')?.naturalWidth>0&&document.querySelectorAll('.home-counter').length>=4&&document.querySelectorAll('.theme-switch button').length===4&&document.documentElement.scrollWidth<=innerWidth+2"#)else{return Ok(())};
+                if v != true {
+                    return Ok(());
+                }
+                web.capture("accueil.png")?;
+                writeln!(f, "original home navigation counters icon CSS ready ok")?;
+                web.probe(r#"document.querySelector('.theme-switch [data-set="dark"]').click()"#);
+            }
+            1 => {
+                if web.probe("document.documentElement.dataset.themePref") == Some(json!("dark")) {
+                    if preferences::Settings::load(true)?.value["theme"] != "dark" {
+                        return Err(FAILED.into());
+                    }
+                    web.capture("sombre.png")?;
+                    web.probe(
+                        r#"document.querySelector('.theme-switch [data-set="light"]').click()"#,
+                    );
+                } else {
+                    return Ok(());
+                }
+            }
+            2 => {
+                if web.probe("document.documentElement.dataset.themePref") != Some(json!("light")) {
+                    return Ok(());
+                }
+                if preferences::Settings::load(true)?.value["theme"] != "light" {
+                    return Err(FAILED.into());
+                }
+                web.capture("clair.png")?;
+                writeln!(f, "original themes dark light persisted reread ok")?;
+                web.probe("document.querySelector('.assistant-trigger').click()");
+            }
+            3 => {
+                if web.probe("!!document.querySelector('.as-composer textarea')")
+                    != Some(json!(true))
+                {
+                    return Ok(());
+                }
+                web.capture("assistant.png")?;
+                web.probe("(()=>{const t=document.querySelector('.as-composer textarea');t.value='Mon clavier est en QWERTY.';t.dispatchEvent(new Event('input',{bubbles:true}));t.form.requestSubmit()})()");
+            }
+            4 => {
+                let Some(Value::String(answer)) = web.probe(
+                    "document.querySelector('.as-card.as-letter .as-letter-text')?.innerText",
+                ) else {
+                    return Ok(());
+                };
+                if !answer.contains(if host.with_model {
+                    "Proposition à vérifier"
+                } else {
+                    "Fiche •"
+                }) {
+                    return Err("Réponse locale inattendue".into());
+                }
+                web.capture("reponse.png")?;
+                writeln!(
+                    f,
+                    "original assistant local response displayed model {} ok",
+                    host.with_model
+                )?;
+                web.probe(r#"document.querySelector('[data-focus="fresh"]').click()"#);
+            }
+            5 => {
+                if web.probe("!document.querySelector('.as-letter-text')&&!document.body.innerText.includes('QWERTY')")!=Some(json!(true)){return Err("conversation retained".into())}
+                web.probe(r#"document.querySelector('[data-focus="mode:user"]').click()"#);
+            }
+            6 => {
+                if web.probe("document.querySelector('.as-page')?.dataset.mode")
+                    != Some(json!("user"))
+                {
+                    return Ok(());
+                }
+                web.probe("(()=>{const t=document.querySelector('.as-composer textarea');t.value='La batterie est gonflée.';t.dispatchEvent(new Event('input',{bubbles:true}));t.form.requestSubmit()})()");
+            }
+            7 => {
+                let Some(Value::String(answer)) =
+                    web.probe("document.querySelector('.as-page [role=alert]')?.innerText")
+                else {
+                    return Ok(());
+                };
+                if !answer.contains("N’utilisez plus cet appareil")
+                    || answer.contains("QWERTY")
+                    || host.assistant.busy()
+                {
+                    return Err("Alerte demandeur incorrecte".into());
+                }
+                web.capture("demandeur.png")?;
+                writeln!(
+                    f,
+                    "original new conversation cleared requester warning no previous question ok"
+                )?;
+                web.probe(r#"document.querySelector('[data-focus="request"]').click()"#);
+            }
+            8 => {
+                if web.probe("document.querySelector('.as-sheet textarea')?.value.includes('gonflée')&&document.body.innerText.includes('N’utilisez plus cet appareil')")!=Some(json!(true)){return Ok(())}
+                web.capture("demande-ecrite.png")?;
+                writeln!(
+                    f,
+                    "original requester fallback preserves warning no send ok"
+                )?;
+                web.probe(r#"document.querySelector('[data-focus="mode:tech"]').click()"#);
+            }
+            9 => {
+                if web.probe("!document.querySelector('.as-letter-text')&&!document.body.innerText.includes('gonflée')")!=Some(json!(true)){return Err("conversation leak".into())}
+                web.probe(r#"document.querySelector('[data-focus="mode:user"]').click()"#);
+            }
+            10 => {
+                web.probe("(()=>{const t=document.querySelector('.as-composer textarea');t.value='Mon clavier est en QWERTY.';t.dispatchEvent(new Event('input',{bubbles:true}));t.form.requestSubmit()})()");
+            }
+            11 => {
+                let Some(Value::String(instruction)) =
+                    web.probe("document.querySelector('.as-card.is-advice .as-said')?.innerText")
+                else {
+                    return Ok(());
+                };
+                if instruction.is_empty()
+                    || instruction.contains("Source •")
+                    || instruction.contains("Proposition à vérifier")
+                    || web.probe("document.querySelectorAll('.as-card.is-advice').length")
+                        != Some(json!(1))
+                {
+                    return Err("Conseil demandeur absent ou multiple.".into());
+                }
+                web.capture("conseil.png")?;
+                writeln!(f, "original requester single instruction ok")?;
+                web.probe("document.querySelector('.nav-item[data-page=settings]').click()");
+            }
+            12 => {
+                if web.probe("!!document.querySelector('.settings-workspace [data-setting=screen]')&&!!document.querySelector('.deployment-status')")!=Some(json!(true)){return Ok(())}
+                web.capture("reglages.png")?;
+                web.probe("document.querySelector('[data-setting=screen]').click()");
+            }
+            13 => {
+                if web.probe("!!document.querySelector('dialog[open] select option')")
+                    != Some(json!(true))
+                {
+                    return Ok(());
+                }
+                web.probe("document.querySelector('dialog[open]').close()");
+                writeln!(f, "original settings current screen inventory ok")?;
+            }
+            14 => {
+                host.close(web)?;
+            }
+            _ => return Ok(()),
+        }
+        self.phase += 1;
+        self.last = Instant::now();
+        Ok(())
+    }
+}

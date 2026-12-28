@@ -435,6 +435,7 @@ impl App {
                 if let Some(s) = &files.session {
                     s.check(&owner)?
                 }
+                self.power.request(self.check)?;
                 files.launch(move |stop| {
                     let reply = crate::assistant::assist_copy(&input, outline.as_deref(), || {
                         stop.load(Ordering::Acquire)

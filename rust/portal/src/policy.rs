@@ -95,7 +95,10 @@ fn assignment() -> Option<(Role, Role, bool)> {
 // ceiling always wins. The isolated check never opens this operator's file.
 fn preferred() -> Option<String> {
     use std::{fs, io::Read, os::windows::fs::MetadataExt};
-    if std::env::args_os().nth(1).is_some() {
+    if std::env::args_os()
+        .nth(1)
+        .is_some_and(|s| s.to_string_lossy().starts_with("--check"))
+    {
         return None;
     }
     let path = std::path::PathBuf::from(std::env::var_os("LOCALAPPDATA")?)

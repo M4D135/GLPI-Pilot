@@ -108,6 +108,7 @@ pub fn inventory() -> String {
 #[derive(Default)]
 pub struct Assistant {
     turns: Vec<String>,
+    instruction: Option<String>,
     question: String,
     dialog: Dialogue,
     audience: Role,
@@ -135,6 +136,15 @@ impl Assistant {
         self.worker
             .as_ref()
             .is_some_and(|w| w.ready.load(Ordering::Acquire))
+    }
+    pub fn instruction(&self) -> Option<&str> {
+        self.instruction.as_deref()
+    }
+    pub fn last_reply(&self) -> Option<&str> {
+        self.turns.last()?.strip_prefix(&format!(
+            "Vous • {}\r\n\r\n",
+            self.question.replace("\r\n", "\n").replace('\n', "\r\n")
+        ))
     }
     pub fn show(&self) -> String {
         if self.turns.is_empty() {
@@ -193,6 +203,7 @@ impl Assistant {
             *self = Self::default();
         }
         self.audience = role;
+        self.instruction = None;
         if let Some(reply) = self.dialog.first(text, role, written) {
             self.tried.clear();
             self.question = if self.sensitive() {
@@ -273,6 +284,9 @@ impl Assistant {
                 return Err("Pas d’autre fiche adaptée. Reformulez la question.");
             };
             self.tried.push(&hit.sheet.key);
+            if role == Role::User {
+                self.instruction = Some(guidance::instruction(&hit.sheet.answer, role).into());
+            }
             self.add(format!(
                 "Fiche • {}\n{}",
                 hit.sheet.title,
@@ -293,6 +307,7 @@ impl Assistant {
             .unwrap_or(Err("Moteur interrompu."));
         Some(answer.map(|a| {
             if self.audience == Role::User {
+                self.instruction = Some(guidance::instruction(&a.text, self.audience).into());
                 self.add(format!(
                     "Proposition à vérifier • {}\n{}\n\nSource • {}",
                     a.model,
@@ -377,4 +392,20 @@ mod tests {
             .is_err()
         );
     }
+}
+
+#[cfg(test)]
+#[test]
+fn original_requester_sheet_has_an_instruction_and_drops_it_before_an_alert() {
+    let mut assistant = Assistant::default();
+    assistant
+        .ask("Mon clavier est en QWERTY.", false, false, Role::User, None)
+        .unwrap();
+    let first = assistant.instruction().unwrap();
+    assert_eq!(first.lines().count(), 1);
+    assert!(!first.contains("Fiche •"));
+    assistant
+        .ask("La batterie est gonflée.", true, false, Role::User, None)
+        .unwrap();
+    assert!(assistant.sensitive() && assistant.instruction().is_none() && !assistant.busy());
 }

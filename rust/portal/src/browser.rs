@@ -121,41 +121,100 @@ fn source(web: &ICoreWebView2) -> windows::core::Result<String> {
     Ok(CoTaskMemPWSTR::from(url).to_string())
 }
 
+mod original;
+pub(crate) use original::Original;
+
+fn private_view(
+    parent: HWND,
+) -> Result<(
+    Folder,
+    ICoreWebView2Environment,
+    ICoreWebView2Controller,
+    ICoreWebView2,
+)> {
+    let folder = Folder::create()?;
+    let path = HSTRING::from(folder.0.as_os_str());
+    let (tx, rx) = mpsc::channel();
+    CreateCoreWebView2EnvironmentCompletedHandler::wait_for_async_operation(
+        Box::new(move |handler| unsafe {
+            CreateCoreWebView2EnvironmentWithOptions(PCWSTR::null(), &path, None, &handler)
+                .map_err(Into::into)
+        }),
+        Box::new(move |result, value| {
+            result?;
+            let _ = tx.send(value);
+            Ok(())
+        }),
+    )?;
+    let env = rx.recv()?.ok_or("Environnement WebView2 indisponible")?;
+    let private = env.cast::<ICoreWebView2Environment10>()?;
+    let (tx, rx) = mpsc::channel();
+    CreateCoreWebView2ControllerCompletedHandler::wait_for_async_operation(
+        Box::new(move |handler| unsafe {
+            let options = private.CreateCoreWebView2ControllerOptions()?;
+            options.SetIsInPrivateModeEnabled(true)?;
+            private
+                .CreateCoreWebView2ControllerWithOptions(parent, &options, &handler)
+                .map_err(Into::into)
+        }),
+        Box::new(move |result, value| {
+            result?;
+            let _ = tx.send(value);
+            Ok(())
+        }),
+    )?;
+    let controller = rx.recv()?.ok_or("Contrôleur WebView2 indisponible")?;
+    let web = unsafe { controller.CoreWebView2()? };
+
+    Ok((folder, env, controller, web))
+}
+
+fn lockdown(web: &ICoreWebView2) -> windows::core::Result<()> {
+    unsafe {
+        let settings = web.Settings()?;
+        settings.SetIsWebMessageEnabled(false)?;
+        settings.SetAreHostObjectsAllowed(false)?;
+        settings.SetAreDevToolsEnabled(false)?;
+        settings.SetAreDefaultContextMenusEnabled(false)?;
+        let settings = settings.cast::<ICoreWebView2Settings4>()?;
+        settings.SetIsGeneralAutofillEnabled(false)?;
+        settings.SetIsPasswordAutosaveEnabled(false)?;
+        let mut token = 0;
+        web.add_NewWindowRequested(
+            &NewWindowRequestedEventHandler::create(Box::new(|_, args| {
+                if let Some(a) = args {
+                    a.SetHandled(true)?;
+                }
+                Ok(())
+            })),
+            &mut token,
+        )?;
+        web.add_PermissionRequested(
+            &PermissionRequestedEventHandler::create(Box::new(|_, args| {
+                if let Some(a) = args {
+                    a.SetState(COREWEBVIEW2_PERMISSION_STATE_DENY)?;
+                }
+                Ok(())
+            })),
+            &mut token,
+        )?;
+        web.cast::<ICoreWebView2_4>()?.add_DownloadStarting(
+            &DownloadStartingEventHandler::create(Box::new(|_, args| {
+                if let Some(a) = args {
+                    a.SetCancel(true)?;
+                    a.SetHandled(true)?;
+                }
+                Ok(())
+            })),
+            &mut token,
+        )?;
+    }
+    Ok(())
+}
+
 impl Browser {
     pub fn new(parent: HWND, site: Site, check: bool) -> Result<Self> {
-        let folder = Folder::create()?;
-        let path = HSTRING::from(folder.0.as_os_str());
-        let (tx, rx) = mpsc::channel();
-        CreateCoreWebView2EnvironmentCompletedHandler::wait_for_async_operation(
-            Box::new(move |handler| unsafe {
-                CreateCoreWebView2EnvironmentWithOptions(PCWSTR::null(), &path, None, &handler)
-                    .map_err(Into::into)
-            }),
-            Box::new(move |result, value| {
-                result?;
-                let _ = tx.send(value);
-                Ok(())
-            }),
-        )?;
-        let env = rx.recv()?.ok_or("Environnement WebView2 indisponible")?;
-        let private = env.cast::<ICoreWebView2Environment10>()?;
-        let (tx, rx) = mpsc::channel();
-        CreateCoreWebView2ControllerCompletedHandler::wait_for_async_operation(
-            Box::new(move |handler| unsafe {
-                let options = private.CreateCoreWebView2ControllerOptions()?;
-                options.SetIsInPrivateModeEnabled(true)?;
-                private
-                    .CreateCoreWebView2ControllerWithOptions(parent, &options, &handler)
-                    .map_err(Into::into)
-            }),
-            Box::new(move |result, value| {
-                result?;
-                let _ = tx.send(value);
-                Ok(())
-            }),
-        )?;
-        let controller = rx.recv()?.ok_or("Contrôleur WebView2 indisponible")?;
-        let web = unsafe { controller.CoreWebView2()? };
+        let (folder, env, controller, web) = private_view(parent)?;
         let browser = Self {
             web,
             controller,
@@ -174,44 +233,9 @@ impl Browser {
 
     fn configure(&self) -> Result<()> {
         let web = &self.web;
+        lockdown(web)?;
         unsafe {
-            let settings = web.Settings()?;
-            settings.SetIsWebMessageEnabled(false)?;
-            settings.SetAreHostObjectsAllowed(false)?;
-            settings.SetAreDevToolsEnabled(false)?;
-            settings.SetAreDefaultContextMenusEnabled(false)?;
-            let settings = settings.cast::<ICoreWebView2Settings4>()?;
-            settings.SetIsGeneralAutofillEnabled(false)?;
-            settings.SetIsPasswordAutosaveEnabled(false)?;
             let mut token = 0;
-            web.add_NewWindowRequested(
-                &NewWindowRequestedEventHandler::create(Box::new(|_, args| {
-                    if let Some(a) = args {
-                        a.SetHandled(true)?;
-                    }
-                    Ok(())
-                })),
-                &mut token,
-            )?;
-            web.add_PermissionRequested(
-                &PermissionRequestedEventHandler::create(Box::new(|_, args| {
-                    if let Some(a) = args {
-                        a.SetState(COREWEBVIEW2_PERMISSION_STATE_DENY)?;
-                    }
-                    Ok(())
-                })),
-                &mut token,
-            )?;
-            web.cast::<ICoreWebView2_4>()?.add_DownloadStarting(
-                &DownloadStartingEventHandler::create(Box::new(|_, args| {
-                    if let Some(a) = args {
-                        a.SetCancel(true)?;
-                        a.SetHandled(true)?;
-                    }
-                    Ok(())
-                })),
-                &mut token,
-            )?;
             let state = self.state.clone();
             let site = self.site.clone();
             web.add_NavigationStarting(

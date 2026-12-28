@@ -503,6 +503,9 @@ impl App {
             self.bench.check(site.home(), role)?
         }
         let db = || Library::open(&work::local(self.check)?, site.home(), role);
+        if op == 28 {
+            self.power.request(self.check)?;
+        }
         let result = match op {
             35 | 36 => {
                 if self.bench.running {

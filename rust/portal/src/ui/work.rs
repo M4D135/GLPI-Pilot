@@ -1365,6 +1365,7 @@ impl App {
         {
             return Err(PROFILE);
         }
+        self.power.request(self.check)?;
         let mut job = Job::launch(site, LIBRARY, move |role| {
             source.answer(&question, active, role)
         })?;

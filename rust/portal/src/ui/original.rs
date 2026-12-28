@@ -1,0 +1,503 @@
+//! Serve the original interface from the embedded bundle on its own private controller.
+//! The portal and this local message bridge share no controller, profile or document.
+use super::*;
+use crate::{browser::Original, team};
+use glpi_pilot::{
+    bridge::{self, Request},
+    permissions::{self, Profile},
+};
+use serde_json::{Value, json};
+use std::sync::LazyLock;
+mod check;
+mod home;
+mod pack;
+mod preferences;
+type Local<T> = std::result::Result<T, &'static str>;
+pub(super) const TOOLS: usize = 0x1ae0;
+const UNAVAILABLE: &str = "Cette fonction n’est pas encore raccordée. Ouvrez les outils Rust dans le menu de la fenêtre (Alt + Espace).";
+static OPS: LazyLock<Vec<&str>> = LazyLock::new(|| {
+    let mut list = vec![
+        "app.bootstrap",
+        "app.ready",
+        "app.close",
+        "components.list",
+        "deployment.state",
+        "app.closeReady",
+        "app.appearance",
+        "host.editor",
+        "host.screens",
+        "host.screen",
+        "app.copy",
+        "session.get",
+        "profile.select",
+        "settings.get",
+        "operations.cancel",
+        "relais.warm",
+        "relais.agent.status",
+        "relais.agent.resume",
+        "relais.agent.unload",
+        "assistant.ask",
+        "library.relais.status",
+        "operations.list",
+    ];
+    list.extend_from_slice(home::OPS);
+    list.sort_unstable();
+    list.dedup();
+    list
+});
+static KNOWN: LazyLock<Vec<&str>> = LazyLock::new(|| {
+    include_str!("../../../parity/operations.txt")
+        .lines()
+        .collect()
+});
+struct Host {
+    settings: preferences::Settings,
+    profile: Profile,
+    revision: u64,
+    engine: String,
+    check: bool,
+    with_model: bool,
+    started: bool,
+    ready: bool,
+    change: bool,
+    editing: bool,
+    assistant: Assistant,
+    power: power::Power,
+    conversation: Option<(String, Role)>,
+    pending: Option<String>,
+    close: bridge::CloseHandshake,
+    delay: Option<(String, Instant)>,
+}
+fn session(profile: Profile, revision: u64) -> Value {
+    if profile.active() == Role::User {
+        return json!({"profile":profile,"revision":revision,"administration":false,"status":"Assistance informatique","installation":"","account":""});
+    }
+    let mut result = home::session(revision);
+    result["profile"] = json!(profile);
+    result["administration"] = json!(profile.active() == Role::Admin);
+    result
+}
+fn bootstrap(profile: Profile, revision: u64, settings: &Value) -> Value {
+    let user = profile.active() == Role::User;
+    let mut root = json!({"version":env!("CARGO_PKG_VERSION"),"session":session(profile,revision),
+        "capabilities":profile.active().visible_operations(&OPS)});
+    if user {
+        root["settings"] = json!({"theme":settings["theme"],"interfaceZoomPercent":settings["interfaceZoomPercent"]});
+    } else {
+        root["settings"] = settings.clone();
+        root["runtime"] = json!("Rust · WebView2");
+        root["operations"] = json!([]);
+    }
+    root
+}
+fn reply(web: &Original, id: &str, value: Local<Value>) -> Result<()> {
+    let answer = value.map_err(|e| {
+        if e == glpi_pilot::models::local::CANCELLED {
+            bridge::OperationError::Cancelled
+        } else {
+            bridge::OperationError::Failed(e)
+        }
+    });
+    web.send(&bridge::reply(id, answer))
+}
+fn event(web: &Original, name: &str, v: Value) -> Result<()> {
+    web.send(&bridge::event(name, v).map_err(|_| FAILED)?)
+}
+impl Host {
+    fn new(check: bool) -> Local<Self> {
+        Ok(Self {
+            engine: String::new(),
+            with_model: !check
+                || std::env::args_os()
+                    .nth(1)
+                    .is_some_and(|s| s == "--check-gui-ai"),
+            settings: preferences::Settings::load(check)?,
+            profile: policy::profile(),
+            revision: 1,
+            check,
+            started: false,
+            ready: false,
+            editing: false,
+            change: false,
+            assistant: Default::default(),
+            power: Default::default(),
+            conversation: None,
+            pending: None,
+            close: Default::default(),
+            delay: None,
+        })
+    }
+    fn answer(&self) -> Local<Value> {
+        let message = self
+            .assistant
+            .last_reply()
+            .ok_or("Réponse locale indisponible.")?;
+        if self.assistant.sensitive() {
+            return Ok(
+                json!({"view":{"state":"warning","warning":message,"gestures":[],"advice":[],"others":[]}}),
+            );
+        }
+        if self
+            .conversation
+            .as_ref()
+            .is_some_and(|(_, r)| *r == Role::User)
+        {
+            // The requester renders one action from view.advice. A technical
+            // letter is only rendered in the technician's notebook.
+            if let Some(step) = self.assistant.instruction() {
+                return Ok(
+                    json!({"view":{"state":"advice","gestures":[],"advice":[step],"others":[]}}),
+                );
+            }
+            return Ok(json!({"message":message}));
+        }
+        Ok(
+            json!({"talk":"text","message":message,"searchable":false,"mark":"Assistance locale","view":{}}),
+        )
+    }
+    fn ask(&mut self, id: &str, args: &Value) -> Local<Value> {
+        let text = args["question"].as_str().ok_or("Question requise.")?;
+        if args.get("ticket").is_some() || args["search"] == true || args.get("draft").is_some() {
+            return Err(UNAVAILABLE);
+        }
+        let role = if self
+            .profile
+            .active()
+            .published_only(args["mode"].as_str().unwrap_or(""))
+        {
+            Role::User
+        } else {
+            self.profile.active()
+        };
+        let key = args["conversationId"].as_str().unwrap_or("");
+        if key.len() > 128 {
+            return Err("Identifiant de conversation invalide.");
+        }
+        let fresh = key.is_empty()
+            || self
+                .conversation
+                .as_ref()
+                .is_none_or(|(k, r)| k != key || *r != role);
+        if self.pending.is_some() {
+            return Err("Une question est déjà en cours.");
+        }
+        if fresh {
+            self.assistant = Assistant::default();
+            self.conversation = Some((key.to_owned(), role));
+        }
+        self.power.request(self.check)?;
+        let generate = self.with_model && crate::assistant::pack().is_ok();
+        self.assistant.ask(text, generate, false, role, None)?;
+        if self.assistant.busy() {
+            self.pending = Some(id.to_owned());
+            return Ok(Value::Null);
+        }
+        self.answer()
+    }
+    fn call(&mut self, win: &Window, id: &str, op: &str, args: &Value) -> Local<Value> {
+        if policy::blocked() || self.change || policy::profile() != self.profile {
+            return Err(PROFILE);
+        }
+        if !self.started && op != "app.bootstrap" {
+            return Err("Démarrage incomplet.");
+        }
+        let role = self.profile.active();
+        if role == Role::User
+            && !permissions::user_operation(op)
+            && !matches!(op, "app.ready" | "app.closeReady" | "host.editor")
+        {
+            return Err(PROFILE);
+        }
+        if !OPS.contains(&op) {
+            return Err(UNAVAILABLE);
+        }
+        Ok(match op {
+            "app.bootstrap" => {
+                self.started = true;
+                bootstrap(self.profile, self.revision, &self.settings.value)
+            }
+            "app.ready" => {
+                self.ready = true;
+                json!({"ready":true,"engine":self.engine})
+            }
+            "app.closeReady" => {
+                let data = self
+                    .close
+                    .close_ready(args)
+                    .map_err(|_| "Demande de fermeture expirée.")?;
+                self.delay = None;
+                data
+            }
+            "host.editor" => {
+                self.editing = args["open"].as_bool().ok_or("État invalide.")?;
+                json!({"updated":true})
+            }
+            "host.screens" => screens::available()?,
+            "host.screen" => {
+                win.move_to(args["id"].as_str().ok_or("Écran invalide.")?)?;
+                json!({"moved":true})
+            }
+            "app.copy" => {
+                let text = args["text"].as_str().ok_or("Texte invalide.")?;
+                win.copy_value(self.check, || Ok(text.to_owned()), "le texte affiché")?;
+                json!({"copied":true})
+            }
+            "app.appearance" => {
+                self.settings.change(args, role)?;
+                self.revision += 1;
+                self.settings.value.clone()
+            }
+            "session.get" => session(self.profile, self.revision),
+            "settings.get" => self.settings.value.clone(),
+            "operations.list" => json!({"entries":[],"log":[],"health":[]}),
+            "components.list" => pack::components(&pack::root()?),
+            "deployment.state" => pack::deployment(&pack::root()?)?,
+            "app.close" => {
+                unsafe {
+                    PostMessageW(win.hwnd, WM_CLOSE, 0, 0);
+                }
+                json!({"closing":true})
+            }
+            "profile.select" => {
+                let target = args["audience"]
+                    .as_str()
+                    .and_then(Role::parse)
+                    .ok_or(PROFILE)?;
+                let index = policy::cap()
+                    .choices()
+                    .iter()
+                    .position(|&r| r == target)
+                    .ok_or(PROFILE)?;
+                if self.check || self.pending.is_some() || !policy::select(index) {
+                    return Err(PROFILE);
+                }
+                self.change = target != role;
+                self.revision += 1;
+                json!({"profile":policy::profile(),"session":session(policy::profile(),self.revision)})
+            }
+            "operations.cancel" => {
+                self.assistant.cancel();
+                Value::Null
+            }
+            "relais.agent.unload" => {
+                self.power.unload(self.check, false, &mut self.assistant)?;
+                json!({"sleeping":true})
+            }
+            "relais.agent.resume" => {
+                self.power.resume(self.check, false, false)?;
+                json!({"sleeping":self.power.sleeping()})
+            }
+            "relais.warm" => {
+                if !self.power.sleeping() && !self.assistant.busy() && args["useModel"] != false {
+                    self.power.warm()?;
+                }
+                Value::Null
+            }
+            "relais.agent.status" => {
+                json!({"available":false,"canConnect":false,"openCodeReady":false,"desktopAssistance":false,"sleeping":self.power.sleeping(),"installation":""})
+            }
+            "library.relais.status" => json!({"installations":[]}),
+            "assistant.ask" => return self.ask(id, args),
+            _ => return home::read(op, args, &self.settings.value, self.revision),
+        })
+    }
+    fn tick(
+        &mut self,
+        win: &Window,
+        web: &Original,
+        log: &mut Option<&mut std::fs::File>,
+    ) -> Result<()> {
+        if let Some((token, start)) = &self.delay
+            && start.elapsed() >= bridge::CLOSE_DELAY
+            && self.close.mark_delayed(token)
+        {
+            event(web, "app.closeDelayed", json!({"token":token}))?;
+        }
+        let _ = self.power.poll();
+        for _ in 0..bridge::MAX_PENDING {
+            let Some(msg) = web.receive() else { break };
+            let request = match Original::parse(&msg, &KNOWN) {
+                Ok(r) => r,
+                Err(e) => {
+                    if let Some(reply) = e.reply() {
+                        web.send(&reply)?
+                    }
+                    continue;
+                }
+            };
+            match request {
+                Request::Cancel { id } => {
+                    if self.pending.as_deref() == Some(&id) {
+                        self.assistant.cancel();
+                        self.pending = None;
+                    }
+                }
+                Request::Call { id, op, args } => {
+                    if self.pending.as_deref() == Some(&id) {
+                        continue;
+                    }
+                    if op == "assistant.ask"
+                        && self.pending.is_some()
+                        && self.conversation.as_ref().is_some_and(|(key, _)| {
+                            args["conversationId"]
+                                .as_str()
+                                .is_some_and(|new| new != key)
+                        })
+                        && let Some(previous) = self.pending.take()
+                    {
+                        self.assistant.cancel();
+                        reply(web, &previous, Err(glpi_pilot::models::local::CANCELLED))?;
+                    }
+                    let answer = self.call(win, &id, &op, &args);
+                    if let Some(f) = log {
+                        writeln!(
+                            f,
+                            "gui {op} {}",
+                            answer.as_ref().err().copied().unwrap_or("ok")
+                        )?;
+                    }
+                    if self.pending.as_deref() == Some(&id) {
+                        continue;
+                    }
+                    if answer.is_ok() {
+                        match op.as_str() {
+                            "app.appearance" => event(
+                                web,
+                                "settings.changed",
+                                json!({"settings":self.settings.value,"revision":self.revision}),
+                            )?,
+                            "relais.agent.unload" | "relais.agent.resume" => event(
+                                web,
+                                "relais.power",
+                                json!({"sleeping":self.power.sleeping()}),
+                            )?,
+                            _ => (),
+                        }
+                        if matches!(op.as_str(), "operations.cancel" | "relais.agent.unload")
+                            && let Some(pending) = self.pending.take()
+                        {
+                            reply(web, &pending, Err(glpi_pilot::models::local::CANCELLED))?;
+                        }
+                    }
+                    reply(web, &id, answer)?;
+                    if self.change || self.close.ready() {
+                        break;
+                    }
+                }
+            }
+        }
+        if let Some(response) = self.assistant.poll()
+            && let Some(id) = self.pending.take()
+        {
+            let answer = if policy::profile() == self.profile && !policy::blocked() {
+                response.and_then(|_| self.answer())
+            } else {
+                Err(PROFILE)
+            };
+            reply(web, &id, answer)?;
+        }
+        Ok(())
+    }
+    fn close(&mut self, web: &Original) -> Result<()> {
+        if let Some(token) = self
+            .close
+            .request(u128::from_str_radix(&team::guid()?, 16)?.to_be_bytes())
+        {
+            event(web, "app.beforeClose", json!({"token":token}))?;
+            self.delay = Some((token, Instant::now()));
+        }
+        Ok(())
+    }
+}
+fn resize(win: &Window, web: &Original) -> Result<()> {
+    let mut area = RECT::default();
+    unsafe {
+        GetClientRect(win.hwnd, &mut area);
+    }
+    web.resize(Bounds {
+        left: 0,
+        top: 0,
+        right: area.right.max(1),
+        bottom: area.bottom.max(1),
+    })
+}
+pub(super) fn run(mut log: Option<&mut std::fs::File>) -> Result<()> {
+    let check = log.is_some();
+    let win = Window::new(check, true)?;
+    'reopen: loop {
+        let mut host = Host::new(check)?;
+        let web = Original::new(Parent(win.hwnd), &KNOWN)?;
+        host.engine = web.engine.clone();
+        resize(&win, &web)?;
+        let mut test = check::Check::default();
+        loop {
+            let cmd = win.next();
+            if policy::needs_clear() || policy::profile() != host.profile {
+                drop(host);
+                drop(web);
+                while policy::blocked() {
+                    if matches!(win.next(), QUIT | END_LOOP) {
+                        return Ok(());
+                    }
+                }
+                continue 'reopen;
+            }
+            match cmd {
+                END_LOOP => return Err(FAILED.into()),
+                QUIT if check => return Err("Essai interrompu.".into()),
+                QUIT if !host.ready => return Ok(()),
+                QUIT => host.close(&web)?,
+                RESIZE => resize(&win, &web)?,
+                screens::CHOOSE if !check => {
+                    let _ = win.pick_screen();
+                }
+                TOOLS if !check && !policy::blocked() && policy::cap() == host.profile.active() => {
+                    std::process::Command::new(std::env::current_exe()?)
+                        .arg("--outils")
+                        .spawn()?;
+                }
+                TICK if !policy::blocked() => {
+                    host.tick(&win, &web, &mut log)?;
+                    if host.change {
+                        continue 'reopen;
+                    }
+                    if let Some(f) = &mut log {
+                        test.step(&web, &mut host, f)?;
+                    }
+                    if host.close.ready() {
+                        if !check {
+                            let _ = win.save_screen();
+                        }
+                        return Ok(());
+                    }
+                }
+                _ => (),
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn original_cold_bootstrap_and_requester_ceiling() {
+        let settings = preferences::defaults();
+        for role in [Role::Admin, Role::Tech, Role::User] {
+            let p = Profile::from_assignment(Some((role, role, false)), None);
+            let root = bootstrap(p, 1, &settings);
+            let caps = root["capabilities"].as_array().unwrap();
+            assert!(caps.contains(&json!("assistant.ask")));
+            assert!(!caps.contains(&json!("app.ready")));
+            assert_eq!(root["session"]["administration"], role == Role::Admin);
+            assert_eq!(
+                root["settings"].get("sources").is_none(),
+                role == Role::User
+            );
+            assert_eq!(caps.contains(&json!("app.appearance")), role != Role::User);
+        }
+        for op in OPS.iter() {
+            assert!(KNOWN.contains(op), "{op}");
+        }
+    }
+}

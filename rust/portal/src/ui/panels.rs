@@ -164,7 +164,8 @@ impl App {
                 if self.check {
                     return Err("Choix du moteur désactivé pendant la simulation.");
                 }
-                if self.guide_pending()
+                if self.power.preparing()
+                    || self.guide_pending()
                     || self.files.pending()
                     || self.assistant.busy()
                     || self.sync_job.is_some()
@@ -442,6 +443,7 @@ impl App {
                         bench::GENERATED,
                         assessment::ACTIONS,
                         crate::workspace::model::ACTIONS,
+                        power::ACTIONS,
                     ]
                     .concat(),
                 ),
@@ -563,6 +565,10 @@ impl App {
             unsafe {
                 SendMessageW(win.item(ENTRY), EM_SETLIMITTEXT, limit, 0);
             }
+        }
+        if mode == ASSIST && (52..=54).contains(&option) && cmd != SECOND {
+            self.power_command(cmd, option);
+            return Ok(());
         }
         if mode == ASSIST && option >= 4 && cmd != SECOND {
             if role == Role::User || self.assistant.busy() || self.ocr.is_some() {
@@ -723,6 +729,7 @@ impl App {
             }
 
             if option == 7 {
+                self.power.request(self.check)?;
                 let answer = self.assistant.ask(&text, false, false, role, Some(&words));
                 if self.assistant.sensitive() {
                     win.set(ENTRY, "");
@@ -799,6 +806,7 @@ impl App {
                     } else {
                         None
                     };
+                    self.power.request(self.check)?;
                     let result = self.assistant.ask_with_site(
                         &text,
                         option == 1,

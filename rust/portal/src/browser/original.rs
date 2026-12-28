@@ -1,0 +1,230 @@
+//! Dedicated local renderer. Never attach a message receiver to the GLPI session.
+use super::*;
+use glpi_pilot::{bridge, web as bundle};
+use std::cell::Cell;
+use windows::{Win32::UI::Shell::SHCreateMemStream, core::w};
+const PAGE: &str = "https://glpi-pilot.local/index.html";
+
+pub(crate) struct Original {
+    controller: ICoreWebView2Controller,
+    web: ICoreWebView2,
+    pub(crate) engine: String,
+    _folder: Folder,
+    inbox: mpsc::Receiver<String>,
+}
+impl Drop for Original {
+    fn drop(&mut self) {
+        unsafe {
+            let _ = self.controller.Close();
+        }
+    }
+}
+
+fn resource(uri: &str, method: &str) -> Option<(&'static [u8], &'static str)> {
+    let key = uri.strip_prefix("https://glpi-pilot.local/")?;
+    if method != "GET" {
+        return None;
+    }
+    let body = bundle::asset(key)?;
+    let mime = match key.rsplit_once('.')?.1 {
+        "html" => "text/html; charset=utf-8",
+        "js" => "text/javascript; charset=utf-8",
+        "css" => "text/css; charset=utf-8",
+        "png" => "image/png",
+        "svg" => "image/svg+xml",
+        "woff2" => "font/woff2",
+        "json" => "application/json",
+        "wasm" => "application/wasm",
+        _ => "application/octet-stream",
+    };
+    Some((body, mime))
+}
+impl Original {
+    pub(crate) fn new(parent: HWND, ops: &'static [&'static str]) -> Result<Self> {
+        let (folder, env, controller, web) = private_view(parent)?;
+        let mut version = PWSTR::null();
+        unsafe {
+            env.BrowserVersionString(&mut version)?;
+        }
+        let engine = CoTaskMemPWSTR::from(version).to_string();
+        lockdown(&web)?;
+        let (tx, inbox) = mpsc::sync_channel(bridge::MAX_PENDING * 2);
+        let mut token = 0;
+        unsafe {
+            let settings = web.Settings()?;
+            settings.SetIsZoomControlEnabled(false)?;
+            settings.SetIsStatusBarEnabled(false)?;
+            settings.SetIsWebMessageEnabled(true)?;
+            settings
+                .cast::<ICoreWebView2Settings3>()?
+                .SetAreBrowserAcceleratorKeysEnabled(false)?;
+            web.cast::<ICoreWebView2_22>()?
+                .AddWebResourceRequestedFilterWithRequestSourceKinds(
+                    w!("*"),
+                    COREWEBVIEW2_WEB_RESOURCE_CONTEXT_ALL,
+                    COREWEBVIEW2_WEB_RESOURCE_REQUEST_SOURCE_KINDS_ALL,
+                )?;
+            web.add_WebResourceRequested(&WebResourceRequestedEventHandler::create(Box::new(move|_,args|{
+                if let Some(a)=args{
+                    let deny=env.CreateWebResourceResponse(None,403,w!("Denied"),w!("Cache-Control: no-store"))?;
+                    a.SetResponse(&deny)?;
+                    let req=a.Request()?;
+                    let mut raw=PWSTR::null();
+                    req.Uri(&mut raw)?;
+                    let uri=CoTaskMemPWSTR::from(raw).to_string();
+                    let mut raw=PWSTR::null();
+                    req.Method(&mut raw)?;
+                    if let Some((bytes,mime))=resource(&uri,&CoTaskMemPWSTR::from(raw).to_string()){
+                        let body=SHCreateMemStream(Some(bytes));
+                        let headers=HSTRING::from(format!("Content-Type: {mime}\r\nCache-Control: no-store\r\nX-Content-Type-Options: nosniff"));
+                        let response=env.CreateWebResourceResponse(body.as_ref(),200,w!("OK"),&headers)?;
+                        a.SetResponse(&response)?;
+                    }
+                }
+                Ok(())
+            })),&mut token)?;
+            let entered = Cell::new(false);
+            web.add_NavigationStarting(
+                &NavigationStartingEventHandler::create(Box::new(move |_, args| {
+                    if let Some(a) = args {
+                        a.SetCancel(true)?;
+                        let mut raw = PWSTR::null();
+                        a.Uri(&mut raw)?;
+                        if CoTaskMemPWSTR::from(raw).to_string() == PAGE && !entered.replace(true) {
+                            a.SetCancel(false)?
+                        }
+                    }
+                    Ok(())
+                })),
+                &mut token,
+            )?;
+            web.add_FrameNavigationStarting(
+                &NavigationStartingEventHandler::create(Box::new(|_, args| {
+                    if let Some(a) = args {
+                        a.SetCancel(true)?
+                    }
+                    Ok(())
+                })),
+                &mut token,
+            )?;
+            web.add_WebMessageReceived(&WebMessageReceivedEventHandler::create(Box::new(move|sender,args|{
+                if let (Some(s),Some(a))=(sender,args){
+                    let mut raw=PWSTR::null();a.Source(&mut raw)?;
+                    if CoTaskMemPWSTR::from(raw).to_string()!=PAGE||source(&s)?!=PAGE{return Ok(())}
+                    let mut raw=PWSTR::null();a.WebMessageAsJson(&mut raw)?;
+                    let data=CoTaskMemPWSTR::from(raw).to_string();
+                    if data.len()<=bridge::MAX_MESSAGE_CHARACTERS*3
+                        && let Err(mpsc::TrySendError::Full(msg))=tx.try_send(data)
+                        && let Ok(bridge::Request::Call{id,..})=bridge::parse_request(PAGE,&msg,ops){
+                        s.PostWebMessageAsJson(&HSTRING::from(serde_json::json!({"id":id,"ok":false,"error":{"message":"Trop de demandes."}}).to_string()))?
+                    }
+                }
+                Ok(())
+            })),&mut token)?;
+            controller.SetIsVisible(true)?;
+            web.Navigate(&HSTRING::from(PAGE))?;
+        }
+        Ok(Self {
+            controller,
+            web,
+            engine,
+            _folder: folder,
+            inbox,
+        })
+    }
+    pub(crate) fn resize(&self, rect: RECT) -> Result<()> {
+        unsafe { self.controller.SetBounds(rect)? }
+        Ok(())
+    }
+    pub(crate) fn receive(&self) -> Option<String> {
+        self.inbox.try_recv().ok()
+    }
+    pub(crate) fn send(&self, msg: &str) -> Result<()> {
+        if source(&self.web)? != PAGE {
+            return Err("Document local indisponible.".into());
+        }
+        unsafe { self.web.PostWebMessageAsJson(&HSTRING::from(msg))? }
+        Ok(())
+    }
+    pub(crate) fn parse(
+        msg: &str,
+        ops: &[&str],
+    ) -> std::result::Result<bridge::Request, bridge::Rejection> {
+        bridge::parse_request(PAGE, msg, ops)
+    }
+    // Test harness only. Expressions are constants, never messages from a document.
+    fn inspect(
+        &self,
+        method: &'static str,
+        params: serde_json::Value,
+    ) -> Option<serde_json::Value> {
+        if source(&self.web).ok()? != PAGE {
+            return None;
+        }
+        let (tx, rx) = mpsc::channel();
+        let web = self.web.clone();
+        let params = HSTRING::from(params.to_string());
+        CallDevToolsProtocolMethodCompletedHandler::wait_for_async_operation(
+            Box::new(move |handler| unsafe {
+                web.CallDevToolsProtocolMethod(&HSTRING::from(method), &params, &handler)
+                    .map_err(Into::into)
+            }),
+            Box::new(move |result, raw| {
+                result?;
+                if raw.len() < 16 * 1024 * 1024 {
+                    let _ = tx.send(raw);
+                }
+                Ok(())
+            }),
+        )
+        .ok()?;
+        serde_json::from_str(&rx.try_recv().ok()?).ok()
+    }
+    pub(crate) fn probe(&self, expr: &'static str) -> Option<serde_json::Value> {
+        self.inspect(
+            "Runtime.evaluate",
+            serde_json::json!({"expression":expr,"returnByValue":true}),
+        )?
+        .pointer("/result/value")
+        .cloned()
+    }
+    pub(crate) fn capture(&self, path: &str) -> Result<()> {
+        use base64::Engine;
+        let result = self
+            .inspect(
+                "Page.captureScreenshot",
+                serde_json::json!({"format":"png","fromSurface":true}),
+            )
+            .ok_or("Capture indisponible.")?;
+        let data = base64::engine::general_purpose::STANDARD
+            .decode(result["data"].as_str().ok_or("Capture absente.")?)?;
+        if !data.starts_with(b"\x89PNG\r\n\x1a\n") {
+            return Err("Capture invalide.".into());
+        }
+        std::io::Write::write_all(&mut std::fs::File::create_new(path)?, &data)?;
+        Ok(())
+    }
+}
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn original_bundle_only() {
+        for name in bundle::resources() {
+            let uri = format!("https://glpi-pilot.local/{name}");
+            assert_eq!(
+                resource(&uri, "GET").unwrap().0,
+                bundle::asset(name).unwrap()
+            );
+            assert!(resource(&uri, "POST").is_none());
+        }
+        for uri in [
+            "https://glpi-pilot.local.example.org/index.html",
+            "https://glpi-pilot.local/../index.html",
+            "file:///index.html",
+            "https://glpi-pilot.local/%2e%2e/index.html",
+        ] {
+            assert!(resource(uri, "GET").is_none());
+        }
+    }
+}

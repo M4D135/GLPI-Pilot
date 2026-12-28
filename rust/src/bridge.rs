@@ -124,7 +124,7 @@ fn failure(id: &str, code: &str, message: &str) -> String {
     json!({"id":id, "ok":false, "error":{"code":code, "message":message}}).to_string()
 }
 
-fn reply(id: &str, result: Result<Value, OperationError>) -> String {
+pub fn reply(id: &str, result: Result<Value, OperationError>) -> String {
     let encoded = result.and_then(|result| {
         let mut envelope = json!({"id":id, "ok":true});
         envelope["result"] = result;

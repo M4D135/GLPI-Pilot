@@ -1,14 +1,14 @@
 # Run against a standalone native client, without launching a .NET test host.
 param([Parameter(Mandatory=$true)][string]$Client,
       [Parameter(Mandatory=$true)][string]$Reports,
-      [switch]$InteractiveDesktop,[switch]$WithAssistant)
-$flag=if($WithAssistant){"--check-ai"}else{"--check"}
+      [switch]$InteractiveDesktop,[switch]$WithAssistant,[switch]$Original)
+$flag=if($Original -and $WithAssistant){"--check-gui-ai"}elseif($Original){"--check-gui"}elseif($WithAssistant){"--check-ai"}else{"--check"}
 $ErrorActionPreference='Stop'
 $exe=(Resolve-Path -LiteralPath $Client).Path
 $dir=Split-Path -Parent $exe
 if (Test-Path -LiteralPath $Reports) {throw 'Choose a new reports directory.'}
 $reportsDir=(New-Item -ItemType Directory -Path $Reports).FullName
-if($WithAssistant){
+if($WithAssistant -and !$Original){
     Add-Type -AssemblyName System.Drawing
     $bmp=New-Object System.Drawing.Bitmap 880,150
     $graphics=[System.Drawing.Graphics]::FromImage($bmp)

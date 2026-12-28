@@ -206,7 +206,15 @@ impl Drop for Menu {
         }
     }
 }
+pub(super) fn available() -> Outcome<serde_json::Value> {
+    Ok(serde_json::Value::Array(screens()?.into_iter().map(|s|serde_json::json!({"id":s.name,"primary":s.primary,"width":s.work.2,"height":s.work.3})).collect()))
+}
 impl Window {
+    pub(super) fn move_to(&self, id: &str) -> Outcome<()> {
+        let list = screens()?;
+        let target = list.iter().find(|s| s.name == id).ok_or(UNAVAILABLE)?;
+        relocate(self.hwnd, target)
+    }
     pub(super) fn screen_menu(&self) -> Outcome<()> {
         // The system owns this menu. Our transient popup is dropped separately.
         let menu = unsafe { GetSystemMenu(self.hwnd, 0) };

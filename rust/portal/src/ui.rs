@@ -177,6 +177,7 @@ unsafe extern "system" fn proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> 
                 return 0;
             }
             WM_SYSCOMMAND if wp & 0xfff0 == screens::CHOOSE => screens::CHOOSE,
+            WM_SYSCOMMAND if wp & 0xfff0 == original::TOOLS => original::TOOLS,
             WM_SIZE => RESIZE,
             WM_CLOSE => QUIT,
             WM_DPICHANGED => {
@@ -229,7 +230,7 @@ impl Drop for Window {
     }
 }
 impl Window {
-    fn new(check: bool) -> Result<Self> {
+    fn new(check: bool, original: bool) -> Result<Self> {
         unsafe {
             let module = GetModuleHandleW(null());
             let class = WNDCLASSW {
@@ -251,7 +252,11 @@ impl Window {
             let hwnd = CreateWindowExW(
                 0,
                 NAME,
-                w!("GLPI-Pilot   •   Tickets"),
+                if original {
+                    w!("GLPI-AIPilot")
+                } else {
+                    w!("GLPI-Pilot   •   Outils Rust")
+                },
                 WS_OVERLAPPEDWINDOW | WS_CLIPCHILDREN,
                 work.left + 10,
                 work.top + 10,
@@ -271,6 +276,35 @@ impl Window {
                 bold: null_mut(),
                 dpi: 0,
             };
+            if original {
+                win.screen_menu()?;
+                if !check {
+                    let menu = GetSystemMenu(hwnd, 0);
+                    AppendMenuW(
+                        menu,
+                        MF_STRING,
+                        original::TOOLS,
+                        w!("Outils Rust complémentaires…"),
+                    );
+                }
+                let zoom = !check && win.restore_screen().unwrap_or(false);
+                if WTSRegisterSessionNotification(hwnd, NOTIFY_FOR_THIS_SESSION) == 0
+                    || SetTimer(hwnd, 1, 65, None) == 0
+                {
+                    return Err(FAILED.into());
+                }
+                ShowWindow(
+                    hwnd,
+                    if check {
+                        SW_SHOWNOACTIVATE
+                    } else if zoom {
+                        SW_SHOWMAXIMIZED
+                    } else {
+                        SW_SHOW
+                    },
+                );
+                return Ok(win);
+            }
             for (id, text) in [
                 (LOGO, "GLPI-Pilot"),
                 (HOST, "https://glpi.exemple.fr/glpi/"),
@@ -873,6 +907,7 @@ struct App {
     outcome: Option<(u64, &'static str)>,
     plan: Option<crate::analysis::Plan>,
     assistant: Assistant,
+    power: power::Power,
     assessment: assessment::Desk,
     bench: bench::Bench,
     suggestions: proposals::Proposals,
@@ -958,6 +993,7 @@ impl App {
         self.outcome = None;
         self.ocr = None;
         self.assistant = Assistant::default();
+        self.power.stop_warming();
         self.bench = bench::Bench::default();
         self.suggestions = proposals::Proposals::default();
         self.reset(HELP);
@@ -1187,6 +1223,7 @@ impl App {
                 );
             }
         }
+        self.power_tick();
         if let Some(result) = self.assistant.poll() {
             if self.win.selected(PANEL) == ASSIST {
                 self.advice();
@@ -1329,9 +1366,15 @@ mod metrics;
 mod navigation;
 mod study;
 pub(crate) fn model_base() -> crate::team::Result<std::path::PathBuf> {
-    work::local(std::env::args_os().nth(1).is_some())
+    work::local(
+        std::env::args_os()
+            .nth(1)
+            .is_some_and(|s| s.to_string_lossy().starts_with("--check")),
+    )
 }
+mod original;
 mod panels;
+mod power;
 mod proposals;
 mod screens;
 mod work;
@@ -1354,6 +1397,7 @@ fn run_window(mut report: Option<&mut std::fs::File>) -> Result<()> {
         plan: None,
         ocr: None,
         assistant: Assistant::default(),
+        power: Default::default(),
         assessment: Default::default(),
         bench: bench::Bench::default(),
         suggestions: proposals::Proposals::default(),
@@ -1363,7 +1407,7 @@ fn run_window(mut report: Option<&mut std::fs::File>) -> Result<()> {
             .is_some_and(|s| s == "--check-ai"),
         transfer: None,
         browser: None,
-        win: Window::new(check)?,
+        win: Window::new(check, false)?,
         view: None,
         check,
         started: None,
@@ -1443,6 +1487,10 @@ fn run_window(mut report: Option<&mut std::fs::File>) -> Result<()> {
 pub fn run() -> Result<()> {
     let mut report = match std::env::args_os().skip(1).collect::<Vec<_>>().as_slice() {
         [] => None,
+        [flag] if flag == "--outils" => None,
+        [flag] if flag == "--check-gui" || flag == "--check-gui-ai" => {
+            Some(std::fs::File::create_new("portal-check.txt")?)
+        }
         [flag] if flag == "--check" || flag == "--check-ai" => {
             Some(std::fs::File::create_new("portal-check.txt")?)
         }
@@ -1452,7 +1500,14 @@ pub fn run() -> Result<()> {
         SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
         CoInitializeEx(None, COINIT_APARTMENTTHREADED).ok()?;
     }
-    let result = run_window(report.as_mut());
+    let result = if std::env::args_os()
+        .nth(1)
+        .is_none_or(|f| f == "--check-gui" || f == "--check-gui-ai")
+    {
+        original::run(report.as_mut())
+    } else {
+        run_window(report.as_mut())
+    };
     if let (Err(e), Some(f)) = (&result, &mut report) {
         writeln!(f, "failure {e}")?;
     }

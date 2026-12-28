@@ -429,6 +429,7 @@ impl App {
                     "Confier cette question et cet extrait au moteur local ?\n{text}\n\n{}",
                     hit.display()
                 ))?;
+                self.power.request(self.check)?;
                 let q = text.to_owned();
                 state.launch(hub.revision(), move |stop| {
                     crate::assistant::answer_guide(&q, &hit, || stop.load(Ordering::Acquire))

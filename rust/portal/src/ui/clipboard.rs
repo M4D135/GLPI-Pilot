@@ -23,6 +23,16 @@ impl App {
         source: impl Fn() -> CopyResult<String>,
         label: &str,
     ) -> CopyResult<&'static str> {
+        self.win.copy_value(self.check, source, label)
+    }
+}
+impl Window {
+    pub(super) fn copy_value(
+        &self,
+        check: bool,
+        source: impl Fn() -> CopyResult<String>,
+        label: &str,
+    ) -> CopyResult<&'static str> {
         let role = policy::profile().active();
         if policy::blocked() {
             return Err(CANCEL);
@@ -31,7 +41,7 @@ impl App {
         if !valid(&value) {
             return Err("Texte vide, invalide ou trop long pour la copie.");
         }
-        if self.check {
+        if check {
             let (data, options) = prepare(&value).map_err(|_| FAILED_COPY)?;
             if options.IsRoamable().unwrap_or(true)
                 || options.IsAllowedInHistory().unwrap_or(true)
@@ -45,7 +55,7 @@ impl App {
             return Err(CANCEL);
         }
         let count = value.encode_utf16().count();
-        if !self.win.confirm(&format!("Copier {label} dans le presse-papiers Windows ?\n{count} unités UTF-16. Le contenu peut inclure des données privées et être lu par d’autres applications.")){
+        if !self.confirm(&format!("Copier {label} dans le presse-papiers Windows ?\n{count} unités UTF-16. Le contenu peut inclure des données privées et être lu par d’autres applications.")){
             return Err(CANCEL)
         }
         if policy::blocked() || policy::profile().active() != role || source()? != value {
@@ -60,6 +70,8 @@ impl App {
             Err(_) => Ok("Copié. Gardez cette fenêtre ouverte jusqu’au collage."),
         }
     }
+}
+impl App {
     pub(super) fn copy_output(&self) {
         let pane = self.win.selected(PANEL);
         let source = || {

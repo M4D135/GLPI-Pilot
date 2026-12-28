@@ -1993,6 +1993,36 @@ pub(super) fn verify(app: &mut App, file: &mut std::fs::File, step: &mut i32) ->
                 }
             }
             writeln!(file, "study access denied for user ok")?;
+            pick(app, PANEL, ASSIST)?;
+            pick(app, OPTION, 52)?;
+            app.command(PRIMARY)?;
+            if !app.win.get(OUTPUT).contains("Quittez la démonstration") || app.power.sleeping() {
+                return Err("demo unload".into());
+            }
+            pick(app, OPTION, 53)?;
+            app.command(PRIMARY)?;
+            if !app.win.get(OUTPUT).contains("disponible à la demande") {
+                return Err("power resume".into());
+            }
+            pick(app, OPTION, 54)?;
+            app.command(PRIMARY)?;
+            *step = -40;
+            return Ok(false);
+        }
+        -40 if !app.power.preparing() => {
+            if !output.contains("213 fiches disponibles")
+                || !output.contains(if app.check_ai {
+                    "poids vérifiés"
+                } else {
+                    "Pack local absent"
+                })
+                || fixture::posts() != 11
+            {
+                writeln!(file, "warm issue {status}")?;
+                return Err("prepare model".into());
+            }
+            writeln!(file, "power warm verified demo refused resume no POST ok")?;
+            *step = 11;
             if !app.check_ai {
                 return Ok(true);
             }
