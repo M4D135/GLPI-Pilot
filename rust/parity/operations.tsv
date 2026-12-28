@@ -287,21 +287,21 @@ relais.cuda.install	src/GlpiPilot/Runtime/PilotApplication.RelaisCuda.cs:32	non 
 relais.cuda.licence	src/GlpiPilot/Runtime/PilotApplication.RelaisCuda.cs:26	non portée	—	Aucun équivalent autonome identifié	non	—
 relais.cuda.remove	src/GlpiPilot/Runtime/PilotApplication.RelaisCuda.cs:72	non portée	—	Aucun équivalent autonome identifié	non	—
 relais.cuda.status	src/GlpiPilot/Runtime/PilotApplication.RelaisCuda.cs:31	non portée	—	Aucun équivalent autonome identifié	non	—
-relais.documents.cancel	src/GlpiPilot/Runtime/PilotApplication.RelaisDocuments.cs:166	non portée	—	Aucun équivalent autonome identifié	non	—
-relais.documents.commit	src/GlpiPilot/Runtime/PilotApplication.RelaisDocuments.cs:104	non portée	—	Aucun équivalent autonome identifié	non	—
-relais.documents.describe	src/GlpiPilot/Runtime/PilotApplication.RelaisDocuments.cs:128	non portée	—	Aucun équivalent autonome identifié	non	—
-relais.documents.enable	src/GlpiPilot/Runtime/PilotApplication.RelaisDocuments.cs:172	non portée	—	Aucun équivalent autonome identifié	non	—
-relais.documents.import	src/GlpiPilot/Runtime/PilotApplication.RelaisDocuments.cs:55	non portée	—	Aucun équivalent autonome identifié	non	—
-relais.documents.ocr.import	src/GlpiPilot/Runtime/PilotApplication.RelaisDocumentOcr.cs:71	non portée	—	Aucun équivalent autonome identifié	non	—
-relais.documents.ocr.preview	src/GlpiPilot/Runtime/PilotApplication.RelaisDocumentOcr.cs:54	partielle	ocr.rs	Image locale, aperçu et modification du texte reconnu	non	—
-relais.documents.ocr.select	src/GlpiPilot/Runtime/PilotApplication.RelaisDocumentOcr.cs:39	non portée	—	Aucun équivalent autonome identifié	non	—
-relais.documents.priority	src/GlpiPilot/Runtime/PilotApplication.RelaisDocuments.cs:116	non portée	—	Aucun équivalent autonome identifié	non	—
-relais.documents.process	src/GlpiPilot/Runtime/PilotApplication.RelaisDocuments.cs:155	non portée	—	Aucun équivalent autonome identifié	non	—
-relais.documents.query	src/GlpiPilot/Runtime/PilotApplication.RelaisDocuments.cs:190	non portée	—	Aucun équivalent autonome identifié	non	—
-relais.documents.read	src/GlpiPilot/Runtime/PilotApplication.RelaisDocuments.cs:203	non portée	—	Aucun équivalent autonome identifié	non	—
-relais.documents.remove	src/GlpiPilot/Runtime/PilotApplication.RelaisDocuments.cs:181	non portée	—	Aucun équivalent autonome identifié	non	—
-relais.documents.status	src/GlpiPilot/Runtime/PilotApplication.RelaisDocuments.cs:42	non portée	—	Aucun équivalent autonome identifié	non	—
-relais.documents.versions	src/GlpiPilot/Runtime/PilotApplication.RelaisDocuments.cs:139	non portée	—	Aucun équivalent autonome identifié	non	—
+relais.documents.cancel	src/GlpiPilot/Runtime/PilotApplication.RelaisDocuments.cs:166	partielle	ui/guides.rs	Arrêt entre deux guides et abandon des résultats OCR ou IA en cours	non	—
+relais.documents.commit	src/GlpiPilot/Runtime/PilotApplication.RelaisDocuments.cs:104	partielle	guides.rs	Validation à cinq minutes, relecture des octets et écriture atomique chiffrée	partielle	guides.json • noms, formats, octets hachés et nombres de passages après import
+relais.documents.describe	src/GlpiPilot/Runtime/PilotApplication.RelaisDocuments.cs:128	portée	guides.rs	Modification explicite de l’origine, du propriétaire, de l’édition et de la date	partielle	guides.json • provenance après modification et remplacement
+relais.documents.enable	src/GlpiPilot/Runtime/PilotApplication.RelaisDocuments.cs:172	portée	guides.rs	Activation ou retrait des résultats, conservation des originaux et réactivation	partielle	guides.json • état actif et retrait de la recherche après désactivation
+relais.documents.import	src/GlpiPilot/Runtime/PilotApplication.RelaisDocuments.cs:55	partielle	guides.rs	Prévisualisation, refus, quotas et doublons des textes et Markdown	partielle	guides.json • dix jeux de texte, limites, encodages, erreurs et doublon
+relais.documents.ocr.import	src/GlpiPilot/Runtime/PilotApplication.RelaisDocumentOcr.cs:71	partielle	guides/scan.rs	Import de la transcription après contrôle du PDF et masquage facultatif des nombres	non	—
+relais.documents.ocr.preview	src/GlpiPilot/Runtime/PilotApplication.RelaisDocumentOcr.cs:54	partielle	guides/scan.rs	Reconnaissance locale d’une page de PDF et édition du texte reconnu	non	—
+relais.documents.ocr.select	src/GlpiPilot/Runtime/PilotApplication.RelaisDocumentOcr.cs:39	partielle	guides/scan.rs	Sélection d’un PDF local et décompte des pages par Windows	non	—
+relais.documents.priority	src/GlpiPilot/Runtime/PilotApplication.RelaisDocuments.cs:116	partielle	guides.rs	Guide en tête de la file locale d’indexation lexicale	non	—
+relais.documents.process	src/GlpiPilot/Runtime/PilotApplication.RelaisDocuments.cs:155	partielle	guides.rs	Reconstruction de l’index lexical local pour un guide ou tous les guides actifs	non	—
+relais.documents.query	src/GlpiPilot/Runtime/PilotApplication.RelaisDocuments.cs:190	partielle	guides.rs	Trois extraits actifs au maximum et réponse locale sur source confirmée	partielle	guides.json • quatre recherches répétées sur cinq états, sources retrouvées
+relais.documents.read	src/GlpiPilot/Runtime/PilotApplication.RelaisDocuments.cs:203	partielle	guides.rs	Lecture par passage ou par pages de quarante sans résumé généré	partielle	guides.json • limites UTF-16, contenus et repères de lignes
+relais.documents.remove	src/GlpiPilot/Runtime/PilotApplication.RelaisDocuments.cs:181	partielle	guides.rs	Retrait transactionnel de la source et de son index	partielle	guides.json • contenu après retrait et absence lors du second retrait
+relais.documents.status	src/GlpiPilot/Runtime/PilotApplication.RelaisDocuments.cs:42	partielle	guides.rs	Guides du poste, quotas, provenance et état de l’index lexical	partielle	guides.json • cinq états du catalogue et métadonnées
+relais.documents.versions	src/GlpiPilot/Runtime/PilotApplication.RelaisDocuments.cs:139	portée	guides.rs	Écarts par empreinte, aperçu et remplacement confirmé entre deux éditions	partielle	guides.json • états des éditions après remplacement, répétition refusée et réactivation
 relais.files.assist	src/GlpiPilot/Runtime/PilotApplication.RelaisWork.cs:18	non portée	—	Aucun équivalent autonome identifié	non	—
 relais.files.browse	src/GlpiPilot/Runtime/PilotApplication.RelaisWork.cs:32	non portée	—	Aucun équivalent autonome identifié	non	—
 relais.files.clear	src/GlpiPilot/Runtime/PilotApplication.RelaisFiles.cs:91	non portée	—	Aucun équivalent autonome identifié	non	—

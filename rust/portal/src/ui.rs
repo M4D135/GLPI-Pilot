@@ -80,7 +80,8 @@ const LIBRARY: usize = 14;
 const COLLECT: usize = 15;
 const TOURS: usize = 16;
 const DISPATCH: usize = 17;
-const PANELS: [&str; 18] = [
+const GUIDES: usize = 18;
+const PANELS: [&str; 19] = [
     "Lecture",
     "Actions GLPI",
     "Assistant",
@@ -99,6 +100,7 @@ const PANELS: [&str; 18] = [
     "Collecte et conversations",
     "Tournées • planning",
     "Techniciens • répartition",
+    "Relais • guides du poste",
 ];
 const CASE_TASKS: [&str; 22] = [
     "Voir les copies",
@@ -403,7 +405,7 @@ impl Window {
                 self.item(ENTRY),
                 EM_SETLIMITTEXT,
                 match mode {
-                    DISPATCH => 262144,
+                    DISPATCH | GUIDES => 262144,
                     CASES => 24000,
                     _ => 8000,
                 },
@@ -424,6 +426,7 @@ impl Window {
                             | COLLECT
                             | TOURS
                             | DISPATCH
+                            | GUIDES
                     ),
                     OPTION => matches!(
                         mode,
@@ -438,6 +441,7 @@ impl Window {
                             | COLLECT
                             | TOURS
                             | DISPATCH
+                            | GUIDES
                     ),
                     PRIMARY => mode != READER,
                     SECOND => matches!(
@@ -454,6 +458,7 @@ impl Window {
                             | COLLECT
                             | TOURS
                             | DISPATCH
+                            | GUIDES
                     ),
                     _ => mode == READER,
                 };
@@ -466,6 +471,7 @@ impl Window {
             ANALYSIS => ("Préparer", "Calculer"),
             TEAM | ADMIN | LIBRARY => ("Appliquer…", "Actualiser"),
             COLLECT => ("Collecter…", "Effacer"),
+            GUIDES => ("Appliquer…", "Arrêter"),
             TOURS | DISPATCH => ("Appliquer…", "État"),
             MAP => ("Afficher / valider", "Tous les lieux"),
             CASES => ("Appliquer", "Liste"),
@@ -693,11 +699,12 @@ impl Window {
                     | COLLECT
                     | TOURS
                     | DISPATCH
+                    | GUIDES
             );
             let start = match mode {
                 READER => 216,
                 ACTIONS | ASSIST | CASES | PROFILE_VIEW | TEAM | MAP | ADMIN | LIBRARY
-                | COLLECT | TOURS | DISPATCH => 177,
+                | COLLECT | TOURS | DISPATCH | GUIDES => 177,
                 _ => 140,
             };
             let bottom = if compose { h - 183 } else { h - 93 };
@@ -719,6 +726,7 @@ impl Window {
                     | COLLECT
                     | TOURS
                     | DISPATCH
+                    | GUIDES
             );
             place(
                 PRIMARY,
@@ -786,6 +794,7 @@ impl Window {
     }
 }
 struct App {
+    guides: guides::Guides,
     terrain: Option<crate::atlas::draft::Draft>,
     collection: Option<collect::Session>,
     sync_job: Option<work::Job>,
@@ -808,6 +817,7 @@ struct App {
 }
 impl App {
     fn reset(&mut self, status: &str) {
+        self.guides = Default::default();
         self.collection = None;
         self.transfer = None;
         self.generation = None;
@@ -994,6 +1004,12 @@ impl App {
     }
     fn tick(&mut self) -> Result<()> {
         self.poll_sync();
+        if let Err(e) = self.guides_tick() {
+            self.guides = Default::default();
+            self.win.set(OUTPUT, e);
+            self.win.set(ENTRY, "");
+            self.win.status(e);
+        }
         if self.ocr.as_ref().is_some_and(|job| job.is_finished())
             && let Some(job) = self.ocr.take()
         {
@@ -1036,6 +1052,7 @@ impl App {
                     | MAP
                     | TEAM
                     | ADMIN
+                    | GUIDES
                     | LIBRARY
             ))
             && self.next_policy <= Instant::now()
@@ -1113,6 +1130,7 @@ mod bench;
 mod check;
 mod clipboard;
 mod collect;
+mod guides;
 mod metrics;
 mod panels;
 mod proposals;
@@ -1120,6 +1138,7 @@ mod work;
 fn run_window(mut report: Option<&mut std::fs::File>) -> Result<()> {
     let check = report.is_some();
     let mut app = App {
+        guides: Default::default(),
         terrain: None,
         collection: None,
         sync_job: None,

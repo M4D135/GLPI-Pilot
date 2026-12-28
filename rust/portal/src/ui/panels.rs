@@ -130,6 +130,11 @@ impl App {
         }
         let win = &self.win;
         if cmd == PANEL {
+            if mode != GUIDES && self.guides.active() {
+                self.guides = Default::default();
+                win.set(ENTRY, "");
+                win.set(OUTPUT, "")
+            }
             crate::cartography::update(win.item(CANVAS), vec![], false);
             self.plan = None;
             self.ocr = None;
@@ -184,6 +189,7 @@ impl App {
                 CASES => win.choices(OPTION, &CASE_TASKS),
                 LIBRARY => win.choices(OPTION, work::TICKETS),
                 COLLECT => win.choices(OPTION, collect::CHOICES),
+                GUIDES => win.choices(OPTION, guides::CHOICES),
                 DISPATCH => win.choices(OPTION, crate::harvest::dispatch::CHOICES),
                 TOURS => win.choices(OPTION, crate::harvest::tours::CHOICES),
                 TEAM => win.choices(OPTION, work::SHARING),
@@ -456,6 +462,13 @@ impl App {
         if role == Role::User {
             self.disconnect();
             self.win.status(PROFILE);
+            return Ok(());
+        }
+        if mode == GUIDES {
+            if let Err(e) = self.guides_command(cmd) {
+                self.win.set(OUTPUT, e);
+                self.win.status(e)
+            }
             return Ok(());
         }
         if mode == DISPATCH {

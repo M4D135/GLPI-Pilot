@@ -41,6 +41,29 @@ fn verify_tools(app: &mut App, file: &mut std::fs::File) -> Result<()> {
         st.edit().enter("LYO;Lyon;45.76;4.83")?;
         st.save(Role::Tech, false)?;
     }
+    pick(app, PANEL, GUIDES)?;
+    check(
+        app.win
+            .get(OUTPUT)
+            .contains("désactivés pendant la simulation"),
+        "guides demo",
+    )?;
+    for index in [2, 3, 5, 9, 10, 12, 15, 16, 17, 18, 19] {
+        pick(app, OPTION, index)?;
+        app.command(PRIMARY)?;
+        check(
+            app.win.selected(OPTION) == index
+                && app
+                    .win
+                    .get(OUTPUT)
+                    .contains("désactivés pendant la simulation"),
+            "guide barrier",
+        )?;
+    }
+    writeln!(
+        file,
+        "guide imports scans search and generation protected in demo ok"
+    )?;
     pick(app, PANEL, MAP)?;
     check(
         app.win.get(OUTPUT).contains("Paris")
@@ -1033,6 +1056,22 @@ pub(super) fn verify(app: &mut App, file: &mut std::fs::File, step: &mut i32) ->
             writeln!(
                 file,
                 "local solution generation revision and original no POST ok"
+            )?;
+            pick(app, PANEL, GUIDES)?;
+            app.verify_guide_answer()?;
+        }
+        17 if !app.guide_pending() => {
+            if !output.contains("Proposition locale à vérifier")
+                || !output.contains("Extrait original")
+                || !output.contains("Le clavier de test est configure en AZERTY.")
+                || fixture::posts() != 8
+            {
+                writeln!(file, "guide generation issue {status}")?;
+                return Err("guide generation".into());
+            }
+            writeln!(
+                file,
+                "local guide generation and verified original no POST ok"
             )?;
             return Ok(true);
         }

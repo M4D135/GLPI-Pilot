@@ -1,0 +1,352 @@
+{
+  "cases": [
+    {
+      "file": "test.markdown",
+      "body": "77u/IyBHdWlkZXMNCkFjY8OocyBkaXN0YW50CgpEw6lwYW5uYWdlDVLDqXNlYXU=",
+      "format": "md",
+      "warnings": 0,
+      "parts": [
+        [
+          "Lignes 1\u20133",
+          "# Guides\nAcc\u00E8s distant"
+        ],
+        [
+          "Lignes 4\u20135",
+          "D\u00E9pannage\nR\u00E9seau"
+        ]
+      ]
+    },
+    {
+      "file": "sud.md",
+      "body": "gCDJdOk=",
+      "format": "md",
+      "warnings": 1,
+      "parts": [
+        [
+          "Ligne 1",
+          "\u20AC \u00C9t\u00E9"
+        ]
+      ]
+    },
+    {
+      "file": "source.txt",
+      "body": "//5SAGUAYwBvAG4AbgBhAGkAcwBzAGEAbgBjAGUAIABkAOkAYwBhAGwA6QBlACAAPdjE3A==",
+      "format": "txt",
+      "warnings": 0,
+      "parts": [
+        [
+          "Ligne 1",
+          "Reconnaissance d\u00E9cal\u00E9e \uD83D\uDCC4"
+        ]
+      ]
+    },
+    {
+      "file": "source.txt",
+      "body": "//4AAEQAAADpAAAAYwAAAG8AAABuAAAAbgAAAGUAAAB4AAAAaQAAAG8AAABuAAAA",
+      "format": "txt",
+      "warnings": 0,
+      "parts": [
+        [
+          "Ligne 1",
+          "D\u00E9connexion"
+        ]
+      ]
+    },
+    {
+      "file": "annexe.TXT",
+      "body": "YWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWHwn5iAIHN1aXRl",
+      "format": "txt",
+      "warnings": 0,
+      "parts": [
+        [
+          "Ligne 1 \u00B7 partie 1",
+          "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+        ],
+        [
+          "Ligne 1 \u00B7 partie 2",
+          "\uD83D\uDE00 suite"
+        ]
+      ]
+    },
+    {
+      "file": "annexe.TXT",
+      "body": "YWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWEgYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiCgogIGZpbiAg",
+      "format": "txt",
+      "warnings": 0,
+      "parts": [
+        [
+          "Ligne 1 \u00B7 partie 1",
+          "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+        ],
+        [
+          "Ligne 1 \u00B7 partie 2",
+          "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+        ],
+        [
+          "Ligne 3",
+          "fin"
+        ]
+      ]
+    },
+    {
+      "file": "annexe.TXT",
+      "body": "CgogVW4gDQpEZXV4CiAgClRyb2lzCgo=",
+      "format": "txt",
+      "warnings": 0,
+      "parts": [
+        [
+          "Lignes 3\u20135",
+          "Un \nDeux"
+        ],
+        [
+          "Lignes 6\u20137",
+          "Trois"
+        ]
+      ]
+    },
+    {
+      "file": "annexe.TXT",
+      "body": "",
+      "format": null,
+      "warnings": null,
+      "parts": null
+    },
+    {
+      "file": "annexe.TXT",
+      "body": "IA0KCQ==",
+      "format": null,
+      "warnings": null,
+      "parts": null
+    },
+    {
+      "file": "annexe.TXT",
+      "body": "dGV4dGUAw6AgcmVqZXRlcg==",
+      "format": null,
+      "warnings": null,
+      "parts": null
+    }
+  ],
+  "stages": [
+    {
+      "items": [
+        {
+          "Name": "Mise \u00E0 jour.md",
+          "Format": "md",
+          "ContentHash": "6148bbe639b3da5ba82a7639fa4c2627b76df2c70f778463107c79e31cfff58a",
+          "Enabled": true,
+          "Provenance": "",
+          "successor": "",
+          "PassageCount": 2
+        },
+        {
+          "Name": "Proc\u00E9dure.txt",
+          "Format": "txt",
+          "ContentHash": "1dc854e3383cf16692c22e29738c39eed42a8f2132fa7941fa75a5c4f8ceff44",
+          "Enabled": true,
+          "Provenance": "",
+          "successor": "",
+          "PassageCount": 2
+        }
+      ],
+      "hits": [
+        {
+          "q": "ancienmodem",
+          "names": [
+            "Proc\u00E9dure.txt"
+          ]
+        },
+        {
+          "q": "nouveaurouteur",
+          "names": [
+            "Mise \u00E0 jour.md"
+          ]
+        },
+        {
+          "q": "boitier",
+          "names": [
+            "Mise \u00E0 jour.md",
+            "Proc\u00E9dure.txt"
+          ]
+        },
+        {
+          "q": "introuvable",
+          "names": []
+        }
+      ]
+    },
+    {
+      "items": [
+        {
+          "Name": "Mise \u00E0 jour.md",
+          "Format": "md",
+          "ContentHash": "6148bbe639b3da5ba82a7639fa4c2627b76df2c70f778463107c79e31cfff58a",
+          "Enabled": false,
+          "Provenance": "Proc\u00E9dure officielle \u00B7 Accueil \u00B7 V2 \u00B7 2026-12-27",
+          "successor": "",
+          "PassageCount": 2
+        },
+        {
+          "Name": "Proc\u00E9dure.txt",
+          "Format": "txt",
+          "ContentHash": "1dc854e3383cf16692c22e29738c39eed42a8f2132fa7941fa75a5c4f8ceff44",
+          "Enabled": true,
+          "Provenance": "",
+          "successor": "",
+          "PassageCount": 2
+        }
+      ],
+      "hits": [
+        {
+          "q": "ancienmodem",
+          "names": [
+            "Proc\u00E9dure.txt"
+          ]
+        },
+        {
+          "q": "nouveaurouteur",
+          "names": []
+        },
+        {
+          "q": "boitier",
+          "names": [
+            "Proc\u00E9dure.txt"
+          ]
+        },
+        {
+          "q": "introuvable",
+          "names": []
+        }
+      ]
+    },
+    {
+      "items": [
+        {
+          "Name": "Mise \u00E0 jour.md",
+          "Format": "md",
+          "ContentHash": "6148bbe639b3da5ba82a7639fa4c2627b76df2c70f778463107c79e31cfff58a",
+          "Enabled": true,
+          "Provenance": "Proc\u00E9dure officielle \u00B7 Accueil \u00B7 V2 \u00B7 2026-12-27",
+          "successor": "",
+          "PassageCount": 2
+        },
+        {
+          "Name": "Proc\u00E9dure.txt",
+          "Format": "txt",
+          "ContentHash": "1dc854e3383cf16692c22e29738c39eed42a8f2132fa7941fa75a5c4f8ceff44",
+          "Enabled": false,
+          "Provenance": "",
+          "successor": "B",
+          "PassageCount": 2
+        }
+      ],
+      "hits": [
+        {
+          "q": "ancienmodem",
+          "names": []
+        },
+        {
+          "q": "nouveaurouteur",
+          "names": [
+            "Mise \u00E0 jour.md"
+          ]
+        },
+        {
+          "q": "boitier",
+          "names": [
+            "Mise \u00E0 jour.md"
+          ]
+        },
+        {
+          "q": "introuvable",
+          "names": []
+        }
+      ]
+    },
+    {
+      "items": [
+        {
+          "Name": "Mise \u00E0 jour.md",
+          "Format": "md",
+          "ContentHash": "6148bbe639b3da5ba82a7639fa4c2627b76df2c70f778463107c79e31cfff58a",
+          "Enabled": true,
+          "Provenance": "Proc\u00E9dure officielle \u00B7 Accueil \u00B7 V2 \u00B7 2026-12-27",
+          "successor": "",
+          "PassageCount": 2
+        },
+        {
+          "Name": "Proc\u00E9dure.txt",
+          "Format": "txt",
+          "ContentHash": "1dc854e3383cf16692c22e29738c39eed42a8f2132fa7941fa75a5c4f8ceff44",
+          "Enabled": true,
+          "Provenance": "",
+          "successor": "",
+          "PassageCount": 2
+        }
+      ],
+      "hits": [
+        {
+          "q": "ancienmodem",
+          "names": [
+            "Proc\u00E9dure.txt"
+          ]
+        },
+        {
+          "q": "nouveaurouteur",
+          "names": [
+            "Mise \u00E0 jour.md"
+          ]
+        },
+        {
+          "q": "boitier",
+          "names": [
+            "Mise \u00E0 jour.md",
+            "Proc\u00E9dure.txt"
+          ]
+        },
+        {
+          "q": "introuvable",
+          "names": []
+        }
+      ]
+    },
+    {
+      "items": [
+        {
+          "Name": "Mise \u00E0 jour.md",
+          "Format": "md",
+          "ContentHash": "6148bbe639b3da5ba82a7639fa4c2627b76df2c70f778463107c79e31cfff58a",
+          "Enabled": true,
+          "Provenance": "Proc\u00E9dure officielle \u00B7 Accueil \u00B7 V2 \u00B7 2026-12-27",
+          "successor": "",
+          "PassageCount": 2
+        }
+      ],
+      "hits": [
+        {
+          "q": "ancienmodem",
+          "names": []
+        },
+        {
+          "q": "nouveaurouteur",
+          "names": [
+            "Mise \u00E0 jour.md"
+          ]
+        },
+        {
+          "q": "boitier",
+          "names": [
+            "Mise \u00E0 jour.md"
+          ]
+        },
+        {
+          "q": "introuvable",
+          "names": []
+        }
+      ]
+    }
+  ],
+  "AlreadyKnown": true,
+  "refused": true,
+  "removed": true,
+  "repeated": false
+}
