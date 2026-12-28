@@ -1,6 +1,8 @@
 //! Separate, transient local views. No imported row can become a verified GLPI entry.
 use super::*;
 mod differences;
+mod layout;
+mod quality;
 mod retained;
 mod synthesis;
 use crate::{
@@ -61,6 +63,9 @@ pub(super) const CHOICES: &[&str] = &[
     "Écarts • comparer la liste entière à un CSV…",
     "Écarts • voir le bilan ou une cellule",
     "Écarts • exporter le diagnostic JSON…",
+    "Colonnes • ordre et visibilité",
+    "Colonnes • enregistrer la disposition…",
+    "Colonnes • rétablir les valeurs par défaut…",
 ];
 fn help(n: usize) -> &'static str {
     match n {
@@ -127,6 +132,16 @@ fn help(n: usize) -> &'static str {
         15 => {
             "Laissez vide pour choisir le fichier ou saisissez un nouveau chemin .csv ou .xlsx. Exporte toute la sélection, y compris les pages non affichées. Les cellules ne sont pas anonymisées."
         }
+        16 => {
+            "Qualité de la sélection. Saisissez une page à partir de 1 pour les anomalies. Les dates sans fuseau sont lues en UTC."
+        }
+        34 => {
+            "Afficher les familles et charger la disposition dans la saisie. Les indices du JSON commencent à zéro."
+        }
+        35 => {
+            "Modifiez DisplayIndex, Visible, Width et AutoWidth dans le JSON. La vue ne modifie ni le fichier ni ses exports."
+        }
+        36 => "Rétablir l’ordre d’origine et rendre toutes les colonnes visibles.",
         17 => "Ouvrir les 60 tickets fictifs. Quittez la simulation pour revenir à votre liste.",
         18 => "Numéro fictif de 1 à 60. Fiche complète avec suivis, tâche et solution disponible.",
         19..=21 => {
@@ -245,6 +260,7 @@ impl Pending {
             indices,
             map: Overrides::new(),
             only: false,
+            layout: vec![],
         };
         Ok(Self {
             path: path.to_owned(),
@@ -275,6 +291,7 @@ struct View {
     indices: Vec<usize>,
     map: Overrides,
     only: bool,
+    layout: Vec<layout::Column>,
 }
 
 impl View {
@@ -291,6 +308,7 @@ impl View {
             indices,
             map: Overrides::new(),
             only: false,
+            layout: vec![],
             tasks: Some(exercise.tasks),
         })
     }
@@ -396,17 +414,27 @@ impl View {
             pages,
             self.table.basket().len()
         );
-        for (i, h) in self.table.headers.iter().enumerate() {
-            write!(out, "{} {} | ", i + 1, clean(h, 60)).unwrap()
+        let columns = layout::normalize(&self.layout, self.table.headers.len());
+        let shown = layout::visible(&columns);
+        for col in &shown {
+            let i = col.index();
+            write!(
+                out,
+                "{} {} | ",
+                i + 1,
+                clean(&self.table.headers[i], col.limit().min(60))
+            )
+            .unwrap()
         }
         for &i in self.indices.iter().skip(page * PAGE).take(PAGE) {
             write!(out, "\r\nLigne {} • ", i + 1).unwrap();
-            for cell in &self.table.rows()[i] {
+            for col in &shown {
+                let cell = &self.table.rows()[i][col.index()];
                 if out.len() > 150_000 {
                     out.push_str("\r\nAffichage limité. Utilisez Lire une cellule.");
                     return Ok(out);
                 }
-                write!(out, "{} | ", clean(cell, 150)).unwrap()
+                write!(out, "{} | ", clean(cell, col.limit())).unwrap()
             }
         }
         Ok(out)
@@ -420,19 +448,15 @@ impl View {
         }
         let raw = self.table.rows()[i].get(k).ok_or(err)?;
         let roles = mapping::resolve(&self.table.headers, &self.map);
-        let role = roles
-            .iter()
-            .find(|r| r.index == Some(k))
-            .map_or("Texte", |r| r.label);
+        let binding = roles.iter().find(|r| r.index == Some(k));
+        let role = binding.map_or("Texte", |r| r.label);
+        let value = quality::interpret(raw, binding.map_or("text", |r| r.key));
         Ok(format!(
-            "Ligne {} • {} • {role}\r\n{}",
+            "Ligne {} • {} • {role}\r\nValeur source • {}\r\nInterprétation • {}",
             i + 1,
             clean(&self.table.headers[k], 500),
-            if raw.is_empty() {
-                "Non renseigné".into()
-            } else {
-                clean(raw, 32767)
-            }
+            clean(raw, 32767),
+            clean(&value, 32767)
         ))
     }
     fn mapping(&self, map: &Overrides) -> String {
@@ -457,34 +481,6 @@ impl View {
             }
         }
         text
-    }
-    fn quality(&self) -> String {
-        let mut out = format!(
-            "{} ligne(s) • valeurs distinctes plafonnées à 10 000",
-            self.indices.len()
-        );
-        for (k, name) in self.table.headers.iter().enumerate() {
-            let mut present = 0;
-            let mut unique = std::collections::BTreeSet::new();
-            for &i in &self.indices {
-                let s = self.table.rows()[i][k].trim();
-                if !s.is_empty() {
-                    present += 1;
-                    if unique.len() < 10000 {
-                        unique.insert(s);
-                    }
-                }
-            }
-            write!(
-                out,
-                "\r\n{} • {present} renseignées • {} vides • {} distinctes",
-                clean(name, 120),
-                self.indices.len() - present,
-                unique.len()
-            )
-            .unwrap();
-        }
-        out
     }
 }
 #[derive(Default)]
@@ -563,7 +559,14 @@ impl Lists {
                     view.search("", true)?
                 }
             }
-            16 => return Ok(view.quality()),
+            16 => {
+                let now: chrono::DateTime<chrono::Utc> = std::time::SystemTime::now().into();
+                return quality::render(
+                    view,
+                    now.naive_utc(),
+                    if input.is_empty() { 0 } else { number(input)? },
+                );
+            }
             _ => return Err(BAD),
         }
         view.page(0)
@@ -626,6 +629,44 @@ impl App {
         }
         let mut form = String::new();
         let result = match op {
+            34..=36 => {
+                if lists.simulation.is_some() {
+                    return Err("Quittez la simulation avant de régler la disposition privée.");
+                }
+                let view = lists.file.as_mut().ok_or(MISSING)?;
+                let base = work::local(self.check)?;
+                let headers = &view.table.headers;
+                let update = if op == 34 {
+                    None
+                } else {
+                    if !self.check&&!win.confirm("Enregistrer la présentation de ces colonnes pour les fichiers de même structure ? Les données restent inchangées."){return Err("Disposition annulée.")}
+                    if !guard() {
+                        return Err(EXPIRED);
+                    }
+                    Some((if op == 36 { "[]" } else { input }, view.layout.as_slice()))
+                };
+                view.layout = layout::access(&base, role, headers, update, guard)?;
+                let mut summary = String::new();
+                if op == 34 {
+                    form = serde_json::to_string(&view.layout).map_err(|_| BAD)?;
+                    for (n, h) in headers.iter().enumerate() {
+                        let _ = write!(
+                            summary,
+                            "\r\n{} • {} • {}",
+                            n + 1,
+                            layout::family(h),
+                            clean(h, 100)
+                        );
+                    }
+                }
+                format!(
+                    "Disposition • {} visible(s) sur {} • indicateurs et export sur toutes les colonnes.{}\r\n{}",
+                    layout::visible(&view.layout).len(),
+                    headers.len(),
+                    summary,
+                    view.page(0)?
+                )
+            }
             31..=33 => {
                 if lists.simulation.is_some() {
                     return Err("Quittez la simulation avant de comparer des données privées.");
@@ -745,6 +786,16 @@ impl App {
                     lists.pending = None;
                     return Err("Ouverture annulée.");
                 }
+                if !p.simulation {
+                    let columns = layout::access(
+                        &work::local(self.check)?,
+                        role,
+                        &p.view.table.headers,
+                        None,
+                        guard,
+                    )?;
+                    lists.pending.as_mut().ok_or(EXPIRED)?.view.layout = columns;
+                }
                 lists.open(guard)?
             }
             3 => {
@@ -851,7 +902,14 @@ impl App {
                             "{}\nRemplacer la liste affichée et son panier par cette copie ?",
                             copy.label()
                         ))?;
-                        let restored = copy.open()?;
+                        let mut restored = copy.open()?;
+                        restored.layout = layout::access(
+                            &work::local(self.check)?,
+                            role,
+                            &restored.table.headers,
+                            None,
+                            guard,
+                        )?;
                         let page = restored.page(0)?;
                         if !guard() {
                             return Err(EXPIRED);

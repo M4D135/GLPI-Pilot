@@ -471,6 +471,16 @@ fn verify_tools(app: &mut App, file: &mut std::fs::File) -> Result<()> {
         (2, "", "expiré"),
         (0, file_name, "Aperçu avant ouverture"),
         (2, "", "Liste privée"),
+        (34, "", "Identité et classement"),
+        (
+            35,
+            r#"[{"SourceIndex":0,"DisplayIndex":1,"Visible":false,"Width":150,"AutoWidth":false}]"#,
+            "2 visible(s) sur 3",
+        ),
+        (7, "1", "Signal | Trois"),
+        (8, "2;1", "Interprétation • 42"),
+        (36, "", "3 visible(s) sur 3"),
+        (7, "1", "41 | Signal"),
         (31, alternate, "1 écart(s)"),
         (32, "", "Ticket 42"),
         (32, "1", "Secret-de-test"),
@@ -497,6 +507,7 @@ fn verify_tools(app: &mut App, file: &mut std::fs::File) -> Result<()> {
         (2, "", "panier 0"),
         (4, "", "Quittez la simulation"),
         (31, alternate, "Quittez la simulation"),
+        (34, "", "Quittez la simulation"),
         (22, "", "Quittez la simulation"),
         (23, "", "Quittez la simulation"),
         (24, "", "Quittez la simulation"),
@@ -595,6 +606,10 @@ fn verify_tools(app: &mut App, file: &mut std::fs::File) -> Result<()> {
     writeln!(
         file,
         "private CSV differences matched by ticket ID summary detail stale report and cancelled export ok"
+    )?;
+    writeln!(
+        file,
+        "column preferences family filtered page changed order and original cells retained no POST ok"
     )?;
     writeln!(file, "offline map tour admin team privacy ok")?;
     pick(app, PANEL, CASES)?;

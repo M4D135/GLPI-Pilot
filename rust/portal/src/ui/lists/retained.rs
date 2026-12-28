@@ -107,6 +107,7 @@ impl Stored {
             table,
             tasks: None,
             only: false,
+            layout: vec![],
         })
     }
 }
@@ -261,6 +262,7 @@ mod tests {
             name: "Import.csv".into(),
             tasks: None,
             indices: vec![0],
+            layout: vec![],
             only: false,
             map: Overrides::new(),
             description: String::new(),

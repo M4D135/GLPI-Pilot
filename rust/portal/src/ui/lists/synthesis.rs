@@ -435,6 +435,7 @@ mod tests {
             tasks: None,
             indices,
             only: false,
+            layout: vec![],
             map: Default::default(),
             description: String::new(),
         }
