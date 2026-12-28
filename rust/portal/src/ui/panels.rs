@@ -463,6 +463,7 @@ impl App {
                         crate::workspace::field::ACTIONS,
                         crate::signals::storage::ACTIONS,
                         crate::history::matching::ACTIONS,
+                        crate::workspace::objects::ITEMS,
                     ]
                     .concat(),
                 ),

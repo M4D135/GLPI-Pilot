@@ -1597,7 +1597,48 @@ pub(super) fn verify(app: &mut App, file: &mut std::fs::File, step: &mut i32) ->
                 file,
                 "creation cancel profile entity defaults stale duplicate refused receipt reread mismatched and unavailable no replay ok"
             )?;
-
+            pick(app, PANEL, COLLECT)?;
+            pick(app, OPTION, 115)?;
+            app.win.set(ENTRY, "computer");
+            app.command(PRIMARY)?;
+            *step = -11;
+            return Ok(false);
+        }
+        -11 if app
+            .browser
+            .as_ref()
+            .is_some_and(|b| b.at(&format!("{}front/computer.php", fixture::HOME))) =>
+        {
+            *step = 11;
+            pick(app, PANEL, COLLECT)?;
+            for (op, text, needle) in [
+                (114, "", "computer • Ordinateurs"),
+                (116, "computer", "computer • 2/2"),
+                (117, "", "complet"),
+                (118, "computer;PARIS", "computer #21"),
+                (118, ";COLONNE_EXCLUE", "Aucune archive"),
+                (116, "computer", "Recommencer le module"),
+                (119, r"computer;C:\objets.jsonl", "Export annulé"),
+                (115, "computer;01", "Identifiant GLPI invalide"),
+            ] {
+                pick(app, OPTION, op)?;
+                app.win.set(ENTRY, text);
+                app.command(PRIMARY)?;
+                let answer = app.win.get(OUTPUT);
+                if !answer.contains(needle)
+                    || answer.contains("COLONNE_EXCLUE")
+                    || answer.contains("Mot de passe")
+                    || fixture::posts() != 11
+                    || (op == 114 && answer.lines().count() != 1)
+                {
+                    writeln!(file, "objects {op} {}", app.win.get(STATUS))?;
+                    return Err("contrôle des objets".into());
+                }
+            }
+            writeln!(
+                file,
+                "objects recognized menu scoped list archive and search secret columns excluded no POST ok"
+            )?;
             app.command(CONNECT)?;
             if app.browser.is_some() || app.view.is_some() {
                 return Err(FAILED.into());

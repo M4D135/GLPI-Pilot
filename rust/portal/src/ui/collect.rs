@@ -791,6 +791,111 @@ impl App {
         });
         Ok(())
     }
+    fn object_command(&self, op: usize) -> crate::team::Result<()> {
+        use crate::workspace::{Store, objects as obj};
+        let b = self.browser.as_ref().ok_or(INTERRUPT)?;
+        let revision = b.current().ok_or(INTERRUPT)?;
+        let role = policy::profile().active();
+        crate::workspace::require(role, false)?;
+        if self.check && b.site.home() != fixture::HOME {
+            return Err(INTERRUPT);
+        }
+        let scope = obj::context(b)?;
+        let check = || {
+            if b.current() != Some(revision)
+                || policy::profile().active() != role
+                || policy::blocked()
+                || obj::context(b)? != scope
+            {
+                return Err(INTERRUPT);
+            }
+            Ok(())
+        };
+        let text = self.win.get(ENTRY);
+        let input = text.trim();
+        let (key, arg) = input.split_once(';').unwrap_or((input, ""));
+        if op == 114 {
+            let modules = obj::catalog(b)?;
+            check()?;
+            if modules.is_empty() {
+                return Err("Aucun module reconnu dans le menu actif.");
+            }
+            self.win.set(
+                OUTPUT,
+                &modules
+                    .iter()
+                    .map(|(key, label)| format!("{key} • {label}"))
+                    .collect::<Vec<_>>()
+                    .join("\r\n"),
+            );
+            self.win.status("Modules de la page actuelle.");
+            return Ok(());
+        }
+        if op == 115 {
+            let target = obj::target(&b.site, key, arg)?;
+            if self.collection.as_ref().is_some_and(Session::dirty) {
+                return Err("Terminez d’abord le brouillon de la collecte.");
+            }
+            check()?;
+            b.go(&target).map_err(|_| INTERRUPT)?;
+            self.win.status("Ouverture de l’objet…");
+            return Ok(());
+        }
+        let store = Store::open(&work::local(self.check)?, b.site.home(), role)?;
+        let mut book = store.objects(role, &scope)?;
+        let result = match op {
+            116 => {
+                if !matches!(arg, "" | "recommencer") {
+                    return Err(obj::hint(op));
+                }
+                let page = obj::read(b, key)?;
+                let restart = arg == "recommencer";
+                let message = format!(
+                    "{} • {key}\nConserver les colonnes affichées pour ce compte Windows ?{}",
+                    b.site.home(),
+                    if restart {
+                        " L’archive précédente de ce module sera remplacée."
+                    } else {
+                        ""
+                    }
+                );
+                if (!self.check && !self.win.confirm(&message)) || (self.check && restart) {
+                    return Err("Archivage annulé.");
+                }
+                check()?;
+                if page != obj::read(b, key)? {
+                    return Err(INTERRUPT);
+                }
+                book.record(key, page, restart)?;
+                check()?;
+                store.save_objects(role, &book, &scope, check)?;
+                book.status()
+            }
+            117 => book.status(),
+            118 => book.search(input)?,
+            119 => {
+                let path = metrics::file_path(arg, "jsonl")?;
+                let (bytes, n) = book.export(b.site.home(), key)?;
+                if self.check
+                    || !self.win.confirm(&format!(
+                        "Exporter {n} objets de {} en clair dans un nouveau fichier ?\n{}",
+                        b.site.home(),
+                        path.display()
+                    ))
+                {
+                    return Err("Export annulé.");
+                }
+                crate::team::write_checked(path, &bytes, false, check)?;
+                format!("{n} objets exportés.")
+            }
+            _ => return Err(INTERRUPT),
+        };
+        check()?;
+        self.win.set(OUTPUT, &result);
+        self.win
+            .status("Objets GLPI • archive locale de ce périmètre.");
+        Ok(())
+    }
     pub(super) fn collect_command(&mut self, cmd: usize) -> std::result::Result<(), &'static str> {
         let op = self.win.selected(OPTION);
         if (cmd == SECOND || cmd == PRIMARY && matches!(op, 0 | 56 | 93))
@@ -828,6 +933,7 @@ impl App {
                 95..=108 => crate::workspace::field::help(op),
                 109..=111 => signals::storage::hint(op),
                 112 | 113 => crate::history::matching::hint(op),
+                114..=119 => crate::workspace::objects::hint(op),
                 87..=92 => navigation::hint(op),
                 76.. => crate::analytics::business::help(op),
                 64.. => crate::harvest::records::help(op),
@@ -839,6 +945,11 @@ impl App {
             self.win.set(
                 PRIMARY,
                 match op {
+                    114 | 117 => "Afficher",
+                    115 => "Ouvrir",
+                    116 => "Archiver…",
+                    118 => "Rechercher",
+                    119 => "Exporter…",
                     95 | 102 | 104..=106 | 111..=113 => "Afficher",
                     109 => "Ouvrir…",
                     110 => "Fermer…",
@@ -868,6 +979,9 @@ impl App {
             .ok_or("Connectez-vous d’abord à GLPI.")?;
         if self.check && b.site.home() != fixture::HOME {
             return Err(INTERRUPT);
+        }
+        if (114..=119).contains(&op) {
+            return self.object_command(op);
         }
         if (95..=108).contains(&op) {
             return self.field_command(op);

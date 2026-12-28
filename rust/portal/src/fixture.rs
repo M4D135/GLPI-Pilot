@@ -138,6 +138,7 @@ fn response(uri: &str) -> (i32, &'static str) {
         ),
         "front/document.send.php?docid=8&tickets_id=42" => (200, "%PDF-1.6\nfixture\n%%EOF"),
         "front/document.send.php?docid=10&tickets_id=42" => (200, "<html>Login</html>"),
+        "front/computer.php" => (200, OBJECTS),
         "front/ticket.form.php" => (200, CREATE),
         "front/ticket.form.php?id=75" => (
             200,
@@ -153,6 +154,16 @@ fn response(uri: &str) -> (i32, &'static str) {
         _ => (404, "<h1>Page inconnue</h1>"),
     }
 }
+const OBJECTS: &str = r#"<!doctype html><meta charset="utf-8">
+<input type="hidden" name="active_entity" value="0"><input type="hidden" name="newprofile" value="2">
+<nav><a href="computer.php">Ordinateurs</a><a href="plugin.php">Extension</a>
+<a href="computer.php">Doublon</a><a href="user.php?id=1">Exclu</a>
+<a href="https://other.invalid/support/front/network.php">Externe</a></nav>
+<form data-search-itemtype="Computer" data-start="0" data-count="2" data-limit="50">
+<table class="search-results"><thead><tr><th>Nom</th><th>Ville</th><th>Mot de passe</th></tr></thead>
+<tbody><tr><td><a href="computer.form.php?id=21">Poste A</a></td><td>Paris</td><td>COLONNE_EXCLUE</td></tr>
+<tr><td><a href="computer.form.php?id=7">Poste B</a></td><td>Tours</td><td>COLONNE_EXCLUE</td></tr></tbody></table>
+</form>"#;
 const CREATE: &str = r#"<!doctype html><meta charset="utf-8">
 <input type="hidden" name="active_entity" value="0"><input type="hidden" name="newprofile" value="2">
 <form method="post" action="ticket.form.php">

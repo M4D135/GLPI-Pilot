@@ -468,6 +468,22 @@ impl Browser {
     }
     fn evaluate_bound(&self, expression: String, creation: bool) -> Option<serde_json::Value> {
         let binding = self.bound(creation)?;
+        let result = self.execute_script(expression)?;
+        (self.bound(creation)? == binding).then_some(result)
+    }
+    pub fn read_objects(&self, expression: String) -> Option<serde_json::Value> {
+        let generation = self.current()?;
+        let role = crate::policy::profile().active();
+        if self.state.borrow().pending.is_some() || role == Role::User {
+            return None;
+        }
+        let result = self.execute_script(expression)?;
+        (self.current()? == generation
+            && crate::policy::profile().active() == role
+            && self.state.borrow().pending.is_none())
+        .then_some(result)
+    }
+    fn execute_script(&self, expression: String) -> Option<serde_json::Value> {
         let (tx, rx) = mpsc::channel();
         let params = HSTRING::from(
             serde_json::json!({"expression":expression,"returnByValue":true,
@@ -495,7 +511,7 @@ impl Browser {
         .ok()?;
         let raw = rx.try_recv().ok()?;
         let result = serde_json::from_str::<serde_json::Value>(&raw).ok()?;
-        if result.get("exceptionDetails").is_some() || self.bound(creation)? != binding {
+        if result.get("exceptionDetails").is_some() {
             return None;
         }
         result.pointer("/result/value").cloned()
