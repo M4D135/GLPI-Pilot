@@ -46,6 +46,9 @@ static OPS: LazyLock<Vec<&str>> = LazyLock::new(|| {
     list.extend_from_slice(demo::OPS);
     list.extend_from_slice(demo::READER_OPS);
     list.extend_from_slice(demo::FORM_OPS);
+    list.extend_from_slice(demo::LIBRARY_OPS);
+    list.extend_from_slice(demo::SHARED_OPS);
+    list.push("workspace.export");
     list.sort_unstable();
     list.dedup();
     list
@@ -262,7 +265,39 @@ impl Host {
         {
             return Err("Commande indisponible pendant la démonstration.");
         }
-        if demo::READER_OPS.contains(&op)
+        if op == "workspace.export" {
+            let demo = self.demo.as_ref().ok_or("Aucun relevé chargé.")?;
+            if self.check || role == Role::User || args.as_object().is_none_or(|o| !o.is_empty()) {
+                return Err(PROFILE);
+            }
+            let path = match files::dialog(
+                win,
+                Some("jsonl"),
+                "GLPI-Pilot-equipe-simulation.jsonl",
+                "Contributions JSONL\0*.jsonl\0",
+            ) {
+                Ok(p) => p,
+                Err("Choix annulé.") => return Ok(json!({"cancelled":true})),
+                Err(e) => return Err(e),
+            };
+            let file = path.to_str().ok_or(team::IO)?;
+            let path = metrics::file_path(file, "jsonl")?;
+            if !win.confirm(&format!("Créer un nouveau fichier en clair avec les contributions de la simulation ?\n{file}")){return Ok(json!({"cancelled":true}))}
+            team::write_checked(path, &demo.team_export()?, false, || {
+                if policy::blocked() || policy::profile() != self.profile {
+                    Err(PROFILE)
+                } else {
+                    Ok(())
+                }
+            })?;
+            return Ok(json!({"cancelled":false,"path":file}));
+        }
+        if demo::SHARED_OPS.contains(&op) && role == Role::User {
+            return Err(PROFILE);
+        }
+        if demo::LIBRARY_OPS.contains(&op)
+            || demo::SHARED_OPS.contains(&op)
+            || demo::READER_OPS.contains(&op)
             || demo::FORM_OPS.contains(&op)
             || op.starts_with("records.") && op != "records.test.exit"
             || op.starts_with("calendar.") && op != "calendar.summary"
@@ -449,6 +484,12 @@ impl Host {
                     }
                     if answer.is_ok() {
                         match op.as_str() {
+                            "workspace.save"
+                            | "workspace.remove"
+                            | "workspace.publishStatistics"
+                            | "workspace.publishPersonalNote" => {
+                                event(web, "library.changed", json!({"team":true}))?
+                            }
                             "workplace.actions.confirm" => {
                                 event(web, "session.changed", self.current())?;
                             }

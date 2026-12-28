@@ -54,6 +54,9 @@ pub(super) const SHARING: &[&str] = &[
     "Identité • choisir dans la liste",
     "Identité • créer ou retrouver",
     "Identité • effacer mon choix",
+    "Exporter les contributions JSONL",
+    "Exporter les deux versions en conflit",
+    "Comparer les deux versions en conflit",
 ];
 pub(super) const MAPS: &[&str] = &[
     "Afficher les lieux",
@@ -342,6 +345,67 @@ impl App {
         let mut message = "Lecture locale.";
         let mut refresh = false;
         let result = match mode {
+            TEAM if (46..=48).contains(&i) => {
+                let help = match i {
+                    46 => {
+                        "Chemin complet du nouveau fichier .jsonl sur un disque local. Contributions visibles, y compris les modifications en attente."
+                    }
+                    47 => {
+                        "Identifiant du conflit puis chemin complet d’un nouveau fichier .json sur la ligne suivante. L’heure de réception et le motif ne figurent pas dans le cache."
+                    }
+                    _ => {
+                        "Identifiant de la contribution en conflit. Compare la version commune et votre proposition."
+                    }
+                };
+                if !run {
+                    help.to_owned()
+                } else {
+                    let active = role();
+                    let mut lines = text.lines();
+                    let cache = store.cache()?;
+                    let bytes = if i == 46 {
+                        cache.team_export()?
+                    } else {
+                        cache.pair(lines.next().ok_or(help)?.trim(), i == 47)?
+                    };
+                    if i == 48 {
+                        if lines.next().is_some() {
+                            return Err(help);
+                        }
+                        String::from_utf8(bytes).map_err(|_| team::INVALID)?
+                    } else {
+                        let file = lines.next().ok_or(help)?.trim();
+                        let path =
+                            metrics::file_path(file, if i == 46 { "jsonl" } else { "json" })?;
+                        if lines.next().is_some() {
+                            return Err(help);
+                        }
+                        approved(
+                            win,
+                            self.check,
+                            &format!(
+                                "Créer un fichier en clair avec les contributions partagées ?\n{}\n{file}\n{} octets",
+                                site.home(),
+                                bytes.len()
+                            ),
+                        )?;
+                        team::write_checked(path, &bytes, false, || {
+                            if policy::blocked()
+                                || role() != active
+                                || win.selected(PANEL) != TEAM
+                                || win.selected(OPTION) != i
+                                || win.get(ENTRY) != input
+                                || self.site().is_none_or(|s| s.home() != site.home())
+                            {
+                                return Err("Contexte modifié. Recommencez.");
+                            }
+                            require(role(), false)
+                        })?;
+                        message = "Fichier créé.";
+                        file.to_owned()
+                    }
+                }
+            }
             TEAM if (41..=45).contains(&i) => {
                 if !run {
                     crate::workspace::Roster::help(i).to_owned()

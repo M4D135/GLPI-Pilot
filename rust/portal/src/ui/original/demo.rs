@@ -1,5 +1,10 @@
 //! The exercise owns its table, basket and selections. No portal or private store is opened.
 mod catalog;
+mod library;
+mod notes;
+mod sharing;
+pub(super) use library::OPS as LIBRARY_OPS;
+pub(super) use sharing::OPS as SHARED_OPS;
 mod forms;
 pub(super) use forms::OPS as FORM_OPS;
 mod diary;
@@ -15,6 +20,7 @@ use std::collections::{BTreeMap, BTreeSet};
 pub(super) const OPS: &[&str] = &[
     "app.demo",
     "records.test.exit",
+    "records.quality",
     "records.list",
     "records.cell",
     "records.columns",
@@ -61,6 +67,9 @@ pub(super) struct Demo {
     book: diary::Book,
     tasks: [String; 6],
     reader: reader::Reader,
+    space: team::contributions::Space,
+    library: library::Snapshot,
+    notes: notes::Notes,
     actions: forms::Actions,
     seed_people: BTreeMap<String, String>,
     instance: String,
@@ -143,6 +152,9 @@ impl Demo {
             tasks,
             opened,
             reader: Default::default(),
+            space: Default::default(),
+            library: Default::default(),
+            notes: Default::default(),
             instance: team::guid()?,
             selection: None,
         })
@@ -167,6 +179,20 @@ impl Demo {
         settings: &Value,
         revision: u64,
     ) -> Local<Value> {
+        if LIBRARY_OPS.contains(&op) {
+            return self.library(op, args);
+        }
+        if SHARED_OPS.contains(&op) {
+            if matches!(
+                op,
+                "workspace.publishPersonalNote"
+                    | "workspace.operation.preview"
+                    | "workspace.operation.apply"
+            ) {
+                return self.note_op(op, args, revision);
+            }
+            return self.share(op, args);
+        }
         if FORM_OPS.contains(&op) {
             return self.form(op, args, revision);
         }
@@ -207,6 +233,7 @@ impl Demo {
             }
             "workplace.overview" => self.overview(args, revision, now()?),
             "workplace.overview.rows" => self.rows(args, revision),
+            "records.quality" => super::super::lists::exercise_quality(&self.table, self.opened),
             "records.list" => {
                 let mut input = args.clone();
                 let allowed = scope(&self.table, args)?;

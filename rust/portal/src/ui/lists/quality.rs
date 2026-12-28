@@ -153,6 +153,35 @@ impl Quality {
         report
     }
 }
+pub(in super::super) fn exercise_quality(
+    list: &super::List,
+    at: NaiveDateTime,
+) -> super::Local<serde_json::Value> {
+    use serde_json::json;
+    let table = super::List::from_snapshot(list.headers.clone(), list.rows().to_vec())?;
+    let n = table.rows().len();
+    let view = View {
+        name: String::new(),
+        tasks: None,
+        table,
+        description: String::new(),
+        indices: (0..n).collect(),
+        map: super::Overrides::new(),
+        only: false,
+        layout: vec![],
+    };
+    let report = Quality::analyze(&view, at);
+    let roles = mapping::resolve(&list.headers, &view.map);
+    let id = roles.iter().find(|r| r.key == "id").and_then(|r| r.index);
+    let columns:Vec<_>=report.columns.iter().enumerate().map(|(i,c)|{
+ let label=roles.iter().find(|r|r.index==Some(i)).map_or("Champ libre",|r|r.label);
+ json!({"header":list.headers[i],"role":c.role,"roleLabel":label,"coverage":format!("{} / {n}",c.present),"empty":n-c.present,"invalid":c.invalid,"diversity":format!("{}{}",c.distinct,if c.limited{"+"}else{""}),"example":c.example})
+ }).collect();
+    let issues:Vec<_>=report.issues.into_iter().map(|(kind,field,row)|json!({"kind":kind,"field":field,"ticketId":id.map(|k|&list.rows()[row][k]),"row":row,"detail":format!("Ligne {} du relevé de simulation",row+1)})).collect();
+    Ok(
+        json!({"columns":columns,"issues":issues,"issueCount":report.count,"unavailableRoles":report.unresolved,"coverage":format!("{n} lignes de simulation et {} colonnes contrôlées.",list.headers.len()),"interpretation":"Contrôle local des numéros, des valeurs et de la chronologie du relevé."}),
+    )
+}
 pub(super) fn render(v: &View, as_of: NaiveDateTime, page: usize) -> super::Local<String> {
     let report = Quality::analyze(v, as_of);
     let pages = report.issues.len().div_ceil(50).max(1);

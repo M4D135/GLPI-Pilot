@@ -1,5 +1,6 @@
 //! GLPI-Pilot-Shared v1. Only public contributions are serialized.
 //! Unsupported formats stop the exchange before any transaction is appended.
+pub(crate) mod contributions;
 mod meetings;
 pub(crate) use meetings::ticket_key;
 mod server;

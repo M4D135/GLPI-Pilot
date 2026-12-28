@@ -154,7 +154,12 @@ impl Selection {
             .map_err(|_| team::IO)
     }
 }
-fn dialog(win: &Window, extension: Option<&str>, suggested: &str, filter: &str) -> Local<PathBuf> {
+pub(super) fn dialog(
+    win: &Window,
+    extension: Option<&str>,
+    suggested: &str,
+    filter: &str,
+) -> Local<PathBuf> {
     let mut name = wide(suggested);
     name.resize(32768, 0);
     let ext = wide(extension.unwrap_or_default());

@@ -3,6 +3,7 @@ use super::*;
 mod differences;
 mod layout;
 mod quality;
+pub(super) use quality::exercise_quality;
 mod retained;
 mod synthesis;
 pub(super) fn column_family(name: &str) -> &'static str {
