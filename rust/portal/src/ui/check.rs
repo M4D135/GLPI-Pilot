@@ -1235,6 +1235,10 @@ pub(super) fn verify(app: &mut App, file: &mut std::fs::File, step: &mut i32) ->
                 (41, "active;percent;messagerie", "100.00 percent"),
                 (42, "", "archivé en mémoire"),
                 (43, "", "2 relevés"),
+                (112, "42", "Ticket #42"),
+                (112, "999", "Ticket absent"),
+                (113, "42", "2 relevé(s)"),
+                (113, "0", "invalide"),
                 (44, "2", "#42"),
                 (50, "2", "1 paires chronologiques"),
                 (44, "1", "Messagerie bloquée"),
@@ -1251,6 +1255,10 @@ pub(super) fn verify(app: &mut App, file: &mut std::fs::File, step: &mut i32) ->
                     return Err(format!("alert UI {option}").into());
                 }
             }
+            writeln!(
+                file,
+                "matching live titles and repeated archived observations scoped no POST ok"
+            )?;
             writeln!(
                 file,
                 "dashboard incident rows acknowledge snooze resolve inventory queries boards presentation preview history without POST ok"

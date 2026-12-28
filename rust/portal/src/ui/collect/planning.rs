@@ -78,13 +78,12 @@ impl Session {
                         })
                 }
                 "archive" => sample.cohort("total").and_then(|_| {
-                    self.history.capture(
+                    self.history.capture_run(
                         &key,
                         self.sequence,
                         self.captured,
                         &self.day,
-                        self.run.entries(),
-                        self.run.owners(),
+                        &self.run,
                     )
                 }),
                 _ => return Err(automation::UNAVAILABLE),

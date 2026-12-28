@@ -1,5 +1,7 @@
 //! Volatile archive of verified fields and optional assignments. Never persist a
 //! conversation or retrieve one again to display a past observation.
+#[cfg(windows)]
+pub mod matching;
 use crate::{
     analytics::{INVALID, Result, STALE},
     conversations::Entry,
@@ -20,6 +22,7 @@ struct Snapshot {
     date: String,
     rows: Vec<Row>,
     owners: Vec<[String; 2]>,
+    context: Vec<[String; 2]>,
     protected: bool,
     size: usize,
 }
@@ -300,6 +303,33 @@ impl History {
             Err(STALE)
         }
     }
+    #[cfg(windows)]
+    pub fn capture_run(
+        &mut self,
+        key: &str,
+        sequence: u64,
+        time: u64,
+        date: &str,
+        run: &crate::harvest::Run,
+    ) -> Result<String> {
+        if run.step() != crate::harvest::Step::Done {
+            return Err(INVALID);
+        }
+        let mut context = Vec::new();
+        for index in 0..run.entries().len() {
+            let (category, _, asset) = run.match_fields(index)?;
+            context.push([category.to_owned(), asset.to_owned()]);
+        }
+        self.store(
+            key,
+            sequence,
+            time,
+            date,
+            (run.entries(), run.owners()),
+            context,
+        )
+    }
+    #[cfg(test)]
     pub fn capture(
         &mut self,
         key: &str,
@@ -309,7 +339,26 @@ impl History {
         entries: &[Entry],
         owners: &[[String; 2]],
     ) -> Result<String> {
-        if owners.len() != entries.len() {
+        self.store(
+            key,
+            sequence,
+            time,
+            date,
+            (entries, owners),
+            vec![Default::default(); entries.len()],
+        )
+    }
+    fn store(
+        &mut self,
+        key: &str,
+        sequence: u64,
+        time: u64,
+        date: &str,
+        data: (&[Entry], &[[String; 2]]),
+        context: Vec<[String; 2]>,
+    ) -> Result<String> {
+        let (entries, owners) = data;
+        if owners.len() != entries.len() || context.len() != entries.len() {
             return Err(INVALID);
         }
         self.ensure(key)?;
@@ -321,6 +370,8 @@ impl History {
             return Err("Relevé déjà archivé ou horloge incohérente.");
         }
         let size = std::mem::size_of_val(owners)
+            + std::mem::size_of_val(context.as_slice())
+            + context.iter().flatten().map(String::len).sum::<usize>()
             + owners.iter().flatten().map(String::len).sum::<usize>()
             + entries
                 .iter()
@@ -362,6 +413,7 @@ impl History {
             .collect();
         let snap = Snapshot {
             owners: owners.to_vec(),
+            context,
             sequence,
             time,
             date: date.into(),

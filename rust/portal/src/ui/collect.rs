@@ -827,6 +827,7 @@ impl App {
                 }
                 95..=108 => crate::workspace::field::help(op),
                 109..=111 => signals::storage::hint(op),
+                112 | 113 => crate::history::matching::hint(op),
                 87..=92 => navigation::hint(op),
                 76.. => crate::analytics::business::help(op),
                 64.. => crate::harvest::records::help(op),
@@ -838,7 +839,7 @@ impl App {
             self.win.set(
                 PRIMARY,
                 match op {
-                    95 | 102 | 104..=106 | 111 => "Afficher",
+                    95 | 102 | 104..=106 | 111..=113 => "Afficher",
                     109 => "Ouvrir…",
                     110 => "Fermer…",
                     100 | 103 => "Enregistrer…",
@@ -972,6 +973,32 @@ impl App {
                         && self.win.selected(PANEL) == COLLECT
                         && self.win.selected(OPTION) == op
                 };
+                if matches!(op, 112 | 113) {
+                    if !session.confirmed() || !valid() {
+                        return Err(PROFILE);
+                    }
+                    let key = crate::analytics::scope(
+                        b.site.home(),
+                        role,
+                        session.scope.as_deref().ok_or(INTERRUPT)?,
+                    )?;
+                    let raw = self.win.get(ENTRY);
+                    let id = glpi_pilot::ticket::normalize_id(&raw)
+                        .and_then(|s| s.parse::<u64>().ok())
+                        .ok_or("Numéro de ticket invalide.")?;
+                    let text = if op == 112 {
+                        crate::history::matching::show(&session.run, id)?
+                    } else {
+                        session.history.recurrence(&key, id, session.sequence)?
+                    };
+                    if !valid() || raw != self.win.get(ENTRY) {
+                        return Err(INTERRUPT);
+                    }
+                    self.win.set(OUTPUT, &text);
+                    self.win
+                        .status("Rapprochement local. Aucun changement dans GLPI.");
+                    return Ok(());
+                }
                 if matches!(op, 109 | 110) {
                     if !session.confirmed() || !valid() {
                         return Err(PROFILE);

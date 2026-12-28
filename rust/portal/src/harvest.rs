@@ -29,6 +29,7 @@ pub struct Run {
     modified: Vec<String>,
     locations: Vec<String>,
     categories: Vec<String>,
+    cities_and_assets: Vec<[String; 2]>,
     details: Vec<[String; 3]>,
     owners: Vec<[String; 2]>,
     total: Option<usize>,
@@ -142,6 +143,10 @@ impl Run {
             .ok_or("Affichez une seule colonne Lieu ou Site dans la liste GLPI.")?;
         Ok(&self.locations)
     }
+    pub(crate) fn match_fields(&self, i: usize) -> Result<(&str, &str, &str)> {
+        let [city, asset] = self.cities_and_assets.get(i).ok_or(DRIFT)?;
+        Ok((self.categories.get(i).ok_or(DRIFT)?, city, asset))
+    }
     pub fn schema(&self) -> Vec<String> {
         self.columns.clone()
     }
@@ -221,6 +226,24 @@ impl Run {
         let status = column(headers, &["statut", "état", "status"])?;
         // Ambiguity prevents site rates only, never a title search.
         let place = location(headers).ok().flatten();
+        let city = column(headers, &["ville", "city", "commune"])
+            .ok()
+            .flatten();
+        let asset = column(
+            headers,
+            &[
+                "équipement",
+                "equipement",
+                "equipment",
+                "matériel",
+                "materiel",
+                "asset",
+                "ordinateur",
+                "computer",
+            ],
+        )
+        .ok()
+        .flatten();
         let category = column(headers, CATEGORY).ok().flatten();
         let details =
             [SERVICE, DESCRIPTION, DUE].map(|names| column(headers, names).ok().flatten());
@@ -251,6 +274,8 @@ impl Run {
                     || self.owners[i][0] != value(technician)
                     || self.owners[i][1] != value(group)
                     || self.categories[i] != value(category)
+                    || self.cities_and_assets[i][0] != value(city)
+                    || self.cities_and_assets[i][1] != value(asset)
                     || self.details[i].each_ref().map(String::as_str) != details.map(value)
                     || self.locations[i] != value(place)
                     || self.modified[i] != value(modified)
@@ -267,6 +292,9 @@ impl Run {
                 self.bytes += entry.bytes()
                     + value(modified).len()
                     + value(category).len()
+                    + value(city).len()
+                    + value(asset).len()
+                    + std::mem::size_of::<[String; 2]>()
                     + details.iter().map(|&c| value(c).len()).sum::<usize>()
                     + value(place).len()
                     + value(technician).len()
@@ -278,6 +306,8 @@ impl Run {
                 self.owners
                     .push([value(technician).to_owned(), value(group).to_owned()]);
                 self.categories.push(value(category).to_owned());
+                self.cities_and_assets
+                    .push([value(city).into(), value(asset).into()]);
                 self.details.push(details.map(|c| value(c).to_owned()));
                 self.locations.push(value(place).to_owned());
                 self.modified.push(value(modified).to_owned());

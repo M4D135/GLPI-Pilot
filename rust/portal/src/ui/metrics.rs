@@ -211,14 +211,7 @@ impl Context<'_> {
             return Err(STALE);
         }
         match op {
-            42 => h.capture(
-                &key,
-                seq,
-                captured,
-                self.day,
-                self.run.entries(),
-                self.run.owners(),
-            ),
+            42 => h.capture_run(&key, seq, captured, self.day, self.run),
             54 | 55 => h.flows(op, input, self.run.entries()),
             53 => {
                 let (id, file) = input.split_once(';').ok_or(help(53))?;

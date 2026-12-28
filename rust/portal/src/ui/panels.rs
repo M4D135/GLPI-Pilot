@@ -455,6 +455,7 @@ impl App {
                         collect::CHOICES,
                         crate::workspace::field::ACTIONS,
                         crate::signals::storage::ACTIONS,
+                        crate::history::matching::ACTIONS,
                     ]
                     .concat(),
                 ),
