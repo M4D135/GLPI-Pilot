@@ -77,6 +77,11 @@ static OPS: LazyLock<Vec<&str>> = LazyLock::new(|| {
     list.extend_from_slice(demo::OPS);
     list.extend_from_slice(demo::READER_OPS);
     list.extend_from_slice(demo::FORM_OPS);
+    list.extend_from_slice(demo::poste::OPS);
+    list.extend_from_slice(demo::historique::OPS);
+    list.extend_from_slice(demo::tableaux::OPS);
+    list.extend_from_slice(demo::materiel::OPS);
+    list.extend_from_slice(demo::requetes::OPS);
     list.extend_from_slice(demo::PEOPLE_OPS);
     list.extend_from_slice(opencode::OPS);
     list.extend_from_slice(demo::COLLECT_OPS);
@@ -691,6 +696,158 @@ impl Host {
             }
             return Ok(value);
         }
+        if demo::poste::OPS.contains(&op) {
+            if role == Role::User {
+                return Err(PROFILE);
+            }
+            let copy = op == "workplace.ticket.handover" && args["copy"] == true;
+            let mut input = args.clone();
+            if copy {
+                input["copy"] = json!(false);
+            }
+            let result = self.demo.as_mut().ok_or("Aucun relevé chargé.")?.poste(
+                op,
+                &input,
+                self.revision,
+            )?;
+            if copy {
+                let text = result["text"].as_str().ok_or(UNAVAILABLE)?;
+                win.copy_value(
+                    self.check,
+                    || Ok(text.to_owned()),
+                    "la synthèse du ticket de simulation",
+                )?;
+            }
+            if op != "workplace.document.download" {
+                return Ok(result);
+            }
+            let data = result["_text"].as_str().ok_or(UNAVAILABLE)?.as_bytes();
+            let cancel = || json!({"simulated":true,"saved":false,"cancelled":true,"preparedBytes":data.len()});
+            if self.check {
+                return Ok(cancel());
+            }
+            let path = match files::dialog(
+                win,
+                Some("txt"),
+                result["name"].as_str().ok_or(UNAVAILABLE)?,
+                "Texte\0*.txt\0",
+            ) {
+                Ok(p) => p,
+                Err("Choix annulé.") => return Ok(cancel()),
+                Err(e) => return Err(e),
+            };
+            let name = path.to_str().ok_or(team::IO)?;
+            let target = metrics::file_path(name, "txt")?;
+            if !win.confirm(&format!(
+                "Créer un nouveau fichier en clair avec la fiche de simulation ?\n{name}"
+            )) {
+                return Ok(cancel());
+            }
+            team::write_checked(target, data, false, || {
+                if policy::blocked() || policy::profile() != self.profile {
+                    Err(PROFILE)
+                } else {
+                    Ok(())
+                }
+            })?;
+            return Ok(
+                json!({"simulated":true,"saved":true,"name":path.file_name().and_then(|n|n.to_str())}),
+            );
+        }
+        if demo::historique::OPS.contains(&op) {
+            if role == Role::User {
+                return Err(PROFILE);
+            }
+            return self
+                .demo
+                .as_mut()
+                .ok_or("Aucun relevé chargé.")?
+                .historique(op, args, self.revision);
+        }
+        if demo::tableaux::OPS.contains(&op)
+            || (matches!(
+                op,
+                "dashboard.selection.get" | "dashboard.business.bootstrap"
+            ) && self.demo.is_some())
+        {
+            if role == Role::User {
+                return Err(PROFILE);
+            }
+            let d = self.demo.as_mut().ok_or("Aucun relevé chargé.")?;
+            if op == "dashboard.layout.import" || op == "dashboard.layout.export" {
+                let export = op.ends_with("export");
+                let bytes = if export {
+                    demo::tableaux::export(&self.settings.value, args)?
+                } else {
+                    vec![]
+                };
+                if self.check {
+                    return Ok(json!({"cancelled":true,"preparedBytes":bytes.len()}));
+                }
+                let path = match files::dialog(
+                    win,
+                    export.then_some("json"),
+                    if export { "GLPI-disposition.json" } else { "" },
+                    "Disposition JSON\0*.json\0",
+                ) {
+                    Ok(p) => p,
+                    Err("Choix annulé.") => return Ok(json!({"cancelled":true})),
+                    Err(e) => return Err(e),
+                };
+                let name = path.to_str().ok_or(team::IO)?;
+                let target = metrics::file_path(name, "json")?;
+                if !export {
+                    return demo::tableaux::import(
+                        &self.settings.value,
+                        args,
+                        &team::read(target, 2 * 1024 * 1024)?,
+                    );
+                }
+                if !win.confirm(&format!(
+                    "Créer un nouveau fichier de disposition en clair ?\n{name}"
+                )) {
+                    return Ok(json!({"cancelled":true}));
+                }
+                team::write_checked(target, &bytes, false, || {
+                    if policy::blocked() || policy::profile() != self.profile {
+                        Err(PROFILE)
+                    } else {
+                        Ok(())
+                    }
+                })?;
+                return Ok(json!({"path":name,"saved":true}));
+            }
+            let mut answer = d.tableaux(op, args, &mut self.settings.value, self.revision)?;
+            if op == "dashboard.copyIds" {
+                let data = answer
+                    .as_object_mut()
+                    .and_then(|v| v.remove("_text"))
+                    .ok_or(UNAVAILABLE)?;
+                let text = data.as_str().ok_or(UNAVAILABLE)?;
+                win.copy_value(self.check, || Ok(text.to_owned()), "les numéros de tickets")?;
+            }
+            return Ok(answer);
+        }
+        if demo::materiel::OPS.contains(&op) {
+            if role == Role::User {
+                return Err(PROFILE);
+            }
+            return self.demo.as_mut().ok_or("Aucun relevé chargé.")?.materiel(
+                op,
+                args,
+                self.revision,
+            );
+        }
+        if demo::requetes::OPS.contains(&op) {
+            if role == Role::User {
+                return Err(PROFILE);
+            }
+            return self.demo.as_mut().ok_or("Aucun relevé chargé.")?.requetes(
+                op,
+                args,
+                self.revision,
+            );
+        }
         if demo::identity::OPS.contains(&op) {
             if role == Role::User {
                 return Err(PROFILE);
@@ -1229,6 +1386,11 @@ mod tests {
                 .chain(demo::terrain::MAP_OPS)
                 .chain(demo::identity::OPS)
                 .chain(demo::PLAN_OPS)
+                .chain(demo::poste::OPS)
+                .chain(demo::historique::OPS)
+                .chain(demo::tableaux::OPS)
+                .chain(demo::materiel::OPS)
+                .chain(demo::requetes::OPS)
                 .chain(demo::PEOPLE_OPS)
                 .chain(pilot::OPS)
                 .chain(&[

@@ -10,6 +10,8 @@ use std::collections::BTreeMap;
 
 pub(in super::super) const OPS: &[&str] = &[
     "workplace.get",
+    "workplace.queue.add",
+    "workplace.queue.move",
     "workplace.ticket.close",
     "workplace.personal.remove",
     "workplace.personal.save",
@@ -169,7 +171,88 @@ impl Demo {
         let tickets=tickets.into_iter().map(|t|json!({"key":t["key"],"id":t["id"],"title":t["title"],"pinned":t["pinned"],"queueOrder":t["queueOrder"],"reminderAt":t["reminderAt"],"snoozedUntil":t["snoozedUntil"],"offline":false})).collect::<Vec<_>>();
         json!({"revision":revision,"activeTicketKey":self.reader.active.map(|i|self.key(i)),"openTickets":opened,"tickets":tickets,"checklistTemplates":{},"sectionOrder":[],"favoriteSections":[],"defaultSection":"timeline","groupTimelineByDay":false,"autoRead":false})
     }
+    fn remember_ticket(&mut self, i: usize) -> Local<()> {
+        let r = &self.table.rows()[i];
+        let key = self.key(i);
+        let start = super::personal::position(&json!({}))?;
+        self.reader.personal.entry(i).or_insert_with(||json!({"key":key,"id":r[0],"title":r[1],"url":"","pinned":false,"offline":false,"notes":"","queueOrder":null,"reminderAt":null,"snoozedUntil":null,"snoozeReason":"","checklist":[],"reminderContact":"","reminderZone":"","reminderAcknowledgedAt":null,"readingPosition":start,"followupDraft":"","lastActionReceipt":""}));
+
+        if !self.reader.recent.contains(&i) {
+            self.reader.recent.push(i);
+        }
+        Ok(())
+    }
+    fn add_to_queue(&mut self, args: &Value, revision: u64) -> Local<Value> {
+        if args["revision"] != revision {
+            return Err("Le relevé a changé. Actualisez la sélection.");
+        }
+        let rows = args["rows"].as_array().ok_or(BAD)?;
+        let invalid = "Sélectionnez de 1 à 500 lignes existantes.";
+        if !(1..=500).contains(&rows.len()) {
+            return Err(invalid);
+        }
+        let indices = rows
+            .iter()
+            .map(|n| {
+                n.as_u64()
+                    .and_then(|x| usize::try_from(x).ok())
+                    .filter(|&i| i < self.table.rows().len())
+                    .ok_or(invalid)
+            })
+            .collect::<Local<Vec<_>>>()?;
+        let mut next = self
+            .reader
+            .personal
+            .values()
+            .filter(|v| !v["queueOrder"].is_null())
+            .count();
+        let mut added = 0;
+        for i in indices {
+            self.remember_ticket(i)?;
+            let v = self.reader.personal.get_mut(&i).ok_or(WRONG)?;
+            if v["queueOrder"].is_null() {
+                v["queueOrder"] = json!(next.min(499));
+                added += 1;
+                next += 1;
+            }
+        }
+        Ok(json!({"added":added,"excluded":0,"warnings":[],"revision":revision}))
+    }
+    fn move_queue(&mut self, args: &Value, revision: u64) -> Local<Value> {
+        let key = text(args, "ticketKey", 80)?;
+        if !self.reader.personal.values().any(|v| v["key"] == key) {
+            return Err(WRONG);
+        }
+        let dir = args
+            .get("direction")
+            .map_or(Some(1), Value::as_i64)
+            .filter(|n| (-1..=1).contains(n))
+            .ok_or(BAD)?;
+        let mut q = self
+            .reader
+            .personal
+            .iter()
+            .filter_map(|(&i, v)| {
+                Some((v["queueOrder"].as_u64()?, v["key"].as_str()?.to_owned(), i))
+            })
+            .collect::<Vec<_>>();
+        q.sort_unstable();
+        if let Some(pos) = q.iter().position(|v| v.1 == key) {
+            let next = pos.saturating_add_signed(dir as isize).min(q.len() - 1);
+            q.swap(pos, next);
+            for (order, (_, _, i)) in q.into_iter().enumerate() {
+                self.reader.personal.get_mut(&i).ok_or(WRONG)?["queueOrder"] = json!(order)
+            }
+        }
+        Ok(self.workplace(revision))
+    }
     pub(super) fn ticket_op(&mut self, op: &str, args: &Value, revision: u64) -> Local<Value> {
+        if op == "workplace.queue.add" {
+            return self.add_to_queue(args, revision);
+        }
+        if op == "workplace.queue.move" {
+            return self.move_queue(args, revision);
+        }
         if op == "workplace.get" {
             return Ok(self.workplace(revision));
         }
@@ -198,10 +281,7 @@ impl Demo {
         }
         if op == "workplace.ticket.open" {
             let i = self.locate(args, revision)?;
-            let r = &self.table.rows()[i];
-            let key = self.key(i);
-            let start = super::personal::position(&json!({}))?;
-            self.reader.personal.entry(i).or_insert_with(||json!({"key":key,"id":r[0],"title":r[1],"url":"","pinned":false,"offline":false,"notes":"","queueOrder":null,"reminderAt":null,"snoozedUntil":null,"snoozeReason":"","checklist":[],"reminderContact":"","reminderZone":"","reminderAcknowledgedAt":null,"readingPosition":start,"followupDraft":"","lastActionReceipt":""}));
+            self.remember_ticket(i)?;
             if !self.reader.opened.contains(&i) {
                 if self.reader.opened.len() >= 12 {
                     let oldest = self
@@ -348,6 +428,35 @@ fn section_page(s: &Section, n: usize, args: &Value, stamp: &str) -> Local<Value
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn queue_is_atomic_preserves_tabs_and_renumbers_after_moving() {
+        let mut d = Demo::open(Value::Null).unwrap();
+        let add = "workplace.queue.add";
+        let mv = "workplace.queue.move";
+        for rows in [json!([2, 60]), json!([]), json!(vec![1; 501])] {
+            assert!(
+                d.ticket_op(add, &json!({"revision":3,"rows":rows}), 3)
+                    .is_err()
+            );
+            assert!(d.reader.personal.is_empty());
+        }
+        let a = json!({"revision":3,"rows":[2,1,2,0]});
+        assert!(d.ticket_op(add, &a, 4).is_err());
+        assert_eq!(d.ticket_op(add, &a, 3).unwrap()["added"], 3);
+        assert_eq!(d.ticket_op(add, &a, 3).unwrap()["added"], 0);
+        assert!(d.reader.opened.is_empty());
+        assert_eq!(d.reader.personal[&2]["queueOrder"], 0);
+        let args = json!({"ticketKey":d.key(1),"direction":-1});
+        for _ in 0..2 {
+            d.ticket_op(mv, &args, 3).unwrap();
+            assert_eq!(d.reader.personal[&1]["queueOrder"], 0);
+            assert_eq!(d.reader.personal[&2]["queueOrder"], 1);
+        }
+        assert!(
+            d.ticket_op(mv, &json!({"ticketKey":d.key(0),"direction":2}), 3)
+                .is_err()
+        );
+    }
     #[test]
     fn exercise_open_state_matches_reference_and_closing_preserves_notes() {
         let fixture: Value =

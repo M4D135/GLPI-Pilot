@@ -12,8 +12,9 @@ La matrice `operations.tsv` reprend dans l’ordre les 537 entrées de `operatio
 
 La correspondance est une revue fonctionnelle conservatrice. Les 537 noms de commandes du pont JavaScript sont présents dans le dépôt. Leur présence, les tests de routage ou les ressources de la fenêtre d’origine ne démontrent pas que le gestionnaire Windows a été réécrit. Un calcul réutilisable dans la DLL hybride peut être disponible sans que son écran soit raccordé. Les fonctions de l’application historique, les ressources graphiques, les permissions, l’apprentissage manuel et OpenCode restent à leur emplacement d’origine.
 
-La colonne de comparaison est indépendante de celle du portage. 285 opérations ont des comparaisons partielles avec les sorties de référence. Trois ont une preuve d’interopérabilité ciblée issue du rapport Windows de la révision `1d937b9`. Les 249 autres ne disposent pas ici de preuve croisée attribuable à l’opération. Aucune ligne ne certifie toute la parité, y compris les erreurs, les profils et le rendu de l’écran.
+La colonne de comparaison est indépendante de celle du portage. 289 opérations ont des comparaisons partielles avec les sorties de référence. Trois ont une preuve d’interopérabilité ciblée issue du rapport Windows de la révision `1d937b9`. Les 245 autres ne disposent pas ici de preuve croisée attribuable à l’opération. Aucune ligne ne certifie toute la parité, y compris les erreurs, les profils et le rendu de l’écran.
 
+- [Pilotage, tickets, archives, matériel et requêtes](PILOTAGE-GUI.md) détaille les essais en simulation, les quatre comparaisons supplémentaires et les limites de l’interface.
 - [Répartition, corrections et collecte](PLANNING.md) réunit les références, les limites et la méthode de recette sur Windows.
 - [Modèles et bibliothèque](RELAIS.md) détaille les contrôles du client Windows, ses dépendances et les parcours restant à vérifier.
 - [Accélération et mémoire](ACCELERATION.md) détaille les comparaisons du moteur local, de la bibliothèque et des cartes.

@@ -1,6 +1,11 @@
 //! The exercise owns its table, basket and selections. No portal or private store is opened.
 mod catalog;
 mod config;
+pub(super) mod historique;
+pub(super) mod materiel;
+pub(super) mod poste;
+pub(super) mod requetes;
+pub(super) mod tableaux;
 pub(super) use config::OPS as CONFIG_OPS;
 mod collection;
 mod library;
@@ -80,6 +85,10 @@ pub(super) struct Demo {
     table: List,
     book: diary::Book,
     tasks: [String; 6],
+    historique: historique::State,
+    tableaux: tableaux::State,
+    materiel: materiel::State,
+    requetes: requetes::State,
     reader: reader::Reader,
     space: team::contributions::Space,
     pub(super) common: team::business::Business,
@@ -192,6 +201,10 @@ impl Demo {
             book: Default::default(),
             tasks,
             opened,
+            historique: Default::default(),
+            tableaux: Default::default(),
+            materiel: Default::default(),
+            requetes: Default::default(),
             reader: Default::default(),
             space: Default::default(),
             configuration_draft: None,

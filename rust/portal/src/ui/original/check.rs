@@ -910,9 +910,31 @@ impl Check {
                 writeln!(f,"original building created and removed, reference preview reset and safe application ok")?;
                 writeln!(f,"original applied reference session updated and ticket map reloaded ok")?;
                 writeln!(f,"original review 60 tickets four sites stale save and dirty replacement denied delay unchanged ok")?;
-                web.probe("document.querySelector('.local-test-banner button').click()");
+                web.probe("document.querySelector('.nav-item[data-page=pilot]').click()");
             }
             121 => {
+                if web.probe("!!document.querySelector('.pilot-workspace[data-ready=true] .pilot-block')&&document.documentElement.scrollWidth<=innerWidth+2")!=Some(json!(true)){return Ok(())}
+                web.capture("pilotage-tickets.png")?;
+                writeln!(f,"original pilot workspace visible with sections ok")?;
+                web.probe(include_str!("../../../../../tests/WindowsPortalReport/exercice.js"));
+            }
+            122 => {
+                let step=web.probe("document.body.dataset.exerciseStep");
+                if step!=Some(json!("ok")){
+                    if step.as_ref().and_then(Value::as_str).is_some_and(|s|s.contains(" failed ")){
+                       writeln!(f,"exercise failure {step:?}")?;
+                       let _=web.capture("interface-error.png");
+                       return Err("Échec du contrôle métier.".into())
+                    }
+                    return Ok(())
+                }
+                writeln!(f,"original queue ticket list links relation document handover recurrence and 59 comparisons ok")?;
+                writeln!(f,"original protected snapshots compare ticket history analysis and population edits ok")?;
+                writeln!(f,"original field partial kit catalogue versions and safe printed report ok")?;
+                writeln!(f,"original queries grouped page and explanation pilot group drilldown 60 rows statuses deck undo redo append and reset ok")?;
+                web.probe("document.querySelector('.local-test-banner button').click()");
+            }
+            123 => {
                 if host.demo.is_some()||web.probe("!!document.querySelector('.home-workspace')&&document.querySelector('.local-test-banner').hidden&&!document.body.innerText.includes('cas fictif')")!=Some(json!(true)){return Ok(())}
                 writeln!(f, "original exercise exit restored empty source ok")?;
                 host.close(web)?;

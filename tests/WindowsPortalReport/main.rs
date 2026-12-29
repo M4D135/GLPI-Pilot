@@ -196,6 +196,71 @@ fn require(data: &str, line: &str) -> Check<()> {
         Err(format!("missing evidence: {line}"))
     }
 }
+const BUSINESS_GUI: [&str; 63] = [
+    "dashboard.board.create",
+    "dashboard.business.copy",
+    "dashboard.business.reset",
+    "dashboard.copyIds",
+    "dashboard.data",
+    "dashboard.get",
+    "dashboard.history",
+    "dashboard.layout.append",
+    "dashboard.layout.export",
+    "dashboard.layout.get",
+    "dashboard.layout.import",
+    "dashboard.layout.redo",
+    "dashboard.layout.save",
+    "dashboard.layout.undo",
+    "dashboard.presentation.get",
+    "dashboard.presentation.save",
+    "dashboard.rows",
+    "dashboard.selection.remember",
+    "field.catalogue.get",
+    "field.catalogue.save",
+    "field.close",
+    "field.conflict.resolve",
+    "field.get",
+    "field.kits",
+    "field.open",
+    "field.options",
+    "field.printed",
+    "field.report",
+    "field.save",
+    "field.versions",
+    "history.absent.references",
+    "history.analysis.page",
+    "history.analysis.rows",
+    "history.analyze",
+    "history.archive",
+    "history.changes",
+    "history.compare",
+    "history.list",
+    "history.protect",
+    "history.ticket",
+    "populations.delete",
+    "populations.list",
+    "populations.upsert",
+    "queries.delete",
+    "queries.explain",
+    "queries.fields",
+    "queries.get",
+    "queries.list",
+    "queries.preview",
+    "queries.results",
+    "queries.rows",
+    "queries.save",
+    "workplace.document.download",
+    "workplace.queue.add",
+    "workplace.queue.move",
+    "workplace.relation.open",
+    "workplace.ticket.compare",
+    "workplace.ticket.handover",
+    "workplace.ticket.insights",
+    "workplace.ticket.intelligence",
+    "workplace.ticket.links",
+    "workplace.ticket.list",
+    "workplace.ticket.recurrence",
+];
 fn gui(log: &str, rows: &mut Table, ai: bool) -> Check<()> {
     for marker in [
         "original home navigation counters icon CSS ready ok",
@@ -209,6 +274,11 @@ fn gui(log: &str, rows: &mut Table, ai: bool) -> Check<()> {
         "original calendar shift and undo two visits, map copy cancelled, ready from search and projection saved ok",
         "original projection CSV, calendar and tour ICS HTML prepared, cancelled without briefing marker ok",
         "original building created and removed, reference preview reset and safe application ok",
+        "original pilot workspace visible with sections ok",
+        "original queue ticket list links relation document handover recurrence and 59 comparisons ok",
+        "original protected snapshots compare ticket history analysis and population edits ok",
+        "original field partial kit catalogue versions and safe printed report ok",
+        "original queries grouped page and explanation pilot group drilldown 60 rows statuses deck undo redo append and reset ok",
         "original exercise exit restored empty source ok",
     ] {
         require(log, marker)?
@@ -233,6 +303,19 @@ fn gui(log: &str, rows: &mut Table, ai: bool) -> Check<()> {
     for op in REQUIRED {
         if rows[op].ok[index] == 0 || rows[op].failed[index] != 0 {
             return Err(format!("missing or failed GUI operation: {op}"));
+        }
+    }
+    for op in BUSINESS_GUI {
+        let row = rows.get(op).ok_or("missing business command")?;
+        if row.visible != [true, false, false, true, true] {
+            return Err(format!("invalid business access: {op}"));
+        }
+        if !matches!(
+            op,
+            "field.conflict.resolve" | "history.analysis.rows" | "dashboard.copyIds"
+        ) && (row.ok[index] == 0 || row.failed[index] != 0)
+        {
+            return Err(format!("missing or failed business command: {op}"));
         }
     }
     draft_check(log, rows, index)?;
@@ -280,6 +363,7 @@ fn verify(root: &Path, run: &str, trace: &Path) -> Check<()> {
             if original {
                 gui(&log, &mut rows, ai)?;
                 for picture in [
+                    "pilotage-tickets.png",
                     "accueil.png",
                     "modeles.png",
                     "assistant.png",
