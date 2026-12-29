@@ -24,9 +24,10 @@ const STALE: &str = "Le relevé a changé. Actualisez l’équipe.";
 pub(super) struct People {
     pub(super) identity: String,
     prefs: BTreeMap<String, Value>,
+    pub(super) created: BTreeMap<String, String>,
 }
 impl People {
-    fn get(&self, key: &str) -> Local<Value> {
+    pub(super) fn get(&self, key: &str) -> Local<Value> {
         self.prefs
             .get(key)
             .cloned()

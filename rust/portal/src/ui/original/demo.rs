@@ -7,6 +7,7 @@ mod library;
 mod notes;
 mod people;
 pub(super) use collection::OPS as COLLECT_OPS;
+pub(super) mod identity;
 pub(super) mod terrain;
 pub(super) use people::OPS as PEOPLE_OPS;
 pub(super) use people::planning::OPS as PLAN_OPS;
@@ -43,6 +44,9 @@ pub(super) const OPS: &[&str] = &[
     "calendar.save",
     "calendar.remove",
     "calendar.undo",
+    "calendar.suggest",
+    "calendar.shift",
+    "calendar.reminders.check",
     "calendar.item",
     "calendar.forTicket",
 ];
@@ -206,7 +210,7 @@ impl Demo {
     pub(super) fn open_shared(&mut self, args: &Value, choose: bool) -> Local<()> {
         let next = self.common.load(args, choose, &self.table)?;
         self.seed_people = technicians(&next);
-        if !self.seed_people.contains_key(&self.people.identity) {
+        if self.resource_label(&self.people.identity).is_none() {
             self.people.identity.clear();
         }
         let current = std::mem::replace(&mut self.table, next);
@@ -276,6 +280,9 @@ impl Demo {
             return self.ticket_op(op, args, revision);
         }
         match op {
+            "calendar.suggest" => self.suggest_booking(args),
+            "calendar.shift" => self.shift(args),
+            "calendar.reminders.check" => self.reminders(args, std::time::SystemTime::now().into()),
             "calendar.save" | "calendar.remove" | "calendar.preview" | "calendar.undo" => {
                 self.edit_booking(op, args)
             }

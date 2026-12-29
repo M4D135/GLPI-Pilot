@@ -30,7 +30,7 @@ fn text<'a>(args: &'a Value, k: &str) -> Local<&'a str> {
             .ok_or(BAD)
     })
 }
-pub(super) fn technicians(args: &Value) -> Local<Vec<&str>> {
+pub(super) fn technicians<'a>(args: &'a Value, identity: &'a str) -> Local<Vec<&'a str>> {
     if args
         .get("teams")
         .is_some_and(|v| v.as_array().is_none_or(|a| !a.is_empty()))
@@ -48,7 +48,7 @@ pub(super) fn technicians(args: &Value) -> Local<Vec<&str>> {
         return Err(BAD);
     }
     if scope == Some("mine") {
-        return Ok(vec![""]);
+        return Ok(vec![identity]);
     }
     let Some(keys) = args.get("technicians") else {
         return Ok(vec![]);
@@ -65,7 +65,7 @@ pub(super) fn technicians(args: &Value) -> Local<Vec<&str>> {
         .collect()
 }
 impl Demo {
-    pub(super) fn calendar_search(
+    pub(in crate::ui::original) fn calendar_search(
         &mut self,
         args: &Value,
         session: &Value,
@@ -126,7 +126,7 @@ impl Demo {
             .get("unplanned")
             .map_or(Some(false), Value::as_bool)
             .ok_or(BAD)?;
-        let people = technicians(args)?;
+        let people = technicians(args, &self.people.identity)?;
         let key = text(args, "ticketKey")?;
         let needle = text(args, "search")?;
         let offset = number(args, "offset", 0, 1_000_000)?;

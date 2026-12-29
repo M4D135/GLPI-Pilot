@@ -133,7 +133,7 @@ fn summary(items: &[Visit]) -> calendar::CalendarSummary {
 }
 fn resources(d: &Demo) -> Vec<Value> {
     let periods=(1..=5).flat_map(|day|[(540,720),(780,1020)].map(|(start,end)|json!({"day":day,"startMinute":start,"endMinute":end,"capacityMinutes":end-start}))).collect::<Vec<_>>();
-    d.seed_people.iter().map(|(key,label)|json!({"key":key,"label":label,"timeZoneId":"Europe/Paris","teamKeys":[],"active":true,"workPeriods":periods,"capacityDays":[],"capacityKnown":true})).collect()
+    d.seed_people.iter().chain(&d.people.created).map(|(key,label)|json!({"key":key,"label":label,"timeZoneId":"Europe/Paris","teamKeys":[],"active":true,"workPeriods":periods,"capacityDays":[],"capacityKnown":true})).collect()
 }
 impl Demo {
     fn visits(&self) -> Local<Vec<Visit>> {
@@ -211,6 +211,21 @@ impl Demo {
         out.sort_by(|a, b| a.start.cmp(&b.start).then_with(|| a.key.cmp(&b.key)));
         Ok(out)
     }
+    pub(super) fn tour_bookings(&self) -> Local<Vec<(String, i64, i64, String)>> {
+        Ok(self
+            .visits()?
+            .into_iter()
+            .filter(|v| !matches!(v.state, "cancelled" | "done"))
+            .map(|v| {
+                (
+                    v.person[0].clone(),
+                    v.start_utc.timestamp(),
+                    v.end_utc.timestamp(),
+                    v.title,
+                )
+            })
+            .collect())
+    }
     pub(super) fn planned_rows(&self) -> Local<BTreeSet<usize>> {
         Ok(self
             .visits()?
@@ -239,7 +254,7 @@ impl Demo {
         }
         let linked = op == "calendar.forTicket";
         let (from, to) = window(args, at, linked)?;
-        let people = catalog::technicians(args)?;
+        let people = catalog::technicians(args, &self.people.identity)?;
         let ticket = if linked || args.get("ticketKey").is_some_and(|k| k != "") {
             Some(self.opened_index(args)?)
         } else {
@@ -289,7 +304,7 @@ impl Demo {
             }
         }
         let mut reply = json!({"summary":summary(&items),"upcoming":upcoming,"issues":issues,"revision":rev,"timeZoneId":"Europe/Paris",
-       "sync":{"enabled":false,"simulated":true,"pending":0,"conflicts":0},"personalTechnician":"","identityRequired":mine});
+       "sync":{"enabled":false,"simulated":true,"pending":0,"conflicts":0},"personalTechnician":self.people.identity,"identityRequired":mine&&self.people.identity.is_empty()});
         if op == "calendar.get" {
             let backlog=self.calendar_tickets(&json!({"unplanned":true,"limit":100,"technicians":args.get("technicians").cloned().unwrap_or(json!([])),"scope":if mine{"mine"}else{"all"}}),search,rev)?;
             let rows = items.iter().map(|v| v.value(self)).collect::<Vec<_>>();

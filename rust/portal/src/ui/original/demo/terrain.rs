@@ -1,4 +1,8 @@
 //! Manual location layers for the four fictional sites. Never rewrite a source cell.
+mod cartes;
+pub(in crate::ui::original) use cartes::OPS as MAP_OPS;
+pub(in crate::ui::original) mod reference;
+pub(in crate::ui::original) mod tours;
 use super::{BAD, Demo, Local, Value, classify, json, library::field, team};
 use crate::atlas::{Place, distance};
 use std::collections::{BTreeMap, BTreeSet};
@@ -71,6 +75,11 @@ struct Selection {
 }
 #[derive(Default)]
 pub(super) struct Terrain {
+    reference: reference::Reference,
+    detected: BTreeMap<String, Location>,
+    corrected_at: BTreeMap<String, String>,
+    cartes: cartes::Cartes,
+    tours: tours::Registry,
     changes: Changes,
     selection: Option<Selection>,
 }
@@ -81,6 +90,9 @@ impl Terrain {
     fn at(&self, r: &[String]) -> Local<(Location, bool)> {
         if let Some((loc, _)) = self.changes.get(&r[0]) {
             return Ok((*loc, true));
+        }
+        if let Some(loc) = self.detected.get(&r[0]) {
+            return Ok((*loc, false));
         }
         sites()
             .find(|l| l.name() == r[19])
@@ -237,7 +249,8 @@ impl Demo {
         };
         let mut next = Terrain {
             changes: self.terrain.changes.clone(),
-            selection: None,
+            detected: self.terrain.detected.clone(),
+            ..Default::default()
         };
         let mut tickets = vec![];
         for (i, id) in &draft.ids {
@@ -274,7 +287,19 @@ impl Demo {
             );
         }
         let rev = revision.checked_add(1).ok_or(BAD)?;
-        self.terrain = next;
+        let timestamp =
+            chrono::DateTime::<chrono::Utc>::from(std::time::SystemTime::now()).to_rfc3339();
+        for (_, id) in &draft.ids {
+            if remove {
+                self.terrain.corrected_at.remove(id);
+            } else {
+                self.terrain
+                    .corrected_at
+                    .insert(id.clone(), timestamp.clone());
+            }
+        }
+        self.terrain.changes = next.changes;
+        self.terrain.selection = None;
         Ok(json!({"revision":rev,"count":tickets.len(),"removed":remove}))
     }
 }

@@ -3,13 +3,118 @@
 //! Emit operation names and counters only. Never copy a message or input text.
 use std::{collections::BTreeMap, fs, path::Path};
 const OPS: &str = include_str!("../../rust/parity/operations.txt");
-const REQUIRED: [&str; 5] = [
+const REQUIRED: [&str; 18] = [
     "relais.agent.status",
     "relais.generation.status",
     "relais.documents.status",
     "relais.memory.list",
     "relais.kbza.status",
+    "maps.workspace.get",
+    "maps.workspace.search",
+    "maps.workspace.select",
+    "maps.workspace.tour.preview",
+    "maps.workspace.tour.apply",
+    "terrain.tours.state",
+    "terrain.tours.stops",
+    "terrain.tours.calculate",
+    "terrain.tours.delay",
+    "terrain.tours.basket",
+    "terrain.tours.projection",
+    "terrain.review.list",
+    "terrain.review.detail",
 ];
+// These commands must stay hidden from the requester profile.
+const FIELD_COMMANDS: [&str; 60] = [
+    "calendar.identity",
+    "calendar.reminders.check",
+    "calendar.shift",
+    "calendar.suggest",
+    "identity.clear",
+    "identity.create",
+    "identity.get",
+    "identity.set",
+    "maps.workspace.copyIds",
+    "maps.workspace.get",
+    "maps.workspace.rows",
+    "maps.workspace.search",
+    "maps.workspace.select",
+    "maps.workspace.tour.apply",
+    "maps.workspace.tour.preview",
+    "terrain.reference.apply",
+    "terrain.reference.configure",
+    "terrain.reference.delete",
+    "terrain.reference.detail",
+    "terrain.reference.list",
+    "terrain.reference.lookup",
+    "terrain.reference.preview",
+    "terrain.reference.previewPage",
+    "terrain.reference.promote",
+    "terrain.reference.reset",
+    "terrain.reference.simulate",
+    "terrain.reference.state",
+    "terrain.reference.upsert",
+    "terrain.review.detail",
+    "terrain.review.list",
+    "terrain.services.get",
+    "terrain.services.save",
+    "terrain.tours.allocate",
+    "terrain.tours.basket",
+    "terrain.tours.calculate",
+    "terrain.tours.capacity",
+    "terrain.tours.compare",
+    "terrain.tours.create",
+    "terrain.tours.createFromSearch",
+    "terrain.tours.day",
+    "terrain.tours.delay",
+    "terrain.tours.delete",
+    "terrain.tours.duplicate",
+    "terrain.tours.edit",
+    "terrain.tours.list",
+    "terrain.tours.move",
+    "terrain.tours.open",
+    "terrain.tours.point",
+    "terrain.tours.projection",
+    "terrain.tours.projectionMove",
+    "terrain.tours.projectionSave",
+    "terrain.tours.proximity",
+    "terrain.tours.rebuild",
+    "terrain.tours.reconciliation",
+    "terrain.tours.save",
+    "terrain.tours.select",
+    "terrain.tours.state",
+    "terrain.tours.stopEdit",
+    "terrain.tours.stops",
+    "terrain.tours.transition",
+];
+const DRAFT_REFUSALS: [(&str, &str); 2] = [
+    (
+        "terrain.tours.save",
+        "La tournée a changé. Rechargez son planning avant de poursuivre.",
+    ),
+    (
+        "terrain.tours.create",
+        "Enregistrez la tournée en cours ou confirmez l’abandon de son brouillon avant de changer de tournée.",
+    ),
+];
+fn field_access(rows: &Table) -> Check<()> {
+    for name in FIELD_COMMANDS {
+        if rows.get(name).map(|r| r.visible) != Some([true, false, false, true, true]) {
+            return Err(format!("invalid access for {name}"));
+        }
+    }
+    Ok(())
+}
+fn draft_check(log: &str, rows: &Table, index: usize) -> Check<()> {
+    for (name, reason) in DRAFT_REFUSALS {
+        if rows[name].failed[index] != 1 || rows[name].ok[index] == 0 {
+            return Err(format!(
+                "missing success or unexpected draft refusal: {name}"
+            ));
+        }
+        require(log, &format!("gui {name} {reason}"))?;
+    }
+    Ok(())
+}
 type Check<T> = Result<T, String>;
 #[derive(Default, Debug)]
 struct Seen {
@@ -62,6 +167,7 @@ fn routes(data: &str) -> Check<Table> {
     {
         return Err("incomplete registry".into());
     }
+    field_access(&out)?;
     Ok(out)
 }
 fn children(data: &str, ai: bool) -> Check<()> {
@@ -93,6 +199,8 @@ fn gui(log: &str, rows: &mut Table, ai: bool) -> Check<()> {
         "original requester single instruction ok",
         "original new conversation cleared requester warning no previous question ok",
         "original requester fallback preserves warning no send ok",
+        "original offline ticket map to tour draft and calculated planning ok",
+        "original review 60 tickets four sites stale save and dirty replacement denied delay unchanged ok",
         "original exercise exit restored empty source ok",
     ] {
         require(log, marker)?
@@ -116,10 +224,10 @@ fn gui(log: &str, rows: &mut Table, ai: bool) -> Check<()> {
     }
     for op in REQUIRED {
         if rows[op].ok[index] == 0 || rows[op].failed[index] != 0 {
-            return Err(format!("missing or failed assistant status: {op}"));
+            return Err(format!("missing or failed GUI operation: {op}"));
         }
     }
-    Ok(())
+    draft_check(log, rows, index)
 }
 fn verify(root: &Path, run: &str, trace: &Path) -> Check<()> {
     if run.is_empty() || !run.bytes().all(|c| c.is_ascii_alphanumeric() || c == b'-') {
@@ -143,7 +251,14 @@ fn verify(root: &Path, run: &str, trace: &Path) -> Check<()> {
             children(&read(&dir.join("children.txt"))?, ai)?;
             if original {
                 gui(&log, &mut rows, ai)?;
-                for picture in ["accueil.png", "modeles.png", "assistant.png"] {
+                for picture in [
+                    "accueil.png",
+                    "modeles.png",
+                    "assistant.png",
+                    "carte-tickets.png",
+                    "tournee-apercu.png",
+                    "tournee-planning.png",
+                ] {
                     if !fs::metadata(dir.join(picture)).is_ok_and(|m| m.is_file() && m.len() > 0) {
                         return Err("missing UI capture".into());
                     }
@@ -183,6 +298,57 @@ fn main() -> Result<(), String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn field_access_rejects_leaks_and_missing_tech() {
+        let mut rows: Table = FIELD_COMMANDS
+            .iter()
+            .map(|name| {
+                (
+                    name.to_string(),
+                    Seen {
+                        visible: [true, false, false, true, true],
+                        ..Seen::default()
+                    },
+                )
+            })
+            .collect();
+        assert_eq!(rows.len(), 60);
+        field_access(&rows).unwrap();
+        for name in FIELD_COMMANDS {
+            for i in 0..5 {
+                rows.get_mut(name).unwrap().visible[i] ^= true;
+                assert!(field_access(&rows).is_err());
+                rows.get_mut(name).unwrap().visible[i] ^= true;
+            }
+        }
+    }
+    #[test]
+    fn unrelated_errors_are_not_draft_guards() {
+        let mut rows: Table = DRAFT_REFUSALS
+            .iter()
+            .map(|(op, _)| {
+                (
+                    op.to_string(),
+                    Seen {
+                        ok: [1, 1],
+                        failed: [1, 1],
+                        ..Seen::default()
+                    },
+                )
+            })
+            .collect();
+        let log = DRAFT_REFUSALS
+            .iter()
+            .map(|(op, reason)| format!("gui {op} {reason}\n"))
+            .collect::<String>();
+        draft_check(&log, &rows, 0).unwrap();
+        assert!(draft_check(&log.replace(DRAFT_REFUSALS[1].1, "autre erreur"), &rows, 0).is_err());
+        let op = DRAFT_REFUSALS[0].0;
+        rows.get_mut(op).unwrap().ok[1] = 0;
+        assert!(draft_check(&log, &rows, 1).is_err());
+        rows.get_mut(op).unwrap().failed[0] = 2;
+        assert!(draft_check(&log, &rows, 0).is_err());
+    }
     #[test]
     fn registration_is_exact() {
         let rows = OPS

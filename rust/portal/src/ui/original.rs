@@ -81,6 +81,10 @@ static OPS: LazyLock<Vec<&str>> = LazyLock::new(|| {
     list.extend_from_slice(opencode::OPS);
     list.extend_from_slice(demo::COLLECT_OPS);
     list.extend_from_slice(demo::TERRAIN_OPS);
+    list.extend_from_slice(demo::terrain::tours::OPS);
+    list.extend_from_slice(demo::terrain::reference::OPS);
+    list.extend_from_slice(demo::terrain::MAP_OPS);
+    list.extend_from_slice(demo::identity::OPS);
     list.extend_from_slice(demo::PLAN_OPS);
     list.extend_from_slice(demo::LIBRARY_OPS);
     list.extend_from_slice(demo::SHARED_OPS);
@@ -354,8 +358,13 @@ impl Host {
             }
             web.sync_tiles(self.revision, role, self.demo.is_some());
             if op == "maps.preview" {
-                let mut model =
-                    demo::terrain::preview(self.demo.is_some(), &self.settings.value, args)?;
+                let mut model = if args["referenceDraft"] == true
+                    && let Some(d) = self.demo.as_ref()
+                {
+                    d.reference_map(args, self.revision)?
+                } else {
+                    demo::terrain::preview(self.demo.is_some(), &self.settings.value, args)?
+                };
                 model["token"] = json!(web.preview_token()?);
                 return Ok(model);
             }
@@ -606,6 +615,80 @@ impl Host {
         }
         if demo::SHARED_OPS.contains(&op) && role == Role::User {
             return Err(PROFILE);
+        }
+        if demo::terrain::MAP_OPS.contains(&op) {
+            if role == Role::User || web.local_source().is_none() {
+                return Err(PROFILE);
+            }
+            web.sync_tiles(self.revision, role, true);
+            let session = self.current();
+            let demo = self.demo.as_mut().ok_or("Aucun relevé chargé.")?;
+            let preview = if op == "maps.workspace.get" {
+                Some(web.preview_token()?)
+            } else {
+                None
+            };
+            let mut input = args.clone();
+            if op == "maps.workspace.get"
+                && let Some(keys) =
+                    demo.calendar_search(args, &session, &self.settings.value, self.revision)?
+            {
+                input["ticketSearch"] = json!({"revision":self.revision,"indices":keys});
+            }
+            let mut value = demo.cartes(op, &input, self.revision, preview)?;
+            if op == "maps.workspace.copyIds" {
+                let text = value
+                    .as_object_mut()
+                    .and_then(|v| v.remove("_text"))
+                    .ok_or(UNAVAILABLE)?;
+                let text = text.as_str().ok_or(UNAVAILABLE)?;
+                win.copy_value(self.check, || Ok(text.to_owned()), "les numéros de tickets")?;
+            }
+            return Ok(value);
+        }
+        if demo::identity::OPS.contains(&op) {
+            if role == Role::User {
+                return Err(PROFILE);
+            }
+            let demo = self.demo.as_mut().ok_or("Aucun relevé chargé.")?;
+            let result = demo.identity(op, args, self.revision)?;
+            if op != "identity.get" {
+                self.settings.value["dashboard"]["personalTechnician"] =
+                    if op == "calendar.identity" {
+                        result["personalTechnician"].clone()
+                    } else {
+                        result["key"].clone()
+                    };
+            }
+            return Ok(result);
+        }
+        if demo::terrain::reference::OPS.contains(&op)
+            || (op == "terrain.reference.lookup"
+                && args["saved"] != true
+                && matches!(args["kind"].as_str(), Some("site" | "city" | "building")))
+        {
+            if role == Role::User {
+                return Err(PROFILE);
+            }
+            let demo = self.demo.as_mut().ok_or("Aucun relevé chargé.")?;
+            let result = demo.references(op, args, self.revision)?;
+            if op == "terrain.reference.apply" {
+                self.revision += 1;
+            }
+            return Ok(result);
+        }
+        if demo::terrain::tours::OPS.contains(&op) {
+            if role == Role::User {
+                return Err(PROFILE);
+            }
+            let session = self.current();
+            let demo = self.demo.as_mut().ok_or("Aucun relevé chargé.")?;
+            let search = if matches!(op, "terrain.tours.createFromSearch" | "terrain.tours.list") {
+                demo.calendar_search(args, &session, &self.settings.value, self.revision)?
+            } else {
+                None
+            };
+            return demo.tours(op, args, self.revision, search);
         }
         if demo::TERRAIN_OPS.contains(&op)
             || demo::PLAN_OPS.contains(&op)
@@ -1095,6 +1178,10 @@ mod tests {
                 .chain(opencode::OPS)
                 .chain(demo::COLLECT_OPS)
                 .chain(demo::TERRAIN_OPS)
+                .chain(demo::terrain::tours::OPS)
+                .chain(demo::terrain::reference::OPS)
+                .chain(demo::terrain::MAP_OPS)
+                .chain(demo::identity::OPS)
                 .chain(demo::PLAN_OPS)
                 .chain(demo::PEOPLE_OPS)
                 .chain(pilot::OPS)

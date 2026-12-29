@@ -14,6 +14,7 @@ const STALE_UNDO: &str = "Cette intervention a été modifiée depuis. L’annul
 const ONE: &str = "Sélectionnez un seul participant fictif pour cet essai.";
 const LIMIT: &str = "Limite de la démonstration atteinte. Rouvrez l’exercice.";
 const TTL: Duration = Duration::from_secs(3600);
+mod batches;
 struct Undo {
     token: String,
     id: String,
@@ -25,6 +26,7 @@ struct Undo {
 pub(in super::super) struct Book {
     versions: BTreeMap<String, (u64, Option<Visit>)>,
     undo: VecDeque<Undo>,
+    batches: batches::Batches,
     generation: u64,
 }
 impl Book {
@@ -59,6 +61,9 @@ impl Book {
         Ok(token)
     }
     fn restore(&mut self, a: &Value) -> Local<Value> {
+        if let Some(result) = self.restore_batch(a)? {
+            return Ok(result);
+        }
         let pos = self
             .undo
             .iter()
@@ -153,7 +158,7 @@ impl Demo {
             .ok_or(ONE)?;
         let person = people[0]
             .as_str()
-            .filter(|s| self.seed_people.contains_key(*s))
+            .filter(|s| self.resource_label(s).is_some())
             .ok_or(ONE)?;
         let links = v["tickets"]
             .as_array()
@@ -293,7 +298,7 @@ impl Demo {
             return vec![];
         }
         let mut issues = vec![];
-        let name = &self.seed_people[&v.person[0]];
+        let name = self.resource_label(&v.person[0]).unwrap_or(&v.person[0]);
         let mut issue = |kind: &str, severity: &str, message: String, keys: Vec<&str>| {
             issues.push(json!({"kind":kind,"severity":severity,"message":message,"participantKey":v.person[0],"occurrenceKeys":keys}));
         };

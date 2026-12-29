@@ -12,11 +12,12 @@ La matrice `operations.tsv` reprend dans l’ordre les 537 entrées de `operatio
 
 La correspondance est une revue fonctionnelle conservatrice. Les 537 noms de commandes du pont JavaScript sont présents dans le dépôt. Leur présence, les tests de routage ou les ressources de la fenêtre d’origine ne démontrent pas que le gestionnaire Windows a été réécrit. Un calcul réutilisable dans la DLL hybride peut être disponible sans que son écran soit raccordé. Les fonctions de l’application historique, les ressources graphiques, les permissions, l’apprentissage manuel et OpenCode restent à leur emplacement d’origine.
 
-La colonne de comparaison est indépendante de celle du portage. 278 opérations ont des comparaisons partielles avec les sorties de référence. Trois ont une preuve d’interopérabilité ciblée issue du rapport Windows de la révision `1d937b9`. Les 256 autres ne disposent pas ici de preuve croisée attribuable à l’opération. Aucune ligne ne certifie toute la parité, y compris les erreurs, les profils et le rendu de l’écran.
+La colonne de comparaison est indépendante de celle du portage. 285 opérations ont des comparaisons partielles avec les sorties de référence. Trois ont une preuve d’interopérabilité ciblée issue du rapport Windows de la révision `1d937b9`. Les 249 autres ne disposent pas ici de preuve croisée attribuable à l’opération. Aucune ligne ne certifie toute la parité, y compris les erreurs, les profils et le rendu de l’écran.
 
 - [Répartition, corrections et collecte](PLANNING.md) réunit les références, les limites et la méthode de recette sur Windows.
 - [Modèles et bibliothèque](RELAIS.md) détaille les contrôles du client Windows, ses dépendances et les parcours restant à vérifier.
 - [Accélération et mémoire](ACCELERATION.md) détaille les comparaisons du moteur local, de la bibliothèque et des cartes.
+- [Tournées dans l’interface d’origine](TOURNEES-GUI.md) détaille le panier, les visites, les retards, les comparaisons à la référence et les limites de la simulation.
 - [Échanges de données](ECHANGE.md) décrit les essais de lecture et les limites des nouveaux raccordements.
 - [Import des paramètres Excel](WORKBOOK.md) décrit la portée et les contrôles du lot.
 - [Partage des paramètres métier](SHARING.md) décrit la portée et les contrôles du lot.

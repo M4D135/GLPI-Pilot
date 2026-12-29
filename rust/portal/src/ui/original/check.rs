@@ -709,6 +709,49 @@ impl Check {
                     const base = location.origin + '/js/';
                     const {api} = await import(base+'bridge.js');
                     const {openSiteMap} = await import(base+'pages/maps.js');
+                    const {revision}=await api.call('terrain.tours.state');
+                    const tours=(op,v={})=>api.call('terrain.tours.'+op,{revision,...v});
+                    const roster=await api.call('identity.get',{limit:30});
+                    if(!roster.people.length)return;
+                    const person=roster.people[0].key;
+                    const current=await api.call('identity.set',{key:person,revision});
+                    if(current.key!==person)return;
+                    if((await api.call('identity.get',{currentOnly:true})).current.key!==person)return;
+                    await api.call('identity.clear',{revision});
+                    const services=await api.call('terrain.services.get');
+                    if(services.routingProfile!=='driving')return;
+                    await api.call('terrain.services.save',{settings:services});
+                    const sites=await api.call('terrain.reference.list',{kind:'site'});
+                    if(sites.total!==4)return;
+                    const detail=await api.call('terrain.reference.detail',{kind:'site',id:sites.items[0].id});
+                    const test=await api.call('terrain.reference.simulate',{revision,draftVersion:detail.draftVersion,title:detail.entry.name});
+                    if(test.match.siteId!==detail.entry.id)return;
+                    const choices=await api.call('terrain.reference.lookup',{kind:'place'});
+                    if(!choices.items.length||!(await tours('point',{place:choices.items[0].value})).label)return;
+                    await tours('select',{rows:[0,1,2,4]});
+                    const date='2024-03-04';
+                    let draft=await tours('create',{name:'Préparation locale',date,technician:person});
+                    const req=(op,v={})=>tours(op,{draftVersion:draft.draftVersion,...v});
+                    if(draft.draft.tickets!==4)return;
+                    draft=await req('edit',{fields:{...draft.draft,notes:'Contrôle hors ligne'}});
+                    const stop=(await req('stops')).items[0].stop;
+                    draft=await req('stopEdit',{stopId:stop.id,fields:{...stop,durationMinutes:35}});
+                    draft=await req('move',{stopId:stop.id,delta:1});
+                    draft=await req('proximity');
+                    const recon=await req('reconciliation');
+                    if(recon.total!==4)return;
+                    const capacity=await req('capacity',{technicians:[person],days:2});
+                    if(capacity.total!==2)return;
+                    draft=await req('save');
+                    const id=draft.draft.id;
+                    if(draft.dirty||!(await tours('day',{date})).total)return;
+                    draft=await req('duplicate',{name:'Copie locale'});
+                    if(!(await req('compare',{otherId:id})).sameBasket)return;
+                    draft=await tours('open',{id,discardDraft:true});
+                    await req('delete',{confirmed:true});
+                    if((await tours('list')).total!==0)return;
+                    await tours('select',{clear:true});
+
                     const sample=await api.call('maps.preview',{kind:'city',id:'1'.padStart(32,'0')});
                     if(sample.routes[0].places[0].label!=='Ville exemple A')return;
                     if((await api.call('library.index.get')).available!==false)return;
@@ -729,9 +772,60 @@ impl Check {
             }
             114=>{
                 if web.probe("!document.querySelector('dialog[open]')")!=Some(json!(true)){return Ok(())}
+                web.probe("document.querySelector('.nav-item[data-page=home]').click()");
+            }
+            115=>{
+                if web.probe("[...document.querySelectorAll('.home-workspace button')].some(b=>b.textContent.includes('Carte des tickets'))")!=Some(json!(true)){return Ok(())}
+                web.probe("[...document.querySelectorAll('.home-workspace button')].find(b=>b.textContent.includes('Carte des tickets')).click()");
+            }
+            116=>{
+                if web.probe("!!document.querySelector('.terrain-map-page[data-ready=true]')&&!!document.querySelector('.maps-selection-panel')&&!document.querySelector('.terrain-map-page .leaflet-tile')")!=Some(json!(true)){return Ok(())}
+                web.capture("carte-tickets.png")?;
+                web.probe("[...document.querySelectorAll('.maps-selection-panel button')].find(b=>b.textContent.includes('Préparer une tournée')).click()");
+            }
+            117=>{
+                if web.probe("!!document.querySelector('.maps-tour-form')")!=Some(json!(true)){return Ok(())}
+                web.probe("document.querySelector('.maps-tour-dialog .modal-actions .primary').click()");
+            }
+            118=>{
+                if web.probe("document.querySelectorAll('.maps-tour-preview tbody tr').length>0&&!document.querySelector('.maps-replace-draft')")!=Some(json!(true)){return Ok(())}
+                web.capture("tournee-apercu.png")?;
+                web.probe("document.querySelector('.maps-tour-dialog .modal-actions .primary').click()");
+            }
+            119=>{
+                if web.probe("!!document.querySelector('dialog[data-workspace-panel=planning] .tour-stop-card')&&document.querySelector('.terrain-tours-page').innerText.includes('Planning calculé')")!=Some(json!(true)){return Ok(())}
+                web.capture("tournee-planning.png")?;
+                writeln!(f,"original offline ticket map to tour draft and calculated planning ok")?;
+                web.probe(r#"void(async()=>{
+                   const {api}=await import(location.origin+'/js/bridge.js');
+                   const call=(op,a={})=>api.call('terrain.tours.'+op,a);
+                   const state=await call('state'), revision=state.revision, draftVersion=state.draftVersion;
+                   if(!state.dirty||state.draft.stops<1)return;
+                   if(await call('save',{revision,draftVersion:draftVersion-1}).then(()=>true,()=>false))return;
+                   if(await call('create',{revision,date:'2024-03-04',name:'Écrasement'}).then(()=>true,()=>false))return;
+                   const ref=await api.call('terrain.reference.state');
+                   if(ref.sites!==4)return;
+                   const rows=await api.call('terrain.review.list',{revision,filter:'all',limit:1});
+                   if(rows.total!==60)return;
+                   const first=await api.call('terrain.review.detail',{revision,row:rows.items[0].rowIndex});
+                   if(!first.fields.length)return;
+                   const basket=await call('basket',{revision,allStatuses:true});
+                   if(basket.total!==60)return;
+                   const plan=await call('projection',{revision,order:'alphabetical'});
+                   if(plan.total!==4)return;
+                   const calc=await call('calculate',{revision,draftVersion});
+                   const delayed=await call('delay',{revision,draftVersion,stopId:calc.items[0].stopId,delay:5});
+                   if(!delayed.items.some(v=>v.shifted))return;
+                   if((await call('state')).draftVersion!==draftVersion)return;
+                   document.querySelector('dialog[data-workspace-panel=planning] .modal-heading button').click();
+                })()"#);
+            }
+            120=>{
+                if web.probe("!document.querySelector('dialog[open]')&&!!document.querySelector('.terrain-map-page[data-ready=true]')")!=Some(json!(true)){return Ok(())}
+                writeln!(f,"original review 60 tickets four sites stale save and dirty replacement denied delay unchanged ok")?;
                 web.probe("document.querySelector('.local-test-banner button').click()");
             }
-            115 => {
+            121 => {
                 if host.demo.is_some()||web.probe("!!document.querySelector('.home-workspace')&&document.querySelector('.local-test-banner').hidden&&!document.body.innerText.includes('cas fictif')")!=Some(json!(true)){return Ok(())}
                 writeln!(f, "original exercise exit restored empty source ok")?;
                 host.close(web)?;

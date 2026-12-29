@@ -1,0 +1,619 @@
+{
+  "selected": [
+    0,
+    1,
+    2,
+    5,
+    6,
+    7,
+    8,
+    11,
+    12,
+    13,
+    14,
+    17,
+    18,
+    19,
+    20,
+    23,
+    24,
+    25,
+    26,
+    29,
+    30,
+    31,
+    32,
+    35,
+    36,
+    37,
+    38,
+    41,
+    42,
+    43,
+    44,
+    47,
+    48,
+    49,
+    50,
+    53,
+    54,
+    55,
+    56,
+    59
+  ],
+  "excludedCompletedCount": 20,
+  "cities": [
+    {
+      "cityId": "00000000000000000000000000000001",
+      "cityName": "Ville exemple A",
+      "count": 10,
+      "activeCount": 10,
+      "highPriorityCount": 0,
+      "overdueCount": 5
+    },
+    {
+      "cityId": "00000000000000000000000000000002",
+      "cityName": "Ville exemple B",
+      "count": 10,
+      "activeCount": 10,
+      "highPriorityCount": 0,
+      "overdueCount": 2
+    },
+    {
+      "cityId": "00000000000000000000000000000003",
+      "cityName": "Ville exemple C",
+      "count": 10,
+      "activeCount": 10,
+      "highPriorityCount": 10,
+      "overdueCount": 5
+    },
+    {
+      "cityId": "00000000000000000000000000000004",
+      "cityName": "Ville exemple D",
+      "count": 10,
+      "activeCount": 10,
+      "highPriorityCount": 10,
+      "overdueCount": 2
+    }
+  ],
+  "points": [
+    {
+      "label": "Site exemple A",
+      "latitude": 44,
+      "longitude": 5
+    },
+    {
+      "label": "Site exemple B",
+      "latitude": 44.08,
+      "longitude": 5.06
+    },
+    {
+      "label": "Site exemple C",
+      "latitude": 44.16,
+      "longitude": 5.12
+    },
+    {
+      "label": "Site exemple D",
+      "latitude": 44.24,
+      "longitude": 5.18
+    }
+  ],
+  "stops": [
+    {
+      "ticketIds": [
+        "1",
+        "5"
+      ],
+      "siteId": "0000000000000000000000000000000c",
+      "cityId": "00000000000000000000000000000002",
+      "technicianKey": "ALEX EXEMPLE"
+    },
+    {
+      "ticketIds": [
+        "2"
+      ],
+      "siteId": "0000000000000000000000000000000d",
+      "cityId": "00000000000000000000000000000003",
+      "technicianKey": "ALEX EXEMPLE"
+    },
+    {
+      "ticketIds": [
+        "3"
+      ],
+      "siteId": "0000000000000000000000000000000e",
+      "cityId": "00000000000000000000000000000004",
+      "technicianKey": "ALEX EXEMPLE"
+    }
+  ],
+  "moved": [
+    [
+      "2"
+    ],
+    [
+      "1",
+      "5"
+    ],
+    [
+      "3"
+    ]
+  ],
+  "comparison": {
+    "name": "Essai",
+    "tickets": 4,
+    "stops": 3,
+    "interventionMinutes": 95,
+    "travelMinutes": 65,
+    "waitingMinutes": 25,
+    "missedWindows": 0,
+    "closedSites": 0,
+    "missedDueDates": 3,
+    "unknownDueDates": 0,
+    "roadKm": null,
+    "routedLegs": 0,
+    "explanation": "\u00C9ch\u00E9ances issues du relev\u00E9 ; kilom\u00E8tres routiers disponibles seulement si tous les segments ont \u00E9t\u00E9 calcul\u00E9s pour ce parcours. Les paniers doivent \u00EAtre identiques pour comparer leur efficacit\u00E9."
+  },
+  "schedule": [
+    {
+      "delay": 0,
+      "visits": [
+        {
+          "number": 1,
+          "start": "2024-03-04T09:40:00",
+          "arrival": "2024-03-04T09:15:00",
+          "finish": "2024-03-04T10:10:00",
+          "waitMinutes": 25,
+          "late": false,
+          "dueExceeded": true,
+          "travelMinutesUsed": 15
+        },
+        {
+          "number": 2,
+          "start": "2024-03-04T10:25:00",
+          "arrival": "2024-03-04T10:25:00",
+          "finish": "2024-03-04T11:00:00",
+          "waitMinutes": 0,
+          "late": false,
+          "dueExceeded": true,
+          "travelMinutesUsed": 15
+        },
+        {
+          "number": 3,
+          "start": "2024-03-05T09:15:00",
+          "arrival": "2024-03-05T09:15:00",
+          "finish": "2024-03-05T09:45:00",
+          "waitMinutes": 0,
+          "late": false,
+          "dueExceeded": true,
+          "travelMinutesUsed": 15
+        }
+      ],
+      "loads": [
+        {
+          "date": "2024-03-04",
+          "stops": 2,
+          "tickets": 3,
+          "interventionMinutes": 65,
+          "travelMinutes": 40,
+          "waitMinutes": 25,
+          "finish": "2024-03-04T11:10:00",
+          "outsideDay": false
+        },
+        {
+          "date": "2024-03-05",
+          "stops": 1,
+          "tickets": 1,
+          "interventionMinutes": 30,
+          "travelMinutes": 25,
+          "waitMinutes": 0,
+          "finish": "2024-03-05T09:55:00",
+          "outsideDay": false
+        }
+      ]
+    },
+    {
+      "delay": 5,
+      "visits": [
+        {
+          "number": 1,
+          "start": "2024-03-04T09:40:00",
+          "arrival": "2024-03-04T09:20:00",
+          "finish": "2024-03-04T10:10:00",
+          "waitMinutes": 20,
+          "late": false,
+          "dueExceeded": true,
+          "travelMinutesUsed": 15
+        },
+        {
+          "number": 2,
+          "start": "2024-03-04T10:25:00",
+          "arrival": "2024-03-04T10:25:00",
+          "finish": "2024-03-04T11:00:00",
+          "waitMinutes": 0,
+          "late": false,
+          "dueExceeded": true,
+          "travelMinutesUsed": 15
+        },
+        {
+          "number": 3,
+          "start": "2024-03-05T09:15:00",
+          "arrival": "2024-03-05T09:15:00",
+          "finish": "2024-03-05T09:45:00",
+          "waitMinutes": 0,
+          "late": false,
+          "dueExceeded": true,
+          "travelMinutesUsed": 15
+        }
+      ],
+      "loads": [
+        {
+          "date": "2024-03-04",
+          "stops": 2,
+          "tickets": 3,
+          "interventionMinutes": 65,
+          "travelMinutes": 40,
+          "waitMinutes": 20,
+          "finish": "2024-03-04T11:10:00",
+          "outsideDay": false
+        },
+        {
+          "date": "2024-03-05",
+          "stops": 1,
+          "tickets": 1,
+          "interventionMinutes": 30,
+          "travelMinutes": 25,
+          "waitMinutes": 0,
+          "finish": "2024-03-05T09:55:00",
+          "outsideDay": false
+        }
+      ]
+    },
+    {
+      "delay": 25,
+      "visits": [
+        {
+          "number": 1,
+          "start": "2024-03-04T09:40:00",
+          "arrival": "2024-03-04T09:40:00",
+          "finish": "2024-03-04T10:10:00",
+          "waitMinutes": 0,
+          "late": false,
+          "dueExceeded": true,
+          "travelMinutesUsed": 15
+        },
+        {
+          "number": 2,
+          "start": "2024-03-04T10:25:00",
+          "arrival": "2024-03-04T10:25:00",
+          "finish": "2024-03-04T11:00:00",
+          "waitMinutes": 0,
+          "late": false,
+          "dueExceeded": true,
+          "travelMinutesUsed": 15
+        },
+        {
+          "number": 3,
+          "start": "2024-03-05T09:15:00",
+          "arrival": "2024-03-05T09:15:00",
+          "finish": "2024-03-05T09:45:00",
+          "waitMinutes": 0,
+          "late": false,
+          "dueExceeded": true,
+          "travelMinutesUsed": 15
+        }
+      ],
+      "loads": [
+        {
+          "date": "2024-03-04",
+          "stops": 2,
+          "tickets": 3,
+          "interventionMinutes": 65,
+          "travelMinutes": 40,
+          "waitMinutes": 0,
+          "finish": "2024-03-04T11:10:00",
+          "outsideDay": false
+        },
+        {
+          "date": "2024-03-05",
+          "stops": 1,
+          "tickets": 1,
+          "interventionMinutes": 30,
+          "travelMinutes": 25,
+          "waitMinutes": 0,
+          "finish": "2024-03-05T09:55:00",
+          "outsideDay": false
+        }
+      ]
+    },
+    {
+      "delay": 26,
+      "visits": [
+        {
+          "number": 1,
+          "start": "2024-03-04T09:41:00",
+          "arrival": "2024-03-04T09:41:00",
+          "finish": "2024-03-04T10:11:00",
+          "waitMinutes": 0,
+          "late": false,
+          "dueExceeded": true,
+          "travelMinutesUsed": 15
+        },
+        {
+          "number": 2,
+          "start": "2024-03-04T10:26:00",
+          "arrival": "2024-03-04T10:26:00",
+          "finish": "2024-03-04T11:01:00",
+          "waitMinutes": 0,
+          "late": true,
+          "dueExceeded": true,
+          "travelMinutesUsed": 15
+        },
+        {
+          "number": 3,
+          "start": "2024-03-05T09:15:00",
+          "arrival": "2024-03-05T09:15:00",
+          "finish": "2024-03-05T09:45:00",
+          "waitMinutes": 0,
+          "late": false,
+          "dueExceeded": true,
+          "travelMinutesUsed": 15
+        }
+      ],
+      "loads": [
+        {
+          "date": "2024-03-04",
+          "stops": 2,
+          "tickets": 3,
+          "interventionMinutes": 65,
+          "travelMinutes": 40,
+          "waitMinutes": 0,
+          "finish": "2024-03-04T11:11:00",
+          "outsideDay": false
+        },
+        {
+          "date": "2024-03-05",
+          "stops": 1,
+          "tickets": 1,
+          "interventionMinutes": 30,
+          "travelMinutes": 25,
+          "waitMinutes": 0,
+          "finish": "2024-03-05T09:55:00",
+          "outsideDay": false
+        }
+      ]
+    },
+    {
+      "delay": 60,
+      "visits": [
+        {
+          "number": 1,
+          "start": "2024-03-04T10:15:00",
+          "arrival": "2024-03-04T10:15:00",
+          "finish": "2024-03-04T10:45:00",
+          "waitMinutes": 0,
+          "late": false,
+          "dueExceeded": true,
+          "travelMinutesUsed": 15
+        },
+        {
+          "number": 2,
+          "start": "2024-03-04T11:00:00",
+          "arrival": "2024-03-04T11:00:00",
+          "finish": "2024-03-04T11:35:00",
+          "waitMinutes": 0,
+          "late": true,
+          "dueExceeded": true,
+          "travelMinutesUsed": 15
+        },
+        {
+          "number": 3,
+          "start": "2024-03-05T09:15:00",
+          "arrival": "2024-03-05T09:15:00",
+          "finish": "2024-03-05T09:45:00",
+          "waitMinutes": 0,
+          "late": false,
+          "dueExceeded": true,
+          "travelMinutesUsed": 15
+        }
+      ],
+      "loads": [
+        {
+          "date": "2024-03-04",
+          "stops": 2,
+          "tickets": 3,
+          "interventionMinutes": 65,
+          "travelMinutes": 40,
+          "waitMinutes": 0,
+          "finish": "2024-03-04T11:45:00",
+          "outsideDay": false
+        },
+        {
+          "date": "2024-03-05",
+          "stops": 1,
+          "tickets": 1,
+          "interventionMinutes": 30,
+          "travelMinutes": 25,
+          "waitMinutes": 0,
+          "finish": "2024-03-05T09:55:00",
+          "outsideDay": false
+        }
+      ]
+    },
+    {
+      "delay": 180,
+      "visits": [
+        {
+          "number": 1,
+          "start": "2024-03-04T12:15:00",
+          "arrival": "2024-03-04T12:15:00",
+          "finish": "2024-03-04T12:45:00",
+          "waitMinutes": 0,
+          "late": false,
+          "dueExceeded": true,
+          "travelMinutesUsed": 15
+        },
+        {
+          "number": 2,
+          "start": "2024-03-04T13:00:00",
+          "arrival": "2024-03-04T13:00:00",
+          "finish": "2024-03-04T13:35:00",
+          "waitMinutes": 0,
+          "late": true,
+          "dueExceeded": true,
+          "travelMinutesUsed": 15
+        },
+        {
+          "number": 3,
+          "start": "2024-03-05T09:15:00",
+          "arrival": "2024-03-05T09:15:00",
+          "finish": "2024-03-05T09:45:00",
+          "waitMinutes": 0,
+          "late": false,
+          "dueExceeded": true,
+          "travelMinutesUsed": 15
+        }
+      ],
+      "loads": [
+        {
+          "date": "2024-03-04",
+          "stops": 2,
+          "tickets": 3,
+          "interventionMinutes": 65,
+          "travelMinutes": 40,
+          "waitMinutes": 0,
+          "finish": "2024-03-04T13:45:00",
+          "outsideDay": true
+        },
+        {
+          "date": "2024-03-05",
+          "stops": 1,
+          "tickets": 1,
+          "interventionMinutes": 30,
+          "travelMinutes": 25,
+          "waitMinutes": 0,
+          "finish": "2024-03-05T09:55:00",
+          "outsideDay": false
+        }
+      ]
+    },
+    {
+      "delay": 1440,
+      "visits": [
+        {
+          "number": 1,
+          "start": "2024-03-05T09:15:00",
+          "arrival": "2024-03-05T09:15:00",
+          "finish": "2024-03-05T09:45:00",
+          "waitMinutes": 0,
+          "late": false,
+          "dueExceeded": true,
+          "travelMinutesUsed": 15
+        },
+        {
+          "number": 2,
+          "start": "2024-03-05T10:00:00",
+          "arrival": "2024-03-05T10:00:00",
+          "finish": "2024-03-05T10:35:00",
+          "waitMinutes": 0,
+          "late": true,
+          "dueExceeded": true,
+          "travelMinutesUsed": 15
+        },
+        {
+          "number": 3,
+          "start": "2024-03-05T09:15:00",
+          "arrival": "2024-03-05T09:15:00",
+          "finish": "2024-03-05T09:45:00",
+          "waitMinutes": 0,
+          "late": false,
+          "dueExceeded": true,
+          "travelMinutesUsed": 15
+        }
+      ],
+      "loads": [
+        {
+          "date": "2024-03-04",
+          "stops": 2,
+          "tickets": 3,
+          "interventionMinutes": 65,
+          "travelMinutes": 40,
+          "waitMinutes": 0,
+          "finish": "2024-03-05T10:45:00",
+          "outsideDay": true
+        },
+        {
+          "date": "2024-03-05",
+          "stops": 1,
+          "tickets": 1,
+          "interventionMinutes": 30,
+          "travelMinutes": 25,
+          "waitMinutes": 0,
+          "finish": "2024-03-05T09:55:00",
+          "outsideDay": false
+        }
+      ]
+    }
+  ],
+  "days": [
+    [
+      {
+        "technicianKey": "ALEX EXEMPLE",
+        "ticketIds": [
+          "1",
+          "5",
+          "2"
+        ],
+        "startTime": "09:00",
+        "endTime": "13:00",
+        "name": "Essai",
+        "state": "draft"
+      }
+    ],
+    [
+      {
+        "technicianKey": "ALEX EXEMPLE",
+        "ticketIds": [
+          "3"
+        ],
+        "startTime": "09:00",
+        "endTime": "13:00",
+        "name": "Essai",
+        "state": "draft"
+      }
+    ],
+    []
+  ],
+  "reconciliation": [
+    {
+      "ticketId": "1",
+      "state": "Inchang\u00E9",
+      "sourceIndex": 0,
+      "completed": false,
+      "changed": false,
+      "currentPlaceKey": "site:0000000000000000000000000000000c"
+    },
+    {
+      "ticketId": "2",
+      "state": "Inchang\u00E9",
+      "sourceIndex": 1,
+      "completed": false,
+      "changed": false,
+      "currentPlaceKey": "site:0000000000000000000000000000000d"
+    },
+    {
+      "ticketId": "3",
+      "state": "Inchang\u00E9",
+      "sourceIndex": 2,
+      "completed": false,
+      "changed": false,
+      "currentPlaceKey": "site:0000000000000000000000000000000e"
+    },
+    {
+      "ticketId": "5",
+      "state": "Inchang\u00E9",
+      "sourceIndex": 4,
+      "completed": true,
+      "changed": false,
+      "currentPlaceKey": "site:0000000000000000000000000000000c"
+    }
+  ]
+}
