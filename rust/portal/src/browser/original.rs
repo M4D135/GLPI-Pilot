@@ -5,7 +5,9 @@ use std::cell::Cell;
 use windows::{Win32::UI::Shell::SHCreateMemStream, core::w};
 const PAGE: &str = "https://glpi-pilot.local/index.html";
 
+type Modal = std::rc::Rc<std::cell::RefCell<Option<String>>>;
 pub(crate) struct Original {
+    modal: Modal,
     controller: ICoreWebView2Controller,
     web: ICoreWebView2,
     pub(crate) engine: String,
@@ -49,6 +51,7 @@ impl Original {
         let engine = CoTaskMemPWSTR::from(version).to_string();
         lockdown(&web)?;
         let (tx, inbox) = mpsc::sync_channel(bridge::MAX_PENDING * 2);
+        let modal = Modal::default();
         let mut token = 0;
         unsafe {
             let settings = web.Settings()?;
@@ -83,12 +86,15 @@ impl Original {
                 }
                 Ok(())
             })),&mut token)?;
+            let prompt = modal.clone();
+            let nav = modal.clone();
             let entered = Cell::new(false);
             web.add_NavigationStarting(
                 &NavigationStartingEventHandler::create(Box::new(move |_, args| {
                     if let Some(a) = args {
                         a.SetCancel(true)?;
                         let mut raw = PWSTR::null();
+                        nav.borrow_mut().take();
                         a.Uri(&mut raw)?;
                         if CoTaskMemPWSTR::from(raw).to_string() == PAGE && !entered.replace(true) {
                             a.SetCancel(false)?
@@ -113,7 +119,10 @@ impl Original {
                     if CoTaskMemPWSTR::from(raw).to_string()!=PAGE||source(&s)?!=PAGE{return Ok(())}
                     let mut raw=PWSTR::null();a.WebMessageAsJson(&mut raw)?;
                     let data=CoTaskMemPWSTR::from(raw).to_string();
-                    if data.len()<=bridge::MAX_MESSAGE_CHARACTERS*3
+                    // A Windows prompt runs a nested message loop. Invalidate consent
+// immediately, even when the ordinary business queue is full.
+let revoked=prompt.borrow().is_some() && matches!(bridge::parse_request(PAGE,&data,ops),Ok(bridge::Request::Cancel{id}) if prompt.borrow().as_ref()==Some(&id));if revoked{prompt.borrow_mut().take();return Ok(())}
+if data.len()<=bridge::MAX_MESSAGE_CHARACTERS*3
                         && let Err(mpsc::TrySendError::Full(msg))=tx.try_send(data)
                         && let Ok(bridge::Request::Call{id,..})=bridge::parse_request(PAGE,&msg,ops){
                         s.PostWebMessageAsJson(&HSTRING::from(serde_json::json!({"id":id,"ok":false,"error":{"message":"Trop de demandes."}}).to_string()))?
@@ -130,7 +139,19 @@ impl Original {
             engine,
             _folder: folder,
             inbox,
+            modal,
         })
+    }
+    pub(crate) fn local_source(&self) -> Option<&'static str> {
+        (source(&self.web).ok()? == PAGE).then_some(PAGE)
+    }
+    pub(crate) fn confirming(&self, id: &str, confirm: impl FnOnce() -> bool) -> bool {
+        if self.modal.borrow().is_some() {
+            return false;
+        }
+        self.modal.replace(Some(id.into()));
+        let confirmed = confirm();
+        self.modal.take().as_deref() == Some(id) && confirmed
     }
     pub(crate) fn resize(&self, rect: RECT) -> Result<()> {
         unsafe { self.controller.SetBounds(rect)? }

@@ -1,0 +1,399 @@
+{
+  "terrain": {
+    "before": {
+      "items": [
+        {
+          "rowIndex": 0,
+          "cityName": "Ville exemple B",
+          "siteName": "Site exemple B",
+          "isOverride": false
+        },
+        {
+          "rowIndex": 1,
+          "cityName": "Ville exemple C",
+          "siteName": "Site exemple C",
+          "isOverride": false
+        },
+        {
+          "rowIndex": 2,
+          "cityName": "Ville exemple D",
+          "siteName": "Site exemple D",
+          "isOverride": false
+        },
+        {
+          "rowIndex": 3,
+          "cityName": "Ville exemple A",
+          "siteName": "Site exemple A",
+          "isOverride": false
+        }
+      ],
+      "indicators": {
+        "visits": 4,
+        "missing": 0,
+        "ambiguous": 0,
+        "km": 30.30903921025515
+      }
+    },
+    "after": {
+      "items": [
+        {
+          "rowIndex": 0,
+          "cityName": "Ville exemple A",
+          "siteName": "Site exemple A",
+          "isOverride": true
+        },
+        {
+          "rowIndex": 1,
+          "cityName": "Ville exemple A",
+          "siteName": "Site exemple A",
+          "isOverride": true
+        },
+        {
+          "rowIndex": 2,
+          "cityName": "Ville exemple D",
+          "siteName": "Site exemple D",
+          "isOverride": false
+        },
+        {
+          "rowIndex": 3,
+          "cityName": "Ville exemple A",
+          "siteName": "Site exemple A",
+          "isOverride": false
+        }
+      ],
+      "indicators": {
+        "visits": 4,
+        "missing": 0,
+        "ambiguous": 0,
+        "km": 30.30903921025515
+      }
+    },
+    "removed": {
+      "items": [
+        {
+          "rowIndex": 0,
+          "cityName": "Ville exemple B",
+          "siteName": "Site exemple B",
+          "isOverride": false
+        },
+        {
+          "rowIndex": 1,
+          "cityName": "Ville exemple C",
+          "siteName": "Site exemple C",
+          "isOverride": false
+        },
+        {
+          "rowIndex": 2,
+          "cityName": "Ville exemple D",
+          "siteName": "Site exemple D",
+          "isOverride": false
+        },
+        {
+          "rowIndex": 3,
+          "cityName": "Ville exemple A",
+          "siteName": "Site exemple A",
+          "isOverride": false
+        }
+      ],
+      "indicators": {
+        "visits": 4,
+        "missing": 0,
+        "ambiguous": 0,
+        "km": 30.30903921025515
+      }
+    },
+    "duplicate": "La s\u00E9lection des corrections est vide ou dupliqu\u00E9e."
+  },
+  "first": {
+    "key": "c2fe39f04bb1be7f61fe2ed7bb2ae6f87d901bca10aee2dd0ff1cb88b6556b9d",
+    "id": "1",
+    "title": "Site exemple B \u00B7 Imprimante en attente \u00B7 cas fictif 1",
+    "territory": "Site exemple B",
+    "category": "Impression",
+    "currentTechnicians": [
+      "ALEX EXEMPLE"
+    ],
+    "sourceIndex": 0,
+    "activeKnown": true
+  },
+  "second": {
+    "key": "a6451082ff000303cdb2d7fe96442505c605fd41b016cdde7a7b40192057b947",
+    "id": "2",
+    "title": "Site exemple C \u00B7 Connexion r\u00E9seau intermittente \u00B7 cas fictif 2",
+    "territory": "Site exemple C",
+    "category": "R\u00E9seau \u003E Connexion",
+    "currentTechnicians": [
+      "CAMILLE EXEMPLE"
+    ],
+    "sourceIndex": 1,
+    "activeKnown": true
+  },
+  "count": 40,
+  "prefs": {
+    "ALEX EXEMPLE": {
+      "favorite": false,
+      "activeTarget": null,
+      "notes": "",
+      "skills": [
+        "R\u00E9seau"
+      ],
+      "primaryTerritories": [
+        "Site exemple B"
+      ],
+      "backupTerritories": [],
+      "dailyCapacityMinutes": 300,
+      "estimatedTicketMinutes": 30,
+      "unavailableFrom": null,
+      "unavailableUntil": null,
+      "availabilityNote": "",
+      "workPeriods": [],
+      "capacityDays": [],
+      "categoryEstimates": [
+        {
+          "category": "Impression",
+          "minutes": 20,
+          "minimumMinutes": 10,
+          "maximumMinutes": 40
+        }
+      ]
+    },
+    "CAMILLE EXEMPLE": {
+      "favorite": false,
+      "activeTarget": null,
+      "notes": "",
+      "skills": [
+        "R\u00E9seau"
+      ],
+      "primaryTerritories": [],
+      "backupTerritories": [
+        "Site exemple B"
+      ],
+      "dailyCapacityMinutes": 0,
+      "estimatedTicketMinutes": 20,
+      "unavailableFrom": null,
+      "unavailableUntil": null,
+      "availabilityNote": "",
+      "workPeriods": [],
+      "capacityDays": [],
+      "categoryEstimates": []
+    },
+    "ROBIN EXEMPLE": {
+      "favorite": false,
+      "activeTarget": null,
+      "notes": "",
+      "skills": [
+        "R\u00E9seau"
+      ],
+      "primaryTerritories": [],
+      "backupTerritories": [],
+      "dailyCapacityMinutes": 600,
+      "estimatedTicketMinutes": 15,
+      "unavailableFrom": null,
+      "unavailableUntil": null,
+      "availabilityNote": "",
+      "workPeriods": [],
+      "capacityDays": [],
+      "categoryEstimates": []
+    }
+  },
+  "shared": {
+    "scenario": {
+      "version": 1,
+      "name": "Formation du vendredi",
+      "date": "2024-03-01T00:00:00",
+      "assignments": [
+        {
+          "ticketKey": "c2fe39f04bb1be7f61fe2ed7bb2ae6f87d901bca10aee2dd0ff1cb88b6556b9d",
+          "ticketId": "1",
+          "technicianKey": "ROBIN EXEMPLE",
+          "estimatedMinutes": 45,
+          "note": "=exemple;\u0022r\u00E9seau\u0022"
+        },
+        {
+          "ticketKey": "a6451082ff000303cdb2d7fe96442505c605fd41b016cdde7a7b40192057b947",
+          "ticketId": "2",
+          "technicianKey": "ALEX EXEMPLE",
+          "estimatedMinutes": 25,
+          "note": "Transfert\nlocal"
+        }
+      ]
+    },
+    "references": [
+      {
+        "id": "1",
+        "url": "https://simulation.glpi-pilot.invalid/front/ticket.form.php?id=1"
+      },
+      {
+        "id": "2",
+        "url": "https://simulation.glpi-pilot.invalid/front/ticket.form.php?id=2"
+      }
+    ],
+    "schema": "glpi-pilot.business-document",
+    "format": 1,
+    "installation": "https://simulation.glpi-pilot.invalid"
+  },
+  "recommendations": [
+    {
+      "technicianKey": "ALEX EXEMPLE",
+      "name": "Alex Exemple",
+      "availableForScenario": true,
+      "score": 65,
+      "estimatedLoadMinutes": 225,
+      "capacityMinutes": 300,
+      "evidence": "Aucune indisponibilit\u00E9 d\u00E9clar\u00E9e \u00E0 cette date ; pr\u00E9sence non v\u00E9rifi\u00E9e \u00B7 Comp\u00E9tences demand\u00E9es d\u00E9clar\u00E9es \u00B7 Mod\u00E8le d\u00E9clar\u00E9 pour la cat\u00E9gorie \u00AB Impression \u00BB ; estimation, pas une dur\u00E9e mesur\u00E9e \u00B7 intervention 20 min (10\u201340) \u00B7 Secteur principal d\u00E9clar\u00E9 \u00B7 Charge indicative 225 min / capacit\u00E9 d\u00E9clar\u00E9e 300 min ; mod\u00E8les par cat\u00E9gorie quand le ticket est identifi\u00E9, sinon estimation g\u00E9n\u00E9rale"
+    },
+    {
+      "technicianKey": "ROBIN EXEMPLE",
+      "name": "Robin Exemple",
+      "availableForScenario": true,
+      "score": 35,
+      "estimatedLoadMinutes": 150,
+      "capacityMinutes": 600,
+      "evidence": "Aucune indisponibilit\u00E9 d\u00E9clar\u00E9e \u00E0 cette date ; pr\u00E9sence non v\u00E9rifi\u00E9e \u00B7 Comp\u00E9tences demand\u00E9es d\u00E9clar\u00E9es \u00B7 Estimation g\u00E9n\u00E9rale d\u00E9clar\u00E9e ; fourchette non renseign\u00E9e \u00B7 intervention 15 min (?\u2013?) \u00B7 Secteur non d\u00E9clar\u00E9 \u00B7 Charge indicative 150 min / capacit\u00E9 d\u00E9clar\u00E9e 600 min ; mod\u00E8les par cat\u00E9gorie quand le ticket est identifi\u00E9, sinon estimation g\u00E9n\u00E9rale"
+    },
+    {
+      "technicianKey": "CAMILLE EXEMPLE",
+      "name": "Camille Exemple",
+      "availableForScenario": false,
+      "score": 40,
+      "estimatedLoadMinutes": 120,
+      "capacityMinutes": 0,
+      "evidence": "Indisponibilit\u00E9 d\u00E9clar\u00E9e \u00E0 cette date \u00B7 Comp\u00E9tences demand\u00E9es d\u00E9clar\u00E9es \u00B7 Estimation g\u00E9n\u00E9rale d\u00E9clar\u00E9e ; fourchette non renseign\u00E9e \u00B7 intervention 20 min (?\u2013?) \u00B7 Secteur de remplacement d\u00E9clar\u00E9 \u00B7 Charge ou capacit\u00E9 en minutes non renseign\u00E9e \u00B7 Capacit\u00E9 d\u00E9clar\u00E9e nulle"
+    },
+    {
+      "technicianKey": "LOU EXEMPLE",
+      "name": "Lou Exemple",
+      "availableForScenario": false,
+      "score": 0,
+      "estimatedLoadMinutes": null,
+      "capacityMinutes": null,
+      "evidence": "Aucune indisponibilit\u00E9 d\u00E9clar\u00E9e \u00E0 cette date ; pr\u00E9sence non v\u00E9rifi\u00E9e \u00B7 Comp\u00E9tences non d\u00E9clar\u00E9es : R\u00C9SEAU \u00B7 Estimation g\u00E9n\u00E9rale d\u00E9clar\u00E9e ; fourchette non renseign\u00E9e \u00B7 dur\u00E9e indisponible \u00B7 Secteur non d\u00E9clar\u00E9 \u00B7 Charge ou capacit\u00E9 en minutes non renseign\u00E9e"
+    },
+    {
+      "technicianKey": "NORA EXEMPLE",
+      "name": "Nora Exemple",
+      "availableForScenario": false,
+      "score": 0,
+      "estimatedLoadMinutes": 0,
+      "capacityMinutes": null,
+      "evidence": "Aucune indisponibilit\u00E9 d\u00E9clar\u00E9e \u00E0 cette date ; pr\u00E9sence non v\u00E9rifi\u00E9e \u00B7 Comp\u00E9tences non d\u00E9clar\u00E9es : R\u00C9SEAU \u00B7 Estimation g\u00E9n\u00E9rale d\u00E9clar\u00E9e ; fourchette non renseign\u00E9e \u00B7 dur\u00E9e indisponible \u00B7 Secteur non d\u00E9clar\u00E9 \u00B7 Charge ou capacit\u00E9 en minutes non renseign\u00E9e"
+    },
+    {
+      "technicianKey": "SACHA EXEMPLE",
+      "name": "Sacha Exemple",
+      "availableForScenario": false,
+      "score": 0,
+      "estimatedLoadMinutes": 0,
+      "capacityMinutes": null,
+      "evidence": "Aucune indisponibilit\u00E9 d\u00E9clar\u00E9e \u00E0 cette date ; pr\u00E9sence non v\u00E9rifi\u00E9e \u00B7 Comp\u00E9tences non d\u00E9clar\u00E9es : R\u00C9SEAU \u00B7 Estimation g\u00E9n\u00E9rale d\u00E9clar\u00E9e ; fourchette non renseign\u00E9e \u00B7 dur\u00E9e indisponible \u00B7 Secteur non d\u00E9clar\u00E9 \u00B7 Charge ou capacit\u00E9 en minutes non renseign\u00E9e"
+    }
+  ],
+  "loads": [
+    {
+      "technician": "Alex Exemple",
+      "beforeMinutes": 200,
+      "afterMinutes": 205,
+      "capacityMinutes": 300,
+      "proposedTickets": 1,
+      "coverage": "Somme des mod\u00E8les d\u00E9clar\u00E9s par cat\u00E9gorie ; dur\u00E9e g\u00E9n\u00E9rale pour les autres actifs. Fourchette inconnue si un actif ou une proposition n\u2019a pas de bornes d\u00E9clar\u00E9es. La proposition remplace les affectations du ticket.",
+      "beforeMinimumMinutes": 100,
+      "beforeMaximumMinutes": 400,
+      "afterMinimumMinutes": null,
+      "afterMaximumMinutes": null
+    },
+    {
+      "technician": "Camille Exemple",
+      "beforeMinutes": 140,
+      "afterMinutes": 120,
+      "capacityMinutes": 0,
+      "proposedTickets": 0,
+      "coverage": "Somme des mod\u00E8les d\u00E9clar\u00E9s par cat\u00E9gorie ; dur\u00E9e g\u00E9n\u00E9rale pour les autres actifs. Fourchette inconnue si un actif ou une proposition n\u2019a pas de bornes d\u00E9clar\u00E9es. La proposition remplace les affectations du ticket.",
+      "beforeMinimumMinutes": null,
+      "beforeMaximumMinutes": null,
+      "afterMinimumMinutes": null,
+      "afterMaximumMinutes": null
+    },
+    {
+      "technician": "Lou Exemple",
+      "beforeMinutes": null,
+      "afterMinutes": null,
+      "capacityMinutes": null,
+      "proposedTickets": 0,
+      "coverage": "Actifs ou dur\u00E9e d\u00E9clar\u00E9e indisponibles",
+      "beforeMinimumMinutes": null,
+      "beforeMaximumMinutes": null,
+      "afterMinimumMinutes": null,
+      "afterMaximumMinutes": null
+    },
+    {
+      "technician": "Nora Exemple",
+      "beforeMinutes": 0,
+      "afterMinutes": 0,
+      "capacityMinutes": null,
+      "proposedTickets": 0,
+      "coverage": "Somme des mod\u00E8les d\u00E9clar\u00E9s par cat\u00E9gorie ; dur\u00E9e g\u00E9n\u00E9rale pour les autres actifs. Fourchette inconnue si un actif ou une proposition n\u2019a pas de bornes d\u00E9clar\u00E9es. La proposition remplace les affectations du ticket.",
+      "beforeMinimumMinutes": 0,
+      "beforeMaximumMinutes": 0,
+      "afterMinimumMinutes": 0,
+      "afterMaximumMinutes": 0
+    },
+    {
+      "technician": "Robin Exemple",
+      "beforeMinutes": 150,
+      "afterMinutes": 195,
+      "capacityMinutes": 600,
+      "proposedTickets": 1,
+      "coverage": "Somme des mod\u00E8les d\u00E9clar\u00E9s par cat\u00E9gorie ; dur\u00E9e g\u00E9n\u00E9rale pour les autres actifs. Fourchette inconnue si un actif ou une proposition n\u2019a pas de bornes d\u00E9clar\u00E9es. La proposition remplace les affectations du ticket.",
+      "beforeMinimumMinutes": null,
+      "beforeMaximumMinutes": null,
+      "afterMinimumMinutes": null,
+      "afterMaximumMinutes": null
+    },
+    {
+      "technician": "Sacha Exemple",
+      "beforeMinutes": 0,
+      "afterMinutes": 0,
+      "capacityMinutes": null,
+      "proposedTickets": 0,
+      "coverage": "Somme des mod\u00E8les d\u00E9clar\u00E9s par cat\u00E9gorie ; dur\u00E9e g\u00E9n\u00E9rale pour les autres actifs. Fourchette inconnue si un actif ou une proposition n\u2019a pas de bornes d\u00E9clar\u00E9es. La proposition remplace les affectations du ticket.",
+      "beforeMinimumMinutes": 0,
+      "beforeMaximumMinutes": 0,
+      "afterMinimumMinutes": 0,
+      "afterMaximumMinutes": 0
+    }
+  ],
+  "coverage": [
+    {
+      "territory": "Site exemple A",
+      "primary": "",
+      "backup": "",
+      "availableDeclared": "",
+      "gaps": "Aucun secteur d\u00E9clar\u00E9"
+    },
+    {
+      "territory": "Site exemple B",
+      "primary": "Alex Exemple",
+      "backup": "Camille Exemple",
+      "availableDeclared": "Alex Exemple",
+      "gaps": "Couverture d\u00E9clar\u00E9e ; pr\u00E9sence non v\u00E9rifi\u00E9e"
+    },
+    {
+      "territory": "Site exemple C",
+      "primary": "",
+      "backup": "",
+      "availableDeclared": "",
+      "gaps": "Aucun secteur d\u00E9clar\u00E9"
+    },
+    {
+      "territory": "Site exemple D",
+      "primary": "",
+      "backup": "",
+      "availableDeclared": "",
+      "gaps": "Aucun secteur d\u00E9clar\u00E9"
+    }
+  ],
+  "csv": "77u/IlRpY2tldCI7IlRpdHJlIC8gY291dmVydHVyZSI7IlRlY2huaWNpZW4gcHJvcG9zw6kiOyJNaW51dGVzIHByw6l2dWVzIjsiRGF0ZSBkdSBzY8OpbmFyaW8iOyJOYXR1cmUiOyJOb3RlIg0KIjEiOyJTaXRlIGV4ZW1wbGUgQiDCtyBJbXByaW1hbnRlIGVuIGF0dGVudGUgwrcgY2FzIGZpY3RpZiAxIjsiUk9CSU4gRVhFTVBMRSI7IjQ1IjsiMjAyNC0wMy0wMSI7IlByb3Bvc2l0aW9uIGxvY2FsZSwgbm9uIGFwcGxpcXXDqWUgZGFucyBHTFBJIjsiJz1leGVtcGxlOyIicsOpc2VhdSIiIg0KIjIiOyJTaXRlIGV4ZW1wbGUgQyDCtyBDb25uZXhpb24gcsOpc2VhdSBpbnRlcm1pdHRlbnRlIMK3IGNhcyBmaWN0aWYgMiI7IkFMRVggRVhFTVBMRSI7IjI1IjsiMjAyNC0wMy0wMSI7IlByb3Bvc2l0aW9uIGxvY2FsZSwgbm9uIGFwcGxpcXXDqWUgZGFucyBHTFBJIjsiVHJhbnNmZXJ0CmxvY2FsIg0K",
+  "duplicate": "Une r\u00E9f\u00E9rence du sc\u00E9nario est dupliqu\u00E9e.",
+  "invalid": "Une proposition du sc\u00E9nario est invalide.",
+  "dateError": "La date ou les r\u00E9f\u00E9rences du sc\u00E9nario sont invalides."
+}

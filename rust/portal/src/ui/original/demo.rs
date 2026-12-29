@@ -2,10 +2,15 @@
 mod catalog;
 mod config;
 pub(super) use config::OPS as CONFIG_OPS;
+mod collection;
 mod library;
 mod notes;
 mod people;
+pub(super) use collection::OPS as COLLECT_OPS;
+mod terrain;
 pub(super) use people::OPS as PEOPLE_OPS;
+pub(super) use people::planning::OPS as PLAN_OPS;
+pub(super) use terrain::OPS as TERRAIN_OPS;
 mod sharing;
 pub(super) use library::OPS as LIBRARY_OPS;
 pub(super) use sharing::OPS as SHARED_OPS;
@@ -75,8 +80,13 @@ pub(super) struct Demo {
     pub(super) common: team::business::Business,
     configuration_draft: Option<config::Draft>,
     library: library::Snapshot,
+    sim_library: library::sim::SimLibrary,
     notes: notes::Notes,
     people: people::People,
+    collector: collection::Collection,
+    terrain: terrain::Terrain,
+    scenario: people::planning::Scenario,
+    previous_scenario: Option<people::planning::Scenario>,
     actions: forms::Actions,
     seed_people: BTreeMap<String, String>,
     instance: String,
@@ -180,8 +190,13 @@ impl Demo {
             space: Default::default(),
             configuration_draft: None,
             library: Default::default(),
+            sim_library: Default::default(),
             notes: Default::default(),
             people: Default::default(),
+            collector: Default::default(),
+            terrain: Default::default(),
+            scenario: people::planning::Scenario::new(opened.date()),
+            previous_scenario: None,
             instance: team::guid()?,
             selection: None,
         })
@@ -192,7 +207,9 @@ impl Demo {
         if !self.seed_people.contains_key(&self.people.identity) {
             self.people.identity.clear();
         }
-        self.table = next;
+        let current = std::mem::replace(&mut self.table, next);
+        self.collector.live.get_or_insert(current);
+        self.terrain.selection_reset();
         self.selection = None;
         self.configuration_draft = None;
         Ok(())
@@ -227,6 +244,12 @@ impl Demo {
         settings: &Value,
         revision: u64,
     ) -> Local<Value> {
+        if TERRAIN_OPS.contains(&op) {
+            return self.correct(op, args, revision);
+        }
+        if PLAN_OPS.contains(&op) {
+            return self.planning(op, args, revision);
+        }
         if PEOPLE_OPS.contains(&op) {
             return self.people_op(op, args, revision);
         }
@@ -317,9 +340,12 @@ impl Demo {
                 }
                 input["technicianKeys"] = json!([]);
                 let mut result = grid::call(&mut self.table, session, op, &input)?;
+                result["locationsAvailable"] = json!(true);
+                result["correctionAllowed"] = json!(true);
                 for row in result["rows"].as_array_mut().ok_or(BAD)? {
                     let i = usize::try_from(row["index"].as_u64().ok_or(BAD)?).map_err(|_| BAD)?;
                     row["key"] = json!(self.key(i));
+                    row["location"] = self.terrain.cell(&self.table.rows()[i])?;
                 }
                 Ok(result)
             }

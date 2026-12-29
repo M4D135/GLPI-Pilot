@@ -1,0 +1,23 @@
+[
+  {
+    "ceiling": "admin",
+    "choices": [
+      "admin",
+      "tech",
+      "user"
+    ]
+  },
+  {
+    "ceiling": "tech",
+    "choices": [
+      "tech",
+      "user"
+    ]
+  },
+  {
+    "ceiling": "user",
+    "choices": [
+      "user"
+    ]
+  }
+]

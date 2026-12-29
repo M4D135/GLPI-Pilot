@@ -1,8 +1,15 @@
 //! In-memory library for the original 60-ticket exercise. Never touches the live cache.
 use super::{BAD, Demo, Local, Value, json, team};
 use glpi_pilot::context::plain;
+pub(super) mod sim;
 
 pub(in super::super) const OPS: &[&str] = &[
+    "library.settings.save",
+    "library.folder.pick",
+    "library.sharedFolder.pick",
+    "library.connection.test",
+    "library.sync",
+    "library.tick",
     "library.get",
     "library.search",
     "library.ticket",
@@ -92,6 +99,15 @@ impl Demo {
         Ok(Snapshot { rows: data, run })
     }
     pub(super) fn library(&mut self, op: &str, args: &Value) -> Local<Value> {
+        match op {
+            "library.settings.save" => return sim::settings_save(&mut self.sim_library, args),
+            "library.folder.pick" => return Ok(sim::folder_pick()),
+            "library.sharedFolder.pick" => return Ok(sim::shared_folder_pick()),
+            "library.connection.test" => return Ok(sim::connection_test()),
+            "library.tick" => return sim::tick(self),
+            "library.sync" => return sim::sync(self),
+            _ => (),
+        }
         if op == "library.capture" {
             let mode = field(args, "mode", 32)?;
             if !matches!(mode, "" | "incremental" | "all")
@@ -124,8 +140,8 @@ impl Demo {
                 Ok(
                     json!({"stats":{"ticketCount":n,"contentCount":n,"resolvedCount":resolved,"conflictCount":0,"pendingCount":0},
         "sources":[{"installation":SITE,"label":"GLPI de simulation","ticketCount":n}],
-        "settings":{"syncMode":"local","sharingEnabled":false,"displayName":"Simulation"},
-        "team":{"pending":self.space.list("","","",0,1)?["total"]},"relaisExport":{"available":false,"message":"La simulation reste en mémoire."}}),
+        "settings":self.sim_library.public_settings(),"sync":self.sim_library.sync_public(),
+        "team":{"pending":self.space.pending_count()},"relaisExport":{"available":false,"message":"La simulation reste en mémoire."}}),
                 )
             }
             "library.search" => self.library.search(args),

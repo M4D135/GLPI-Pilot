@@ -22,7 +22,7 @@ fn present(path: &Path) -> Local<bool> {
         _ => Err(INVALID),
     }
 }
-fn regular(base: &Path, name: &str) -> bool {
+pub(super) fn regular(base: &Path, name: &str) -> bool {
     let path = base.join(name);
     path.parent().is_some_and(|p| team::directory(p).is_ok())
         && path

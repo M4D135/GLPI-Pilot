@@ -22,7 +22,7 @@ impl Check {
         host: &mut Host,
         f: &mut std::fs::File,
     ) -> Result<()> {
-        if self.start.elapsed() > Duration::from_secs(220)
+        if self.start.elapsed() > Duration::from_secs(240)
             || (self.phase >= 14 && self.last.elapsed() > Duration::from_secs(12))
         {
             let details = web.probe("document.body.innerText.slice(0,1200)");
@@ -394,7 +394,21 @@ impl Check {
                 )?;
                 web.probe("document.querySelector('.nav-item[data-page=data]').click()");
             }
-            51 => {
+            51=>{
+                if web.probe("[...document.querySelectorAll('button')].some(b=>b.textContent.includes('Collecter plusieurs recherches'))")!=Some(json!(true)){return Ok(())}
+                web.probe("[...document.querySelectorAll('button')].find(b=>b.textContent.includes('Collecter plusieurs recherches')).click()");
+            }
+            52=>{
+                if web.probe("document.querySelectorAll('.grouped-collection-modal input[data-grouped-source]:checked').length===1")!=Some(json!(true)){return Ok(())}
+                web.probe("[...document.querySelectorAll('.grouped-collection-modal button')].find(b=>b.textContent.includes('Collecter les recherches simulées')).click()");
+            }
+            53=>{
+                if web.probe("document.querySelector('[data-grouped-collection=complete]')?.innerText.includes('60 lignes')&&document.querySelector('.grouped-collection-progress')?.innerText.includes('Terminé')")!=Some(json!(true)){return Ok(())}
+                web.capture("campagne.png")?;
+                writeln!(f,"original grouped collection saved selection and received simulation 60 rows ok")?;
+                web.probe("[...document.querySelectorAll('.grouped-collection button')].find(b=>b.textContent.trim()==='Fermer').click()");
+            }
+            54 => {
                 if web.probe("!!document.querySelector('[data-open-panel=library]')")
                     != Some(json!(true))
                 {
@@ -402,7 +416,15 @@ impl Check {
                 }
                 web.probe("document.querySelector('[data-open-panel=library]').click()");
             }
-            52 => {
+            55=>{
+                if web.probe("[...document.querySelectorAll('.library-storage button')].some(b=>b.textContent.includes('Synchroniser le partage simulé')&&!b.disabled)")!=Some(json!(true)){return Ok(())}
+                web.probe("[...document.querySelectorAll('.library-storage button')].find(b=>b.textContent.includes('Synchroniser le partage simulé')).click()");
+            }
+            56=>{
+                if web.probe("document.body.innerText.includes('Simulation synchronisée')")!=Some(json!(true)){return Ok(())}
+                writeln!(f,"original library replica synchronization local only ok")?;
+            }
+            57 => {
                 if web.probe(
                     "document.querySelectorAll('[data-ticket-key].library-result').length===25",
                 ) != Some(json!(true))
@@ -411,11 +433,11 @@ impl Check {
                 }
                 web.probe("document.querySelector('[data-ticket-key].library-result').scrollIntoView({block:'center',behavior:'instant'})");
             }
-            53 => {
+            58 => {
                 web.capture("bibliotheque.png")?;
                 web.probe("[...document.querySelectorAll('.library-result-actions button')].find(b=>b.textContent.trim()==='Lire le contenu conservé').click()");
             }
-            54 => {
+            59 => {
                 if web.probe("document.querySelector('.library-ticket-content')?.innerText.includes('Suivis, tâches et solutions de simulation')")!=Some(json!(true)){return Ok(())}
                 writeln!(
                     f,
@@ -423,84 +445,119 @@ impl Check {
                 )?;
                 web.probe("[...document.querySelectorAll('dialog[open]')].reverse().forEach(d=>d.close())");
             }
-            55 => {
+            60 => {
                 if web.probe("!!document.querySelector('[data-open-panel=team]')")!=Some(json!(true)){return Ok(())}
                 web.probe("document.querySelector('[data-open-panel=team]').click()");
             }
-            56 => {
+            61 => {
                 if web.probe("(()=>{const b=[...document.querySelectorAll('button')].find(x=>x.textContent.trim()==='Partager la configuration actuelle');if(!b)return false;b.click();return true})()")!=Some(json!(true)){return Ok(())}
             }
-            57 => {
+            62 => {
                 if web.probe("(()=>{const b=[...document.querySelectorAll('dialog[open] button')].find(x=>x.textContent.trim()==='Publier dans l’espace d’équipe');if(!b)return false;b.click();return true})()")!=Some(json!(true)){return Ok(())}
             }
-            58 => {
+            63 => {
                 if web.probe("(()=>{const b=[...document.querySelectorAll('[data-workspace-id] button')].find(x=>x.textContent.trim()==='Examiner cette configuration');if(!b)return false;b.click();return true})()")!=Some(json!(true)){return Ok(())}
             }
-            59 => {
+            64 => {
                 if web.probe("[...document.querySelectorAll('dialog[open] button')].some(b=>b.textContent.trim()==='Appliquer les sections partagées')&&document.body.innerText.includes('Différences suivantes')")!=Some(json!(true)){return Ok(())}
                 web.capture("configuration.png")?;
                 self.reviewed=host.revision;
                 web.probe("[...document.querySelectorAll('dialog[open] button')].find(b=>b.textContent.trim()==='Appliquer les sections partagées').click()");
             }
-            60 => {
+            65 => {
                 if host.revision!=self.reviewed+1||web.probe("![...document.querySelectorAll('dialog[open] button')].some(b=>b.textContent.trim()==='Appliquer les sections partagées')")!=Some(json!(true)){return Ok(())}
                 writeln!(f,"original shared configuration published reviewed applied once in exercise ok")?;
                 web.probe("document.querySelector('.library-business-conflict button')?.click()");
             }
-            61 => {
+            66 => {
                 if web.probe("[...document.querySelectorAll('dialog[open] button')].some(b=>b.textContent.trim()==='Appliquer la proposition reçue')&&!!document.querySelector('.library-conflict-pair')")!=Some(json!(true)){return Ok(())}
                 web.capture("versions.png")?;
                 self.reviewed=host.revision;
                 web.probe("[...document.querySelectorAll('dialog[open] button')].find(b=>b.textContent.trim()==='Appliquer la proposition reçue').click()");
             }
-            62 => {
+            67 => {
                 if host.revision!=self.reviewed+1||web.probe("!document.querySelector('.library-business-conflict')&&!document.querySelector('.library-conflict-pair')")!=Some(json!(true)){return Ok(())}
                 writeln!(f,"original business conflict incoming applied once no network ok")?;
                 web.probe("[...document.querySelectorAll('dialog[open]')].reverse().forEach(d=>d.close())");
             }
-            63 => {
+            68 => {
                 if web.probe("!!document.querySelector('[data-open-panel=shared-records]')")!=Some(json!(true)){return Ok(())}
                 web.probe("document.querySelector('[data-open-panel=shared-records]').click()");
             }
-            64 => {
+            69 => {
                 if web.probe("!!document.querySelector('[data-shared-dataset]')&&document.body.innerText.includes('relevé de l’équipe')")!=Some(json!(true)){return Ok(())}
                 web.capture("releves.png")?;
                 self.reviewed=host.revision;
                 web.probe("document.querySelector('[data-shared-dataset]').click()");
             }
-            65 => {
+            70 => {
                 if host.revision!=self.reviewed+1||web.probe("document.querySelector('.tickets-record-grid')?.dataset.total==='10'&&document.querySelector('.tickets-search-rail input')?.value==='indisponible'")!=Some(json!(true)){return Ok(())}
                 web.probe("(()=>{const t=document.querySelector('.tickets-search-rail input');t.value='revu par';t.dispatchEvent(new Event('input',{bubbles:true}))})()");
             }
-            66 => {
+            71 => {
                 if web.probe("document.querySelector('.tickets-record-grid')?.dataset.total==='1'&&!!document.querySelector('[data-focus-key=open-59]')")!=Some(json!(true)){return Ok(())}
                 web.probe("(()=>{const t=document.querySelector('.tickets-search-rail input');t.value='';t.dispatchEvent(new Event('input',{bubbles:true}))})()");
             }
-            67 => {
+            72 => {
                 if web.probe("document.querySelector('.tickets-record-grid')?.dataset.total==='60'")!=Some(json!(true)){return Ok(())}
                 writeln!(f,"original shared dataset gzip reopened 60 tickets ok")?;
                 writeln!(f,"original preserved filter 10 then revised ticket 60 alone before clearing ok")?;
             }
-            68 => {
+            73=>{
+                if web.probe("!!document.querySelector('[data-correct-row=\"0\"]')")!=Some(json!(true)){return Ok(())}
+                self.reviewed=host.revision;
+                web.probe("document.querySelector('[data-correct-row=\"0\"]').click()");
+            }
+            74=>{
+                if web.probe("document.querySelectorAll('.maps-correction-dialog [data-correction-site]').length===4")!=Some(json!(true)){return Ok(())}
+                web.probe("document.querySelector('.maps-correction-dialog [data-correction-site]').click()");
+            }
+            75=>{
+                if web.probe("document.querySelector('.maps-correction-picked')?.innerText.includes('Site exemple A')")!=Some(json!(true)){return Ok(())}
+                web.capture("correction.png")?;
+                web.probe("document.querySelector('.maps-correction-dialog .modal-actions .primary').click()");
+            }
+            76=>{
+                if web.probe("[...document.querySelectorAll('dialog[open]')].some(d=>d.innerText.includes('Site exemple B → Site exemple A'))")!=Some(json!(true)){return Ok(())}
+                web.probe("[...document.querySelectorAll('dialog[open] button')].find(b=>b.textContent.includes('Appliquer cette correction')).click()");
+            }
+            77=>{
+                if host.revision!=self.reviewed+1||web.probe("document.querySelector('[data-correct-row=\"0\"]')?.closest('.tickets-row-place')?.innerText.includes('Correction manuelle')")!=Some(json!(true)){return Ok(())}
+                writeln!(f,"original locations single correction applied after preview and refreshed ok")?;
+                web.probe("document.querySelector('[data-correct-row=\"0\"]').click()");
+            }
+            78=>{
+                if web.probe("!!document.querySelector('.maps-correction-dialog [data-correction-site]')")!=Some(json!(true)){return Ok(())}
+                web.probe("[...document.querySelectorAll('.maps-correction-dialog button')].find(b=>b.textContent.includes('Retirer la correction')).click()");
+            }
+            79=>{
+                if web.probe("[...document.querySelectorAll('dialog[open]')].some(d=>d.innerText.includes('Site exemple A → Site exemple B'))")!=Some(json!(true)){return Ok(())}
+                web.probe("[...document.querySelectorAll('dialog[open] button')].find(b=>b.textContent.includes('Appliquer cette correction')).click()");
+            }
+            80=>{
+                if host.revision!=self.reviewed+2||web.probe("document.querySelector('[data-correct-row=\"0\"]')?.closest('.tickets-row-place')?.innerText.includes('Site exemple B')")!=Some(json!(true)){return Ok(())}
+                writeln!(f,"original locations removed correction and restored source site B ok")?;
+            }
+            81 => {
                 web.probe("[...document.querySelectorAll('dialog[open]')].reverse().forEach(d=>d.close())");
             }
-            69 => {
+            82 => {
                 web.probe("document.querySelector('.nav-item[data-page=home]').click()");
             }
-            70 => {
+            83 => {
                 if web.probe("document.querySelector('[data-metric-kind=active] .metric-value')?.textContent==='40'")!=Some(json!(true)){return Ok(())}
                 web.probe("document.querySelector('[data-metric-kind=active]').click()");
             }
-            71 => {
+            84 => {
                 if web.probe("document.querySelector('.tickets-record-grid')?.dataset.total==='40'&&document.querySelectorAll('.tickets-record-grid tbody tr').length===40")!=Some(json!(true)){return Ok(())}
                 web.capture("actifs.png")?;
                 web.probe("document.querySelector('.nav-item[data-page=home]').click()");
             }
-            72 => {
+            85 => {
                 if web.probe("[...document.querySelectorAll('.home-agenda-item')].some(e=>e.innerText.includes('Application de formation indisponible'))")!=Some(json!(true)){return Ok(())}
                 web.probe("[...document.querySelectorAll('.home-agenda-item')].find(e=>e.innerText.includes('Application de formation indisponible')).querySelector('button').click()");
             }
-            73 => {
+            86 => {
                 if web.probe("!!document.querySelector('.calendar-event')&&document.querySelector('.calendar-editor-body [name=title]')?.value.includes('Application de formation indisponible')&&document.querySelector('.calendar-ticket-chips')?.textContent.includes('#4')&&!document.querySelector('.calendar-message.danger')")!=Some(json!(true)){return Ok(())}
                 web.capture("planning.png")?;
                 writeln!(
@@ -509,27 +566,27 @@ impl Check {
                 )?;
                 web.probe("(()=>{const e=document.querySelector('.calendar-editor-body [name=title]');e.value='Contrôle du poste fictif';e.dispatchEvent(new Event('input',{bubbles:true}));document.querySelector('[data-calendar-action=save]').click()})()");
             }
-            74 => {
+            87 => {
                 if web.probe("!!document.querySelector('[data-calendar-action=override]')&&document.querySelector('.calendar-editor-feedback')?.textContent.includes('plages de présence')")!=Some(json!(true)){return Ok(())}
                 web.probe("document.querySelector('.calendar-editor-feedback').scrollIntoView({block:'center',behavior:'instant'})");
             }
-            75 => {
+            88 => {
                 web.capture("contrainte.png")?;
                 web.probe("document.querySelector('[data-calendar-action=override]').click()");
             }
-            76 => {
+            89 => {
                 if web.probe("!!document.querySelector('[data-calendar-action=undo]')&&[...document.querySelectorAll('.calendar-notices button')].some(b=>b.textContent.includes('Tout afficher'))")!=Some(json!(true)){return Ok(())}
                 web.probe("[...document.querySelectorAll('.calendar-notices button')].find(b=>b.textContent.includes('Tout afficher')).click()");
             }
-            77 => {
+            90 => {
                 if web.probe("!!document.querySelector('[data-calendar-action=undo]')&&[...document.querySelectorAll('.calendar-event')].some(e=>e.textContent.includes('Contrôle du poste fictif'))")!=Some(json!(true)){return Ok(())}
                 web.probe("[...document.querySelectorAll('.calendar-event')].find(e=>e.textContent.includes('Contrôle du poste fictif')).scrollIntoView({block:'center',behavior:'instant'})");
             }
-            78 => {
+            91 => {
                 web.capture("modification.png")?;
                 web.probe("document.querySelector('[data-calendar-action=undo]').click()");
             }
-            79 => {
+            92 => {
                 if web.probe("!document.querySelector('[data-calendar-action=undo]')&&[...document.querySelectorAll('.calendar-event')].some(e=>e.textContent.includes('Application de formation indisponible'))&&![...document.querySelectorAll('.calendar-event')].some(e=>e.textContent.includes('Contrôle du poste fictif'))")!=Some(json!(true)){return Ok(())}
                 writeln!(
                     f,
@@ -537,56 +594,91 @@ impl Check {
                 )?;
                 web.probe("document.querySelector('.nav-item[data-page=home]').click()");
             }
-            80=>{
+            93=>{
                 if web.probe("[...document.querySelectorAll('.home-personal-tools button')].some(b=>b.textContent.includes('Équipe et charge'))")!=Some(json!(true)){return Ok(())}
                 web.probe("document.querySelector('.home-personal-tools').open=true;[...document.querySelectorAll('.home-personal-tools button')].find(b=>b.textContent.includes('Équipe et charge')).click()");
             }
-            81=>{
+            94=>{
                 if web.probe("document.body.innerText.includes('7 sans technicien')&&document.querySelectorAll('[aria-label^=\"Comparer \"]').length>=6&&document.body.innerText.includes('Alex Exemple')")!=Some(json!(true)){return Ok(())}
                 web.probe("[...document.querySelectorAll('button')].find(b=>b.textContent.includes('7 sans technicien')).click()");
             }
-            82=>{
+            95=>{
                 if web.probe("[...document.querySelectorAll('dialog[open]:not(.workspace-tool-panel) button')].filter(b=>b.textContent.trim()==='Ouvrir').length===7")!=Some(json!(true)){return Ok(())}
                 writeln!(f,"original technicians six people seven unassigned linked rows ok")?;
                 web.probe("[...document.querySelectorAll('dialog[open]:not(.workspace-tool-panel) button')].find(b=>b.textContent.trim()==='Fermer').click()");
             }
-            83=>{
+            96=>{
                 web.probe("[...document.querySelectorAll('button')].find(b=>b.textContent.trim()==='Alex Exemple').click()");
             }
-            84=>{
+            97=>{
                 if web.probe("document.querySelectorAll('dialog[open]:not(.workspace-tool-panel) textarea').length===5")!=Some(json!(true)){return Ok(())}
                 web.probe(r#"(()=>{let d=document.querySelector('dialog[open]:not(.workspace-tool-panel)'),t=d.querySelectorAll('textarea');t[0].value='Privé exercice';t[1].value='Réseau\nImpression';t[2].value='Est';d.querySelector('input[max="1440"]').value='240';d.querySelector('input[max="100000"]').value='8';d.querySelector('input[type="checkbox"]').checked=true})()"#);
             }
-            85=>{
+            98=>{
                 web.capture("declarations.png")?;
                 web.probe("[...document.querySelectorAll('dialog[open]:not(.workspace-tool-panel) button')].find(b=>b.textContent.includes('Enregistrer les déclarations')).click()");
             }
-            86=>{
+            99=>{
                 if web.probe("!document.querySelector('dialog[open]:not(.workspace-tool-panel)')&&document.body.innerText.includes('★ Alex Exemple')&&document.body.innerText.includes('125 %')&&document.body.innerText.includes('240')")!=Some(json!(true)){return Ok(())}
                 web.probe("[...document.querySelectorAll('button')].find(b=>b.textContent.includes('Partager les compétences')).click()");
             }
-            87=>{
+            100=>{
                 if web.probe("document.body.innerText.includes('Contribution enregistrée')")!=Some(json!(true)){return Ok(())}
                 writeln!(f,"original technicians declared capacity 240 target 8 load 125 percent published in exercise ok")?;
             }
-            88=>{
+            101=>{
                 web.capture("techniciens.png")?;
                 web.probe("[...document.querySelectorAll('button')].find(b=>b.textContent.includes('Couverture sur 7 jours')).click()");
             }
-            89=>{
+            102=>{
                 if web.probe("document.querySelector('dialog[open]:not(.workspace-tool-panel)')?.innerText.includes('Matin')&&document.querySelector('dialog[open]:not(.workspace-tool-panel)')?.innerText.includes('Après-midi')&&document.querySelector('dialog[open]:not(.workspace-tool-panel)')?.innerText.includes('Alex Exemple')")!=Some(json!(true)){return Ok(())}
                 web.capture("couverture.png")?;
                 writeln!(f,"original technicians coverage seven days morning afternoon ok")?;
                 web.probe("[...document.querySelectorAll('dialog[open]:not(.workspace-tool-panel) button')].find(b=>b.textContent.trim()==='Fermer').click()");
             }
-            90=>{
+            103=>{
+                web.probe("[...document.querySelectorAll('.workspace-tool-panel button')].find(b=>b.textContent.trim()==='Organisation').click()");
+            }
+            104=>{
+                if web.probe("document.querySelector('.workspace-tool-panel')?.innerText.includes('Actif confirmé')&&!!document.querySelector('.workspace-tool-panel tbody tr button')")!=Some(json!(true)){return Ok(())}
+                web.capture("repartition.png")?;
+                web.probe("document.querySelector('.workspace-tool-panel tbody tr button').click()");
+            }
+            105=>{
+                if web.probe(r#"!!document.querySelector('.workspace-tool-panel input[max="10080"]')"#)!=Some(json!(true)){return Ok(())}
+                web.probe(r#"(()=>{let p=document.querySelector('.workspace-tool-panel');p.querySelector('input[max="10080"]').value='45';p.querySelector('input[maxlength="1200"]').value='Passation locale';[...p.querySelectorAll('button')].find(b=>b.textContent.includes('Enregistrer cette proposition locale')).click()})()"#);
+            }
+            106=>{
+                if web.probe("document.querySelector('.workspace-tool-panel').innerText.includes('Passation locale')&&[...document.querySelectorAll('.workspace-tool-panel button')].some(b=>b.textContent.trim()==='Retirer')")!=Some(json!(true)){return Ok(())}
+                writeln!(f,"original planning reviewed and saved local assignment ok")?;
+                web.probe("[...document.querySelectorAll('.workspace-tool-panel button')].find(b=>b.textContent.includes('Charge avant / après')).click()");
+            }
+            107=>{
+                if web.probe("document.querySelector('.workspace-tool-panel').innerText.includes('Avant minimum')&&document.querySelectorAll('.workspace-tool-panel tbody tr').length===6")!=Some(json!(true)){return Ok(())}
+                web.capture("charges.png")?;
+                web.probe(r#"(()=>{let p=document.querySelector('.workspace-tool-panel');p.querySelector('input[maxlength="200"]').value='Atelier local';[...p.querySelectorAll('button')].find(b=>b.textContent.includes('Enregistrer et partager la répartition')).click()})()"#);
+            }
+            108=>{
+                if web.probe("document.body.innerText.includes('Contribution enregistrée')")!=Some(json!(true)){return Ok(())}
+                writeln!(f,"original planning before after six loads and simulated publication ok")?;
+                web.probe("[...document.querySelectorAll('.workspace-tool-panel button')].find(b=>b.textContent.includes('Tickets et propositions')).click()");
+            }
+            109=>{
+                if web.probe("[...document.querySelectorAll('.workspace-tool-panel button')].some(b=>b.textContent.trim()==='Retirer')")!=Some(json!(true)){return Ok(())}
+                web.probe("[...document.querySelectorAll('.workspace-tool-panel button')].find(b=>b.textContent.trim()==='Retirer').click()");
+            }
+            110=>{
+                if web.probe("[...document.querySelectorAll('.workspace-tool-panel button')].some(b=>b.textContent.trim()==='Retirer')")!=Some(json!(false)){return Ok(())}
+                writeln!(f,"original planning removed local proposal ok")?;
+            }
+            111=>{
                 web.probe("document.querySelector('.workspace-tool-panel .modal-heading button').click()");
             }
-            91=>{
+            112=>{
                 if web.probe("!document.querySelector('dialog[open]')")!=Some(json!(true)){return Ok(())}
                 web.probe("document.querySelector('.local-test-banner button').click()");
             }
-            92 => {
+            113 => {
                 if host.demo.is_some()||web.probe("!!document.querySelector('.home-workspace')&&document.querySelector('.local-test-banner').hidden&&!document.body.innerText.includes('cas fictif')")!=Some(json!(true)){return Ok(())}
                 writeln!(f, "original exercise exit restored empty source ok")?;
                 host.close(web)?;

@@ -1,0 +1,242 @@
+[
+  {
+    "configured": true,
+    "enabled": false,
+    "context": {
+      "simulation": true,
+      "localSource": false,
+      "historicalSource": false,
+      "busy": false,
+      "editorOpen": false,
+      "sessionLocked": false,
+      "alreadyCollected": false,
+      "browserAvailable": true,
+      "networkAvailable": true
+    },
+    "decision": {
+      "eligible": false,
+      "reason": "disabled",
+      "message": "La collecte \u00E0 l\u2019ouverture est d\u00E9sactiv\u00E9e sur ce poste."
+    }
+  },
+  {
+    "configured": true,
+    "enabled": true,
+    "context": {
+      "simulation": true,
+      "localSource": false,
+      "historicalSource": false,
+      "busy": false,
+      "editorOpen": false,
+      "sessionLocked": false,
+      "alreadyCollected": false,
+      "browserAvailable": true,
+      "networkAvailable": true
+    },
+    "decision": {
+      "eligible": false,
+      "reason": "simulation",
+      "message": "La d\u00E9monstration et la simulation conservent leurs donn\u00E9es locales."
+    }
+  },
+  {
+    "configured": true,
+    "enabled": true,
+    "context": {
+      "simulation": false,
+      "localSource": true,
+      "historicalSource": false,
+      "busy": false,
+      "editorOpen": false,
+      "sessionLocked": false,
+      "alreadyCollected": false,
+      "browserAvailable": true,
+      "networkAvailable": true
+    },
+    "decision": {
+      "eligible": false,
+      "reason": "local-source",
+      "message": "Le fichier ou le relev\u00E9 local reste affich\u00E9 ; aucune collecte GLPI ne d\u00E9marre \u00E0 l\u2019ouverture."
+    }
+  },
+  {
+    "configured": true,
+    "enabled": true,
+    "context": {
+      "simulation": false,
+      "localSource": false,
+      "historicalSource": true,
+      "busy": false,
+      "editorOpen": false,
+      "sessionLocked": false,
+      "alreadyCollected": false,
+      "browserAvailable": true,
+      "networkAvailable": true
+    },
+    "decision": {
+      "eligible": false,
+      "reason": "history-source",
+      "message": "L\u2019historique ouvert reste affich\u00E9 ; aucune collecte GLPI ne d\u00E9marre automatiquement."
+    }
+  },
+  {
+    "configured": true,
+    "enabled": true,
+    "context": {
+      "simulation": false,
+      "localSource": false,
+      "historicalSource": false,
+      "busy": false,
+      "editorOpen": false,
+      "sessionLocked": false,
+      "alreadyCollected": true,
+      "browserAvailable": true,
+      "networkAvailable": true
+    },
+    "decision": {
+      "eligible": false,
+      "reason": "already-collected",
+      "message": "Une collecte a d\u00E9j\u00E0 \u00E9t\u00E9 lanc\u00E9e pendant cette ouverture."
+    }
+  },
+  {
+    "configured": true,
+    "enabled": true,
+    "context": {
+      "simulation": false,
+      "localSource": false,
+      "historicalSource": false,
+      "busy": false,
+      "editorOpen": false,
+      "sessionLocked": true,
+      "alreadyCollected": false,
+      "browserAvailable": true,
+      "networkAvailable": true
+    },
+    "decision": {
+      "eligible": false,
+      "reason": "session-locked",
+      "message": "La session est verrouill\u00E9e ; la collecte \u00E0 l\u2019ouverture n\u2019est pas lanc\u00E9e."
+    }
+  },
+  {
+    "configured": true,
+    "enabled": true,
+    "context": {
+      "simulation": false,
+      "localSource": false,
+      "historicalSource": false,
+      "busy": false,
+      "editorOpen": true,
+      "sessionLocked": false,
+      "alreadyCollected": false,
+      "browserAvailable": true,
+      "networkAvailable": true
+    },
+    "decision": {
+      "eligible": false,
+      "reason": "editor-open",
+      "message": "Un formulaire est ouvert ; la collecte \u00E0 l\u2019ouverture n\u2019est pas lanc\u00E9e."
+    }
+  },
+  {
+    "configured": true,
+    "enabled": true,
+    "context": {
+      "simulation": false,
+      "localSource": false,
+      "historicalSource": false,
+      "busy": true,
+      "editorOpen": false,
+      "sessionLocked": false,
+      "alreadyCollected": false,
+      "browserAvailable": true,
+      "networkAvailable": true
+    },
+    "decision": {
+      "eligible": false,
+      "reason": "busy",
+      "message": "Un traitement est d\u00E9j\u00E0 en cours ; la collecte \u00E0 l\u2019ouverture n\u2019est pas mise en attente."
+    }
+  },
+  {
+    "configured": false,
+    "enabled": true,
+    "context": {
+      "simulation": false,
+      "localSource": false,
+      "historicalSource": false,
+      "busy": false,
+      "editorOpen": false,
+      "sessionLocked": false,
+      "alreadyCollected": false,
+      "browserAvailable": true,
+      "networkAvailable": true
+    },
+    "decision": {
+      "eligible": false,
+      "reason": "configuration-incomplete",
+      "message": "Renseignez la recherche GLPI et le dossier d\u2019export pour collecter \u00E0 l\u2019ouverture."
+    }
+  },
+  {
+    "configured": true,
+    "enabled": true,
+    "context": {
+      "simulation": false,
+      "localSource": false,
+      "historicalSource": false,
+      "busy": false,
+      "editorOpen": false,
+      "sessionLocked": false,
+      "alreadyCollected": false,
+      "browserAvailable": false,
+      "networkAvailable": true
+    },
+    "decision": {
+      "eligible": false,
+      "reason": "browser-unavailable",
+      "message": "Le navigateur configur\u00E9 est indisponible sur ce poste."
+    }
+  },
+  {
+    "configured": true,
+    "enabled": true,
+    "context": {
+      "simulation": false,
+      "localSource": false,
+      "historicalSource": false,
+      "busy": false,
+      "editorOpen": false,
+      "sessionLocked": false,
+      "alreadyCollected": false,
+      "browserAvailable": true,
+      "networkAvailable": false
+    },
+    "decision": {
+      "eligible": false,
+      "reason": "offline",
+      "message": "La connexion r\u00E9seau n\u2019est pas disponible ; le dernier relev\u00E9 reste affich\u00E9."
+    }
+  },
+  {
+    "configured": true,
+    "enabled": true,
+    "context": {
+      "simulation": false,
+      "localSource": false,
+      "historicalSource": false,
+      "busy": false,
+      "editorOpen": false,
+      "sessionLocked": false,
+      "alreadyCollected": false,
+      "browserAvailable": true,
+      "networkAvailable": true
+    },
+    "decision": {
+      "eligible": true,
+      "reason": "ready",
+      "message": "La recherche GLPI active sera collect\u00E9e apr\u00E8s l\u2019ouverture de l\u2019interface."
+    }
+  }
+]

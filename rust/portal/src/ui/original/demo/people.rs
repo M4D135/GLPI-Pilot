@@ -1,5 +1,7 @@
 //! Roster of the built-in exercise only. Row numbers always refer to the current source.
 mod coverage;
+pub(super) mod planning;
+mod ranking;
 use crate::harvest::dispatch::original as prefs;
 mod exchange;
 use super::{BAD, Demo, KEYS, LABELS, Local, Value, json, library::field, technicians, time};

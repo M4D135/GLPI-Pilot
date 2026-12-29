@@ -8,13 +8,17 @@ use glpi_pilot::{
 };
 use serde_json::{Value, json};
 use std::sync::LazyLock;
+mod acceleration;
+mod assist;
 mod check;
 mod demo;
 mod grid;
 mod home;
+mod opencode;
 mod pack;
 mod pilot;
 mod preferences;
+mod startup;
 type Local<T> = std::result::Result<T, &'static str>;
 pub(super) const TOOLS: usize = 0x1ae0;
 const UNAVAILABLE: &str = "Cette fonction n’est pas encore raccordée. Ouvrez les outils Rust dans le menu de la fenêtre (Alt + Espace).";
@@ -22,6 +26,9 @@ static OPS: LazyLock<Vec<&str>> = LazyLock::new(|| {
     let mut list = vec![
         "app.bootstrap",
         "app.ready",
+        "host.assist",
+        "collect.startup",
+        "collect.startup.interrupt",
         "app.close",
         "components.list",
         "deployment.state",
@@ -33,6 +40,7 @@ static OPS: LazyLock<Vec<&str>> = LazyLock::new(|| {
         "app.copy",
         "session.get",
         "profile.select",
+        "profile.configure",
         "settings.get",
         "operations.cancel",
         "relais.warm",
@@ -43,11 +51,16 @@ static OPS: LazyLock<Vec<&str>> = LazyLock::new(|| {
         "library.relais.status",
         "operations.list",
     ];
+    list.extend_from_slice(&acceleration::OPS);
     list.extend_from_slice(home::OPS);
     list.extend_from_slice(demo::OPS);
     list.extend_from_slice(demo::READER_OPS);
     list.extend_from_slice(demo::FORM_OPS);
     list.extend_from_slice(demo::PEOPLE_OPS);
+    list.extend_from_slice(opencode::OPS);
+    list.extend_from_slice(demo::COLLECT_OPS);
+    list.extend_from_slice(demo::TERRAIN_OPS);
+    list.extend_from_slice(demo::PLAN_OPS);
     list.extend_from_slice(demo::LIBRARY_OPS);
     list.extend_from_slice(demo::SHARED_OPS);
     list.extend_from_slice(demo::CONFIG_OPS);
@@ -68,6 +81,7 @@ static KNOWN: LazyLock<Vec<&str>> = LazyLock::new(|| {
         .collect()
 });
 struct Host {
+    desktop: glpi_pilot::desktop::Desktop,
     settings: preferences::Settings,
     pilot: pilot::Pilot,
     profile: Profile,
@@ -77,6 +91,7 @@ struct Host {
     check: bool,
     with_model: bool,
     started: bool,
+    startup: startup::Offer,
     ready: bool,
     change: bool,
     editing: bool,
@@ -130,10 +145,12 @@ impl Host {
             pilot::Pilot::load(&mut settings.value, check, profile.active()).unwrap_or_default();
         Ok(Self {
             engine: String::new(),
+            desktop: Default::default(),
             with_model: !check
                 || std::env::args_os()
                     .nth(1)
                     .is_some_and(|s| s == "--check-gui-ai"),
+            startup: startup::Offer::cold(&settings.value, check)?,
             settings,
             profile,
             pilot,
@@ -238,6 +255,7 @@ impl Host {
                 .map_or_else(|| self.settings.value.clone(), |d| d.previous.clone());
             let exercise = demo::Demo::open(previous.clone())?;
             self.settings.value = previous;
+            exercise.simulation_settings(&mut self.settings.value);
             self.demo = Some(exercise);
         } else {
             self.settings.value = self
@@ -251,7 +269,14 @@ impl Host {
         self.assistant = Assistant::default();
         Ok(self.current())
     }
-    fn call(&mut self, win: &Window, id: &str, op: &str, args: &Value) -> Local<Value> {
+    fn call(
+        &mut self,
+        win: &Window,
+        web: &Original,
+        id: &str,
+        op: &str,
+        args: &Value,
+    ) -> Local<Value> {
         if policy::blocked() || self.change || policy::profile() != self.profile {
             return Err(PROFILE);
         }
@@ -273,6 +298,7 @@ impl Host {
                 op,
                 "relais.agent.unload"
                     | "relais.agent.resume"
+                    | "profile.configure"
                     | "profile.select"
                     | "app.copy"
                     | "host.screen"
@@ -341,6 +367,103 @@ impl Host {
             })?;
             return Ok(json!({"cancelled":false,"path":file}));
         }
+        if opencode::OPS.contains(&op) {
+            return self.opencode(win, op, args);
+        }
+        if op == "library.tick"
+            && (self.demo.is_none()
+                || self.editing
+                || self.pending.is_some()
+                || self.assistant.busy())
+        {
+            return Ok(json!({"skipped":true,"simulated":self.demo.is_some()}));
+        }
+        if op == "collect.startup" {
+            return self.startup.skip(args);
+        }
+        if op == "collect.startup.interrupt" {
+            return Ok(self.startup.interrupt(args));
+        }
+        if demo::COLLECT_OPS.contains(&op) && op != "collect.captureDownload" {
+            if role == Role::User || self.pending.is_some() || self.assistant.busy() {
+                return Err(PROFILE);
+            }
+            let demo = self
+                .demo
+                .as_mut()
+                .ok_or("Ouvrez la démonstration pour utiliser la collecte simulée.")?;
+            let mut result = demo.collect(op, args, &mut self.settings.value, self.revision)?;
+            if matches!(
+                op,
+                "collect.selection"
+                    | "collect.manual"
+                    | "collect.run"
+                    | "collect.campaign"
+                    | "library.loadRecords"
+            ) {
+                self.revision += 1;
+                if matches!(op, "collect.manual" | "library.loadRecords") {
+                    return Ok(self.current());
+                }
+                if op == "collect.run" {
+                    result["session"] = self.current();
+                }
+            }
+            return Ok(result);
+        }
+        if matches!(
+            op,
+            "workplace.planning.export"
+                | "workplace.technicians.export"
+                | "collect.captureDownload"
+        ) {
+            if self.check || role == Role::User {
+                return Err(PROFILE);
+            }
+            let exercise = self.demo.as_ref().ok_or("Aucun relevé chargé.")?;
+            let download = op == "collect.captureDownload";
+            let (data, rows) = if download {
+                exercise.collect_csv()?
+            } else {
+                exercise.export_plan(op, args, self.revision)?
+            };
+            let name = if download {
+                "simulation-collecte.csv"
+            } else if op == "workplace.planning.export" {
+                "GLPI-Repartition-simulation.csv"
+            } else {
+                "GLPI-Equipe-simulation.csv"
+            };
+            let path = match files::dialog(win, Some("csv"), name, "CSV\0*.csv\0") {
+                Ok(p) => p,
+                Err("Choix annulé.") => return Ok(json!({"saved":false})),
+                Err(e) => return Err(e),
+            };
+            let file = path.to_str().ok_or(team::IO)?;
+            let target = metrics::file_path(file, "csv")?;
+            if !win.confirm(&format!(
+                "Créer un nouveau fichier CSV en clair avec les données de la simulation ?\n{file}"
+            )) {
+                return Ok(json!({"saved":false}));
+            }
+            team::write_checked(target, &data, false, || {
+                if policy::blocked() || policy::profile() != self.profile {
+                    Err(PROFILE)
+                } else {
+                    Ok(())
+                }
+            })?;
+            if download {
+                self.demo.as_mut().ok_or(PROFILE)?.recent_collection();
+                self.revision += 1;
+                return Ok(
+                    json!({"path":file,"session":self.current(),"simulated":true,"saved":true}),
+                );
+            }
+            return Ok(
+                json!({"saved":true,"name":path.file_name().and_then(|n|n.to_str()),"rows":rows}),
+            );
+        }
         if op == "workspace.export" {
             let demo = self.demo.as_ref().ok_or("Aucun relevé chargé.")?;
             if self.check || role == Role::User || args.as_object().is_none_or(|o| !o.is_empty()) {
@@ -371,7 +494,9 @@ impl Host {
         if demo::SHARED_OPS.contains(&op) && role == Role::User {
             return Err(PROFILE);
         }
-        if demo::PEOPLE_OPS.contains(&op)
+        if demo::TERRAIN_OPS.contains(&op)
+            || demo::PLAN_OPS.contains(&op)
+            || demo::PEOPLE_OPS.contains(&op)
             || demo::LIBRARY_OPS.contains(&op)
             || demo::SHARED_OPS.contains(&op)
             || demo::READER_OPS.contains(&op)
@@ -394,18 +519,36 @@ impl Host {
                 &self.settings.value,
                 self.revision,
             )?;
-            if op == "workplace.actions.confirm" {
+            if op == "workplace.planning.handover" && args["copy"] == true {
+                let text = result["text"].as_str().ok_or(UNAVAILABLE)?;
+                win.copy_value(
+                    self.check,
+                    || Ok(text.to_owned()),
+                    "la passation de l’exercice",
+                )?;
+            }
+            if op == "workplace.actions.confirm"
+                || matches!(op, "terrain.review.correct" | "terrain.correction.apply")
+                    && result.get("removed").is_some()
+            {
                 self.revision += 1;
             }
             return Ok(result);
         }
+        if acceleration::OPS.contains(&op) {
+            return self.accelerator(win, web, id, op, args);
+        }
         Ok(match op {
+            "host.assist" => return self.assist(win, web, id, args),
             "app.demo" | "records.test.exit" => return self.switch_exercise(op == "app.demo"),
             "app.bootstrap" => {
                 self.started = true;
                 {
                     let mut data = bootstrap(self.profile, self.revision, &self.settings.value);
                     data["session"] = self.current();
+                    if role != Role::User {
+                        data["startupCollection"] = self.startup.state();
+                    }
                     data
                 }
             }
@@ -454,22 +597,32 @@ impl Host {
                 }
                 json!({"closing":true})
             }
-            "profile.select" => {
-                let target = args["audience"]
+            "profile.select" | "profile.configure" => {
+                let machine = op == "profile.configure";
+                let target = args[if machine { "assigned" } else { "audience" }]
                     .as_str()
                     .and_then(Role::parse)
                     .ok_or(PROFILE)?;
-                let index = policy::cap()
-                    .choices()
-                    .iter()
-                    .position(|&r| r == target)
-                    .ok_or(PROFILE)?;
-                if self.check || self.pending.is_some() || !policy::select(index) {
-                    return Err(PROFILE);
-                }
-                self.change = target != role;
+                let next = policy::change(
+                    self.profile,
+                    target,
+                    machine,
+                    self.check
+                        || self.demo.is_some()
+                        || self.pending.is_some()
+                        || self.assistant.busy(),
+                    || {
+                        let audience = policy::label(target);
+                        if machine {
+                            win.confirm(&format!("Définir « {audience} » comme profil GLPI-Pilot par défaut de ce poste ? Le profil imposé à chaque compte reste prioritaire."))
+                        } else {
+                            win.confirm(&format!("Utiliser le profil « {audience} » pour ce compte ? La fenêtre sera rouverte et la conversation fermée."))
+                        }
+                    },
+                )?;
+                self.change = true;
                 self.revision += 1;
-                json!({"profile":policy::profile(),"session":session(policy::profile(),self.revision)})
+                json!({"profile":next,"session":session(next,self.revision)})
             }
             "operations.cancel" => {
                 self.assistant.cancel();
@@ -494,7 +647,7 @@ impl Host {
                 Value::Null
             }
             "relais.agent.status" => {
-                json!({"available":false,"canConnect":false,"openCodeReady":false,"desktopAssistance":false,"sleeping":self.power.sleeping(),"installation":""})
+                json!({"available":false,"canConnect":false,"openCodeReady":false,"desktopAssistance":self.desktop_available(win,web),"sleeping":self.power.sleeping(),"installation":""})
             }
             "library.relais.status" => json!({"installations":[]}),
             "assistant.ask" => return self.ask(id, args),
@@ -548,7 +701,7 @@ impl Host {
                         self.assistant.cancel();
                         reply(web, &previous, Err(glpi_pilot::models::local::CANCELLED))?;
                     }
-                    let answer = self.call(win, &id, &op, &args);
+                    let answer = self.call(win, web, &id, &op, &args);
                     if let Some(f) = log {
                         writeln!(
                             f,
@@ -561,18 +714,53 @@ impl Host {
                     }
                     if answer.is_ok() {
                         match op.as_str() {
+                            "library.settings.save" | "library.sync" => {
+                                event(web, "library.changed", json!({"simulated":true}))?
+                            }
+                            "library.tick"
+                                if answer.as_ref().is_ok_and(|v| v["skipped"] != true) =>
+                            {
+                                event(web, "library.changed", json!({"simulated":true}))?
+                            }
+                            "collect.selection" | "collect.pick" => event(
+                                web,
+                                "settings.changed",
+                                json!({"settings":self.settings.value,"revision":self.revision}),
+                            )?,
+                            "collect.campaign"
+                            | "collect.run"
+                            | "collect.manual"
+                            | "library.loadRecords" => {
+                                event(web, "session.changed", self.current())?
+                            }
+                            "collect.captureDownload"
+                                if answer.as_ref().is_ok_and(|v| v["saved"] == true) =>
+                            {
+                                event(web, "session.changed", self.current())?
+                            }
                             "workspace.save"
                             | "workspace.remove"
                             | "workspace.publishConfiguration"
                             | "workspace.publishStatistics"
+                            | "workspace.publishDispatch"
                             | "workspace.publishTechnicians"
                             | "workspace.publishPersonalNote" => {
                                 event(web, "library.changed", json!({"team":true}))?
+                            }
+                            "workspace.operation.apply"
+                                if answer.as_ref().is_ok_and(|v| v["route"] == "planning") =>
+                            {
+                                event(web, "workplace.changed", json!({"revision":self.revision}))?
                             }
                             "sharing.dataset.load" | "sharing.business.resolve" => {
                                 event(web, "session.changed", self.current())?;
                                 event(web, "library.changed", json!({"shared":true}))?;
                                 event(web, "calendar.changed", json!({"shared":true}))?;
+                            }
+                            "terrain.review.correct" | "terrain.correction.apply"
+                                if answer.as_ref().is_ok_and(|v| v.get("removed").is_some()) =>
+                            {
+                                event(web, "session.changed", self.current())?
                             }
                             "workplace.actions.confirm" => {
                                 event(web, "session.changed", self.current())?;
@@ -736,6 +924,11 @@ mod tests {
             assert_eq!(caps.contains(&json!("app.appearance")), role != Role::User);
             for &op in demo::CONFIG_OPS
                 .iter()
+                .chain(&acceleration::OPS)
+                .chain(opencode::OPS)
+                .chain(demo::COLLECT_OPS)
+                .chain(demo::TERRAIN_OPS)
+                .chain(demo::PLAN_OPS)
                 .chain(demo::PEOPLE_OPS)
                 .chain(pilot::OPS)
                 .chain(&[

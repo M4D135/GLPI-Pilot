@@ -45,6 +45,22 @@ pub(super) fn hash(x: &Item) -> Result<String> {
 #[derive(Default)]
 pub(crate) struct Space(BTreeMap<String, Item>);
 impl Space {
+    pub(crate) fn pending_count(&self) -> usize {
+        self.0.values().filter(|x| x.pending).count()
+    }
+    pub(crate) fn replicate(&mut self, remote: &mut BTreeMap<String, Item>) -> usize {
+        let mut pushed = 0;
+        for (key, item) in &mut self.0 {
+            if !item.pending {
+                continue;
+            }
+            item.pending = false;
+            item.central_revision = item.revision;
+            remote.insert(key.clone(), item.clone());
+            pushed += 1;
+        }
+        pushed
+    }
     pub(crate) fn get(&self, id: &str) -> Result<&Item> {
         self.0.get(id).filter(|x| !x.deleted).ok_or(ABSENT)
     }
@@ -329,7 +345,7 @@ impl Item {
     ) -> Result<Item> {
         if !matches!(
             kind,
-            "statistics" | "personal-note" | "configuration" | "technicians"
+            "statistics" | "personal-note" | "configuration" | "technicians" | "dispatch"
         ) {
             return Err(INVALID);
         }

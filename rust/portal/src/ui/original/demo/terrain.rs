@@ -1,0 +1,282 @@
+//! Manual location layers for the four fictional sites. Never rewrite a source cell.
+use super::{BAD, Demo, Local, Value, classify, json, library::field, team};
+use crate::atlas::{Place, distance};
+use std::collections::{BTreeMap, BTreeSet};
+use std::time::{Duration, Instant};
+pub(in super::super) const OPS: &[&str] = &[
+    "terrain.correction.prepare",
+    "terrain.correction.sites",
+    "terrain.correction.apply",
+    "terrain.review.correct",
+];
+const STALE: &str = "Le relevé, le référentiel ou les corrections ont changé. Rouvrez la sélection avant de poursuivre.";
+const SELECTION: &str = "Choisissez de 1 à 2 000 tickets distincts du relevé.";
+const MOTIVE: &str = "Indiquez un motif lisible pour la correction (1 000 caractères au maximum).";
+const LABELS: [&str; 4] = ["A", "B", "C", "D"];
+#[derive(Clone, Copy, PartialEq, Eq)]
+struct Location {
+    index: usize,
+    city_only: bool,
+}
+impl Location {
+    fn site(i: usize) -> Self {
+        Self {
+            index: i,
+            city_only: false,
+        }
+    }
+    fn city_id(self) -> String {
+        format!("{:032x}", self.index + 1)
+    }
+    fn site_id(self) -> String {
+        format!("{:032x}", self.index + 11)
+    }
+    fn city(self) -> String {
+        format!("Ville exemple {}", LABELS[self.index])
+    }
+    fn name(self) -> String {
+        if self.city_only {
+            String::new()
+        } else {
+            format!("Site exemple {}", LABELS[self.index])
+        }
+    }
+    fn label(self) -> String {
+        if self.city_only {
+            self.city()
+        } else {
+            self.name()
+        }
+    }
+    fn point(self) -> Place {
+        let x = self.index as f64;
+        Place {
+            id: self.city_id(),
+            name: self.city(),
+            lat: Some(44. + x * 0.08),
+            lon: Some(5. + x * 0.06),
+        }
+    }
+}
+fn sites() -> impl Iterator<Item = Location> {
+    (0..LABELS.len()).map(Location::site)
+}
+type Changes = BTreeMap<String, (Location, String)>;
+struct Selection {
+    token: String,
+    revision: u64,
+    started: Instant,
+    ids: Vec<(usize, String)>,
+    fingerprint: String,
+}
+#[derive(Default)]
+pub(super) struct Terrain {
+    changes: Changes,
+    selection: Option<Selection>,
+}
+impl Terrain {
+    pub(super) fn selection_reset(&mut self) {
+        self.selection = None
+    }
+    fn at(&self, r: &[String]) -> Local<(Location, bool)> {
+        if let Some((loc, _)) = self.changes.get(&r[0]) {
+            return Ok((*loc, true));
+        }
+        sites()
+            .find(|l| l.name() == r[19])
+            .map(|l| (l, false))
+            .ok_or(BAD)
+    }
+    pub(super) fn label(&self, r: &[String]) -> Local<String> {
+        Ok(self.at(r)?.0.label())
+    }
+    pub(super) fn cell(&self, r: &[String]) -> Local<Value> {
+        let (l, manual) = self.at(r)?;
+        Ok(json!({"label":l.label(),"isOverride":manual}))
+    }
+    fn indicators(&self, d: &Demo) -> Local<Value> {
+        let mut places = BTreeMap::new();
+        for r in d.table.rows() {
+            if classify(r, d.opened)?[0] {
+                let l = self.at(r)?.0;
+                places.entry(l.index).or_insert_with(|| l.point());
+            }
+        }
+        let points = places.into_values().collect::<Vec<_>>();
+        Ok(
+            json!({"visits":points.len(),"missing":0,"ambiguous":0,"km":if points.len()<2{None}else{Some(distance(&points))}}),
+        )
+    }
+    fn catalogue(a: &Value) -> Local<Value> {
+        let search = field(a, "search", 120)?.trim().to_uppercase();
+        let number = |k: &str, default: usize, max: usize| {
+            a.get(k).map_or(Ok(default), |v| {
+                v.as_u64()
+                    .filter(|n| *n <= max as u64)
+                    .map(|n| n as usize)
+                    .ok_or(BAD)
+            })
+        };
+        let offset = number("offset", 0, 1000000)?;
+        let limit = number("limit", 50, 200)?;
+        if limit == 0 {
+            return Err(BAD);
+        }
+        let found = sites()
+            .filter(|l| {
+                l.city().to_uppercase().contains(&search)
+                    || l.name().to_uppercase().contains(&search)
+            })
+            .collect::<Vec<_>>();
+        let items=found.iter().skip(offset).take(limit).map(|l|json!({"value":l.site_id(),"label":l.name(),"detail":format!("{} · Adresse fictive de démonstration · {}",l.city(),l.site_id())})).collect::<Vec<_>>();
+        Ok(json!({"total":found.len(),"offset":offset,"limit":limit,"items":items}))
+    }
+}
+impl Demo {
+    fn location_stamp(&self) -> Local<String> {
+        // The exercise catalogue and interpretation are immutable. Recheck source order
+        // and all current overrides even if the caller did not change revision.
+        let mut state = Vec::new();
+        for r in self.table.rows() {
+            state.push((
+                &r[0],
+                &r[1],
+                &r[19],
+                self.terrain
+                    .changes
+                    .get(&r[0])
+                    .map(|(loc, why)| (loc.index, loc.city_only, why)),
+            ))
+        }
+        Ok(crate::document::hash(
+            serde_json::to_vec(&state).map_err(|_| BAD)?,
+        ))
+    }
+    fn prepare_locations(&mut self, rows: &[Value], revision: u64) -> Local<Value> {
+        if !(1..=2000).contains(&rows.len()) {
+            return Err(SELECTION);
+        }
+        let mut ids = vec![];
+        let mut selected = BTreeSet::new();
+        let mut items = vec![];
+        let mut can_remove = false;
+        for v in rows {
+            let i = v
+                .as_u64()
+                .filter(|i| *i < self.table.rows().len() as u64)
+                .ok_or(SELECTION)? as usize;
+            if !selected.insert(i) {
+                return Err(SELECTION);
+            }
+            let r = &self.table.rows()[i];
+            if r[0].is_empty()
+                || self
+                    .table
+                    .rows()
+                    .iter()
+                    .filter(|row| row[0] == r[0])
+                    .count()
+                    != 1
+            {
+                return Err(
+                    "Chaque correction exige une source identifiable et un identifiant de ticket unique dans tout le relevé. Aucun ticket n’a été modifié.",
+                );
+            }
+            let (l, manual) = self.terrain.at(r)?;
+            can_remove |= manual;
+            ids.push((i, r[0].clone()));
+            items.push(json!({"rowIndex":i,"id":r[0],"title":r[1],"siteName":l.name(),"cityName":l.city(),"isOverride":manual}));
+        }
+        let token = team::guid()?;
+        self.terrain.selection = Some(Selection {
+            revision,
+            token: token.clone(),
+            ids,
+            started: Instant::now(),
+            fingerprint: self.location_stamp()?,
+        });
+        Ok(
+            json!({"token":token,"revision":revision,"count":items.len(),"canRemove":can_remove,"readOnlyReason":"","items":items}),
+        )
+    }
+    pub(super) fn correct(&mut self, op: &str, a: &Value, revision: u64) -> Local<Value> {
+        let direct = op == "terrain.review.correct";
+        let token = if direct || op == "terrain.correction.prepare" {
+            if a["revision"] != revision {
+                return Err(STALE);
+            }
+            if !direct {
+                return self.prepare_locations(a["rows"].as_array().ok_or(SELECTION)?, revision);
+            }
+            self.prepare_locations(std::slice::from_ref(&a["row"]), revision)?["token"]
+                .as_str()
+                .ok_or(BAD)?
+                .to_owned()
+        } else {
+            field(a, "token", 40)?.into()
+        };
+        let draft = self.terrain.selection.as_ref().ok_or(STALE)?;
+        if draft.token != token
+            || draft.revision != revision
+            || draft.started.elapsed() >= Duration::from_secs(1200)
+            || draft.fingerprint != self.location_stamp()?
+        {
+            return Err(STALE);
+        }
+        if op == "terrain.correction.sites" {
+            return Terrain::catalogue(a);
+        }
+        let site = field(a, "siteId", 40)?;
+        let city = field(a, "cityId", 40)?;
+        let reason = field(a, "reason", 1000)?.trim();
+        let flag = |k: &str| a.get(k).map_or(Ok(false), |v| v.as_bool().ok_or(BAD));
+        let remove = if direct {
+            site.is_empty() && city.is_empty()
+        } else {
+            flag("remove")?
+        };
+        let mut next = Terrain {
+            changes: self.terrain.changes.clone(),
+            selection: None,
+        };
+        let mut tickets = vec![];
+        for (i, id) in &draft.ids {
+            let r = &self.table.rows()[*i];
+            if remove {
+                next.changes.remove(id);
+            } else {
+                let l = if direct && site.is_empty() {
+                    let index=sites().find(|l|l.city_id()==city).ok_or("La commune choisie n’est pas enregistrée dans le référentiel de travail.")?.index;
+                    Location {
+                        index,
+                        city_only: true,
+                    }
+                } else {
+                    sites().find(|l| l.site_id() == site).ok_or(if direct {
+                        "Le site choisi n’est pas enregistré dans le référentiel de travail."
+                    } else {
+                        "Choisissez un site enregistré dans le référentiel de travail."
+                    })?
+                };
+                if reason.is_empty() || reason.chars().any(char::is_control) {
+                    return Err(MOTIVE);
+                }
+                next.changes.insert(id.clone(), (l, reason.into()));
+            }
+            tickets.push(
+                json!({"id":id,"before":self.terrain.at(r)?.0.name(),"after":next.at(r)?.0.name()}),
+            );
+        }
+        let after = next.indicators(self)?;
+        if !direct && flag("preview")? {
+            return Ok(
+                json!({"before":self.terrain.indicators(self)?,"after":after,"tickets":tickets,"tours":[]}),
+            );
+        }
+        let rev = revision.checked_add(1).ok_or(BAD)?;
+        self.terrain = next;
+        Ok(json!({"revision":rev,"count":tickets.len(),"removed":remove}))
+    }
+}
+#[cfg(test)]
+mod tests;

@@ -1,0 +1,142 @@
+[
+  {
+    "input": {
+      "syncMode": "folder",
+      "postgresEnabled": true,
+      "tlsMode": "Require",
+      "sourceTimeZone": "UTC",
+      "sourceDateOrder": "dmy"
+    },
+    "expected": {
+      "syncMode": "folder",
+      "postgresEnabled": false,
+      "sharingEnabled": true,
+      "port": 5432,
+      "host": "replique-locale.simulation.invalid",
+      "database": "simulation_locale",
+      "username": "simulation",
+      "tlsMode": "Require",
+      "sourceTimeZone": "UTC",
+      "sourceDateOrder": "dmy",
+      "intervalMinutes": 5,
+      "autoSync": true,
+      "maxAgeDays": 7,
+      "displayName": "Technicien"
+    }
+  },
+  {
+    "input": {
+      "syncMode": "postgres",
+      "postgresEnabled": false,
+      "tlsMode": "VerifyFull",
+      "sourceTimeZone": "Europe/Paris",
+      "sourceDateOrder": "ymd"
+    },
+    "expected": {
+      "syncMode": "postgres",
+      "postgresEnabled": true,
+      "sharingEnabled": true,
+      "port": 5432,
+      "host": "replique-locale.simulation.invalid",
+      "database": "simulation_locale",
+      "username": "simulation",
+      "tlsMode": "VerifyFull",
+      "sourceTimeZone": "Europe/Paris",
+      "sourceDateOrder": "ymd",
+      "intervalMinutes": 5,
+      "autoSync": true,
+      "maxAgeDays": 7,
+      "displayName": "Technicien"
+    }
+  },
+  {
+    "input": {
+      "syncMode": "",
+      "postgresEnabled": true,
+      "tlsMode": "Disable",
+      "sourceTimeZone": "",
+      "sourceDateOrder": "mdy"
+    },
+    "expected": {
+      "syncMode": "postgres",
+      "postgresEnabled": true,
+      "sharingEnabled": true,
+      "port": 5432,
+      "host": "replique-locale.simulation.invalid",
+      "database": "simulation_locale",
+      "username": "simulation",
+      "tlsMode": "Disable",
+      "sourceTimeZone": "",
+      "sourceDateOrder": "mdy",
+      "intervalMinutes": 5,
+      "autoSync": true,
+      "maxAgeDays": 7,
+      "displayName": "Technicien"
+    }
+  },
+  {
+    "input": {
+      "syncMode": "local",
+      "postgresEnabled": true,
+      "tlsMode": "VerifyFull",
+      "sourceTimeZone": "",
+      "sourceDateOrder": ""
+    },
+    "expected": {
+      "syncMode": "local",
+      "postgresEnabled": false,
+      "sharingEnabled": false,
+      "port": 5432,
+      "host": "replique-locale.simulation.invalid",
+      "database": "simulation_locale",
+      "username": "simulation",
+      "tlsMode": "VerifyFull",
+      "sourceTimeZone": "",
+      "sourceDateOrder": "",
+      "intervalMinutes": 5,
+      "autoSync": true,
+      "maxAgeDays": 7,
+      "displayName": "Technicien"
+    }
+  },
+  {
+    "input": {
+      "syncMode": "local",
+      "postgresEnabled": false,
+      "tlsMode": "invalid",
+      "sourceTimeZone": "",
+      "sourceDateOrder": ""
+    },
+    "error": "R\u00E9glages de biblioth\u00E8que invalides : port, intervalle, \u00E2ge du cache ou TLS."
+  },
+  {
+    "input": {
+      "syncMode": "invalid",
+      "postgresEnabled": false,
+      "tlsMode": "VerifyFull",
+      "sourceTimeZone": "",
+      "sourceDateOrder": ""
+    },
+    "error": "R\u00E9glages de biblioth\u00E8que invalides : port, intervalle, \u00E2ge du cache ou TLS."
+  },
+  {
+    "input": {
+      "syncMode": "local",
+      "postgresEnabled": false,
+      "tlsMode": "VerifyFull",
+      "sourceTimeZone": "Etc/Unknown",
+      "sourceDateOrder": ""
+    },
+    "error": "Le fuseau horaire des dates GLPI n\u2019est pas reconnu."
+  },
+  {
+    "input": {
+      "syncMode": "local",
+      "postgresEnabled": false,
+      "tlsMode": "VerifyFull",
+      "sourceTimeZone": "UTC",
+      "sourceDateOrder": "other"
+    },
+    "error": "R\u00E9glages de biblioth\u00E8que invalides : port, intervalle, \u00E2ge du cache ou TLS."
+  }
+]

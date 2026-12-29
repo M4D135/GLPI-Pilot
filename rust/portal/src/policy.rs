@@ -123,9 +123,17 @@ fn preferred() -> Option<String> {
 thread_local! {static SESSION:std::cell::Cell<Option<Role>>=const{std::cell::Cell::new(None)};}
 thread_local! {
     static LOCKED:std::cell::Cell<bool>=const{std::cell::Cell::new(false)};
-    static INVALID:std::cell::Cell<bool>=const{std::cell::Cell::new(false)};
+    static GENERATION:std::cell::Cell<i64>=const{std::cell::Cell::new(0)};
+static INVALID:std::cell::Cell<bool>=const{std::cell::Cell::new(false)};
+}
+pub fn ceiling() -> Option<Role> {
+    assignment().map(|a| a.0)
+}
+pub fn generation() -> i64 {
+    GENERATION.get()
 }
 pub fn session(locked: bool) {
+    GENERATION.set(generation().wrapping_add(1));
     LOCKED.set(locked);
     if locked {
         INVALID.set(true)
@@ -155,10 +163,20 @@ pub fn label(r: Role) -> &'static str {
     }
 }
 pub fn profile() -> Profile {
-    let ceiling = if blocked() { Role::User } else { cap() };
-    let role = SESSION
+    if blocked() {
+        return Profile::from_assignment(None, None);
+    }
+    let assigned = assignment();
+    let desktop = Profile::from_assignment(assigned, preferred().as_deref());
+    // The alternate tools may additionally narrow the current session.
+    if let Some(role) = SESSION
         .get()
-        .filter(|r| ceiling.choices().contains(r))
-        .unwrap_or(ceiling);
-    Profile::from_assignment(Some((ceiling, role, false)), None)
+        .filter(|r| desktop.active().choices().contains(r))
+    {
+        Profile::from_assignment(Some((desktop.active(), role, false)), None)
+    } else {
+        desktop
+    }
 }
+mod operator;
+pub use operator::change;

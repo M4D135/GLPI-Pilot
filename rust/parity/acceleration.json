@@ -1,0 +1,42 @@
+[
+  {
+    "stage": "empty",
+    "use": "auto",
+    "installed": false,
+    "enabled": false,
+    "removable": false,
+    "bundled": false
+  },
+  {
+    "stage": "choice",
+    "use": "toujours",
+    "installed": false,
+    "enabled": true,
+    "removable": true,
+    "bundled": false
+  },
+  {
+    "stage": "installed",
+    "use": "jamais",
+    "installed": true,
+    "enabled": true,
+    "removable": true,
+    "bundled": false
+  },
+  {
+    "stage": "invalid",
+    "use": "auto",
+    "installed": false,
+    "enabled": false,
+    "removable": true,
+    "bundled": false
+  },
+  {
+    "stage": "not-guid",
+    "use": "auto",
+    "installed": false,
+    "enabled": false,
+    "removable": true,
+    "bundled": false
+  }
+]

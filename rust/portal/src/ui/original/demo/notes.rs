@@ -141,14 +141,23 @@ impl Demo {
                 self.notes.0 = None;
                 let id = field(args, "id", 64)?;
                 let item = json!(self.space.get(id)?);
-                if item["kind"] == "technicians" {
+                let dispatch = item["kind"] == "dispatch";
+                if dispatch || item["kind"] == "technicians" {
                     let token = team::guid()?;
-                    let answer = self.preview_people(&item, &token)?;
+                    let answer = if dispatch {
+                        self.preview_dispatch(&item, &token)?
+                    } else {
+                        self.preview_people(&item, &token)?
+                    };
                     self.notes.0 = Some(Review {
                         token,
                         id: id.into(),
                         item,
-                        baseline: self.people.baseline()?,
+                        baseline: if dispatch {
+                            self.scenario.baseline()?
+                        } else {
+                            self.people.baseline()?
+                        },
                         revision,
                         started: Instant::now(),
                     });
@@ -188,6 +197,12 @@ impl Demo {
                 let item = json!(self.space.get(&review.id).map_err(|_| CHANGED)?);
                 if item != review.item {
                     return Err(CHANGED);
+                }
+                if item["kind"] == "dispatch" {
+                    if review.baseline != self.scenario.baseline()? {
+                        return Err(LOCAL_CHANGED);
+                    }
+                    return self.apply_dispatch(&item);
                 }
                 if item["kind"] == "technicians" {
                     if review.baseline != self.people.baseline()? {
