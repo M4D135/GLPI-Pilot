@@ -165,7 +165,7 @@ AppSettings Settings(string url = target) => new()
     ExportFolder = Path.Combine(temporary, Guid.NewGuid().ToString("N"))
 };
 
-async Task<Harness> Create(Func<IRoute, Task> handler, string? initialUrl = null, FocusCallTrace? focus = null)
+async Task<Harness> Create(Func<IRoute, Task> handler, string? initialUrl = null, FocusCallTrace? focus = null, string portalUrl = target)
 {
     var context = await browser.NewContextAsync(new() { AcceptDownloads = true });
     await context.RouteAsync("**/*", async route =>
@@ -180,7 +180,7 @@ async Task<Harness> Create(Func<IRoute, Task> handler, string? initialUrl = null
         page = focus.WrapPage(page);
     }
     var service = new BrowserService();
-    service.AttachForTesting(context, target);
+    service.AttachForTesting(context, portalUrl);
     var logs = new ConcurrentQueue<string>();
     service.Log += logs.Enqueue;
     if (Environment.GetEnvironmentVariable("GLPI_TEST_TRACE") == "1") service.Log += line => Console.WriteLine("TRACE " + line);
@@ -707,7 +707,10 @@ async Task CheckBoundedLoop()
 async Task CheckMappedRoot()
 {
     const string url = "http://glpi.test/custom/";
-    await using var h = await Create(route => Html(route, ready), url);
+    // A mapped root owns its browser profile even when a sibling shares the host.
+    await using var h = await Create(route => Html(route, ready), url, portalUrl: url);
+    True(await h.Service.FindBestPageAsync(Settings(), h.Page, CancellationToken.None) is null,
+        "Le profil /custom/ doit être refusé pour une installation /glpi/ du même hôte.");
     var settings = Settings(url); settings.ReadySelector = "#results"; settings.SelectorOrigin = "http://glpi.test";
     Equal(url, (await h.Service.WaitForTargetAsync(settings, CancellationToken.None)).Url);
     Equal(url, h.Service.ResolvedTargetUrl);
