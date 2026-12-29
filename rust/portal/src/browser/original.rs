@@ -5,9 +5,11 @@ use std::cell::Cell;
 use windows::{Win32::UI::Shell::SHCreateMemStream, core::w};
 const PAGE: &str = "https://glpi-pilot.local/index.html";
 
+mod tiles;
 type Modal = std::rc::Rc<std::cell::RefCell<Option<String>>>;
 pub(crate) struct Original {
     modal: Modal,
+    tiles: Rc<RefCell<tiles::Tiles>>,
     controller: ICoreWebView2Controller,
     web: ICoreWebView2,
     pub(crate) engine: String,
@@ -52,6 +54,8 @@ impl Original {
         lockdown(&web)?;
         let (tx, inbox) = mpsc::sync_channel(bridge::MAX_PENDING * 2);
         let modal = Modal::default();
+        let tiles = Rc::new(RefCell::new(tiles::Tiles::default()));
+        let permissions = tiles.clone();
         let mut token = 0;
         unsafe {
             let settings = web.Settings()?;
@@ -69,6 +73,19 @@ impl Original {
                 )?;
             web.add_WebResourceRequested(&WebResourceRequestedEventHandler::create(Box::new(move|_,args|{
                 if let Some(a)=args{
+                    // Fail closed on every lookup failure, including malformed requests.
+                    let permit=(||->windows::core::Result<bool>{
+                        let req=a.Request()?;
+                        let mut url=PWSTR::null();req.Uri(&mut url)?;
+                        let address=CoTaskMemPWSTR::from(url).to_string();
+                        if !address.starts_with("https://tile.openstreetmap.org/"){return Ok(false)}
+                        let mut method=PWSTR::null();req.Method(&mut method)?;
+                        let verb=CoTaskMemPWSTR::from(method).to_string();
+                        let mut kind=COREWEBVIEW2_WEB_RESOURCE_CONTEXT_ALL;
+                        a.ResourceContext(&mut kind)?;
+                        Ok(permissions.try_borrow().is_ok_and(|t|t.allowed(&address,&verb,kind==COREWEBVIEW2_WEB_RESOURCE_CONTEXT_IMAGE)))
+                    })().unwrap_or(false);
+                    if permit{return Ok(())}
                     let deny=env.CreateWebResourceResponse(None,403,w!("Denied"),w!("Cache-Control: no-store"))?;
                     a.SetResponse(&deny)?;
                     let req=a.Request()?;
@@ -140,6 +157,7 @@ if data.len()<=bridge::MAX_MESSAGE_CHARACTERS*3
             _folder: folder,
             inbox,
             modal,
+            tiles,
         })
     }
     pub(crate) fn local_source(&self) -> Option<&'static str> {

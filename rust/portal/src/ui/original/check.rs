@@ -705,9 +705,33 @@ impl Check {
             }
             112=>{
                 if web.probe("!document.querySelector('dialog[open]')")!=Some(json!(true)){return Ok(())}
+                web.probe(r#"void (async()=>{
+                    const base = location.origin + '/js/';
+                    const {api} = await import(base+'bridge.js');
+                    const {openSiteMap} = await import(base+'pages/maps.js');
+                    const sample=await api.call('maps.preview',{kind:'city',id:'1'.padStart(32,'0')});
+                    if(sample.routes[0].places[0].label!=='Ville exemple A')return;
+                    if((await api.call('library.index.get')).available!==false)return;
+                    const attempt=await api.call('maps.tiles',{token:sample.token,enabled:true});
+                    if(attempt.enabled!==false)return;
+                    await api.call('maps.tiles',{token:sample.token,enabled:false});
+                    for(const op of ['relais.cuda.install','relais.cuda.enable','relais.cuda.remove','relais.kbza.operation','relais.memory.save','library.index.embed']){
+                        if(await api.call(op,{}).then(()=>true,()=>false))return;
+                    }
+                    await openSiteMap({api,signal:new AbortController().signal});
+                })()"#);
+            }
+            113=>{
+                if web.probe("document.querySelectorAll('.maps-dialog .maps-marker').length===4&&document.querySelectorAll('.maps-dialog .maps-place').length===4&&!document.querySelector('.maps-dialog .leaflet-tile')")!=Some(json!(true)){return Ok(())}
+                web.capture("carte-sites.png")?;
+                writeln!(f,"original four offline sites and city, map permission, simulation isolation ok")?;
+                web.probe("document.querySelector('.maps-dialog .modal-heading button').click()");
+            }
+            114=>{
+                if web.probe("!document.querySelector('dialog[open]')")!=Some(json!(true)){return Ok(())}
                 web.probe("document.querySelector('.local-test-banner button').click()");
             }
-            113 => {
+            115 => {
                 if host.demo.is_some()||web.probe("!!document.querySelector('.home-workspace')&&document.querySelector('.local-test-banner').hidden&&!document.body.innerText.includes('cas fictif')")!=Some(json!(true)){return Ok(())}
                 writeln!(f, "original exercise exit restored empty source ok")?;
                 host.close(web)?;

@@ -1,0 +1,97 @@
+[
+  {
+    "input": {
+      "id": "7",
+      "url": "https://fixture.example/glpi/front/ticket.form.php?id=7"
+    },
+    "output": {
+      "found": true,
+      "key": "15a8f3af020241863c7f2c5c:ticket:7",
+      "ticket": {
+        "id": "7",
+        "url": "https://fixture.example/glpi/front/ticket.form.php?id=7"
+      },
+      "installation": "https://fixture.example/glpi"
+    }
+  },
+  {
+    "input": {
+      "id": "007",
+      "url": "https://fixture.example/glpi/front/ticket.form.php?id=7"
+    },
+    "output": {
+      "found": true,
+      "key": "15a8f3af020241863c7f2c5c:ticket:7",
+      "ticket": {
+        "id": "7",
+        "url": "https://fixture.example/glpi/front/ticket.form.php?id=7"
+      },
+      "installation": "https://fixture.example/glpi"
+    }
+  },
+  {
+    "input": {
+      "id": "17",
+      "url": "https://fixture.example/glpi/front/ticket.form.php?id=17"
+    },
+    "output": {
+      "found": false,
+      "key": null,
+      "ticket": {
+        "id": "17",
+        "url": "https://fixture.example/glpi/front/ticket.form.php?id=17"
+      },
+      "installation": "https://fixture.example/glpi"
+    }
+  },
+  {
+    "input": {
+      "id": "9",
+      "url": "https://fixture.example/glpi/front/ticket.form.php?id=7"
+    },
+    "output": null
+  },
+  {
+    "input": {
+      "id": "7",
+      "url": "https://fixture.example/glpi/front/ticket.form.php?id=7\u0026id=7"
+    },
+    "output": null
+  },
+  {
+    "input": {
+      "id": "7",
+      "url": "https://fixture.example/glpi/front/ticket.form.php?id=7\u0026view=1"
+    },
+    "output": {
+      "found": true,
+      "key": "15a8f3af020241863c7f2c5c:ticket:7",
+      "ticket": {
+        "id": "7",
+        "url": "https://fixture.example/glpi/front/ticket.form.php?id=7"
+      },
+      "installation": "https://fixture.example/glpi"
+    }
+  },
+  {
+    "input": {
+      "id": "7",
+      "url": "https://fixture.example/glpi/front/user.form.php?id=7"
+    },
+    "output": null
+  },
+  {
+    "input": {
+      "id": "0",
+      "url": "https://fixture.example/glpi/front/ticket.form.php?id=0"
+    },
+    "output": null
+  },
+  {
+    "input": {
+      "id": "A",
+      "url": "https://fixture.example/glpi/front/ticket.form.php?id=A"
+    },
+    "output": null
+  }
+]

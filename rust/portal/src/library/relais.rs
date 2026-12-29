@@ -4,7 +4,7 @@ use super::{BAD, Library, Result, Role, require, team};
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 use std::{io::Write, path::Path};
-mod sqlite;
+pub(super) mod sqlite;
 use sqlite::Db;
 const LIMIT: &str = "Limite de taille du fichier Relais dépassée.";
 const INVALID: &str = "Fichier Relais incohérent. Aucun document publié.";

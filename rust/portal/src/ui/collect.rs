@@ -1094,7 +1094,7 @@ impl App {
                 112 | 113 => crate::history::matching::hint(op),
                 114..=119 => crate::workspace::objects::hint(op),
                 120..=124 => crate::workspace::enrichment::hint(op),
-                131..=135 => live::hint(op),
+                131..=138 => live::hint(op),
                 125..=127 => metrics::help(op),
                 87..=92 => navigation::hint(op),
                 76.. => crate::analytics::business::help(op),
@@ -1112,6 +1112,9 @@ impl App {
                     133 => "Rédiger…",
                     134 => "Ouvrir…",
                     135 => "Reprendre…",
+                    136 => "Oublier…",
+                    137 => "Vérifier…",
+                    138 => "Chercher",
                     125 => "Prévisualiser",
                     126 | 127 => "Exporter…",
                     120 => "Préparer…",
@@ -1155,7 +1158,7 @@ impl App {
         if self.check && b.site.home() != fixture::HOME {
             return Err(INTERRUPT);
         }
-        if (131..=135).contains(&op) {
+        if (131..=138).contains(&op) {
             return self.live_question(op);
         }
         if (120..=124).contains(&op) {

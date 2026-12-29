@@ -6,6 +6,8 @@ mod folder;
 mod history;
 pub mod index;
 mod original;
+pub(crate) use original::lookup;
+pub(crate) mod package;
 pub mod paper;
 mod relais;
 pub mod resolution;

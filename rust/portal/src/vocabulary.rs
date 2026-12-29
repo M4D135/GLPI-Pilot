@@ -27,6 +27,14 @@ fn bare(value: &str) -> String {
 pub struct Word {
     term: String,
     meaning: String,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    versions: Vec<Version>,
+}
+#[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+struct Version {
+    date: String,
+    text: String,
 }
 impl Word {
     fn checked(term: &str, meaning: &str) -> Result<Self> {
@@ -65,7 +73,11 @@ impl Word {
                 return Err(SHORT);
             }
         }
-        Ok(Self { term, meaning })
+        Ok(Self {
+            term,
+            meaning,
+            versions: vec![],
+        })
     }
     pub fn display(&self) -> String {
         format!("« {} » veut dire « {} »", self.term, self.meaning)
@@ -95,11 +107,11 @@ impl Vocabulary {
             .map(|word| {
                 json!({"id":crate::document::hash(word.key(&self.site)),
       "kind":"vocabulaire","term":word.term,"meaning":word.meaning,"text":word.display(),
-      "source":"Vocabulaire de ce site","author":"","versions":[],"published":false})
+      "source":"Vocabulaire de ce site","author":"","versions":word.versions,"published":false})
             })
             .collect();
         Ok(
-            json!({"available":true,"damaged":false,"reason":"","locked":"Consultation du vocabulaire. Pour le modifier, ouvrez les outils Rust.",
+            json!({"available":true,"damaged":false,"reason":"","locked":"Définitions manuelles de ce site. Aucun message n’est mémorisé automatiquement.",
      "total":items.len(),"items":items,"pending":[],"unreadable":0,"limit":500}),
         )
     }
@@ -120,7 +132,16 @@ impl Vocabulary {
             return Err("La mémoire est pleine.");
         }
         for word in &self.items {
-            if Word::checked(&word.term, &word.meaning)? != *word {
+            let checked = Word::checked(&word.term, &word.meaning)?;
+            if checked.term != word.term
+                || checked.meaning != word.meaning
+                || word.versions.len() > 10
+                || word.versions.iter().any(|v| {
+                    v.text.len() > 1024
+                        || v.text.contains('\0')
+                        || chrono::DateTime::parse_from_rfc3339(&v.date).is_err()
+                })
+            {
                 return Err(INVALID);
             }
         }
@@ -182,6 +203,17 @@ impl Vocabulary {
             old.display(),
             word.display()
         );
+        let mut word = word;
+        word.versions = std::mem::take(&mut old.versions);
+        word.versions.insert(
+            0,
+            Version {
+                date: chrono::DateTime::<chrono::Utc>::from(std::time::SystemTime::now())
+                    .to_rfc3339(),
+                text: old.display(),
+            },
+        );
+        word.versions.truncate(10);
         *old = word;
         Ok(preview)
     }

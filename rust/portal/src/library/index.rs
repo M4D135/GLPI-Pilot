@@ -3,6 +3,8 @@
 //! Each batch and its cursor share a redb transaction. A different source,
 //! role or revision makes every old batch unusable before a query starts.
 use super::*;
+mod original;
+mod vectors;
 use crate::conversations::{Entry, Query};
 use glpi_pilot::{connector, ticket::Search};
 use std::fmt::Write;
@@ -453,6 +455,17 @@ impl Library {
             16 => self.build(None, role),
             17 | 18 => self.indexed_search(raw, op == 18, role),
             22 => self.inventory(raw, role),
+            39 | 40 => {
+                let active = role();
+                check(active, &role)?;
+                let vectorize =
+                    |texts: &[String]| crate::ui::bge::vectors(texts, || role() != active);
+                if op == 39 {
+                    self.embed_titles(&role, vectorize)
+                } else {
+                    self.semantic(raw, &role, vectorize)
+                }
+            }
             _ => Err(IO),
         }
     }
@@ -483,7 +496,10 @@ mod tests {
         }
     }
     fn receive(lib: &mut Library, id: u64, term: &str, first: bool) {
-        let mut doc = crate::document::index_example(id, term);
+        let doc = crate::document::index_example(id, term);
+        receive_doc(lib, doc, first);
+    }
+    fn receive_doc(lib: &mut Library, mut doc: Doc, first: bool) {
         lib.state.cursor += 1;
         let rev = lib.state.cursor;
         doc.central_revision = rev;
@@ -494,6 +510,117 @@ mod tests {
         };
         let rows = Library::revision_rows(&mut lib.state, rev, change, first).unwrap();
         lib.commit(&rows, None, tech).unwrap();
+    }
+
+    #[test]
+    fn original_index_controls_preserve_scope_filter_and_resume() {
+        let root = Fixture::new();
+        let mut db = root.open();
+        for id in 1..=129 {
+            receive(&mut db, id, "Bourrage", true)
+        }
+        let run = |op: &str, a: Value| db.original_index(op, &a, tech);
+        let a = json!({"filter":{"status":"all","dateFrom":"2026-10-19","dateTo":"2026-10-19"}});
+        assert!(run("library.index.start", json!({"filter":{"group":"aucun"}})).is_err());
+        assert!(run("library.index.start", json!({"filter":{"text":"a;b"}})).is_err());
+        assert!(
+            run(
+                "library.index.settings",
+                json!({"schedule":{"automatic":true}})
+            )
+            .is_err()
+        );
+        run(
+            "library.index.settings",
+            json!({"schedule":{"automatic":false,"delayMilliseconds":2000,"intervalMinutes":120}}),
+        )
+        .unwrap();
+        let s = run("library.index.start", a.clone()).unwrap();
+        assert_eq!(s["state"]["indexed"], 128);
+        assert_eq!(s["delay"], 2000);
+        assert!(run("library.index.start", a).is_err());
+        assert!(run("advance_index", json!({"runId":"stale"})).is_err());
+        assert_eq!(
+            run("library.index.pause", json!({})).unwrap()["state"]["nextStart"],
+            128
+        );
+        assert!(
+            db.original_index("library.index.get", &json!({}), || Role::User)
+                .is_err()
+        );
+        drop(db);
+        let db = root.open();
+        let run = |op: &str, a: Value| db.original_index(op, &a, tech);
+        let state = run("library.index.resume", json!({})).unwrap();
+        assert_eq!(state["state"]["complete"], true);
+        assert_eq!(state["state"]["runId"], s["state"]["runId"]);
+        let items = run(
+            "library.index.search",
+            json!({"text":"","limit":100,"offset":100}),
+        )
+        .unwrap();
+        assert_eq!(items["total"], 129);
+        assert_eq!(items["items"].as_array().unwrap().len(), 29);
+        assert_eq!(
+            run("library.index.search", json!({"text":"#67"})).unwrap()["items"][0]["seed"]["ticket"]
+                ["id"],
+            "67"
+        );
+        assert_eq!(
+            run("library.index.open", json!({"id":"67"})).unwrap()["number"],
+            67
+        );
+        assert!(run("library.index.open", json!({"id":"200"})).is_err());
+    }
+
+    #[test]
+    fn bge_embeddings_reuse_only_checked_batches() {
+        let root = Fixture::new();
+        let mut db = root.open();
+        for id in 1..=10 {
+            receive_doc(&mut db, crate::document::public_index_example(id), true)
+        }
+        db.index_command(15, "", tech).unwrap();
+        let mut step = 0;
+        let make = |items: &[String]| Ok(vec![vec![3u8; 1024]; items.len()]);
+        assert!(
+            db.embed_titles(tech, |texts| {
+                step += 1;
+                if step == 2 { Err(STALE) } else { make(texts) }
+            })
+            .is_err()
+        );
+        assert_eq!(step, 2);
+        drop(db);
+        let mut db = root.open();
+        let mut sizes = vec![];
+        db.embed_titles(tech, |texts| {
+            sizes.push(texts.len());
+            make(texts)
+        })
+        .unwrap();
+        assert_eq!(sizes, [2]);
+        assert_eq!(
+            db.original_index("library.index.get", &json!({}), tech)
+                .unwrap()["state"]["embedded"],
+            10
+        );
+        assert!(db.embed_titles(tech, |_| panic!()).is_ok());
+        assert!(
+            db.semantic("Écran", tech, make)
+                .unwrap()
+                .contains("#1 • 1.000")
+        );
+        assert!(db.embed_titles(|| Role::User, |_| panic!()).is_err());
+        receive_doc(&mut db, crate::document::public_index_example(1), false);
+        assert!(db.semantic("Écran", tech, |_| panic!()).is_err());
+        db.index_command(15, "", tech).unwrap();
+        assert!(db.embed_titles(tech, |_| Ok(vec![vec![1; 12]])).is_err());
+        db.embed_titles(tech, |texts| {
+            assert_eq!(texts.len(), 1);
+            make(texts)
+        })
+        .unwrap();
     }
     #[test]
     fn original_history_checkpoint_scope_abort_and_reopen() {

@@ -7,7 +7,7 @@ mod library;
 mod notes;
 mod people;
 pub(super) use collection::OPS as COLLECT_OPS;
-mod terrain;
+pub(super) mod terrain;
 pub(super) use people::OPS as PEOPLE_OPS;
 pub(super) use people::planning::OPS as PLAN_OPS;
 pub(super) use terrain::OPS as TERRAIN_OPS;

@@ -106,6 +106,28 @@ pub fn ask(
     })
 }
 
+pub(crate) fn isolate_cuda(cmd: &mut Command) -> Result<(), &'static str> {
+    use std::os::windows::ffi::OsStringExt;
+    use windows_sys::Win32::System::SystemInformation::GetSystemDirectoryW;
+    let mut buffer = [0u16; 512];
+    // SAFETY: the OS writes at most the supplied number of UTF-16 code units.
+    let len = unsafe { GetSystemDirectoryW(buffer.as_mut_ptr(), buffer.len() as u32) } as usize;
+    if len == 0 || len >= buffer.len() {
+        return Err(FAILED);
+    }
+    cmd.env("PATH", std::ffi::OsString::from_wide(&buffer[..len]));
+    for (name, _) in std::env::vars_os() {
+        let key = name.to_string_lossy().to_ascii_uppercase();
+        if ["CUDA_", "LLAMA_", "GGML_"]
+            .iter()
+            .any(|prefix| key.starts_with(prefix))
+        {
+            cmd.env_remove(name);
+        }
+    }
+    Ok(())
+}
+
 pub fn generate<S>(
     started: &AtomicBool,
     cancelled: impl Fn() -> bool,
@@ -137,6 +159,9 @@ pub fn generate<S>(
         if upper.starts_with("LLAMA_") || upper.starts_with("GGML_") {
             cmd.env_remove(name);
         }
+    }
+    if request.args.windows(2).any(|w| w == ["--device", "CUDA0"]) {
+        isolate_cuda(&mut cmd)?
     }
     let clock = Instant::now();
     let mut child = Running(

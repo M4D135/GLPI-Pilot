@@ -1,4 +1,4 @@
-//! Windows SQLite in memory. A missing API is an unavailable export, never a
+//! Windows SQLite in memory or a pinned deployment file opened read-only. A missing API is an unavailable export, never a
 //! missing DLL at client startup. No path, URL, extension or SQL from a ticket.
 use super::{BAD, Result};
 use serde_json::Value;
@@ -44,7 +44,7 @@ sqlite!(
     column_count(Ptr)->i32,column_type(Ptr,i32)->i32,column_text(Ptr,i32)->*const c_char,
     serialize(Ptr,*const c_char,*mut i64,u32)->*mut u8,free(Ptr)->()
 );
-pub(super) struct Db {
+pub(in crate::library) struct Db {
     api: &'static Api,
     db: Ptr,
 }
@@ -73,7 +73,7 @@ impl Drop for Image {
     }
 }
 impl Db {
-    pub(super) fn memory() -> Result<Self> {
+    pub(in crate::library) fn memory() -> Result<Self> {
         let api = Api::system()?;
         let mut db = null_mut();
         // SAFETY: output pointer is valid and the constant name is terminated.
@@ -91,7 +91,11 @@ impl Db {
         db.run("PRAGMA max_page_count=131072", &[])?;
         Ok(db)
     }
-    pub(super) fn run(&self, sql: &str, values: &[Value]) -> Result<Vec<Vec<Option<String>>>> {
+    pub(in crate::library) fn run(
+        &self,
+        sql: &str,
+        values: &[Value],
+    ) -> Result<Vec<Vec<Option<String>>>> {
         let sql = CString::new(sql).map_err(|_| BAD)?;
         let mut raw = null_mut();
         let a = self.api;
@@ -143,7 +147,7 @@ impl Db {
             }
         }
     }
-    pub(super) fn image<T>(&self, write: impl FnOnce(&[u8]) -> Result<T>) -> Result<T> {
+    pub(in crate::library) fn image<T>(&self, write: impl FnOnce(&[u8]) -> Result<T>) -> Result<T> {
         let mut len = 0i64;
         // SAFETY: non-null data belongs to image, which outlives the slice.
         let bytes = unsafe { (self.api.serialize)(self.db, c"main".as_ptr(), &mut len, 0) };
@@ -155,5 +159,37 @@ impl Db {
             return Err(FAILED);
         }
         write(unsafe { std::slice::from_raw_parts(image.1, len as usize) })
+    }
+}
+
+const SQLITE_OPEN_READONLY: i32 = 1;
+const SQLITE_OPEN_PRIVATECACHE: i32 = 0x40000;
+const SQLITE_OPEN_NOMUTEX: i32 = 0x8000;
+
+impl Db {
+    pub(in crate::library) fn file_readonly(path: &std::path::Path) -> Result<Self> {
+        let api = Api::system()?;
+        let name = CString::new(path.to_str().ok_or(FAILED)?).map_err(|_| FAILED)?;
+        let mut db = null_mut();
+        // SAFETY: name est UTF-8 terminé par NUL, pointeur de sortie valide, lecture seule.
+        let code = unsafe {
+            (api.open_v2)(
+                name.as_ptr(),
+                &mut db,
+                SQLITE_OPEN_READONLY | SQLITE_OPEN_PRIVATECACHE | SQLITE_OPEN_NOMUTEX,
+                null(),
+            )
+        };
+        if db.is_null() {
+            return Err(FAILED);
+        }
+        let db = Self { api, db };
+        if code != 0 {
+            return Err(FAILED);
+        }
+        db.run("PRAGMA trusted_schema=OFF", &[])?;
+        db.run("PRAGMA query_only=ON", &[])?;
+        db.run("PRAGMA temp_store=MEMORY", &[])?;
+        Ok(db)
     }
 }

@@ -76,8 +76,8 @@ fn host(url: &Url, first: bool, github: bool) -> Local<&str> {
     }
     Ok(h)
 }
-pub(super) fn open(raw: &str, progress: &Progress) -> Local<impl Read> {
-    let github = raw == component_url();
+pub(super) fn open(raw: &str, progress: &Progress) -> Local<impl Read + use<>> {
+    let github = raw == component_url() || super::cuda::allowed(raw);
     let mut url = Url::parse(raw).map_err(|_| INVALID)?;
     for hop in 0..6 {
         progress.check()?;

@@ -3,9 +3,14 @@
 use super::*;
 use std::path::Path;
 use windows_sys::Win32::UI::Shell::ShellExecuteW;
+#[cfg(test)]
 const CUDA: &str = "cuda-b13077";
 const GRAPHICS: &str = "puce-graphique";
-pub(super) const OPS: [&str; 4] = [
+pub(super) const OPS: [&str; 8] = [
+    "relais.cuda.install",
+    "relais.cuda.cancel",
+    "relais.cuda.enable",
+    "relais.cuda.remove",
     "relais.graphics.status",
     "relais.graphics.use",
     "relais.cuda.licence",
@@ -16,6 +21,7 @@ fn marker(dir: &Path, name: &str, limit: usize) -> Option<Vec<u8>> {
     team::directory(dir).ok()?;
     team::read(&dir.join(name), limit).ok()
 }
+#[cfg(test)]
 fn generation(raw: Option<&[u8]>) -> Option<String> {
     let b = raw?;
     if b.len() != 32 || !b.iter().all(u8::is_ascii_hexdigit) {
@@ -36,6 +42,7 @@ fn installed_graphics(base: &Path) -> bool {
         .iter()
         .any(|name| pack::regular(&base.join(name), "graphics/ggml-vulkan.dll"))
 }
+#[cfg(test)]
 fn cuda(dir: &Path, app: &Path, bundle: bool) -> Value {
     let root = dir.join(CUDA);
     let bundled =
@@ -48,8 +55,7 @@ fn cuda(dir: &Path, app: &Path, bundle: bool) -> Value {
         && std::fs::read_dir(&root).is_ok_and(|mut entries| {
             entries.any(|e| e.is_ok_and(|e| !e.file_name().to_string_lossy().ends_with(".lock")))
         });
-    // The original card offers installation unconditionally if visible.
-    // Hide those controls until this host can verify and execute the backend.
+    // The legacy tree is inspected only by the 6.3.1 compatibility fixture.
     json!({"available":false,"installed":installed,"bundled":bundled,"enabled":false,
  "preferenceOn":preference,"removable":removable,"downloading":false,
  "last":"Aucun moteur CUDA chargé par ce client.","message":"Inventaire local uniquement."})
@@ -131,7 +137,7 @@ pub(in crate::ui) fn notices(win: &Window, guard: impl Fn() -> bool) -> Local<()
 }
 impl Host {
     pub(super) fn accelerator(
-        &self,
+        &mut self,
         win: &Window,
         web: &Original,
         id: &str,
@@ -139,6 +145,9 @@ impl Host {
         args: &Value,
     ) -> Local<Value> {
         let isolated = self.check || self.demo.is_some();
+        if !isolated && op.starts_with("relais.cuda.") && op != "relais.cuda.licence" {
+            return self.cuda_action(win, web, id, op, args);
+        }
         let guard = || {
             if isolated
                 || policy::blocked()
@@ -172,9 +181,7 @@ impl Host {
         let local = work::local(false)?;
         let previous = local.parent().ok_or(team::IO)?.join("Relais");
         let base = pack::root()?;
-        if op == "relais.cuda.status" {
-            return Ok(cuda(&previous, &base, true));
-        }
+
         let available = installed_graphics(&base);
         let dir = local.join("Relais");
         if op == "relais.graphics.use" {

@@ -72,7 +72,10 @@ fn every_operation_has_one_reviewable_status() {
         ("non portée", "Non portée"),
     ] {
         assert!(
-            doc.contains(&format!("| {label} | {} |", ports[name])),
+            doc.contains(&format!(
+                "| {label} | {} |",
+                ports.get(name).copied().unwrap_or_default()
+            )),
             "stale {name} count"
         )
     }

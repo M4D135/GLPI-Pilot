@@ -1,0 +1,146 @@
+{
+  "urls": [
+    {
+      "url": "https://tile.openstreetmap.org/0/0/0.png",
+      "allowed": true
+    },
+    {
+      "url": "https://tile.openstreetmap.org/19/524287/524287.png",
+      "allowed": true
+    },
+    {
+      "url": "https://tile.openstreetmap.org/19/524288/0.png",
+      "allowed": false
+    },
+    {
+      "url": "https://tile.openstreetmap.org/20/0/0.png",
+      "allowed": false
+    },
+    {
+      "url": "https://tile.openstreetmap.org/1/1/2.png",
+      "allowed": false
+    },
+    {
+      "url": "https://tile.openstreetmap.org/00/0/0.png",
+      "allowed": false
+    },
+    {
+      "url": "https://tile.openstreetmap.org/1/0/0.png?x=1",
+      "allowed": false
+    },
+    {
+      "url": "https://tile.openstreetmap.org/1/0/0.png#test",
+      "allowed": false
+    },
+    {
+      "url": "https://tile.openstreetmap.org/2/0/0.PNG",
+      "allowed": false
+    },
+    {
+      "url": "https://tile.openstreetmap.org/3/0/-1.png",
+      "allowed": false
+    },
+    {
+      "url": "https://other.invalid/1/0/0.png",
+      "allowed": false
+    },
+    {
+      "url": "https://tile.openstreetmap.org:444/0/0/0.png",
+      "allowed": false
+    },
+    {
+      "url": "https://a@tile.openstreetmap.org/0/0/0.png",
+      "allowed": false
+    },
+    {
+      "url": "http://tile.openstreetmap.org/0/0/0.png",
+      "allowed": false
+    },
+    {
+      "url": "https://tile.openstreetmap.org/12/14/23.png",
+      "allowed": true
+    },
+    {
+      "url": "https://tile.openstreetmap.org/0/0/0.png/extra",
+      "allowed": false
+    }
+  ],
+  "tileUrl": "https://tile.openstreetmap.org/{z}/{x}/{y}.png",
+  "maxZoom": 19,
+  "sites": [
+    {
+      "id": "site:0000000000000000000000000000000b",
+      "label": "Site exemple A",
+      "address": "Adresse fictive de d\u00E9monstration",
+      "precision": "Coordonn\u00E9es du site",
+      "latitude": 44,
+      "longitude": 5,
+      "sequence": 1
+    },
+    {
+      "id": "site:0000000000000000000000000000000c",
+      "label": "Site exemple B",
+      "address": "Adresse fictive de d\u00E9monstration",
+      "precision": "Coordonn\u00E9es du site",
+      "latitude": 44.08,
+      "longitude": 5.06,
+      "sequence": 2
+    },
+    {
+      "id": "site:0000000000000000000000000000000d",
+      "label": "Site exemple C",
+      "address": "Adresse fictive de d\u00E9monstration",
+      "precision": "Coordonn\u00E9es du site",
+      "latitude": 44.16,
+      "longitude": 5.12,
+      "sequence": 3
+    },
+    {
+      "id": "site:0000000000000000000000000000000e",
+      "label": "Site exemple D",
+      "address": "Adresse fictive de d\u00E9monstration",
+      "precision": "Coordonn\u00E9es du site",
+      "latitude": 44.24,
+      "longitude": 5.18,
+      "sequence": 4
+    }
+  ],
+  "cities": [
+    {
+      "id": "city:00000000000000000000000000000001",
+      "label": "Ville exemple A",
+      "address": "Ville exemple A",
+      "precision": "Rep\u00E8re de commune \u00B7 pas une adresse de site",
+      "latitude": 44,
+      "longitude": 5,
+      "sequence": 1
+    },
+    {
+      "id": "city:00000000000000000000000000000002",
+      "label": "Ville exemple B",
+      "address": "Ville exemple B",
+      "precision": "Rep\u00E8re de commune \u00B7 pas une adresse de site",
+      "latitude": 44.08,
+      "longitude": 5.06,
+      "sequence": 1
+    },
+    {
+      "id": "city:00000000000000000000000000000003",
+      "label": "Ville exemple C",
+      "address": "Ville exemple C",
+      "precision": "Rep\u00E8re de commune \u00B7 pas une adresse de site",
+      "latitude": 44.16,
+      "longitude": 5.12,
+      "sequence": 1
+    },
+    {
+      "id": "city:00000000000000000000000000000004",
+      "label": "Ville exemple D",
+      "address": "Ville exemple D",
+      "precision": "Rep\u00E8re de commune \u00B7 pas une adresse de site",
+      "latitude": 44.24,
+      "longitude": 5.18,
+      "sequence": 1
+    }
+  ]
+}

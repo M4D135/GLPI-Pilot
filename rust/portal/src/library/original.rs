@@ -100,6 +100,39 @@ fn summary(doc: &Doc) -> Value {
     row["ticket"]["active"] = json!(!matches!(doc.seed.status_code, Some(5 | 6)));
     row
 }
+pub(crate) fn lookup(
+    site: &str,
+    args: &Value,
+    get: impl FnOnce(&str) -> Result<Option<(String, Value)>>,
+) -> Result<Value> {
+    let id = args["id"].as_str().ok_or(BAD)?;
+    let address = args["url"]
+        .as_str()
+        .filter(|s| s.len() <= 8192)
+        .ok_or(BAD)?;
+    let normalized = id.trim_start_matches('0');
+    let url = url::Url::parse(address).map_err(|_| BAD)?;
+    let mut ids = url.query_pairs().filter(|(k, _)| k == "id");
+    let (_, actual) = ids.next().ok_or(BAD)?;
+    if ids.next().is_some()
+        || actual.trim_start_matches('0') != normalized
+        || id.len() > 20
+        || !id.bytes().all(|v| v.is_ascii_digit())
+    {
+        return Err(BAD);
+    }
+    let ticket = serde_json::from_value(json!({"id":actual,"url":address})).map_err(|_| BAD)?;
+    let key = crate::document::key(&ticket, site)?;
+    let hit = get(normalized)?;
+    if let Some((stored, t)) = hit {
+        if stored != key {
+            return Err(BAD);
+        }
+        Ok(json!({"found":true,"key":key,"installation":site,"ticket":t}))
+    } else {
+        Ok(json!({"found":false,"key":null,"installation":site,"ticket":{"id":id,"url":address}}))
+    }
+}
 impl Library {
     pub(crate) fn original_read(
         &self,
@@ -114,6 +147,13 @@ impl Library {
             return self.history_command(op, role, check);
         }
         let site = &self.state.site;
+        if op == "library.reference" {
+            return lookup(site, args, |id| {
+                let doc = self.local_copy(id)?;
+                check()?;
+                Ok(doc.map(|d| (d.key, json!(d.seed.ticket))))
+            });
+        }
         if matches!(op, "library.collection.get" | "library.collection.settings") {
             let mut state = get::<State>(&self.db, POLICY)?.unwrap_or_else(|| State {
                 options: Options::new(&local_id()),
@@ -339,6 +379,24 @@ mod tests {
             let state: State = serde_json::from_value(row.clone()).unwrap();
             assert_eq!(state.held(), row["held"])
         }
+    }
+    #[test]
+    fn pinned_reference_resolves_existing_and_rejects_ambiguous_urls() {
+        let site = "https://fixture.example/glpi";
+        let cases: Vec<Value> =
+            serde_json::from_str(include_str!("../../../parity/library-lookup.json")).unwrap();
+        for case in &cases {
+            let result = lookup(site, &case["input"], |id| {
+                Ok((id == "7").then(|| {
+                    (
+                        format!("{}:ticket:7", &hash(site)[..24]),
+                        cases[0]["input"].clone(),
+                    )
+                }))
+            });
+            assert_eq!(result.ok().unwrap_or(Value::Null), case["output"], "{case}")
+        }
+        assert!(lookup("https://other.invalid", &cases[0]["input"], |_| panic!()).is_err())
     }
     #[test]
     fn collection_revision_authority_and_stop_guard() {

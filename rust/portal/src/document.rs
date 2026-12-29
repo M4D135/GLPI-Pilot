@@ -98,7 +98,7 @@ fn project(row: &V, names: &str) -> V {
             .collect(),
     )
 }
-fn key(ticket: &Ticket, site: &str) -> Result<String> {
+pub(crate) fn key(ticket: &Ticket, site: &str) -> Result<String> {
     let id = ticket.id.trim_start_matches('0');
     if id.is_empty() || ticket.id.len() > 20 || !id.bytes().all(|c| c.is_ascii_digit()) {
         return Err(BAD);
@@ -763,6 +763,18 @@ pub fn precedent_example(input: &V) -> Doc {
         "",
         "Publique"
     ]]);
+    d.content_hash = d.fingerprint().unwrap();
+    d.confirmed_content_hash = d.content_hash.clone();
+    d.validate(&d.installation).unwrap();
+    d
+}
+#[cfg(test)]
+pub fn public_index_example(id: u64) -> Doc {
+    let mut d = index_example(id, "Synthèse BGE");
+    d.detail.as_mut().unwrap().sections[0]["data"]["rows"]
+        .as_array_mut()
+        .unwrap()
+        .pop();
     d.content_hash = d.fingerprint().unwrap();
     d.confirmed_content_hash = d.content_hash.clone();
     d.validate(&d.installation).unwrap();

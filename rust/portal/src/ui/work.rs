@@ -1390,6 +1390,8 @@ pub(super) const TICKETS: &[&str] = &[
     "Paquet interne • relire avant import…",
     "Paquet interne • confirmer l’import…",
     "Paquet interne • annuler l’aperçu",
+    "Index • préparer les titres avec BGE…",
+    "Index • rechercher par le sens",
 ];
 use crate::{central::Endpoint, document::Doc, library::Library};
 struct Exchange {
@@ -1652,6 +1654,12 @@ impl App {
             11..=13 => collect::FILTER_HELP,
             14..=23 => crate::library::index::help(i),
             24 => crate::library::resolution::HELP,
+            39 => {
+                "Préparer les titres et catégories du dernier index sur ce poste avec BGE-M3. Une interruption conserve les lots terminés."
+            }
+            40 => {
+                "Saisissez un symptôme. BGE compare votre texte aux titres et catégories déjà préparés sur ce poste."
+            }
             25 => "Installation active et modèles locaux détectés.",
             26 => crate::library::resolution::ASK_HELP,
             27..=30 => {
@@ -1674,7 +1682,17 @@ impl App {
                 String::new()
             };
             match i {
-                15..=18 | 22 | 24 => {
+                15..=18 | 22 | 24 | 39 | 40 => {
+                    if i == 39 {
+                        approved(
+                            win,
+                            self.check,
+                            "Préparer un index chiffré des titres et catégories avec BGE sur ce poste ?",
+                        )?;
+                    }
+                    if i == 40 && self.check {
+                        return Err(PROFILE);
+                    }
                     let active = role();
                     if i == 15 {
                         approved(
@@ -1696,7 +1714,7 @@ impl App {
                             db.index_command(i, &raw, role)
                         }
                     })?;
-                    job.indexing = matches!(i, 15 | 16);
+                    job.indexing = matches!(i, 15 | 16 | 39);
                     job.search = Some((i, text));
                     win.set(SECOND, if job.indexing { "Pause" } else { "Arrêter" });
                     win.set(

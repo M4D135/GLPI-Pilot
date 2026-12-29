@@ -51,7 +51,8 @@ fn question(text: &str) -> Result<(&'static sheets::Sheet, Vec<u8>), &'static st
     Ok((sheet, message.into_bytes()))
 }
 
-fn runtime(dir: &Path, cancelled: &dyn Fn() -> bool) -> Result<Vec<File>, &'static str> {
+/// Verify the CPU runtime before embedding or reranking. Hold the returned handles until the engine is closed.
+pub fn runtime(dir: &Path, cancelled: &dyn Fn() -> bool) -> Result<Vec<File>, &'static str> {
     const BAD: &str = "Moteur Relais absent ou non conforme au manifeste.";
     let mut files = Vec::new();
     let mut found = false;

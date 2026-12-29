@@ -21,6 +21,14 @@ pub(super) const OPS: &[&str] = &[
     "relais.documents.read",
     "relais.documents.enable",
     "library.history.get",
+    "library.index.embed",
+    "library.index.get",
+    "library.index.start",
+    "library.index.settings",
+    "library.index.search",
+    "library.index.open",
+    "library.index.resume",
+    "library.index.pause",
     "library.history.pause",
     "library.history.resume",
     "settings.save",
@@ -39,6 +47,7 @@ pub(super) const READ: &[&str] = &[
     "library.search",
     "library.open",
     "library.ticket",
+    "library.reference",
     "library.capture.latest",
 ];
 const CONNECTION: &str = "source-bibliotheque.v1";
@@ -52,7 +61,7 @@ const STALE: &str = "Source ou profil modifié. Rouvrez la bibliothèque.";
 const INVALID: &str =
     "Indiquez la racine HTTPS de GLPI ou sa page front/ticket.php, sans identifiant ni paramètres.";
 const CANCELLED: &str = "Transfert interne interrompu.";
-fn site(s: &Value) -> Local<String> {
+pub(super) fn site(s: &Value) -> Local<String> {
     let raw = s["portalUrl"].as_str().ok_or(INVALID)?;
     let root = raw.strip_suffix("/front/ticket.php").unwrap_or(raw);
     if root.len() > 2048
@@ -89,7 +98,7 @@ fn connection(s: &Value) -> Local<Value> {
     }
     Ok(selected)
 }
-fn read(base: &Path) -> Local<Option<Vec<u8>>> {
+pub(super) fn read(base: &Path) -> Local<Option<Vec<u8>>> {
     let p = base.join(CONNECTION);
     if p.try_exists().map_err(|_| team::IO)? {
         Ok(Some(team::read(&p, 65536)?))
@@ -101,6 +110,8 @@ type Outcome = Local<(Value, Option<Review>)>;
 struct Job {
     maintenance: bool,
     history: bool,
+    index_page: bool,
+    index_running: bool,
     id: String,
     revision: u64,
     epoch: i64,
@@ -123,15 +134,25 @@ struct Waiting {
     epoch: i64,
     revision: u64,
 }
+struct NextPage {
+    at: std::time::Instant,
+    epoch: i64,
+    revision: u64,
+    run: String,
+}
 #[derive(Default)]
 pub(super) struct Archives {
+    page: Option<NextPage>,
     queue: std::collections::VecDeque<Waiting>,
     due: Option<std::time::Instant>,
-    source: Option<Vec<u8>>,
+    pub(super) source: Option<Vec<u8>>,
     review: Option<Review>,
     job: Option<Job>,
 }
 impl Archives {
+    pub(super) fn busy(&self) -> bool {
+        self.job.is_some()
+    }
     pub(super) fn load(s: &mut Value, check: bool, role: Role) -> Local<Self> {
         let mut state = Self::default();
         if role != Role::User && !check {
@@ -155,6 +176,7 @@ impl Archives {
         self.queue.retain(|q| q.id != id)
     }
     pub(super) fn cancel(&mut self) {
+        self.page = None;
         if let Some(j) = &self.job {
             j.stop.store(true, Ordering::Release)
         }
@@ -204,6 +226,31 @@ impl Host {
         if op.starts_with("relais.documents.") && !scoped {
             return Err(PROFILE);
         }
+        if op == "library.index.get" && !scoped {
+            return Ok(json!({"available":false}));
+        }
+        if (op.starts_with("library.index.") || op == "advance_index") && !scoped {
+            return Err(PROFILE);
+        }
+        if op == "library.index.pause" {
+            self.archives.page = None;
+            if let Some(job) = &self.archives.job
+                && job.index_running
+            {
+                job.stop.store(true, Ordering::Release)
+            }
+        }
+        if self.archives.page.is_some()
+            && matches!(
+                op,
+                "library.index.start"
+                    | "library.index.resume"
+                    | "library.index.settings"
+                    | "library.index.embed"
+            )
+        {
+            return Err("Mettez en pause le passage en cours.");
+        }
         if op == "library.history.get"
             && (self.demo.is_some() || self.check || site(&self.settings.value).is_err())
         {
@@ -223,6 +270,10 @@ impl Host {
         if self.archives.job.is_some() {
             if self.archives.queue.len() < 12
                 && (op.starts_with("library.history.")
+                    || matches!(
+                        op,
+                        "library.index.get" | "library.index.pause" | "library.index.search"
+                    )
                     || op == "relais.memory.list"
                     || op.starts_with("relais.documents.")
                     || matches!(
@@ -319,6 +370,7 @@ impl Host {
         {
             return self.update_settings(win, web, id, op, args, &root);
         }
+        if op=="library.index.embed" && (!scoped || !web.confirming(id,||win.confirm("Préparer les titres et catégories de l’index de cette bibliothèque avec BGE sur ce poste ?")) || !valid()){return Err(CANCELLED)}
         let action = match op {
             "components.install" => {
                 if role != Role::Admin {
@@ -491,6 +543,33 @@ impl Host {
                         publish()?;
                         Ok((p.apply(&db, role, epoch, &check)?, None))
                     }
+                    Action::Read(name, args)
+                        if name == "advance_index" || name.starts_with("library.index.") =>
+                    {
+                        let db = run()?;
+                        let active = || {
+                            if !policy::blocked()
+                                && policy::generation() == epoch
+                                && policy::profile().active() == role
+                                && publish().is_ok()
+                            {
+                                role
+                            } else {
+                                Role::User
+                            }
+                        };
+                        let mut v = if name == "library.index.embed" {
+                            let message = db.index_command(39, "", active)?;
+                            json!({"started":true,"message":message})
+                        } else {
+                            db.original_index(&name, &args, active)?
+                        };
+                        if name == "library.index.get" {
+                            v["meaningAvailable"] = json!(bge::available());
+                        }
+                        publish()?;
+                        Ok((v, None))
+                    }
                     Action::Read(name, _) if name == "relais.memory.list" => {
                         let site = Site::parse(&root).ok_or(INVALID)?;
                         let items = workspace::Store::open(&base, site.home(), role)?
@@ -518,6 +597,17 @@ impl Host {
             .map_err(|_| team::IO)?;
         self.archives.job = Some(Job {
             history: op.starts_with("library.history."),
+            index_page: matches!(
+                op,
+                "library.index.start" | "library.index.resume" | "advance_index"
+            ),
+            index_running: matches!(
+                op,
+                "library.index.start"
+                    | "library.index.resume"
+                    | "advance_index"
+                    | "library.index.embed"
+            ),
             maintenance: op == "advance",
             id: id.into(),
             revision: self.revision,
@@ -525,7 +615,7 @@ impl Host {
             active: role,
             preview: op == "library.bootstrap.preview",
             apply: op == "library.bootstrap.apply",
-            open: op == "library.open",
+            open: matches!(op, "library.open" | "library.index.open"),
             stop,
             worker: Some(worker),
         });
@@ -541,6 +631,25 @@ impl Host {
                 };
                 if !self.archives.pending(&q.id) {
                     reply(web, &q.id, result)?
+                }
+            } else if self
+                .archives
+                .page
+                .as_ref()
+                .is_some_and(|p| p.at <= std::time::Instant::now())
+            {
+                if let Some(p) = self.archives.page.take()
+                    && p.revision == self.revision
+                    && p.epoch == policy::generation()
+                    && !self.change
+                    && !policy::blocked()
+                    && policy::profile() == self.profile
+                    && web.local_source().is_some()
+                    && self
+                        .archive_action(win, web, "", "advance_index", &json!({"runId":p.run}))
+                        .is_err()
+                {
+                    event(web, "library.index.progress", json!({"state":"attention"}))?;
                 }
             } else if self
                 .archives
@@ -577,7 +686,7 @@ impl Host {
         let mut job = self.archives.job.take().unwrap();
         let result = job.worker.take().unwrap().join().unwrap_or(Err(team::IO));
         if !valid || job.stop.load(Ordering::Acquire) {
-            if job.maintenance {
+            if job.maintenance || (job.index_page && job.id.is_empty()) {
                 return Ok(());
             }
             return reply(web, &job.id, Err(CANCELLED));
@@ -592,7 +701,39 @@ impl Host {
                 return Ok(());
             }
         }
-        let answer = result.map(|(v, review)| {
+        if job.index_page {
+            let mut phase = "attention";
+            if let Ok((v, _)) = &result {
+                phase = "completed";
+                if v["state"]["complete"] == false
+                    && let Some(run) = v["state"]["runId"].as_str()
+                {
+                    phase = "running";
+                    self.archives.page = Some(NextPage {
+                        epoch: job.epoch,
+                        revision: job.revision,
+                        run: run.into(),
+                        at: std::time::Instant::now()
+                            + Duration::from_millis(v["delay"].as_u64().unwrap_or(3000)),
+                    });
+                }
+            }
+            event(web, "library.index.progress", json!({"state":phase}))?;
+            if job.id.is_empty() {
+                return Ok(());
+            }
+        }
+        let answer = result.map(|(mut v, review)| {
+            if v.get("meaningAvailable").is_some()
+                && self.archives.page.as_ref().is_some_and(|p| {
+                    v["state"]["runId"] == p.run
+                        && p.epoch == job.epoch
+                        && p.revision == job.revision
+                })
+            {
+                v["activity"]["running"] = json!(true);
+                v["state"]["state"] = json!("running");
+            }
             if review.is_some() {
                 self.archives.review = review
             }

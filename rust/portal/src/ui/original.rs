@@ -12,12 +12,14 @@ pub(super) mod acceleration;
 mod archives;
 mod assist;
 mod catalogue;
+pub(crate) use catalogue::{bge, cuda};
 mod check;
 mod demo;
 mod distribution;
 mod grid;
 mod home;
 mod kbza;
+mod memory;
 mod navigation;
 mod opencode;
 mod pack;
@@ -61,7 +63,13 @@ static OPS: LazyLock<Vec<&str>> = LazyLock::new(|| {
     list.extend_from_slice(&acceleration::OPS);
     list.extend_from_slice(catalogue::OPS);
     list.extend_from_slice(archives::OPS);
-    list.extend_from_slice(&["relais.kbza.status", "relais.generation.status"]);
+    list.extend_from_slice(memory::OPS);
+    list.extend_from_slice(&[
+        "maps.preview",
+        "maps.tiles",
+        "relais.kbza.status",
+        "relais.generation.status",
+    ]);
     list.extend_from_slice(updates::OPS);
     list.push("relais.pilot.navigate");
     list.extend_from_slice(&distribution::OPS);
@@ -115,6 +123,7 @@ struct Host {
     pending: Option<String>,
     catalogue: catalogue::Manager,
     archives: archives::Archives,
+    memory_review: Option<memory::Review>,
     update: Option<updates::Selection>,
     shared: Option<Box<updates::shared::Shared>>,
     component: opencode::Install,
@@ -188,6 +197,7 @@ impl Host {
             pending: None,
             catalogue: catalogue::Manager::default(),
             archives,
+            memory_review: None,
             update: None,
             shared: None,
             component: Default::default(),
@@ -338,7 +348,48 @@ impl Host {
             }
             return navigation::propose(args);
         }
+        if matches!(op, "maps.preview" | "maps.tiles") {
+            if role == Role::User || web.local_source().is_none() {
+                return Err(PROFILE);
+            }
+            web.sync_tiles(self.revision, role, self.demo.is_some());
+            if op == "maps.preview" {
+                let mut model =
+                    demo::terrain::preview(self.demo.is_some(), &self.settings.value, args)?;
+                model["token"] = json!(web.preview_token()?);
+                return Ok(model);
+            }
+            let token = args["token"].as_str().ok_or(UNAVAILABLE)?;
+            let on = args["enabled"].as_bool().ok_or(UNAVAILABLE)?;
+            if on {
+                let epoch = policy::generation();
+                if self.check || !web.confirming(id,||win.confirm("Autoriser OpenStreetMap à recevoir les coordonnées des tuiles affichées et votre adresse IP pour cette carte uniquement ? Aucun contenu de ticket ne sera transmis.")){return Ok(json!({"enabled":false}))}
+                if epoch != policy::generation()
+                    || policy::blocked()
+                    || policy::profile() != self.profile
+                    || web.local_source().is_none()
+                {
+                    return Err(PROFILE);
+                }
+            }
+            return web.tiles(token, on);
+        }
+        if memory::OPS.contains(&op) {
+            return self.memory_action(win, web, id, op, args);
+        }
         if op == "relais.kbza.status" {
+            if !self.check
+                && self.demo.is_none()
+                && !self.power.sleeping()
+                && role != Role::User
+                && self.archives.source.is_some()
+                && args["source"] != "live"
+            {
+                let name = archives::site(&self.settings.value)?;
+                return Ok(
+                    json!({"available":true,"installed":false,"state":"manual","installation":name,"spaces":[name],"working":false,"message":"Vocabulaire manuel du site uniquement. Aucun journal KBZA importé."}),
+                );
+            }
             return Ok(kbza::status(
                 &pack::root()?,
                 self.check || self.demo.is_some(),
@@ -717,6 +768,7 @@ impl Host {
             "operations.cancel" => {
                 self.archives.cancel();
                 self.component.cancel();
+                self.catalogue.cancel_extra();
                 self.catalogue.cancel(false);
                 self.catalogue.cancel(true);
                 self.assistant.cancel();
@@ -776,6 +828,7 @@ impl Host {
             match request {
                 Request::Cancel { id } => {
                     if self.catalogue.pending(&id) {
+                        self.catalogue.cancel_extra();
                         self.catalogue.cancel(true)
                     }
                     if self.archives.pending(&id) {
@@ -806,6 +859,7 @@ impl Host {
                         reply(web, &previous, Err(glpi_pilot::models::local::CANCELLED))?;
                     }
                     let answer = self.call(win, web, &id, &op, &args);
+                    web.sync_tiles(self.revision, self.profile.active(), self.demo.is_some());
                     if let Some(f) = log {
                         writeln!(
                             f,
@@ -928,6 +982,7 @@ impl Host {
         Ok(())
     }
     fn close(&mut self, web: &Original) -> Result<()> {
+        self.catalogue.cancel_extra();
         self.catalogue.cancel(true);
         self.catalogue.cancel(false);
         self.archives.cancel();

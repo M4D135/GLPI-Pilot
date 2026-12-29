@@ -15,12 +15,15 @@ use std::{
     },
     thread::JoinHandle,
 };
+pub(crate) mod bge;
+pub(crate) mod cuda;
 mod description;
 mod download;
 mod master;
 mod store;
 
 pub(super) const OPS: &[&str] = &[
+    "relais.ranking.check",
     "relais.install.plan",
     "relais.agent.browser",
     "relais.agent.adopt",
@@ -214,6 +217,9 @@ impl Transfer {
 }
 #[derive(Default)]
 pub(super) struct Manager {
+    rank: Option<bge::Diagnostic>,
+    cuda: Option<cuda::Job>,
+    cuda_message: &'static str,
     master: Option<master::Job>,
     transfer: Option<Transfer>,
     last: Value,
@@ -229,9 +235,19 @@ impl Manager {
     pub(super) fn pending(&self, id: &str) -> bool {
         self.transfer.as_ref().and_then(|t| t.import_id.as_deref()) == Some(id)
             || self.master.as_ref().is_some_and(|j| j.id == id)
+            || self.rank.as_ref().is_some_and(|j| j.id == id)
     }
     pub(super) fn busy(&self) -> bool {
-        self.transfer.is_some() || self.master.is_some()
+        self.transfer.is_some()
+            || self.master.is_some()
+            || self.cuda.is_some()
+            || self.rank.is_some()
+    }
+    pub(super) fn cancel_extra(&self) {
+        self.stop_rank();
+        if let Some(j) = &self.cuda {
+            j.stop()
+        }
     }
     pub(super) fn cancel(&self, import: bool) {
         if import && let Some(j) = &self.master {
@@ -300,6 +316,9 @@ impl Host {
         }
         if self.catalogue.busy() || self.component.busy() || !self.models_free() {
             return Err(BUSY);
+        }
+        if op == "relais.ranking.check" {
+            return self.catalogue.begin_rank(id, owner);
         }
         if op == "relais.agent.master" {
             return self.catalogue.begin_master(win, web, id, args, owner);
@@ -459,8 +478,14 @@ impl Host {
         }
     }
     pub(super) fn model_tick(&mut self, web: &Original) -> Result<()> {
+        if self.catalogue.cuda.is_some() {
+            return self.cuda_tick(web);
+        }
         let owner = self.owner();
         let free = self.models_free() && self.demo.is_none() && !self.check;
+        if self.catalogue.rank.is_some() {
+            return self.catalogue.tick_rank(web, owner, free);
+        }
         if self.catalogue.master.is_some() {
             return self.catalogue.tick_master(web, owner, free);
         }

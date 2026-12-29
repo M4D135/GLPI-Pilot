@@ -15,6 +15,9 @@ pub(in crate::ui) const OPS: &[&str] = &[
     "Relais • rédiger depuis la solution…",
     "Relais • ouvrir une citation",
     "Relais • reprendre les sources interrompues",
+    "Relais • oublier les citations de la session…",
+    "Historique • vérifier le cache fourni…",
+    "Historique • rechercher dans les titres du cache",
 ];
 const EXPIRED: &str = "La conversation a expiré. Relancez la recherche.";
 const MISSING: &str = "Cette source ne fait plus partie de la conversation.";
@@ -30,6 +33,13 @@ return nodes.map(e=>[e.name,e.value]).sort();
 
 pub(super) fn hint(op: usize) -> &'static str {
     match op {
+        137 => {
+            "Vérifier le cache fourni dans distribution, puis accepter ou refuser les titres de la session technique confirmée."
+        }
+        138 => "Extrait du titre à rechercher. Au plus 100 résultats du cache de cette session.",
+        136 => {
+            "Effacer les citations et la demande de reprise de la session vérifiée. Le relevé source reste disponible."
+        }
         131 => {
             "Après une collecte terminée, vérifier le profil et l’entité de la page active. Toute conversation précédente sera fermée."
         }
@@ -148,13 +158,48 @@ impl Drop for Job {
         self.stop.store(true, Ordering::Release)
     }
 }
+struct PackJob {
+    stop: Arc<AtomicBool>,
+    task: Option<std::thread::JoinHandle<Result<crate::library::package::Offer>>>,
+}
+impl Drop for PackJob {
+    fn drop(&mut self) {
+        self.stop.store(true, Ordering::Release)
+    }
+}
 #[derive(Default)]
 pub(super) struct Relay {
+    pack: Option<PackJob>,
+    cached: std::collections::BTreeMap<u64, String>,
     connected: Option<(u64, i64)>,
     turn: Option<Turn>,
     job: Option<Job>,
 }
 
+impl Relay {
+    fn forget(
+        &mut self,
+        context: (u64, i64),
+        confirm: impl FnOnce(usize) -> bool,
+        check: impl FnOnce() -> Result<()>,
+    ) -> Result<usize> {
+        if self.job.is_some() || self.connected != Some(context) {
+            return Err(INTERRUPT);
+        }
+        let count = self
+            .turn
+            .iter()
+            .flat_map(|t| t.sources.iter().map(|c| c.id))
+            .collect::<std::collections::BTreeSet<_>>()
+            .len();
+        if !confirm(count) {
+            return Err("Effacement annulé.");
+        }
+        check()?;
+        self.turn = None;
+        Ok(count)
+    }
+}
 impl Session {
     fn verify_relay(&self, b: &Browser) -> Result<()> {
         if !self.confirmed()
@@ -185,6 +230,14 @@ impl App {
         let session = self.collection.as_mut().ok_or(INTERRUPT)?;
         let input = self.win.get(ENTRY);
         let raw = input.trim();
+        if let Some(job) = &session.relay.pack {
+            if op == 137 {
+                job.stop.store(true, Ordering::Release);
+                self.win.status("Arrêt demandé.");
+                return Ok(());
+            }
+            return Err("Attendez la vérification du cache.");
+        }
         if let Some(job) = session.relay.job.as_ref() {
             if op == 133 {
                 job.stop.store(true, Ordering::Release);
@@ -210,6 +263,87 @@ impl App {
         }
         if session.relay.connected != context {
             return Err("Vérifiez d’abord la session avec Relais.");
+        }
+        if op == 137 {
+            if self.check {
+                return Err(INTERRUPT);
+            }
+            let dir = std::env::current_exe()
+                .map_err(|_| team::IO)?
+                .with_file_name("distribution");
+            let site = b.site.home().trim_end_matches('/').to_owned();
+            let active = session.role;
+            let visible = session
+                .run
+                .entries()
+                .iter()
+                .filter(|e| !e.limited && e.hidden == 0)
+                .map(|e| (e.id, e.title.clone()))
+                .collect();
+            let stop = Arc::new(AtomicBool::new(false));
+            let cancelled = stop.clone();
+            let task = std::thread::Builder::new()
+                .spawn(move || {
+                    crate::library::package::Offer::read(&dir, &site, active, &visible, || {
+                        if cancelled.load(Ordering::Acquire) {
+                            Err(INTERRUPT)
+                        } else {
+                            Ok(())
+                        }
+                    })
+                })
+                .map_err(|_| team::IO)?;
+            session.relay.pack = Some(PackJob {
+                stop,
+                task: Some(task),
+            });
+            self.win.set(PRIMARY, "Arrêter");
+            self.win.status("Vérification du cache d’historique…");
+            return Ok(());
+        }
+        if op == 138 {
+            let filter = raw.to_lowercase();
+            let list = session
+                .relay
+                .cached
+                .iter()
+                .filter(|(_, t)| t.to_lowercase().contains(&filter))
+                .map(|(id, t)| format!("#{id} • {t}"))
+                .take(100)
+                .collect::<Vec<_>>();
+            if list.is_empty() {
+                return Err("Aucun titre correspondant dans le cache accepté pour cette session.");
+            }
+            self.win.set(OUTPUT, &list.join("\r\n"));
+            return Ok(());
+        }
+        if op == 136 {
+            if self.check {
+                return Err(INTERRUPT);
+            }
+            let ctx = (seq, policy::generation());
+            if !self.win.confirm("Oublier les citations et la demande de reprise de cette session Relais ? Le relevé, les tickets GLPI et les archives restent inchangés."){return Err("Effacement annulé.")}
+            session.verify_relay(b)?;
+            let n = session.relay.forget(
+                ctx,
+                |_| true,
+                || {
+                    if policy::generation() == ctx.1 && session.sequence == ctx.0 {
+                        Ok(())
+                    } else {
+                        Err(INTERRUPT)
+                    }
+                },
+            )?;
+            self.win.set(ENTRY, "");
+            self.win.set(
+                OUTPUT,
+                &format!(
+                    "Observations oubliées pour {n} ticket(s). Le relevé source est conservé."
+                ),
+            );
+            self.win.status("Citations de la session effacées.");
+            return Ok(());
         }
         let entries = session.run.entries();
         if op == 132 {
@@ -303,6 +437,57 @@ impl App {
         let Some(s) = self.collection.as_mut() else {
             return;
         };
+        if let Some(job) = s.relay.pack.as_ref() {
+            let valid = || {
+                self.win.selected(PANEL) == COLLECT
+                    && self.win.selected(OPTION) == 137
+                    && !policy::blocked()
+                    && s.relay.connected == Some((s.sequence, policy::generation()))
+                    && s.role == policy::profile().active()
+                    && self.browser.as_ref().and_then(Browser::current) == s.revision
+            };
+            if !valid() {
+                s.relay = Relay::default();
+                return;
+            }
+            if !job.task.as_ref().is_some_and(|h| h.is_finished()) {
+                return;
+            }
+            let mut j = s.relay.pack.take().unwrap();
+            self.win.set(PRIMARY, "Vérifier…");
+            let result = (|| -> Result<_> {
+                let offer = j
+                    .task
+                    .take()
+                    .ok_or(INTERRUPT)?
+                    .join()
+                    .map_err(|_| INTERRUPT)??;
+                let b = self.browser.as_ref().ok_or(INTERRUPT)?;
+                s.verify_relay(b)?;
+                if j.stop.load(Ordering::Acquire) {
+                    return Err(INTERRUPT);
+                }
+                let accept=self.win.confirm(&format!("Utiliser les {} titres du cache privé déjà visibles à l’identique dans le relevé vérifié ? Ce choix ne vaut que pour la session en cours. Aucun corps de ticket ne sera copié.",offer.count()));
+                offer.decide(accept, || {
+                    if s.relay.connected != Some((s.sequence, policy::generation()))
+                        || self.win.selected(PANEL) != COLLECT
+                        || self.win.selected(OPTION) != 137
+                    {
+                        return Err(INTERRUPT);
+                    }
+                    s.verify_relay(b)
+                })
+            })();
+            match result {
+                Ok(rows) => {
+                    self.win.set(OUTPUT,&format!("{} titres du cache en mémoire. Utilisez « Rechercher dans les titres du cache ». Le relevé reste intact.",rows.len()));
+                    s.relay.cached = rows
+                }
+                Err(e) => self.win.set(OUTPUT, e),
+            }
+            self.win.status("Contrôle du cache terminé.");
+            return;
+        }
         let Some(j) = &s.relay.job else { return };
         let visible = self.win.selected(PANEL) == COLLECT && self.win.selected(OPTION) == 133;
         let current = self.browser.as_ref().and_then(Browser::current);
@@ -408,6 +593,30 @@ mod tests {
             false,
         );
         e
+    }
+    #[test]
+    fn scoped_forget_with_repeated_citations_and_change_during_confirmation() {
+        let context = (12, 7);
+        let make = |entries: &[Entry]| Relay {
+            connected: Some(context),
+            turn: Some(Turn::search(entries, 12, "bobine").unwrap()),
+            ..Relay::default()
+        };
+        let rows = [row(1, "Publique"), row(2, "Publique"), row(1, "Publique")];
+        let mut a = make(&rows);
+        let mut b = make(&rows[..1]);
+        assert!(a.forget((13, 7), |_| panic!(), || Ok(())).is_err());
+        assert!(a.forget(context, |_| false, || panic!()).is_err());
+        assert!(a.forget(context, |_| true, || Err(INTERRUPT)).is_err());
+        let erase = |r: &mut Relay| r.forget(context, |_| true, || Ok(())).unwrap();
+        let counts = [erase(&mut a), erase(&mut a), erase(&mut b)];
+        assert_eq!(
+            counts,
+            serde_json::from_str::<[usize; 3]>(include_str!("../../../../parity/observed.json"))
+                .unwrap()
+        );
+        assert!(a.turn.is_none() && b.turn.is_none());
+        assert!(Turn::search(&rows, 12, "bobine").is_ok());
     }
     #[test]
     fn source_dates_privacy_interruption_and_staleness() {

@@ -1428,6 +1428,7 @@ pub(crate) fn model_base() -> crate::team::Result<std::path::PathBuf> {
     )
 }
 mod original;
+pub(crate) use original::{bge, cuda};
 mod panels;
 mod power;
 mod proposals;

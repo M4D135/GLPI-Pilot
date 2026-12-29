@@ -40,7 +40,7 @@ pub fn answer_ticket(
     let root = pack()?;
     let (root, id) = crate::workspace::model::resolve(&root)?;
     let (model, answer, _, ()) =
-        crate::process::generate(&AtomicBool::new(false), cancelled, |pipe, stop| {
+        crate::ui::cuda::generate(&AtomicBool::new(false), cancelled, |pipe, stop| {
             local::prepare_ticket(&root, &id, pipe, stop, question, title, solution)
         })?;
     Ok(format!("Proposition à vérifier • {model}\r\n{answer}"))
@@ -55,7 +55,7 @@ pub fn answer_guide(
     let root = pack()?;
     let (root, id) = crate::workspace::model::resolve(&root)?;
     let (model, answer, _, ()) =
-        crate::process::generate(&AtomicBool::new(false), cancelled, |pipe, stop| {
+        crate::ui::cuda::generate(&AtomicBool::new(false), cancelled, |pipe, stop| {
             local::prepare_guide(&root, &id, pipe, stop, question, &hit.title, &hit.text)
         })?;
     Ok(format!(
@@ -72,7 +72,7 @@ pub fn assist_copy(
     let root = pack()?;
     let (root, id) = crate::workspace::model::resolve(&root)?;
     let (_, answer, _, ()) =
-        crate::process::generate(&AtomicBool::new(false), cancelled, |pipe, stop| {
+        crate::ui::cuda::generate(&AtomicBool::new(false), cancelled, |pipe, stop| {
             local::prepare_copy(&root, &id, pipe, stop, question, outline)
         })?;
     Ok(answer)
@@ -239,7 +239,7 @@ impl Assistant {
                     .spawn(move || {
                         let (path, id) = crate::workspace::model::resolve(&path)?;
                         if let Some(p) = profile {
-                            let (model, text, timings, sheet) = crate::process::generate(
+                            let (model, text, timings, sheet) = crate::ui::cuda::generate(
                                 &started,
                                 || cancel.load(Ordering::Acquire),
                                 |pipe, check| {
@@ -257,7 +257,22 @@ impl Assistant {
                                 original: &sheet.answer,
                             })
                         } else {
-                            crate::process::ask(&path, Some(&id), &q, &cancel, &started)
+                            if crate::ui::cuda::requested() {
+                                let (model, text, timings, sheet) = crate::ui::cuda::generate(
+                                    &started,
+                                    || cancel.load(Ordering::Acquire),
+                                    |pipe, check| local::prepare(&path, Some(&id), &q, pipe, check),
+                                )?;
+                                Ok(local::Answer {
+                                    model,
+                                    text,
+                                    timings,
+                                    source: sheet.title.clone(),
+                                    original: &sheet.answer,
+                                })
+                            } else {
+                                crate::process::ask(&path, Some(&id), &q, &cancel, &started)
+                            }
                         }
                     })
                     .map_err(|_| "Génération indisponible.")?;

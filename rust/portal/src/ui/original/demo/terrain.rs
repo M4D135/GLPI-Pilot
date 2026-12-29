@@ -280,3 +280,154 @@ impl Demo {
 }
 #[cfg(test)]
 mod tests;
+
+// Reference coordinates only. Missing site coordinates never inherit the city centre.
+fn reference(demo: bool, s: &Value) -> Value {
+    if !demo {
+        return s["cities"].clone();
+    }
+    let cities=sites().map(|l|json!({"id":l.city_id(),"name":l.city(),"latitude":l.point().lat,"longitude":l.point().lon})).collect::<Vec<_>>();
+    let items=sites().map(|l|json!({"id":l.site_id(),"name":l.name(),"cityId":l.city_id(),"address":"Adresse fictive de démonstration","latitude":l.point().lat,"longitude":l.point().lon})).collect::<Vec<_>>();
+    json!({"cities":cities,"sites":items})
+}
+pub(in super::super) fn preview(demo: bool, s: &Value, a: &Value) -> Local<Value> {
+    let unknown = "Ce lieu ne figure pas dans le référentiel courant.";
+    if a["referenceDraft"] == true {
+        return Err("Enregistrez le référentiel avant d’ouvrir cette carte.");
+    }
+    let kind = a["kind"].as_str().unwrap_or("site");
+    if !matches!(kind, "site" | "city" | "sites") {
+        return Err("Choisissez une commune, un site ou une sélection de sites.");
+    }
+    let data = reference(demo, s);
+    let city = kind == "city";
+    let key = if city { "city" } else { "site" };
+    let norm = |id: &Value| {
+        id.as_str()
+            .filter(|v| !v.is_empty() && v.len() <= 50)
+            .map(|v| {
+                v.strip_prefix(if city { "city:" } else { "site:" })
+                    .unwrap_or(v)
+                    .to_owned()
+            })
+            .ok_or(unknown)
+    };
+    let mut ids = if kind == "sites" {
+        a.get("ids")
+            .map(|list| {
+                list.as_array()
+                    .filter(|v| v.len() <= 2000)
+                    .ok_or(unknown)?
+                    .iter()
+                    .map(norm)
+                    .collect::<Local<BTreeSet<String>>>()
+            })
+            .transpose()?
+    } else {
+        Some(BTreeSet::from([norm(&a["id"])?]))
+    };
+    let all = ids.is_none();
+    let mut places = Vec::new();
+    let rows = data[if city { "cities" } else { "sites" }]
+        .as_array()
+        .ok_or(unknown)?;
+    for item in rows {
+        let id = item["id"].as_str().ok_or(unknown)?;
+        if ids.as_mut().is_some_and(|set| !set.remove(id)) {
+            continue;
+        }
+        let (lat, lon, precision) = match (item["latitude"].as_f64(), item["longitude"].as_f64()) {
+            (Some(y), Some(x)) if y.abs() <= 90. && x.abs() <= 180. => (
+                Some(y),
+                Some(x),
+                if city {
+                    "Repère de commune · pas une adresse de site"
+                } else {
+                    "Coordonnées du site"
+                },
+            ),
+            _ => (
+                None,
+                None,
+                "Coordonnées manquantes · à compléter dans le référentiel",
+            ),
+        };
+        let locality = if city {
+            Some(item)
+        } else {
+            data["cities"]
+                .as_array()
+                .and_then(|rows| rows.iter().find(|c| c["id"] == item["cityId"]))
+        };
+        let address = item["address"]
+            .as_str()
+            .filter(|v| !city && !v.is_empty())
+            .map(str::to_owned)
+            .unwrap_or_else(|| {
+                locality
+                    .map(|c| {
+                        format!(
+                            "{} {}",
+                            c["postalCode"].as_str().unwrap_or(""),
+                            c["name"].as_str().unwrap_or("")
+                        )
+                        .trim()
+                        .to_owned()
+                    })
+                    .unwrap_or_default()
+            });
+        places.push(json!({"id":format!("{key}:{id}"),"label":item["name"].as_str().ok_or(unknown)?,"address":address,"precision":precision,"latitude":lat,"longitude":lon}));
+    }
+    if ids.is_some_and(|s| !s.is_empty()) {
+        return Err(unknown);
+    }
+    places.sort_by_cached_key(|v| v["label"].as_str().unwrap().to_lowercase());
+    for (i, p) in places.iter_mut().enumerate() {
+        p["sequence"] = json!(i + 1)
+    }
+    let title = if kind != "sites" {
+        places.first().ok_or(unknown)?["label"]
+            .as_str()
+            .ok_or(unknown)?
+    } else if all {
+        "Tous les sites"
+    } else {
+        "Sites sélectionnés"
+    };
+    Ok(
+        json!({"title":title,"routes":[{"id":"route-1","title":title,"ordered":false,"places":places}],"notes":[],"simulation":demo,"notice":"Les repères et étapes sont consultables hors ligne. Le fond de rues OpenStreetMap utilise Internet, sans clé ni compte."}),
+    )
+}
+#[test]
+fn original_preview_without_tickets() {
+    let mut r: Value =
+        serde_json::from_str(include_str!("../../../../../parity/tiles.json")).unwrap();
+    // System.Text.Json emits exact whole coordinates as integers.
+    for field in ["cities", "sites"] {
+        for place in r[field].as_array_mut().unwrap() {
+            for k in ["latitude", "longitude"] {
+                place[k] = json!(place[k].as_f64().unwrap());
+            }
+        }
+    }
+    let sites = preview(true, &Value::Null, &json!({"kind":"sites"})).unwrap();
+    assert_eq!(sites["routes"][0]["places"], r["sites"]);
+    for c in r["cities"].as_array().unwrap() {
+        assert_eq!(
+            &preview(true, &Value::Null, &json!({"kind":"city","id":c["id"]})).unwrap()["routes"]
+                [0]["places"][0],
+            c
+        )
+    }
+    assert!(
+        preview(
+            true,
+            &Value::Null,
+            &json!({"kind":"sites","ids":["inconnu"]})
+        )
+        .is_err()
+    );
+    let p=preview(false,&json!({"cities":{"sites":[{"id":"s","name":"Salle","cityId":"c","contact":"X","ticket":"privé"}],"cities":[{"id":"c","name":"Commune","latitude":15,"longitude":8}]}}),&json!({"id":"s"})).unwrap();
+    assert!(p["routes"][0]["places"][0]["latitude"].is_null());
+    assert!(!p.to_string().contains("privé"));
+}

@@ -1,0 +1,125 @@
+[
+  {
+    "kind": "valid",
+    "statements": [
+      "CREATE TABLE pack_info(metadata TEXT NOT NULL)",
+      "CREATE TABLE pack_titles(ticket_key TEXT PRIMARY KEY,seed_json TEXT NOT NULL, stamp TEXT NOT NULL, ready INTEGER NOT NULL, vector BLOB)",
+      "CREATE TABLE pack_bodies(ticket_key TEXT PRIMARY KEY,document_json TEXT NOT NULL)"
+    ],
+    "metadata": "{\u0022format\u0022:1,\u0022installation\u0022:\u0022https://glpi.invalid\u0022,\u0022scope\u0022:\u0022AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA\u0022,\u0022titles\u0022:1,\u0022bodies\u0022:0,\u0022total\u0022:1,\u0022full\u0022:null,\u0022scan\u0022:null,\u0022watermark\u0022:null,\u0022model\u0022:\u0022\u0022,\u0022passageCount\u0022:0,\u0022passageModel\u0022:\u0022\u0022}",
+    "key": "62f5fb60d1cf4f046e4e5e21:ticket:7",
+    "row": "{\u0022ticket\u0022:{\u0022id\u0022:\u00227\u0022,\u0022url\u0022:\u0022https://glpi.invalid/front/ticket.form.php?id=7\u0022},\u0022title\u0022:\u0022Papier coinc\\u00E9\u0022,\u0022status\u0022:\u0022\u0022,\u0022statusCode\u0022:null,\u0022category\u0022:\u0022\u0022,\u0022lastModifiedRaw\u0022:\u0022\u0022,\u0022lastModifiedAt\u0022:null,\u0022lastModifiedReliable\u0022:false,\u0022lastModifiedPrecision\u0022:\u0022unknown\u0022,\u0022observedAt\u0022:\u00222026-03-16T10:00:00\u002B00:00\u0022,\u0022fields\u0022:{},\u0022indexHeaders\u0022:[],\u0022indexValues\u0022:[]}",
+    "accepted": true
+  },
+  {
+    "kind": "passages",
+    "statements": [
+      "CREATE TABLE pack_info(metadata TEXT NOT NULL)",
+      "CREATE TABLE pack_titles(ticket_key TEXT PRIMARY KEY,seed_json TEXT NOT NULL, stamp TEXT NOT NULL, ready INTEGER NOT NULL, vector BLOB)",
+      "CREATE TABLE pack_bodies(ticket_key TEXT PRIMARY KEY,document_json TEXT NOT NULL)",
+      "CREATE TABLE pack_passages(ticket_key TEXT NOT NULL,hash TEXT NOT NULL,vector BLOB NOT NULL,PRIMARY KEY(ticket_key,hash))"
+    ],
+    "metadata": "{\u0022format\u0022:1,\u0022installation\u0022:\u0022https://glpi.invalid\u0022,\u0022scope\u0022:\u0022AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA\u0022,\u0022titles\u0022:1,\u0022bodies\u0022:0,\u0022total\u0022:1,\u0022full\u0022:null,\u0022scan\u0022:null,\u0022watermark\u0022:null,\u0022model\u0022:\u0022\u0022,\u0022passageCount\u0022:0,\u0022passageModel\u0022:\u0022bge-m3/1\u0022}",
+    "key": "62f5fb60d1cf4f046e4e5e21:ticket:7",
+    "row": "{\u0022ticket\u0022:{\u0022id\u0022:\u00227\u0022,\u0022url\u0022:\u0022https://glpi.invalid/front/ticket.form.php?id=7\u0022},\u0022title\u0022:\u0022Papier coinc\\u00E9\u0022,\u0022status\u0022:\u0022\u0022,\u0022statusCode\u0022:null,\u0022category\u0022:\u0022\u0022,\u0022lastModifiedRaw\u0022:\u0022\u0022,\u0022lastModifiedAt\u0022:null,\u0022lastModifiedReliable\u0022:false,\u0022lastModifiedPrecision\u0022:\u0022unknown\u0022,\u0022observedAt\u0022:\u00222026-03-16T10:00:00\u002B00:00\u0022,\u0022fields\u0022:{},\u0022indexHeaders\u0022:[],\u0022indexValues\u0022:[]}",
+    "accepted": true
+  },
+  {
+    "kind": "missing",
+    "statements": [
+      "CREATE TABLE pack_info(metadata TEXT NOT NULL)",
+      "CREATE TABLE pack_titles(ticket_key TEXT PRIMARY KEY,seed_json TEXT NOT NULL, stamp TEXT NOT NULL, ready INTEGER NOT NULL, vector BLOB)",
+      "CREATE TABLE pack_bodies(ticket_key TEXT PRIMARY KEY,document_json TEXT NOT NULL)"
+    ],
+    "metadata": "{\u0022format\u0022:1,\u0022installation\u0022:\u0022https://glpi.invalid\u0022,\u0022scope\u0022:\u0022AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA\u0022,\u0022titles\u0022:1,\u0022bodies\u0022:0,\u0022total\u0022:1,\u0022full\u0022:null,\u0022scan\u0022:null,\u0022watermark\u0022:null,\u0022model\u0022:\u0022\u0022,\u0022passageCount\u0022:0,\u0022passageModel\u0022:\u0022\u0022}",
+    "key": "62f5fb60d1cf4f046e4e5e21:ticket:7",
+    "row": "{\u0022ticket\u0022:{\u0022id\u0022:\u00227\u0022,\u0022url\u0022:\u0022https://glpi.invalid/front/ticket.form.php?id=7\u0022},\u0022title\u0022:\u0022Papier coinc\\u00E9\u0022,\u0022status\u0022:\u0022\u0022,\u0022statusCode\u0022:null,\u0022category\u0022:\u0022\u0022,\u0022lastModifiedRaw\u0022:\u0022\u0022,\u0022lastModifiedAt\u0022:null,\u0022lastModifiedReliable\u0022:false,\u0022lastModifiedPrecision\u0022:\u0022unknown\u0022,\u0022observedAt\u0022:\u00222026-03-16T10:00:00\u002B00:00\u0022,\u0022fields\u0022:{},\u0022indexHeaders\u0022:[],\u0022indexValues\u0022:[]}",
+    "accepted": false
+  },
+  {
+    "kind": "future",
+    "statements": [
+      "CREATE TABLE pack_info(metadata TEXT NOT NULL)",
+      "CREATE TABLE pack_titles(ticket_key TEXT PRIMARY KEY,seed_json TEXT NOT NULL, stamp TEXT NOT NULL, ready INTEGER NOT NULL, vector BLOB)",
+      "CREATE TABLE pack_bodies(ticket_key TEXT PRIMARY KEY,document_json TEXT NOT NULL)"
+    ],
+    "metadata": "{\u0022format\u0022:1,\u0022installation\u0022:\u0022https://glpi.invalid\u0022,\u0022scope\u0022:\u0022AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA\u0022,\u0022titles\u0022:1,\u0022bodies\u0022:0,\u0022total\u0022:1,\u0022full\u0022:null,\u0022scan\u0022:\u00222099-12-10T00:00:00\u002B00:00\u0022,\u0022watermark\u0022:null,\u0022model\u0022:\u0022\u0022,\u0022passageCount\u0022:0,\u0022passageModel\u0022:\u0022\u0022}",
+    "key": "62f5fb60d1cf4f046e4e5e21:ticket:7",
+    "row": "{\u0022ticket\u0022:{\u0022id\u0022:\u00227\u0022,\u0022url\u0022:\u0022https://glpi.invalid/front/ticket.form.php?id=7\u0022},\u0022title\u0022:\u0022Papier coinc\\u00E9\u0022,\u0022status\u0022:\u0022\u0022,\u0022statusCode\u0022:null,\u0022category\u0022:\u0022\u0022,\u0022lastModifiedRaw\u0022:\u0022\u0022,\u0022lastModifiedAt\u0022:null,\u0022lastModifiedReliable\u0022:false,\u0022lastModifiedPrecision\u0022:\u0022unknown\u0022,\u0022observedAt\u0022:\u00222026-03-16T10:00:00\u002B00:00\u0022,\u0022fields\u0022:{},\u0022indexHeaders\u0022:[],\u0022indexValues\u0022:[]}",
+    "accepted": false
+  },
+  {
+    "kind": "wrongScope",
+    "statements": [
+      "CREATE TABLE pack_info(metadata TEXT NOT NULL)",
+      "CREATE TABLE pack_titles(ticket_key TEXT PRIMARY KEY,seed_json TEXT NOT NULL, stamp TEXT NOT NULL, ready INTEGER NOT NULL, vector BLOB)",
+      "CREATE TABLE pack_bodies(ticket_key TEXT PRIMARY KEY,document_json TEXT NOT NULL)"
+    ],
+    "metadata": "{\u0022format\u0022:1,\u0022installation\u0022:\u0022https://glpi.invalid\u0022,\u0022scope\u0022:\u0022bad\u0022,\u0022titles\u0022:1,\u0022bodies\u0022:0,\u0022total\u0022:1,\u0022full\u0022:null,\u0022scan\u0022:null,\u0022watermark\u0022:null,\u0022model\u0022:\u0022\u0022,\u0022passageCount\u0022:0,\u0022passageModel\u0022:\u0022\u0022}",
+    "key": "62f5fb60d1cf4f046e4e5e21:ticket:7",
+    "row": "{\u0022ticket\u0022:{\u0022id\u0022:\u00227\u0022,\u0022url\u0022:\u0022https://glpi.invalid/front/ticket.form.php?id=7\u0022},\u0022title\u0022:\u0022Papier coinc\\u00E9\u0022,\u0022status\u0022:\u0022\u0022,\u0022statusCode\u0022:null,\u0022category\u0022:\u0022\u0022,\u0022lastModifiedRaw\u0022:\u0022\u0022,\u0022lastModifiedAt\u0022:null,\u0022lastModifiedReliable\u0022:false,\u0022lastModifiedPrecision\u0022:\u0022unknown\u0022,\u0022observedAt\u0022:\u00222026-03-16T10:00:00\u002B00:00\u0022,\u0022fields\u0022:{},\u0022indexHeaders\u0022:[],\u0022indexValues\u0022:[]}",
+    "accepted": false
+  },
+  {
+    "kind": "wrongCount",
+    "statements": [
+      "CREATE TABLE pack_info(metadata TEXT NOT NULL)",
+      "CREATE TABLE pack_titles(ticket_key TEXT PRIMARY KEY,seed_json TEXT NOT NULL, stamp TEXT NOT NULL, ready INTEGER NOT NULL, vector BLOB)",
+      "CREATE TABLE pack_bodies(ticket_key TEXT PRIMARY KEY,document_json TEXT NOT NULL)"
+    ],
+    "metadata": "{\u0022format\u0022:1,\u0022installation\u0022:\u0022https://glpi.invalid\u0022,\u0022scope\u0022:\u0022AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA\u0022,\u0022titles\u0022:2,\u0022bodies\u0022:0,\u0022total\u0022:1,\u0022full\u0022:null,\u0022scan\u0022:null,\u0022watermark\u0022:null,\u0022model\u0022:\u0022\u0022,\u0022passageCount\u0022:0,\u0022passageModel\u0022:\u0022\u0022}",
+    "key": "62f5fb60d1cf4f046e4e5e21:ticket:7",
+    "row": "{\u0022ticket\u0022:{\u0022id\u0022:\u00227\u0022,\u0022url\u0022:\u0022https://glpi.invalid/front/ticket.form.php?id=7\u0022},\u0022title\u0022:\u0022Papier coinc\\u00E9\u0022,\u0022status\u0022:\u0022\u0022,\u0022statusCode\u0022:null,\u0022category\u0022:\u0022\u0022,\u0022lastModifiedRaw\u0022:\u0022\u0022,\u0022lastModifiedAt\u0022:null,\u0022lastModifiedReliable\u0022:false,\u0022lastModifiedPrecision\u0022:\u0022unknown\u0022,\u0022observedAt\u0022:\u00222026-03-16T10:00:00\u002B00:00\u0022,\u0022fields\u0022:{},\u0022indexHeaders\u0022:[],\u0022indexValues\u0022:[]}",
+    "accepted": false
+  },
+  {
+    "kind": "duplicate",
+    "statements": [
+      "CREATE TABLE pack_info(metadata TEXT NOT NULL)",
+      "CREATE TABLE pack_titles(ticket_key TEXT PRIMARY KEY,seed_json TEXT NOT NULL, stamp TEXT NOT NULL, ready INTEGER NOT NULL, vector BLOB)",
+      "CREATE TABLE pack_bodies(ticket_key TEXT PRIMARY KEY,document_json TEXT NOT NULL)"
+    ],
+    "metadata": "{\u0022format\u0022:1,\u0022installation\u0022:\u0022https://glpi.invalid\u0022,\u0022scope\u0022:\u0022AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA\u0022,\u0022titles\u0022:1,\u0022bodies\u0022:0,\u0022total\u0022:1,\u0022full\u0022:null,\u0022scan\u0022:null,\u0022watermark\u0022:null,\u0022model\u0022:\u0022\u0022,\u0022passageCount\u0022:0,\u0022passageModel\u0022:\u0022\u0022}",
+    "key": "62f5fb60d1cf4f046e4e5e21:ticket:7",
+    "row": "{\u0022ticket\u0022:{\u0022id\u0022:\u00227\u0022,\u0022url\u0022:\u0022https://glpi.invalid/front/ticket.form.php?id=7\u0022},\u0022title\u0022:\u0022Papier coinc\\u00E9\u0022,\u0022status\u0022:\u0022\u0022,\u0022statusCode\u0022:null,\u0022category\u0022:\u0022\u0022,\u0022lastModifiedRaw\u0022:\u0022\u0022,\u0022lastModifiedAt\u0022:null,\u0022lastModifiedReliable\u0022:false,\u0022lastModifiedPrecision\u0022:\u0022unknown\u0022,\u0022observedAt\u0022:\u00222026-03-16T10:00:00\u002B00:00\u0022,\u0022fields\u0022:{},\u0022indexHeaders\u0022:[],\u0022indexValues\u0022:[]}",
+    "accepted": false
+  },
+  {
+    "kind": "missingModel",
+    "statements": [
+      "CREATE TABLE pack_info(metadata TEXT NOT NULL)",
+      "CREATE TABLE pack_titles(ticket_key TEXT PRIMARY KEY,seed_json TEXT NOT NULL, stamp TEXT NOT NULL, ready INTEGER NOT NULL, vector BLOB)",
+      "CREATE TABLE pack_bodies(ticket_key TEXT PRIMARY KEY,document_json TEXT NOT NULL)",
+      "CREATE TABLE pack_passages(ticket_key TEXT NOT NULL,hash TEXT NOT NULL,vector BLOB NOT NULL,PRIMARY KEY(ticket_key,hash))"
+    ],
+    "metadata": "{\u0022format\u0022:1,\u0022installation\u0022:\u0022https://glpi.invalid\u0022,\u0022scope\u0022:\u0022AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA\u0022,\u0022titles\u0022:1,\u0022bodies\u0022:0,\u0022total\u0022:1,\u0022full\u0022:null,\u0022scan\u0022:null,\u0022watermark\u0022:null,\u0022model\u0022:\u0022\u0022,\u0022passageCount\u0022:0,\u0022passageModel\u0022:\u0022\u0022}",
+    "key": "62f5fb60d1cf4f046e4e5e21:ticket:7",
+    "row": "{\u0022ticket\u0022:{\u0022id\u0022:\u00227\u0022,\u0022url\u0022:\u0022https://glpi.invalid/front/ticket.form.php?id=7\u0022},\u0022title\u0022:\u0022Papier coinc\\u00E9\u0022,\u0022status\u0022:\u0022\u0022,\u0022statusCode\u0022:null,\u0022category\u0022:\u0022\u0022,\u0022lastModifiedRaw\u0022:\u0022\u0022,\u0022lastModifiedAt\u0022:null,\u0022lastModifiedReliable\u0022:false,\u0022lastModifiedPrecision\u0022:\u0022unknown\u0022,\u0022observedAt\u0022:\u00222026-03-16T10:00:00\u002B00:00\u0022,\u0022fields\u0022:{},\u0022indexHeaders\u0022:[],\u0022indexValues\u0022:[]}",
+    "accepted": false
+  },
+  {
+    "kind": "wrongSchema",
+    "statements": [
+      "CREATE TABLE pack_info(metadata TEXT NOT NULL)",
+      "CREATE TABLE pack_titles(ticket_key TEXT PRIMARY KEY,seed_json TEXT NOT NULL, stamp TEXT NOT NULL, ready INTEGER NOT NULL, vector BLOB)",
+      "CREATE TABLE pack_bodies(ticket_key TEXT PRIMARY KEY,document_json TEXT NOT NULL)",
+      "CREATE TABLE pack_passages(ticket_key TEXT,hash TEXT,vector BLOB)"
+    ],
+    "metadata": "{\u0022format\u0022:1,\u0022installation\u0022:\u0022https://glpi.invalid\u0022,\u0022scope\u0022:\u0022AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA\u0022,\u0022titles\u0022:1,\u0022bodies\u0022:0,\u0022total\u0022:1,\u0022full\u0022:null,\u0022scan\u0022:null,\u0022watermark\u0022:null,\u0022model\u0022:\u0022\u0022,\u0022passageCount\u0022:0,\u0022passageModel\u0022:\u0022bge-m3/1\u0022}",
+    "key": "62f5fb60d1cf4f046e4e5e21:ticket:7",
+    "row": "{\u0022ticket\u0022:{\u0022id\u0022:\u00227\u0022,\u0022url\u0022:\u0022https://glpi.invalid/front/ticket.form.php?id=7\u0022},\u0022title\u0022:\u0022Papier coinc\\u00E9\u0022,\u0022status\u0022:\u0022\u0022,\u0022statusCode\u0022:null,\u0022category\u0022:\u0022\u0022,\u0022lastModifiedRaw\u0022:\u0022\u0022,\u0022lastModifiedAt\u0022:null,\u0022lastModifiedReliable\u0022:false,\u0022lastModifiedPrecision\u0022:\u0022unknown\u0022,\u0022observedAt\u0022:\u00222026-03-16T10:00:00\u002B00:00\u0022,\u0022fields\u0022:{},\u0022indexHeaders\u0022:[],\u0022indexValues\u0022:[]}",
+    "accepted": false
+  },
+  {
+    "kind": "unknownFormat",
+    "statements": [
+      "CREATE TABLE pack_info(metadata TEXT NOT NULL)",
+      "CREATE TABLE pack_titles(ticket_key TEXT PRIMARY KEY,seed_json TEXT NOT NULL, stamp TEXT NOT NULL, ready INTEGER NOT NULL, vector BLOB)",
+      "CREATE TABLE pack_bodies(ticket_key TEXT PRIMARY KEY,document_json TEXT NOT NULL)"
+    ],
+    "metadata": "{\u0022format\u0022:2,\u0022installation\u0022:\u0022https://glpi.invalid\u0022,\u0022scope\u0022:\u0022AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA\u0022,\u0022titles\u0022:1,\u0022bodies\u0022:0,\u0022total\u0022:1,\u0022full\u0022:null,\u0022scan\u0022:null,\u0022watermark\u0022:null,\u0022model\u0022:\u0022\u0022,\u0022passageCount\u0022:0,\u0022passageModel\u0022:\u0022\u0022}",
+    "key": "62f5fb60d1cf4f046e4e5e21:ticket:7",
+    "row": "{\u0022ticket\u0022:{\u0022id\u0022:\u00227\u0022,\u0022url\u0022:\u0022https://glpi.invalid/front/ticket.form.php?id=7\u0022},\u0022title\u0022:\u0022Papier coinc\\u00E9\u0022,\u0022status\u0022:\u0022\u0022,\u0022statusCode\u0022:null,\u0022category\u0022:\u0022\u0022,\u0022lastModifiedRaw\u0022:\u0022\u0022,\u0022lastModifiedAt\u0022:null,\u0022lastModifiedReliable\u0022:false,\u0022lastModifiedPrecision\u0022:\u0022unknown\u0022,\u0022observedAt\u0022:\u00222026-03-16T10:00:00\u002B00:00\u0022,\u0022fields\u0022:{},\u0022indexHeaders\u0022:[],\u0022indexValues\u0022:[]}",
+    "accepted": false
+  }
+]

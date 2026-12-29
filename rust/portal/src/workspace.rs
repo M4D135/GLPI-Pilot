@@ -242,7 +242,11 @@ impl Store {
     pub fn keep_vocabulary(&self, role: Role, words: &crate::vocabulary::Vocabulary) -> Result<()> {
         require(role, false)?;
         words.check(role, &self.data.site)?;
-        team::write(&self.root.join("vocabulary.v1"), &sealed(words)?, true)
+        let bytes = sealed(words)?;
+        if bytes.len() > 1024 * 1024 {
+            return Err("La mémoire chiffrée dépasse la capacité de lecture.");
+        }
+        team::write(&self.root.join("vocabulary.v1"), &bytes, true)
     }
     // Separate from the shared journal, its backups, and the original updater.
     pub fn distribution(&self, role: Role) -> Result<PathBuf> {

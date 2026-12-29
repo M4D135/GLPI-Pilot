@@ -13,6 +13,7 @@ pub(in super::super) const OPS: &[&str] = &[
     "library.get",
     "library.search",
     "library.ticket",
+    "library.reference",
     "library.open",
     "library.capture",
     "library.capture.latest",
@@ -145,6 +146,24 @@ impl Demo {
                 )
             }
             "library.search" => self.library.search(args),
+            "library.reference" => {
+                let mut result =
+                    crate::library::lookup("https://simulation.glpi-pilot.invalid", args, |_| {
+                        Ok(None)
+                    })?;
+                if let Some(r) = rows.iter().find(|r| {
+                    r.doc["ticket"]["id"]
+                        == args["id"]
+                            .as_str()
+                            .unwrap_or_default()
+                            .trim_start_matches('0')
+                }) {
+                    result["found"] = json!(true);
+                    result["key"] = r.doc["key"].clone();
+                    result["ticket"] = r.doc["ticket"].clone();
+                }
+                Ok(result)
+            }
             "library.open" | "library.ticket" => {
                 let key = field(args, "key", 200)?;
                 let record = rows.iter().find(|r| r.doc["key"] == key).ok_or(MISSING)?;
@@ -272,6 +291,9 @@ mod tests {
             0
         );
         let doc = d.library("library.ticket", &json!({"key":key})).unwrap();
+        let hit = d.library("library.reference", &doc["ticket"]).unwrap();
+        assert_eq!(hit["key"], key);
+        assert_eq!(hit["found"], true);
         assert_eq!(
             doc["detail"]["sections"][1]["data"]["rows"]
                 .as_array()
