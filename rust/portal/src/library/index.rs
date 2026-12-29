@@ -496,6 +496,58 @@ mod tests {
         lib.commit(&rows, None, tech).unwrap();
     }
     #[test]
+    fn original_history_checkpoint_scope_abort_and_reopen() {
+        let root = Fixture::new();
+        let mut db = root.open();
+        for i in 1..=PAGE + 1 {
+            receive(&mut db, i as u64, "Fibre", true)
+        }
+        let state =
+            |db: &Library, name: &str| db.history_command(name, tech(), &|| Ok(())).unwrap();
+        assert!(
+            db.history_command("library.history.resume", Role::User, &|| Ok(()))
+                .is_err()
+        );
+        assert_eq!(state(&db, "library.history.resume")["running"], true);
+        let before = db
+            .original_read("library.search", &json!({"text":"Fibre"}), tech(), &|| {
+                Ok(())
+            })
+            .unwrap();
+        assert_eq!(state(&db, "advance")["indexed"], PAGE);
+        assert_eq!(state(&db, "library.history.pause")["enabled"], false);
+        drop(db);
+        let mut db = root.open();
+        assert_eq!(state(&db, "advance")["indexed"], PAGE);
+        assert_eq!(state(&db, "library.history.get")["phase"], "paused");
+        assert_eq!(
+            db.history_command("library.history.get", Role::Admin, &|| Ok(()))
+                .unwrap()["indexed"],
+            0
+        );
+        state(&db, "library.history.resume");
+        let n = std::cell::Cell::new(0);
+        assert!(
+            db.history_command("advance", tech(), &|| {
+                n.set(n.get() + 1);
+                if n.get() == 3 { Err(IO) } else { Ok(()) }
+            })
+            .is_err()
+        );
+        assert_eq!(state(&db, "library.history.get")["indexed"], PAGE);
+        assert_eq!(state(&db, "advance")["phase"], "current");
+        let search = |db: &Library, s: &str| {
+            db.original_read("library.search", &json!({"text":s}), tech(), &|| Ok(()))
+                .unwrap()
+        };
+        assert_eq!(before, search(&db, "Fibre"));
+        assert_eq!(search(&db, "#129")["total"], 1);
+        assert_eq!(search(&db, "inconnuunique")["total"], 0);
+        receive(&mut db, 42, "inconnuunique", false);
+        assert_eq!(state(&db, "library.history.get")["indexed"], 0);
+        assert_eq!(search(&db, "inconnuunique")["total"], 1)
+    }
+    #[test]
     fn reference_631_index_filter_id_and_pacing() {
         let data: Value = serde_json::from_str(include_str!("../../../parity/index.json")).unwrap();
         for row in data["filters"].as_array().unwrap() {

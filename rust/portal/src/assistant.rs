@@ -2,10 +2,7 @@
 //! callbacks are accessible to the model. Questions stay in process memory.
 use crate::guidance::{self, Dialogue};
 use glpi_pilot::permissions::Role;
-use glpi_pilot::{
-    models::{local, weights},
-    sheets,
-};
+use glpi_pilot::{models::local, sheets};
 use std::{
     path::PathBuf,
     sync::{
@@ -32,10 +29,6 @@ pub(crate) fn pack() -> Result<PathBuf, &'static str> {
     }
     Err("Pack Relais absent. Les fiches restent disponibles hors ligne.")
 }
-#[cfg(windows)]
-fn selected_model(path: &std::path::Path) -> Result<String, &'static str> {
-    crate::workspace::model::selected(path)
-}
 
 #[cfg(windows)]
 pub fn answer_ticket(
@@ -45,7 +38,7 @@ pub fn answer_ticket(
     cancelled: impl Fn() -> bool,
 ) -> Result<String, &'static str> {
     let root = pack()?;
-    let id = selected_model(&root)?;
+    let (root, id) = crate::workspace::model::resolve(&root)?;
     let (model, answer, _, ()) =
         crate::process::generate(&AtomicBool::new(false), cancelled, |pipe, stop| {
             local::prepare_ticket(&root, &id, pipe, stop, question, title, solution)
@@ -60,7 +53,7 @@ pub fn answer_guide(
     cancelled: impl Fn() -> bool,
 ) -> Result<String, &'static str> {
     let root = pack()?;
-    let id = selected_model(&root)?;
+    let (root, id) = crate::workspace::model::resolve(&root)?;
     let (model, answer, _, ()) =
         crate::process::generate(&AtomicBool::new(false), cancelled, |pipe, stop| {
             local::prepare_guide(&root, &id, pipe, stop, question, &hit.title, &hit.text)
@@ -77,7 +70,7 @@ pub fn assist_copy(
     cancelled: impl Fn() -> bool,
 ) -> Result<String, &'static str> {
     let root = pack()?;
-    let id = selected_model(&root)?;
+    let (root, id) = crate::workspace::model::resolve(&root)?;
     let (_, answer, _, ()) =
         crate::process::generate(&AtomicBool::new(false), cancelled, |pipe, stop| {
             local::prepare_copy(&root, &id, pipe, stop, question, outline)
@@ -86,7 +79,16 @@ pub fn assist_copy(
 }
 pub fn inventory() -> String {
     let models = pack()
-        .and_then(|p| weights::installation(&p))
+        .and_then(|p| {
+            #[cfg(windows)]
+            {
+                crate::workspace::model::inventory(&crate::ui::model_base()?, Some(&p))
+            }
+            #[cfg(not(windows))]
+            {
+                glpi_pilot::models::weights::installation(&p)
+            }
+        })
         .map_or_else(str::to_owned, |s| {
             #[cfg(windows)]
             let id = crate::workspace::model::effective(&s).unwrap_or_else(str::to_owned);
@@ -235,7 +237,7 @@ impl Assistant {
                 let q = text.to_owned();
                 let handle = std::thread::Builder::new()
                     .spawn(move || {
-                        let id = selected_model(&path)?;
+                        let (path, id) = crate::workspace::model::resolve(&path)?;
                         if let Some(p) = profile {
                             let (model, text, timings, sheet) = crate::process::generate(
                                 &started,

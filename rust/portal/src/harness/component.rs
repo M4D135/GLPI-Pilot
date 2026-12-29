@@ -94,9 +94,7 @@ impl Component {
         let engine = pack
             .as_ref()
             .is_some_and(|p| p.join("bin/llama-server.exe").is_file());
-        let ready = pack.is_some_and(|p| {
-            glpi_pilot::models::weights::installation(&p).is_ok_and(|v| v.selected_installed)
-        });
+        let ready = pack.is_some_and(|p| crate::workspace::model::resolve(&p).is_ok());
         Ok(
             json!({"available":!isolated&&cfg!(target_arch="x86_64"),"name":format!("OpenCode {VERSION}"),
      "downloadBytes":BYTES,"sourceUrl":format!("https://github.com/anomalyco/opencode/releases/tag/v{VERSION}"),
@@ -175,6 +173,10 @@ impl Component {
         }
         team::directory(archive.parent().ok_or(IO)?)?;
         let data = team::read(archive, BYTES)?;
+        self.install_bytes(&data, check)
+    }
+    pub(crate) fn install_bytes(&self, data: &[u8], check: impl Fn() -> Result<()>) -> Result<()> {
+        check()?;
         if data.len() != BYTES {
             return Err(
                 "Cette archive n’est pas celle qui est publiée : sa taille ou son empreinte SHA-256 diffère.",
@@ -194,7 +196,7 @@ impl Component {
                 &stage.join("opencode.exe"),
                 false,
                 |f| {
-                    size = opencode::extract_pinned(&data, f)?;
+                    size = opencode::extract_pinned(data, f)?;
                     Ok(())
                 },
                 &check,

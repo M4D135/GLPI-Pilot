@@ -131,7 +131,6 @@ impl App {
         raw: &str,
     ) -> crate::team::Result<()> {
         use crate::workspace::{model as m, require};
-        use glpi_pilot::models::weights;
         require(role, false)?;
         let win = &self.win;
         let guard = || {
@@ -155,10 +154,7 @@ impl App {
         let output = if op == 49 {
             m::size(id)?
         } else {
-            let inventory = || match crate::assistant::pack() {
-                Ok(root) => weights::installation(&root),
-                Err(_) => Ok(weights::Installation::from_inventory(vec![], vec![], None)),
-            };
+            let inventory = || m::inventory(&base, crate::assistant::pack().ok().as_deref());
             let inv = inventory()?;
             if op >= 50 {
                 if self.check {
@@ -471,6 +467,7 @@ impl App {
                         crate::workspace::objects::ITEMS,
                         crate::workspace::enrichment::ITEMS,
                         collect::REPORTS,
+                        crate::workspace::field::CONFLICTS,
                     ]
                     .concat(),
                 ),

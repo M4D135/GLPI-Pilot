@@ -1041,7 +1041,7 @@ impl App {
                 94 => {
                     "Terminez une collecte puis activez les horaires de Sources GLPI dans ce volet. Les départs attendent la fin des heures silencieuses et le retour au premier plan. Une autre commande suspend la surveillance."
                 }
-                95..=108 => crate::workspace::field::help(op),
+                95..=108 | 128..=130 => crate::workspace::field::help(op),
                 109..=111 => signals::storage::hint(op),
                 112 | 113 => crate::history::matching::hint(op),
                 114..=119 => crate::workspace::objects::hint(op),
@@ -1070,7 +1070,8 @@ impl App {
                     116 => "Archiver…",
                     118 => "Rechercher",
                     119 => "Exporter…",
-                    95 | 102 | 104..=106 | 111..=113 => "Afficher",
+                    95 | 102 | 104..=106 | 111..=113 | 128 => "Afficher",
+                    129 | 130 => "Confirmer…",
                     109 => "Ouvrir…",
                     110 => "Fermer…",
                     100 | 103 => "Enregistrer…",
@@ -1106,7 +1107,7 @@ impl App {
         if (114..=119).contains(&op) {
             return self.object_command(op);
         }
-        if (95..=108).contains(&op) {
+        if (95..=108).contains(&op) || (128..=130).contains(&op) {
             return self.field_command(op);
         }
         if (87..=92).contains(&op) {

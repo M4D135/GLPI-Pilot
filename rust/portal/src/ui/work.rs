@@ -1386,6 +1386,10 @@ pub(super) const TICKETS: &[&str] = &[
     "Choisir un dossier commun…",
     "Préférences • dossier des exports…",
     "Exporter la bibliothèque JSONL…",
+    "Paquet interne • exporter…",
+    "Paquet interne • relire avant import…",
+    "Paquet interne • confirmer l’import…",
+    "Paquet interne • annuler l’aperçu",
 ];
 use crate::{central::Endpoint, document::Doc, library::Library};
 struct Exchange {
@@ -1444,6 +1448,116 @@ impl App {
         let i = win.selected(OPTION);
         let text = win.get(ENTRY);
         let input = text.trim();
+        if (35..=38).contains(&i) {
+            use crate::library::bootstrap::Review;
+            let active = role();
+            require(active, false)?;
+            if self.check {
+                return Err("Transfert interne désactivé dans la simulation.");
+            }
+            let epoch = policy::generation();
+            let valid = || {
+                !policy::blocked()
+                    && policy::generation() == epoch
+                    && role() == active
+                    && win.selected(PANEL) == LIBRARY
+                    && win.selected(OPTION) == i
+                    && self
+                        .site()
+                        .as_ref()
+                        .is_some_and(|s| s.home().trim_end_matches('/') == site)
+            };
+            if cmd != PRIMARY {
+                win.set(OUTPUT,"Bibliothèque interne non chiffrée, réservée aux destinataires habilités. Relisez le paquet avant de confirmer l’import. La copie reste locale.");
+                return Ok(());
+            }
+            let checked = move |effective: &dyn Fn() -> Role| {
+                if effective() == active {
+                    Ok(())
+                } else {
+                    Err("Transfert interrompu.")
+                }
+            };
+            let filter = "Bibliothèque interne\0*.glpilibrary.zip\0";
+            let review = self.ticket_review.clone();
+            let base = local(false)?;
+            let root = site.to_owned();
+            match i {
+                35 => {
+                    let path = super::files::dialog(
+                        win,
+                        Some("zip"),
+                        "bibliotheque.glpilibrary.zip",
+                        filter,
+                    )?;
+                    approved(
+                        win,
+                        false,
+                        &format!(
+                            "Exporter en clair les tickets de {site}, y compris les suivis privés, vers {} ? Confirmez que les destinataires sont habilités.",
+                            path.display()
+                        ),
+                    )?;
+                    if !valid() {
+                        return Err(PROFILE);
+                    }
+                    self.sync_job = Some(Job::launch(site, LIBRARY, move |effective| {
+                        Library::open(&base, &root, active)?
+                            .export_archive(&path, active, || checked(effective))
+                    })?);
+                }
+                36 => {
+                    *review.lock().map_err(|_| team::IO)? = None;
+                    let path = super::files::dialog(win, None, "", filter)?;
+                    if !valid() {
+                        return Err(PROFILE);
+                    }
+                    self.sync_job = Some(Job::launch(site, LIBRARY, move |effective| {
+                        let p = Review::read(path, &root, active, epoch, &|| checked(effective))?;
+                        let summary = p.notice();
+                        checked(effective)?;
+                        *review.lock().map_err(|_| team::IO)? = Some(p);
+                        Ok(format!(
+                            "{summary}\r\nChoisissez « Confirmer l’import » dans les 15 minutes."
+                        ))
+                    })?);
+                }
+                37 => {
+                    let p = review
+                        .lock()
+                        .map_err(|_| team::IO)?
+                        .take()
+                        .ok_or("Relisez d’abord le paquet.")?;
+                    approved(
+                        win,
+                        false,
+                        &format!(
+                            "{}\nConfirmez votre habilitation et la fusion locale avec la bibliothèque de {site}.",
+                            p.notice()
+                        ),
+                    )?;
+                    if !valid() {
+                        return Err(PROFILE);
+                    }
+                    self.sync_job = Some(Job::launch(site, LIBRARY, move |effective| {
+                        let db = Library::open(&base, &root, active)?;
+                        let v = p.apply(&db, active, epoch, &|| checked(effective))?;
+                        Ok(format!(
+                            "{} fiches lues, {} ajoutées, {} fusionnées, {} identiques, {} conflits conservés.",
+                            v["read"], v["added"], v["merged"], v["identical"], v["conflicts"]
+                        ))
+                    })?);
+                }
+                _ => {
+                    *review.lock().map_err(|_| team::IO)? = None;
+                    win.set(OUTPUT, "Aperçu annulé. Aucune modification.");
+                    return Ok(());
+                }
+            }
+            win.set(SECOND, "Arrêter");
+            win.status("Transfert interne en cours.");
+            return Ok(());
+        }
         if (31..=34).contains(&i) {
             let active = role();
             require(active, false)?;

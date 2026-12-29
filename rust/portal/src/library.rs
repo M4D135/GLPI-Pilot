@@ -1,8 +1,11 @@
 //! Per-site transactional local projection. Each received revision, retained
 //! candidate and cursor commits together. Outbox UUIDs survive acknowledgements lost in transit.
+pub mod bootstrap;
 mod corpus;
 mod folder;
+mod history;
 pub mod index;
+mod original;
 pub mod paper;
 pub mod resolution;
 pub mod study;
@@ -193,10 +196,9 @@ impl Library {
     pub fn overview(&self) -> Result<String> {
         let s = &self.state;
         let ids = self
-            .keys("ticket/")?
-            .iter()
+            .local_ids()?
+            .into_iter()
             .take(500)
-            .filter_map(|k| k.strip_prefix("ticket/"))
             .collect::<Vec<_>>()
             .join(", ");
         let pending = self
@@ -206,12 +208,13 @@ impl Library {
             .collect::<Vec<_>>()
             .join(", ");
         Ok(format!(
-            "{}\r\n{} tickets • {} conflits archivés • révision {}\r\nEn attente • {}\r\nTickets • {ids}",
+            "{}\r\n{} tickets • {} conflits archivés • révision {}\r\nEn attente • {}\r\nTickets • {ids}\r\nCopies internes locales • {}",
             self.destination().unwrap_or_else(|_| UNBOUND.into()),
             s.count,
             s.conflicts,
             s.cursor,
-            pending
+            pending,
+            self.keys("import/")?.len()
         ))
     }
     pub fn search(
@@ -222,10 +225,9 @@ impl Library {
         require(role(), false)?;
         // Read a single current revision per ticket. Neither old versions nor
         // alternative conflict payloads may inflate the results.
-        for key in self.keys("ticket/")? {
+        for id in self.local_ids()? {
             require(role(), false)?;
-            let id = key.strip_prefix("ticket/").ok_or(IO)?;
-            query.visit(&self.latest(id)?.searchable()?);
+            query.visit(&self.local_copy(&id)?.ok_or(IO)?.searchable()?);
         }
         require(role(), false)?;
         Ok(query.report())
@@ -247,7 +249,14 @@ impl Library {
     }
     pub fn show(&self, id: &str, history: bool) -> Result<String> {
         let latest = format!("ticket/{id}");
-        let rev = get::<i64>(&self.db, &latest)?.ok_or("Ticket absent de la bibliothèque.")?;
+        let copies = self.import_text(id)?;
+        let Some(rev) = get::<i64>(&self.db, &latest)? else {
+            return if copies.is_empty() {
+                Err("Ticket absent de la bibliothèque.")
+            } else {
+                Ok(copies)
+            };
+        };
         let list = if history {
             self.keys(&format!("history/{id}/"))?
         } else {
@@ -273,6 +282,7 @@ impl Library {
                 break;
             }
         }
+        text.push_str(&copies);
         Ok(text)
     }
     fn revision_rows(

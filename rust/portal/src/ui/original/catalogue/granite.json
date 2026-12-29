@@ -1,0 +1,46 @@
+[
+  {
+    "id": "granite-4.2-8b",
+    "name": "Granite 4.2 8B · Q4_K_M",
+    "description": "À comparer sur les demandes techniques en français. Vérifiez que chaque geste proposé est bien cité dans le ticket d’origine.",
+    "generation": "Granite 4",
+    "downloadBytes": 5347917952,
+    "slow": true,
+    "current": true,
+    "trial": true,
+    "legacy": false,
+    "notice": "",
+    "sourceUrl": "https://huggingface.co/ibm-granite/granite-4.2-8b",
+    "quantizationUrl": "https://huggingface.co/ibm-granite/granite-4.2-8b-GGUF",
+    "files": [
+      {
+        "name": "granite-4.2-8b-q4_k_m.gguf",
+        "bytes": 5347917952,
+        "sha256": "16a9369d0805f80b7377d25d87f937a90c05dc04ad79173a52001e42c9aab311",
+        "downloadUrl": "https://huggingface.co/ibm-granite/granite-4.2-8b-GGUF/resolve/40810e10af3567962da08f06a982d795f4238bd5/granite-4.2-8b-Q4_K_M.gguf"
+      }
+    ]
+  },
+  {
+    "id": "granite-4.0-micro",
+    "name": "Granite 4.0 Micro · Q4_K_M",
+    "description": "Version légère pour les résumés et la rédaction. La recherche sélectionne les tickets. Relisez les détails et les références avant envoi.",
+    "generation": "Granite 4",
+    "downloadBytes": 2099502528,
+    "slow": false,
+    "current": true,
+    "trial": true,
+    "legacy": false,
+    "notice": "",
+    "sourceUrl": "https://huggingface.co/ibm-granite/granite-4.0-micro",
+    "quantizationUrl": "https://huggingface.co/ibm-granite/granite-4.0-micro-GGUF",
+    "files": [
+      {
+        "name": "granite-4.0-micro-q4_k_m.gguf",
+        "bytes": 2099502528,
+        "sha256": "97c417dcc0534b0737c74016fb2af083cb17c3b51eaac621192d23961b7024eb",
+        "downloadUrl": "https://huggingface.co/ibm-granite/granite-4.0-micro-GGUF/resolve/a78efa9f873d675d25dc100e8d99ce14a78b7439/granite-4.0-micro-Q4_K_M.gguf"
+      }
+    ]
+  }
+]

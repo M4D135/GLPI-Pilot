@@ -2,6 +2,8 @@ use super::*;
 pub(super) struct Check {
     start: Instant,
     phase: u8,
+    models_opened: bool,
+    models_scrolled: bool,
     reviewed: u64,
     last: Instant,
 }
@@ -10,6 +12,8 @@ impl Default for Check {
         Self {
             start: Instant::now(),
             phase: 0,
+            models_opened: false,
+            models_scrolled: false,
             reviewed: 0,
             last: Instant::now(),
         }
@@ -178,6 +182,17 @@ impl Check {
                 writeln!(f, "original settings current screen inventory ok")?;
             }
             14 => {
+                if !self.models_opened{
+                   self.models_opened=web.probe("(()=>{const b=document.querySelector('[data-settings-nav=assistant]');if(!b)return false;b.click();return true})()")==Some(json!(true));
+                   return Ok(())
+                }
+                if web.probe(r#"document.querySelectorAll('ul[aria-label="Modèles locaux"] > li,ul[aria-label="Autres modèles"] > li').length"#)!=Some(json!(13)){return Ok(())}
+                if !self.models_scrolled{
+                  self.models_scrolled=web.probe("(()=>{const d=document.querySelector('.assistant-model-catalogue');if(!d)return false;d.open=true;d.scrollIntoView({block:'start',behavior:'instant'});return true})()")==Some(json!(true));
+                  return Ok(())
+                }
+                web.capture("modeles.png")?;
+                writeln!(f,"original model catalogue 13 cards ok")?;
                 web.probe("document.querySelector('[data-settings-nav=pilotage]').click()");
             }
             15 => {

@@ -9,12 +9,15 @@ use glpi_pilot::{
 use serde_json::{Value, json};
 use std::sync::LazyLock;
 mod acceleration;
+mod archives;
 mod assist;
+mod catalogue;
 mod check;
 mod demo;
 mod distribution;
 mod grid;
 mod home;
+mod navigation;
 mod opencode;
 mod pack;
 mod pilot;
@@ -22,6 +25,7 @@ mod preferences;
 #[cfg(test)]
 mod registration;
 mod startup;
+mod updates;
 type Local<T> = std::result::Result<T, &'static str>;
 pub(super) const TOOLS: usize = 0x1ae0;
 const UNAVAILABLE: &str = "Cette fonction n’est pas encore raccordée. Ouvrez les outils Rust dans le menu de la fenêtre (Alt + Espace).";
@@ -54,6 +58,10 @@ static OPS: LazyLock<Vec<&str>> = LazyLock::new(|| {
         "operations.list",
     ];
     list.extend_from_slice(&acceleration::OPS);
+    list.extend_from_slice(catalogue::OPS);
+    list.extend_from_slice(archives::OPS);
+    list.extend_from_slice(updates::OPS);
+    list.push("relais.pilot.navigate");
     list.extend_from_slice(&distribution::OPS);
     list.extend_from_slice(home::OPS);
     list.extend_from_slice(demo::OPS);
@@ -103,6 +111,10 @@ struct Host {
     power: power::Power,
     conversation: Option<(String, Role)>,
     pending: Option<String>,
+    catalogue: catalogue::Manager,
+    archives: archives::Archives,
+    update: Option<updates::Selection>,
+    component: opencode::Install,
     close: bridge::CloseHandshake,
     delay: Option<(String, Instant)>,
 }
@@ -145,6 +157,7 @@ impl Host {
     fn new(check: bool) -> Local<Self> {
         let mut settings = preferences::Settings::load(check)?;
         let profile = policy::profile();
+        let archives = archives::Archives::load(&mut settings.value, check, profile.active())?;
         let pilot =
             pilot::Pilot::load(&mut settings.value, check, profile.active()).unwrap_or_default();
         Ok(Self {
@@ -170,6 +183,10 @@ impl Host {
             power: Default::default(),
             conversation: None,
             pending: None,
+            catalogue: catalogue::Manager::default(),
+            archives,
+            update: None,
+            component: Default::default(),
             close: Default::default(),
             delay: None,
         })
@@ -311,6 +328,18 @@ impl Host {
         {
             return Err("Commande indisponible pendant la démonstration.");
         }
+        if op == "relais.pilot.navigate" {
+            if role == Role::User || self.demo.is_some() {
+                return Err(PROFILE);
+            }
+            return navigation::propose(args);
+        }
+        if updates::OPS.contains(&op)
+            || archives::OPS.contains(&op)
+            || (self.demo.is_none() && archives::READ.contains(&op))
+        {
+            return self.archive_action(win, web, id, op, args);
+        }
         if demo::CONFIG_OPS.contains(&op) {
             if role == Role::User {
                 return Err(PROFILE);
@@ -373,7 +402,7 @@ impl Host {
             return Ok(json!({"cancelled":false,"path":file}));
         }
         if opencode::OPS.contains(&op) {
-            return self.opencode(win, op, args);
+            return self.opencode(win, web, id, op, args);
         }
         if op == "library.tick"
             && (self.demo.is_none()
@@ -543,6 +572,21 @@ impl Host {
         if distribution::OPS.contains(&op) {
             return self.distribution(win, web, id, op, args);
         }
+        if catalogue::OPS.contains(&op) {
+            return self.model_action(win, web, id, op, args);
+        }
+        if self.catalogue.busy()
+            && matches!(
+                op,
+                "assistant.ask"
+                    | "relais.warm"
+                    | "profile.configure"
+                    | "profile.select"
+                    | "simulation.start"
+            )
+        {
+            return Err("Terminez ou interrompez le transfert en cours.");
+        }
         if acceleration::OPS.contains(&op) {
             return self.accelerator(win, web, id, op, args);
         }
@@ -636,6 +680,10 @@ impl Host {
                 json!({"profile":next,"session":session(next,self.revision)})
             }
             "operations.cancel" => {
+                self.archives.cancel();
+                self.component.cancel();
+                self.catalogue.cancel(false);
+                self.catalogue.cancel(true);
                 self.assistant.cancel();
                 Value::Null
             }
@@ -657,9 +705,7 @@ impl Host {
                 }
                 Value::Null
             }
-            "relais.agent.status" => {
-                json!({"available":false,"canConnect":false,"openCodeReady":false,"desktopAssistance":self.desktop_available(win,web),"sleeping":self.power.sleeping(),"installation":""})
-            }
+            "relais.agent.status" => return self.model_status(win, web),
             "library.relais.status" => json!({"installations":[]}),
             "assistant.ask" => return self.ask(id, args),
             _ => return home::read(op, args, &self.settings.value, self.revision),
@@ -678,6 +724,9 @@ impl Host {
             event(web, "app.closeDelayed", json!({"token":token}))?;
         }
         let _ = self.power.poll();
+        self.model_tick(web)?;
+        self.archive_tick(win, web)?;
+        self.component_tick(web)?;
         for _ in 0..bridge::MAX_PENDING {
             let Some(msg) = web.receive() else { break };
             let request = match Original::parse(&msg, &KNOWN) {
@@ -691,13 +740,22 @@ impl Host {
             };
             match request {
                 Request::Cancel { id } => {
+                    if self.catalogue.pending(&id) {
+                        self.catalogue.cancel(true)
+                    }
+                    if self.archives.pending(&id) {
+                        self.archives.stop_request(&id)
+                    }
                     if self.pending.as_deref() == Some(&id) {
                         self.assistant.cancel();
                         self.pending = None;
                     }
                 }
                 Request::Call { id, op, args } => {
-                    if self.pending.as_deref() == Some(&id) {
+                    if self.archives.pending(&id)
+                        || self.catalogue.pending(&id)
+                        || self.pending.as_deref() == Some(&id)
+                    {
                         continue;
                     }
                     if op == "assistant.ask"
@@ -720,7 +778,10 @@ impl Host {
                             answer.as_ref().err().copied().unwrap_or("ok")
                         )?;
                     }
-                    if self.pending.as_deref() == Some(&id) {
+                    if self.archives.pending(&id)
+                        || self.catalogue.pending(&id)
+                        || self.pending.as_deref() == Some(&id)
+                    {
                         continue;
                     }
                     if answer.is_ok() {
@@ -733,7 +794,7 @@ impl Host {
                             {
                                 event(web, "library.changed", json!({"simulated":true}))?
                             }
-                            "collect.selection" | "collect.pick" => event(
+                            "settings.save" | "collect.selection" | "collect.pick" => event(
                                 web,
                                 "settings.changed",
                                 json!({"settings":self.settings.value,"revision":self.revision}),
@@ -832,6 +893,10 @@ impl Host {
         Ok(())
     }
     fn close(&mut self, web: &Original) -> Result<()> {
+        self.catalogue.cancel(true);
+        self.catalogue.cancel(false);
+        self.archives.cancel();
+        self.component.cancel();
         if let Some(token) = self
             .close
             .request(u128::from_str_radix(&team::guid()?, 16)?.to_be_bytes())

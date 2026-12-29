@@ -1,0 +1,555 @@
+//! Library actions from the original Data and Library screens. Portal addresses
+//! establish an offline scope only. No acquisition, background sync or browser.
+use super::*;
+use crate::{
+    library::{Library, bootstrap::Review},
+    site::Site,
+    workspace,
+};
+use std::{
+    path::{Path, PathBuf},
+    sync::{
+        Arc,
+        atomic::{AtomicBool, Ordering},
+    },
+    thread::JoinHandle,
+};
+pub(super) const OPS: &[&str] = &[
+    "library.history.get",
+    "library.history.pause",
+    "library.history.resume",
+    "settings.save",
+    "library.bootstrap.export",
+    "library.bootstrap.preview",
+    "library.bootstrap.apply",
+    "library.bootstrap.cancel",
+    "library.collection.get",
+    "library.collection.settings",
+    "library.export",
+    "library.conflicts",
+];
+pub(super) const READ: &[&str] = &[
+    "library.get",
+    "library.search",
+    "library.open",
+    "library.ticket",
+    "library.capture.latest",
+];
+const CONNECTION: &str = "source-bibliotheque.v1";
+const FIELDS: [&str; 4] = [
+    "portalUrl",
+    "autoMode",
+    "browserChannel",
+    "columnPreparationMode",
+];
+const STALE: &str = "Source ou profil modifié. Rouvrez la bibliothèque.";
+const INVALID: &str =
+    "Indiquez la racine HTTPS de GLPI ou sa page front/ticket.php, sans identifiant ni paramètres.";
+const CANCELLED: &str = "Transfert interne interrompu.";
+fn site(s: &Value) -> Local<String> {
+    let raw = s["portalUrl"].as_str().ok_or(INVALID)?;
+    let root = raw.strip_suffix("/front/ticket.php").unwrap_or(raw);
+    if root.len() > 2048
+        || root.contains(['?', '#', '@', '\\'])
+        || root.to_ascii_lowercase().split('/').any(|p| {
+            matches!(p, "front" | "ajax" | "auth" | "login" | "oauth") || p.ends_with(".php")
+        })
+    {
+        return Err(INVALID);
+    }
+    Ok(Site::parse(root)
+        .ok_or(INVALID)?
+        .home()
+        .trim_end_matches('/')
+        .into())
+}
+fn connection(s: &Value) -> Local<Value> {
+    site(s)?;
+    if !matches!(s["autoMode"].as_str(), Some("native" | "pagination"))
+        || !matches!(
+            s["browserChannel"].as_str(),
+            Some("msedge" | "chrome" | "chromium")
+        )
+        || !matches!(
+            s["columnPreparationMode"].as_str(),
+            Some("supervision" | "current" | "all")
+        )
+    {
+        return Err(INVALID);
+    }
+    let mut selected = json!({});
+    for k in FIELDS {
+        selected[k] = s[k].clone()
+    }
+    Ok(selected)
+}
+fn read(base: &Path) -> Local<Option<Vec<u8>>> {
+    let p = base.join(CONNECTION);
+    if p.try_exists().map_err(|_| team::IO)? {
+        Ok(Some(team::read(&p, 65536)?))
+    } else {
+        Ok(None)
+    }
+}
+type Outcome = Local<(Value, Option<Review>)>;
+struct Job {
+    maintenance: bool,
+    history: bool,
+    id: String,
+    revision: u64,
+    epoch: i64,
+    active: Role,
+    preview: bool,
+    apply: bool,
+    open: bool,
+    stop: Arc<AtomicBool>,
+    worker: Option<JoinHandle<Outcome>>,
+}
+impl Drop for Job {
+    fn drop(&mut self) {
+        self.stop.store(true, Ordering::Release)
+    }
+}
+struct Waiting {
+    id: String,
+    op: String,
+    args: Value,
+    epoch: i64,
+    revision: u64,
+}
+#[derive(Default)]
+pub(super) struct Archives {
+    queue: std::collections::VecDeque<Waiting>,
+    due: Option<std::time::Instant>,
+    source: Option<Vec<u8>>,
+    review: Option<Review>,
+    job: Option<Job>,
+}
+impl Archives {
+    pub(super) fn load(s: &mut Value, check: bool, role: Role) -> Local<Self> {
+        let mut state = Self::default();
+        if role != Role::User && !check {
+            state.source = read(&work::local(false)?)?;
+            if let Some(raw) = state.source.as_deref() {
+                let info = connection(&workspace::unseal(raw)?)?;
+                for k in FIELDS {
+                    s[k] = info[k].clone()
+                }
+            }
+        }
+        Ok(state)
+    }
+    pub(super) fn pending(&self, id: &str) -> bool {
+        self.job.as_ref().is_some_and(|j| j.id == id) || self.queue.iter().any(|q| q.id == id)
+    }
+    pub(super) fn stop_request(&mut self, id: &str) {
+        if self.job.as_ref().is_some_and(|j| j.id == id) {
+            self.cancel()
+        }
+        self.queue.retain(|q| q.id != id)
+    }
+    pub(super) fn cancel(&mut self) {
+        if let Some(j) = &self.job {
+            j.stop.store(true, Ordering::Release)
+        }
+        self.review = None
+    }
+}
+enum Action {
+    Verify(updates::Selection, Value),
+    Corpus(PathBuf),
+    Read(String, Value),
+    Export(PathBuf),
+    Preview(PathBuf),
+    Apply(Box<Review>),
+}
+impl Host {
+    pub(super) fn archive_action(
+        &mut self,
+        win: &Window,
+        web: &Original,
+        id: &str,
+        op: &str,
+        args: &Value,
+    ) -> Local<Value> {
+        let role = self.profile.active();
+        if role == Role::User {
+            return Err(PROFILE);
+        }
+        if op == "library.history.get"
+            && (self.demo.is_some() || self.check || site(&self.settings.value).is_err())
+        {
+            return Ok(json!({"available":false}));
+        }
+        if op == "library.bootstrap.cancel" {
+            if self.archives.job.as_ref().is_some_and(|j| j.preview) {
+                self.archives.cancel()
+            } else {
+                self.archives.review = None
+            }
+            return Ok(json!({"cancelled":true}));
+        }
+        if self.demo.is_some() || self.check {
+            return Err("Transfert de données réelles désactivé dans la simulation.");
+        }
+        if self.archives.job.is_some() {
+            if self.archives.queue.len() < 12
+                && (op.starts_with("library.history.")
+                    || matches!(
+                        op,
+                        "library.collection.get"
+                            | "library.get"
+                            | "library.search"
+                            | "library.ticket"
+                            | "library.conflicts"
+                            | "library.capture.latest"
+                    ))
+            {
+                self.archives.queue.push_back(Waiting {
+                    id: id.into(),
+                    op: op.into(),
+                    args: args.clone(),
+                    epoch: policy::generation(),
+                    revision: self.revision,
+                });
+                return Ok(Value::Null);
+            }
+            return Err("Une opération de bibliothèque est en cours.");
+        }
+        let base = work::local(false)?;
+        let epoch = policy::generation();
+        let valid = || {
+            !policy::blocked()
+                && epoch == policy::generation()
+                && policy::profile() == self.profile
+                && web.local_source().is_some()
+        };
+        if !valid() {
+            return Err(PROFILE);
+        }
+        if op == "settings.save" {
+            let new = &args["settings"];
+            if args["revision"].as_u64() != Some(self.revision) {
+                return Err(STALE);
+            }
+            let info = connection(new)?;
+            let mut updated = self.settings.value.clone();
+            for k in FIELDS {
+                updated[k] = info[k].clone()
+            }
+            if updated != *new {
+                return Err("Seuls les paramètres de connexion peuvent être modifiés ici.");
+            }
+            let root = site(&info)?;
+            if !web.confirming(id,||win.confirm(&format!("Associer la bibliothèque locale à {root} pour ce compte ? Aucune connexion ni collecte ne sera lancée."))) || !valid(){return Err(CANCELLED)}
+            team::make_local(&base)?;
+            let _lock = team::exclusive(&base.join("source-bibliotheque.lock"))?;
+            let bytes = workspace::sealed(&info)?;
+            team::write_checked(
+                &base.join(CONNECTION),
+                &bytes,
+                self.archives.source.is_some(),
+                || {
+                    if !valid() || read(&base)? != self.archives.source {
+                        return Err(STALE);
+                    }
+                    Ok(())
+                },
+            )?;
+            self.archives.due = None;
+            self.update = None;
+            self.settings.value = updated;
+            self.archives.source = Some(bytes);
+            self.archives.review = None;
+            self.revision += 1;
+            return Ok(
+                json!({"revision":self.revision,"settings":self.settings.value,"session":self.current()}),
+            );
+        }
+        if op == "library.capture.latest" {
+            return Ok(Value::Null);
+        }
+        let root = site(&self.settings.value)?;
+        let source = self.archives.source.clone();
+        if read(&base)? != source {
+            return Err(STALE);
+        }
+        if updates::OPS.contains(&op) && op != "update.prepareLocal" {
+            return self.update_settings(win, web, id, op, args, &root);
+        }
+        let action = match op {
+            "update.prepareLocal" => {
+                if role != Role::Admin {
+                    return Err(PROFILE);
+                }
+                Action::Verify(updates::take(self, &root)?, args.clone())
+            }
+            "library.export" => {
+                let mut chosen = None;
+                if !web.confirming(id,||{
+       if !win.confirm(&format!("Exporter en clair les tickets et extraits privés de {root} dans un nouveau fichier JSONL ?")){return false}
+       chosen=Some(files::dialog(win,Some("jsonl"),"bibliotheque.jsonl","Corpus JSONL\0*.jsonl\0"));true
+      }) || !valid(){return Ok(json!({"cancelled":true}))}
+                match chosen.ok_or(CANCELLED)? {
+                    Ok(path) => Action::Corpus(path),
+                    Err("Choix annulé.") => return Ok(json!({"cancelled":true})),
+                    Err(e) => return Err(e),
+                }
+            }
+            "library.bootstrap.preview" | "library.bootstrap.export" => {
+                let export = op == "library.bootstrap.export";
+                if export && args["confirmedInternalUse"] != true {
+                    return Err("Confirmez l’usage interne.");
+                }
+                if !export {
+                    self.archives.review = None
+                }
+                let mut chosen = None;
+                if !web.confirming(id,||{
+       if export && !win.confirm(&format!("Exporter en clair les tickets et suivis privés de {root} pour des destinataires habilités ?")){return false}
+       chosen=Some(files::dialog(win,export.then_some("zip"),if export{"bibliotheque.glpilibrary.zip"}else{""},"Bibliothèque interne\0*.glpilibrary.zip\0"));true
+      }) || !valid(){return Ok(json!({"cancelled":true}))}
+                match chosen.ok_or(CANCELLED)? {
+                    Err("Choix annulé.") => return Ok(json!({"cancelled":true})),
+                    Err(e) => return Err(e),
+                    Ok(p) if export => Action::Export(p),
+                    Ok(p) => Action::Preview(p),
+                }
+            }
+            "library.bootstrap.apply" => {
+                let p = self.archives.review.take().ok_or(STALE)?;
+                p.authorize(args)?;
+                if !web.confirming(id, || {
+                    win.confirm(&format!(
+                        "{}\nConfirmer l’habilitation et la fusion locale ?",
+                        p.notice()
+                    ))
+                }) || !valid()
+                {
+                    return Err(CANCELLED);
+                }
+                Action::Apply(Box::new(p))
+            }
+            _ => Action::Read(op.to_string(), args.clone()),
+        };
+        let stop = Arc::<AtomicBool>::default();
+        let cancelled = stop.clone();
+        let worker = std::thread::Builder::new()
+            .spawn(move || {
+                let check = || {
+                    if cancelled.load(Ordering::Acquire) || !policy::cap().choices().contains(&role)
+                    {
+                        return Err(CANCELLED);
+                    }
+                    Ok(())
+                };
+                let publish = || {
+                    check()?;
+                    if read(&base)? != source {
+                        return Err(STALE);
+                    }
+                    Ok(())
+                };
+                publish()?;
+                let run = || Library::open(&base, &root, role);
+                match action {
+                    Action::Verify(archive, options) => {
+                        Ok((archive.verify(&options, check)?, None))
+                    }
+                    Action::Preview(path) => {
+                        let review = Review::read(path, &root, role, epoch, &check)?;
+                        Ok((review.view(), Some(review)))
+                    }
+                    Action::Corpus(path) => {
+                        let db = run()?;
+                        let _lock = team::exclusive(&base.join("source-bibliotheque.lock"))?;
+                        publish()?;
+                        let message = db.export_corpus(&path, role, &|| {
+                            if check().is_ok() { role } else { Role::User }
+                        })?;
+                        Ok((
+                            json!({"cancelled":false,"path":path,"message":message}),
+                            None,
+                        ))
+                    }
+                    Action::Export(path) => {
+                        let db = run()?;
+                        let _lock = team::exclusive(&base.join("source-bibliotheque.lock"))?;
+                        publish()?;
+                        let message = db.export_archive(&path, role, check)?;
+                        Ok((
+                            json!({"cancelled":false,"path":path,"message":message}),
+                            None,
+                        ))
+                    }
+                    Action::Apply(p) => {
+                        let db = run()?;
+                        // Serialize the short publication boundary with a source update.
+                        let _lock = team::exclusive(&base.join("source-bibliotheque.lock"))?;
+                        publish()?;
+                        Ok((p.apply(&db, role, epoch, &check)?, None))
+                    }
+                    Action::Read(name, args) => {
+                        let db = run()?;
+                        let result = db.original_read(&name, &args, role, &publish)?;
+                        Ok((result, None))
+                    }
+                }
+            })
+            .map_err(|_| team::IO)?;
+        self.archives.job = Some(Job {
+            history: op.starts_with("library.history."),
+            maintenance: op == "advance",
+            id: id.into(),
+            revision: self.revision,
+            epoch,
+            active: role,
+            preview: op == "library.bootstrap.preview",
+            apply: op == "library.bootstrap.apply",
+            open: op == "library.open",
+            stop,
+            worker: Some(worker),
+        });
+        Ok(Value::Null)
+    }
+    pub(super) fn archive_tick(&mut self, win: &Window, web: &Original) -> Result<()> {
+        let Some(j) = self.archives.job.as_ref() else {
+            if let Some(q) = self.archives.queue.pop_front() {
+                let result = if q.epoch == policy::generation() && q.revision == self.revision {
+                    self.call(win, web, &q.id, &q.op, &q.args)
+                } else {
+                    Err(STALE)
+                };
+                if !self.archives.pending(&q.id) {
+                    reply(web, &q.id, result)?
+                }
+            } else if self
+                .archives
+                .due
+                .is_some_and(|t| t <= std::time::Instant::now())
+            {
+                self.archives.due = None;
+                if !self.change
+                    && !policy::blocked()
+                    && policy::profile() == self.profile
+                    && self
+                        .archive_action(win, web, "", "advance", &Value::Null)
+                        .is_err()
+                {
+                    event(web, "library.history.progress", json!({}))?;
+                }
+            }
+            return Ok(());
+        };
+        let valid = j.revision == self.revision
+            && j.epoch == policy::generation()
+            && j.active == self.profile.active()
+            && self.demo.is_none()
+            && !self.change
+            && !policy::blocked()
+            && policy::profile() == self.profile
+            && web.local_source().is_some();
+        if !valid {
+            j.stop.store(true, Ordering::Release)
+        }
+        if !j.worker.as_ref().is_some_and(|w| w.is_finished()) {
+            return Ok(());
+        }
+        let mut job = self.archives.job.take().unwrap();
+        let result = job.worker.take().unwrap().join().unwrap_or(Err(team::IO));
+        if !valid || job.stop.load(Ordering::Acquire) {
+            if job.maintenance {
+                return Ok(());
+            }
+            return reply(web, &job.id, Err(CANCELLED));
+        }
+        if job.history || job.maintenance {
+            let running = result.as_ref().is_ok_and(|(v, _)| v["running"] == true);
+            self.archives.due = running.then(|| std::time::Instant::now() + Duration::from_secs(2));
+            if job.maintenance {
+                if result.is_ok() {
+                    event(web, "library.history.progress", json!({}))?
+                }
+                return Ok(());
+            }
+        }
+        let answer = result.map(|(v, review)| {
+            if review.is_some() {
+                self.archives.review = review
+            }
+            v
+        });
+        if job.open
+            && let Ok(v) = &answer
+        {
+            let opened = (|| {
+                use windows_sys::Win32::UI::Shell::ShellExecuteW;
+                let root = site(&self.settings.value)?;
+                let url = Site::parse(&root)
+                    .ok_or(INVALID)?
+                    .ticket(v["number"].as_u64().ok_or(INVALID)?);
+                if !web.confirming(&job.id, || {
+                    win.confirm(&format!(
+                        "Ouvrir cette fiche dans le navigateur par défaut ?\n{url}"
+                    ))
+                }) {
+                    return Ok(json!({"opened":false}));
+                }
+                if policy::profile() != self.profile
+                    || policy::blocked()
+                    || job.epoch != policy::generation()
+                    || web.local_source().is_none()
+                    || read(&work::local(false)?)? != self.archives.source
+                {
+                    return Err(STALE);
+                }
+                let url = wide(&url);
+                // SAFETY: constructed from the configured HTTPS site and verified numeric ticket only.
+                let ret = unsafe {
+                    ShellExecuteW(
+                        win.hwnd,
+                        w!("open"),
+                        url.as_ptr(),
+                        null(),
+                        null(),
+                        SW_SHOWNORMAL,
+                    )
+                };
+                if ret as isize <= 32 {
+                    return Err("Ouverture de la fiche impossible.");
+                }
+                Ok(json!({"opened":true}))
+            })();
+            return reply(web, &job.id, opened);
+        }
+        if job.apply && answer.is_ok() {
+            event(web, "library.changed", json!({"imported":true}))?;
+            event(web, "library.history.progress", json!({}))?
+        }
+        reply(web, &job.id, answer)
+    }
+}
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn connection_is_only_an_offline_scope_and_rejects_sensitive_or_ambiguous_urls() {
+        let mut s = preferences::defaults();
+        for bad in [
+            "http://fixture.invalid",
+            "https://user@fixture.invalid",
+            "https://fixture.invalid/front/login.php",
+            "https://fixture.invalid/?x=y",
+            "https://fixture.invalid/a/../b",
+        ] {
+            s["portalUrl"] = json!(bad);
+            assert!(connection(&s).is_err())
+        }
+        s["portalUrl"] = json!("https://fixture.invalid/glpi/front/ticket.php");
+        assert_eq!(
+            site(&connection(&s).unwrap()).unwrap(),
+            "https://fixture.invalid/glpi"
+        );
+        assert_eq!(connection(&s).unwrap().as_object().unwrap().len(), 4);
+    }
+}

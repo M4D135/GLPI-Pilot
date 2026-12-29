@@ -548,7 +548,31 @@ impl Doc {
             && self.conflicts == 0
             && matches!(self.seed.status_code, Some(5 | 6))
     }
-    fn confirmed(&self) -> bool {
+    pub(crate) fn portable(&self) -> Result<Self> {
+        let mut d = self.clone();
+        d.local_revision = 0;
+        d.central_revision = 0;
+        d.pending = false;
+        if d.conflicts > 0 || d.confirmation_pending {
+            d.details_current = false;
+            d.confirmation_pending = false;
+            d.confirmation_id.clear();
+            d.confirmed_content_hash.clear();
+        }
+        d.conflicts = 0;
+        d.validate(&self.installation)?;
+        Ok(d)
+    }
+    pub(crate) fn conflict_count(&self) -> u32 {
+        self.conflicts
+    }
+    pub(crate) fn mark_disputed(&mut self) {
+        self.conflicts = self.conflicts.max(1);
+    }
+    pub(crate) fn complete(&self) -> bool {
+        self.detail_complete
+    }
+    pub(crate) fn confirmed(&self) -> bool {
         self.details_current
             && !self.confirmation_pending
             && !self.confirmation_id.is_empty()

@@ -15,7 +15,7 @@ fn zone(year: i32) -> Option<TIME_ZONE_INFORMATION> {
     }
     Some(rules)
 }
-fn wall(utc: NaiveDateTime, rules: &TIME_ZONE_INFORMATION) -> Option<NaiveDateTime> {
+pub(crate) fn wall(utc: NaiveDateTime, rules: &TIME_ZONE_INFORMATION) -> Option<NaiveDateTime> {
     let source = SYSTEMTIME {
         wYear: utc.year() as u16,
         wMonth: utc.month() as u16,

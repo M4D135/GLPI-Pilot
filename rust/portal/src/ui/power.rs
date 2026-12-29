@@ -103,7 +103,7 @@ impl Power {
             let Ok(path)=crate::assistant::pack() else{
                 return Ok(format!("{count} fiches disponibles. Pack local absent."))
             };
-            let id=crate::workspace::model::selected(&path)?;
+            let (path,id)=crate::workspace::model::resolve(&path)?;
             local::preload(&path,&id,&cancelled)?;
             if cancelled(){return Err(local::CANCELLED)}
             Ok(format!("{count} fiches disponibles. Moteur et poids vérifiés • {id}. Nouveau contrôle avant chaque réponse."))

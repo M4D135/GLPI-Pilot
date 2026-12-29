@@ -40,8 +40,8 @@ impl Library {
         {
             return Err(BAD);
         }
-        let keys = self.keys("ticket/")?;
-        if keys.len() as u64 != self.state.count {
+        let keys = self.local_ids()?;
+        if self.keys("ticket/")?.len() as u64 != self.state.count {
             return Err(BAD);
         }
         let mut chunks = 0;
@@ -59,7 +59,10 @@ impl Library {
                 for fragments in [false, true] {
                     for key in &keys {
                         check()?;
-                        let doc = self.latest(key.strip_prefix("ticket/").ok_or(BAD)?)?;
+                        let mut doc = self.local_copy(key)?.ok_or(BAD)?;
+                        if !self.keys(&format!("alternative/{key}/"))?.is_empty() {
+                            doc.mark_disputed()
+                        }
                         if fragments {
                             chunks += doc.export_fragments(&mut out, check)?;
                         } else {

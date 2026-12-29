@@ -91,7 +91,7 @@ fn runtime(dir: &Path, cancelled: &dyn Fn() -> bool) -> Result<Vec<File>, &'stat
 }
 
 pub fn prepare(
-    root: &Path,
+    root: &(impl Source + ?Sized),
     id: Option<&str>,
     text: &str,
     pipe: &str,
@@ -123,7 +123,7 @@ fn ticket_input(question: &str, title: &str, solution: &str) -> Result<Vec<u8>, 
 }
 
 pub fn prepare_copy(
-    root: &Path,
+    root: &(impl Source + ?Sized),
     id: &str,
     pipe: &str,
     cancelled: &dyn Fn() -> bool,
@@ -176,7 +176,7 @@ number ::= [1-9] [0-9]? [0-9]?"#;
 }
 
 pub fn prepare_guide(
-    root: &Path,
+    root: &(impl Source + ?Sized),
     id: &str,
     pipe: &str,
     cancelled: &dyn Fn() -> bool,
@@ -213,7 +213,7 @@ pub fn prepare_guide(
 }
 
 pub fn prepare_ticket(
-    root: &Path,
+    root: &(impl Source + ?Sized),
     id: &str,
     pipe: &str,
     cancelled: &dyn Fn() -> bool,
@@ -230,31 +230,54 @@ pub fn prepare_ticket(
 
 /// Read the exact files used by generation into the OS page cache. Never retain
 /// a trust decision across opens, even if a warm-up just completed.
-pub fn preload(root: &Path, id: &str, cancelled: &dyn Fn() -> bool) -> Result<(), &'static str> {
+pub fn preload(
+    root: &(impl Source + ?Sized),
+    id: &str,
+    cancelled: &dyn Fn() -> bool,
+) -> Result<(), &'static str> {
     if cancelled() {
         return Err(CANCELLED);
     }
     verified_pack(root, Some(id), cancelled).map(drop)
 }
 
+/// Private weights may live outside the immutable runtime. Both trees are
+/// checked independently. The executable never comes from a model import.
+pub trait Source {
+    fn runtime_root(&self) -> &Path;
+    fn weights_root(&self) -> &Path {
+        self.runtime_root()
+    }
+}
+impl Source for Path {
+    fn runtime_root(&self) -> &Path {
+        self
+    }
+}
+impl Source for PathBuf {
+    fn runtime_root(&self) -> &Path {
+        self
+    }
+}
+
 fn verified_pack(
-    root: &Path,
+    root: &(impl Source + ?Sized),
     id: Option<&str>,
     cancelled: &dyn Fn() -> bool,
 ) -> Result<(PathBuf, String, PathBuf, Vec<File>), &'static str> {
-    let dir = weights::checked_directory(&root.join("bin"))?;
+    let dir = weights::checked_directory(&root.runtime_root().join("bin"))?;
     let mut files = runtime(&dir, cancelled)?;
     let model = match id {
         Some(id) => id.to_owned(),
-        None => weights::installation(root)?.selected_id,
+        None => weights::installation(root.weights_root())?.selected_id,
     };
-    let (path, parts) = weights::verified(&model, &root.join("models"), cancelled)?;
+    let (path, parts) = weights::verified(&model, &root.weights_root().join("models"), cancelled)?;
     files.extend(parts);
     Ok((dir, model, path, files))
 }
 
 fn prepare_input<S>(
-    root: &Path,
+    root: &(impl Source + ?Sized),
     id: Option<&str>,
     pipe: &str,
     cancelled: &dyn Fn() -> bool,

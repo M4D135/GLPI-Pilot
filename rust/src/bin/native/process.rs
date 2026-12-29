@@ -11,7 +11,6 @@ use std::{
         io::{AsRawHandle, FromRawHandle},
         process::CommandExt,
     },
-    path::Path,
     process::{Child, Command, Stdio},
     ptr::{null, null_mut},
     sync::atomic::{AtomicBool, Ordering},
@@ -87,7 +86,7 @@ impl Drop for Running {
 }
 
 pub fn ask(
-    root: &Path,
+    root: &(impl local::Source + ?Sized),
     model: Option<&str>,
     text: &str,
     cancel: &AtomicBool,

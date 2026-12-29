@@ -486,6 +486,12 @@ pub const ACTIONS: &[&str] = &[
 ];
 pub fn help(op: usize) -> &'static str {
     match op {
+        128 => {
+            "Comparer le brouillon ouvert à la version enregistrée par une autre fenêtre pour cette intervention."
+        }
+        129 | 130 => {
+            "Relisez les deux versions, choisissez celle à conserver et confirmez. Aucune synchronisation automatique."
+        }
         95 => {
             "Préparations des seuls tickets du dernier relevé vérifié. Saisissez des numéros séparés par des virgules pour restreindre la liste."
         }
@@ -524,6 +530,7 @@ pub fn help(op: usize) -> &'static str {
 }
 #[derive(Default)]
 pub struct Editor {
+    comparison: Option<Comparison>,
     draft: Option<(Instant, u64, Plan)>,
     pub preview: Option<Sheet>,
 }
@@ -658,6 +665,99 @@ impl Book {
         Ok(out)
     }
 }
+
+pub const CONFLICTS: &[&str] = &[
+    "Matériel • comparer les versions",
+    "Matériel • conserver la version enregistrée…",
+    "Matériel • conserver mon brouillon…",
+];
+struct Comparison {
+    at: Instant,
+    scope: String,
+    revision: u64,
+    current: Plan,
+    incoming: Plan,
+}
+fn same_ticket(p: &Plan, s: &Plan) -> bool {
+    p.key == s.key
+        && p.number == s.number
+        && p.title == s.title
+        && p.place == s.place
+        && p.tech == s.tech
+        && p.group == s.group
+}
+impl Editor {
+    fn conflict(&mut self, book: &Book, fresh: &Plan, op: usize) -> Result<Response> {
+        let (at, revision, mine) = self.draft.as_ref().ok_or(CLOSED)?;
+        let current = book
+            .plans
+            .get(&mine.id())
+            .ok_or("Aucune version enregistrée à comparer.")?;
+        if at.elapsed() >= Duration::from_secs(1800)
+            || *revision >= book.revision
+            || !same_ticket(mine, fresh)
+            || !same_ticket(current, fresh)
+        {
+            return Err(STALE);
+        }
+        current.validate()?;
+        mine.validate()?;
+        let mut result = Response::new();
+        if op == 128 {
+            self.comparison = None;
+            result.text = format!(
+                "Version enregistrée • révision {}\r\n{}\r\n\r\nBrouillon de ce poste • ouvert à la révision {}\r\n{}\r\n\r\nChoisissez la version à conserver. Rien n’a été remplacé.",
+                book.revision,
+                current.show(),
+                revision,
+                mine.show()
+            );
+            self.comparison = Some(Comparison {
+                at: Instant::now(),
+                scope: book.scope.clone(),
+                revision: book.revision,
+                current: current.clone(),
+                incoming: mine.clone(),
+            });
+            return Ok(result);
+        }
+        let review = self
+            .comparison
+            .take()
+            .ok_or("Comparez les deux versions avant de choisir.")?;
+        if review.scope != book.scope
+            || review.revision != book.revision
+            || review.current != *current
+            || review.incoming != *mine
+            || review.at.elapsed() >= Duration::from_secs(1800)
+        {
+            return Err(STALE);
+        }
+        let (mut chosen, name) = match op {
+            129 => (current.clone(), "la version enregistrée"),
+            130 => (mine.clone(), "mon brouillon"),
+            _ => return Err(BAD),
+        };
+        chosen.revision = book.revision.checked_add(1).ok_or(BAD)?;
+        let mut next = book.clone();
+        next.revision = chosen.revision;
+        next.plans.insert(chosen.id(), chosen.clone());
+        next.brief = None;
+        next.validate(&book.scope)?;
+        result.prompt = Some(format!(
+            "Conserver {name} pour le ticket #{} ? Ce choix remplacera l’autre version sur ce poste.\n\n{}",
+            chosen.number,
+            chosen.show()
+        ));
+        result.text = format!(
+            "Choix enregistré • révision {}\r\n{}",
+            chosen.revision,
+            chosen.show()
+        );
+        result.change = Some(next);
+        Ok(result)
+    }
+}
 impl Editor {
     pub fn dirty(&self) -> bool {
         self.draft.is_some()
@@ -685,6 +785,13 @@ impl Editor {
         op: usize,
         raw: &str,
     ) -> Result<Response> {
+        if (128..=130).contains(&op) {
+            let id = self.draft.as_ref().ok_or(CLOSED)?.2.number;
+            return self.conflict(book, &ticket(site, run, id)?, op);
+        }
+        if matches!(op, 96..=101) {
+            self.comparison = None
+        }
         let mut action = Response::new();
         let mut next = None;
         let visible = |p: &&Plan| {
@@ -872,7 +979,8 @@ impl Editor {
         Ok(action)
     }
     pub fn saved(&mut self, op: usize) {
-        if op == 100 {
+        if matches!(op, 100 | 129 | 130) {
+            self.comparison = None;
             self.draft = None
         }
         self.preview = None
@@ -899,6 +1007,46 @@ mod tests {
             none: false,
             revision: 0,
         }
+    }
+    #[test]
+    fn concurrent_draft_requires_review_same_ticket_fresh_revision_and_explicit_choice() {
+        let mut current = make(42);
+        current.note = "Enregistrée".into();
+        current.revision = 3;
+        let mut mine = make(42);
+        mine.note = "Brouillon".into();
+        let mut book = Book {
+            scope: "a".repeat(64),
+            catalogue: Catalogue::defaults().unwrap(),
+            plans: BTreeMap::from([(current.id(), current.clone())]),
+            revision: 3,
+            brief: None,
+        };
+        let mut editor = Editor {
+            draft: Some((Instant::now(), 2, mine.clone())),
+            ..Default::default()
+        };
+        assert!(editor.conflict(&book, &current, 130).is_err());
+        assert!(editor.conflict(&book, &make(41), 128).is_err());
+        let preview = editor.conflict(&book, &current, 128).unwrap();
+        assert!(preview.text.contains("Brouillon") && preview.text.contains("Enregistrée"));
+        book.revision += 1;
+        assert!(editor.conflict(&book, &current, 129).is_err());
+        for (op, note) in [(129, "Enregistrée"), (130, "Brouillon")] {
+            editor.conflict(&book, &current, 128).unwrap();
+            let resolution = editor.conflict(&book, &current, op).unwrap();
+            assert!(resolution.prompt.is_some());
+            let next = resolution.change.unwrap();
+            assert_eq!(next.revision, 5);
+            assert_eq!(next.plans[&current.id()].note, note);
+            assert_eq!(next.plans[&current.id()].revision, 5);
+            assert!(editor.conflict(&book, &current, op).is_err())
+        }
+        editor.conflict(&book, &current, 128).unwrap();
+        editor.comparison.as_mut().unwrap().at -= Duration::from_secs(1801);
+        assert!(editor.conflict(&book, &current, 130).is_err());
+        editor.saved(130);
+        assert!(!editor.dirty())
     }
     #[test]
     fn published_field_catalog_validation_and_quantity_bounds() {

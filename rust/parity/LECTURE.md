@@ -6,15 +6,16 @@ La matrice `operations.tsv` reprend dans l’ordre les 537 entrées de `operatio
 
 | État du portage | Nombre | Critère |
 | --- | ---: | --- |
-| Portée | 50 | Le client autonome réalise la fonction ciblée dans son interface. |
-| Partielle | 437 | Le code indiqué couvre une partie du besoin ou un périmètre plus étroit. |
-| Non portée | 50 | Aucun équivalent opérationnel du client autonome n’a été identifié dans cette revue. |
+| Portée | 58 | Le client autonome réalise la fonction ciblée dans son interface. |
+| Partielle | 453 | Le code indiqué couvre une partie du besoin ou un périmètre plus étroit. |
+| Non portée | 26 | Aucun équivalent opérationnel du client autonome n’a été identifié dans cette revue. |
 
 La correspondance est une revue fonctionnelle conservatrice. Les 537 noms de commandes du pont JavaScript sont présents dans le dépôt. Leur présence, les tests de routage ou les ressources de la fenêtre d’origine ne démontrent pas que le gestionnaire Windows a été réécrit. Un calcul réutilisable dans la DLL hybride peut être disponible sans que son écran soit raccordé. Les fonctions de l’application historique, les ressources graphiques, les permissions, l’apprentissage manuel et OpenCode restent à leur emplacement d’origine.
 
-La colonne de comparaison est indépendante de celle du portage. 244 opérations ont des comparaisons partielles avec les sorties de référence. Trois ont une preuve d’interopérabilité ciblée issue du rapport Windows de la révision `1d937b9`. Les 290 autres ne disposent pas ici de preuve croisée attribuable à l’opération. Aucune ligne ne certifie toute la parité, y compris les erreurs, les profils et le rendu de l’écran.
+La colonne de comparaison est indépendante de celle du portage. 254 opérations ont des comparaisons partielles avec les sorties de référence. Trois ont une preuve d’interopérabilité ciblée issue du rapport Windows de la révision `1d937b9`. Les 280 autres ne disposent pas ici de preuve croisée attribuable à l’opération. Aucune ligne ne certifie toute la parité, y compris les erreurs, les profils et le rendu de l’écran.
 
 - [Répartition, corrections et collecte](PLANNING.md) réunit les références, les limites et la méthode de recette sur Windows.
+- [Modèles et bibliothèque](RELAIS.md) détaille les contrôles du client Windows, ses dépendances et les parcours restant à vérifier.
 - [Import des paramètres Excel](WORKBOOK.md) décrit la portée et les contrôles du lot.
 - [Partage des paramètres métier](SHARING.md) décrit la portée et les contrôles du lot.
 - [Relevés et conflits métier](BUSINESS.md) décrit la portée et les contrôles du lot.

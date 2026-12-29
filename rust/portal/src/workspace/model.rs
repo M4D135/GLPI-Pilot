@@ -23,7 +23,7 @@ pub fn help(op: usize) -> &'static str {
         _ => "Retirer la préférence privée et retrouver la sélection automatique du pack.",
     }
 }
-fn memory() -> Memory {
+pub(crate) fn memory() -> Memory {
     use windows_sys::Win32::System::SystemInformation::{GlobalMemoryStatusEx, MEMORYSTATUSEX};
     let mut m = MEMORYSTATUSEX {
         dwLength: std::mem::size_of::<MEMORYSTATUSEX>() as u32,
@@ -64,7 +64,7 @@ impl Choice {
         }
         Ok(choice)
     }
-    fn selected<'a>(&'a self, inv: &'a Installation) -> Result<&'a str> {
+    pub(crate) fn selected<'a>(&'a self, inv: &'a Installation) -> Result<&'a str> {
         if let Some(id) = &self.id {
             if inv.installed.contains(id) {
                 return Ok(id);
@@ -132,9 +132,81 @@ impl Choice {
         })
     }
 }
-pub fn selected(root: &Path) -> Result<String> {
-    effective(&weights::installation(root)?)
+
+// The executable is always read from the application pack. Private installs
+// contribute only catalogue weights, never a binary or command line.
+pub struct Selection {
+    runtime: PathBuf,
+    weights: PathBuf,
 }
+impl models::local::Source for Selection {
+    fn runtime_root(&self) -> &Path {
+        &self.runtime
+    }
+    fn weights_root(&self) -> &Path {
+        &self.weights
+    }
+}
+pub(crate) fn managed(base: &Path) -> PathBuf {
+    base.join("modeles")
+}
+pub(crate) fn receipt(root: &Path, id: &str) -> Result<String> {
+    team::directory(root)?;
+    let (model, nonce): (String, String) = unseal(&team::read(&root.join("receipt.dat"), 65536)?)?;
+    if model != id || nonce.is_empty() {
+        return Err(INVALID);
+    }
+    Ok(nonce)
+}
+pub(crate) fn owned(base: &Path, id: &str) -> bool {
+    if models::memory_need(id).is_none() {
+        return false;
+    }
+    let root = managed(base).join(id);
+    receipt(&root, id).is_ok()
+        && weights::inspect(id, &root.join("models"), false).is_ok_and(|r| r.valid_structure)
+}
+pub fn inventory(base: &Path, pack: Option<&Path>) -> Result<Installation> {
+    let mut inv = match pack {
+        Some(root) => weights::installation(root)?,
+        None => Installation::from_inventory(vec![], vec![], None),
+    };
+    let folder = managed(base);
+    if !folder.try_exists().map_err(|_| IO)? {
+        return Ok(inv);
+    }
+    team::directory(&folder)?;
+    for row in memory().catalogue() {
+        let id = row.id;
+        if !inv.installed.contains(&id) && owned(base, &id) {
+            inv.incomplete.retain(|i| i != &id);
+            inv.installed.push(id);
+        }
+    }
+    Ok(Installation::from_inventory(
+        inv.installed,
+        inv.incomplete,
+        inv.selected_installed.then_some(inv.selected_id.as_str()),
+    ))
+}
+pub fn resolve(root: &Path) -> Result<(Selection, String)> {
+    let base = crate::ui::model_base()?;
+    let inv = inventory(&base, Some(root))?;
+    let id = Choice::load(&base)?.selected(&inv)?.to_owned();
+    let weights = if owned(&base, &id) {
+        managed(&base).join(&id)
+    } else {
+        root.to_owned()
+    };
+    Ok((
+        Selection {
+            runtime: root.to_owned(),
+            weights,
+        },
+        id,
+    ))
+}
+
 pub fn effective(inv: &Installation) -> Result<String> {
     let base = crate::ui::model_base()?;
     let choice = Choice::load(&base)?;

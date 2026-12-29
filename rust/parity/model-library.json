@@ -1,0 +1,444 @@
+[
+  {
+    "id": "qwen3.8-4b-distill",
+    "name": "Qwen3.8-4B distill\u00E9 \u00B7 Q4_K_M",
+    "description": "Fran\u00E7ais plus fluide, mais il invente plus souvent un d\u00E9tail quand la question est pr\u00E9cise. Qwen3.5-4B r\u00E9entra\u00EEn\u00E9 par Empero sur des textes de Qwen 3.8.",
+    "generation": "Distill\u00E9 de Qwen 3.8",
+    "downloadBytes": 2783446304,
+    "slow": false,
+    "current": true,
+    "trial": false,
+    "legacy": false,
+    "notice": "",
+    "sourceUrl": "https://huggingface.co/empero-ai/Qwen3.8-4B-Distill",
+    "quantizationUrl": "https://huggingface.co/empero-ai/Qwen3.8-4B-Distill-GGUF",
+    "files": [
+      {
+        "name": "qwen3.8-4b-distill-q4_k_m.gguf",
+        "bytes": 2783446304,
+        "sha256": "dec96e8cf2e11b613bb46513dec485377f9ca5a351e71712ee0e244f287c6790",
+        "downloadUrl": "https://huggingface.co/empero-ai/Qwen3.8-4B-Distill-GGUF/resolve/391fc7d103e3942a408def3e4f51c2f85d464417/Qwen3.8-4B-Q4_K_M.gguf"
+      }
+    ]
+  },
+  {
+    "id": "qwen3.8-9b-distill",
+    "name": "Qwen3.8-9B distill\u00E9 \u00B7 Q4_K_M",
+    "description": "Mod\u00E8le moyen pour les postes de 16 Go, distill\u00E9 de Qwen3.8 dans l\u2019architecture Qwen3.5-9B, avec r\u00E9glage de la r\u00E9flexion. M\u00E9moire estim\u00E9e \u00E0 8,2 Gio ; qualit\u00E9 et performances Windows restent \u00E0 mesurer.",
+    "generation": "Distill\u00E9 de Qwen 3.8",
+    "downloadBytes": 5780090176,
+    "slow": false,
+    "current": true,
+    "trial": false,
+    "legacy": false,
+    "notice": "",
+    "sourceUrl": "https://huggingface.co/empero-ai/Qwen3.8-9B",
+    "quantizationUrl": "https://huggingface.co/empero-ai/Qwen3.8-9B-Distill-GGUF",
+    "files": [
+      {
+        "name": "qwen3.8-9b-distill-q4_k_m.gguf",
+        "bytes": 5780090176,
+        "sha256": "df13d66021cef676f82be74053220fd75af6bf2a6a7fb77f5222ab9e50744a7a",
+        "downloadUrl": "https://huggingface.co/empero-ai/Qwen3.8-9B-Distill-GGUF/resolve/760121cd70bb4c36b2b5ec58eb765e0df5987efe/Qwen3.8-9B-Q4_K_M.gguf"
+      }
+    ]
+  },
+  {
+    "id": "qwen4-35b-a3b-iq2-xxs",
+    "name": "Qwen4-35B-A3B \u00B7 IQ2_XXS",
+    "description": "La plus petite version de Qwen4. La compression peut r\u00E9duire la pr\u00E9cision des r\u00E9ponses. Un seul fichier sur SSD, table n-gram incluse. Qualit\u00E9 et m\u00E9moire \u00E0 confirmer sur Windows.",
+    "generation": "Qwen 4",
+    "downloadBytes": 21205237280,
+    "slow": true,
+    "current": true,
+    "trial": false,
+    "legacy": false,
+    "notice": "",
+    "sourceUrl": "https://huggingface.co/Qwen/Qwen4-35B-A3B",
+    "quantizationUrl": "https://huggingface.co/OpenferenceLabs/Qwen4-35B-A3B-GGUF",
+    "files": [
+      {
+        "name": "qwen4-35b-a3b-iq2_xxs.gguf",
+        "bytes": 21205237280,
+        "sha256": "9871adc6c7e4ba73565687a7d2b5f1ee14315de34ba6884370459821c5a20c6b",
+        "downloadUrl": "https://huggingface.co/OpenferenceLabs/Qwen4-35B-A3B-GGUF/resolve/e197df45894e3c6a0f6bdb76647ea2afbbec8f44/Qwen4-35B-A3B-IQ2_XXS.gguf"
+      }
+    ]
+  },
+  {
+    "id": "qwen4-35b-a3b-iq3-xxs",
+    "name": "Qwen4-35B-A3B \u00B7 IQ3_XXS",
+    "description": "Version interm\u00E9diaire de Qwen4, moins compress\u00E9e que la variante IQ2_XXS. Un seul fichier sur SSD, table n-gram incluse. Qualit\u00E9 et m\u00E9moire \u00E0 confirmer sur Windows.",
+    "generation": "Qwen 4",
+    "downloadBytes": 25363502368,
+    "slow": true,
+    "current": true,
+    "trial": false,
+    "legacy": false,
+    "notice": "",
+    "sourceUrl": "https://huggingface.co/Qwen/Qwen4-35B-A3B",
+    "quantizationUrl": "https://huggingface.co/OpenferenceLabs/Qwen4-35B-A3B-GGUF",
+    "files": [
+      {
+        "name": "qwen4-35b-a3b-iq3_xxs.gguf",
+        "bytes": 25363502368,
+        "sha256": "5cb53ffd955a3abcc7184ce0c0572aee7cd809678f20e67f34c143075c58f92d",
+        "downloadUrl": "https://huggingface.co/OpenferenceLabs/Qwen4-35B-A3B-GGUF/resolve/e197df45894e3c6a0f6bdb76647ea2afbbec8f44/Qwen4-35B-A3B-IQ3_XXS.gguf"
+      }
+    ]
+  },
+  {
+    "id": "qwen4-35b-a3b",
+    "name": "Qwen4-35B-A3B \u00B7 GSQ-RCO IQ3_XXS",
+    "description": "Gros mod\u00E8le pour les postes de 32 Go, avec r\u00E9glage de l\u2019effort de r\u00E9flexion et m\u00E9moire estim\u00E9e \u00E0 16,5 Gio. Ses deux fichiers restent ensemble ; la table n-gram est lue sur le SSD, et les performances Windows restent \u00E0 mesurer.",
+    "generation": "Qwen 4",
+    "downloadBytes": 37298401760,
+    "slow": true,
+    "current": true,
+    "trial": false,
+    "legacy": false,
+    "notice": "",
+    "sourceUrl": "https://huggingface.co/Qwen/Qwen4-35B-A3B",
+    "quantizationUrl": "https://huggingface.co/ISTA-DASLab/Qwen4-35B-A3B-GSQ-RCO-GGUF",
+    "files": [
+      {
+        "name": "qwen4-35b-a3b-gsq-rco-iq3_xxs-00001-of-00002.gguf",
+        "bytes": 15537914144,
+        "sha256": "6c9edd5ee7913f23bb57160408b0f9c7acf9d92354b84dcaba7bdbc0a0e5b033",
+        "downloadUrl": "https://huggingface.co/ISTA-DASLab/Qwen4-35B-A3B-GSQ-RCO-GGUF/resolve/5ad37d0645bfce69cab202c1077fad1243e25bed/Qwen4-35B-A3B-GSQ-RCO-IQ3_XXS-00001-of-00002.gguf"
+      },
+      {
+        "name": "qwen4-35b-a3b-gsq-rco-iq3_xxs-00002-of-00002.gguf",
+        "bytes": 21760487616,
+        "sha256": "537fac733dd303202d4d13e517fd27eb0726b4e6452a45ae6540fa5db067ba0e",
+        "downloadUrl": "https://huggingface.co/ISTA-DASLab/Qwen4-35B-A3B-GSQ-RCO-GGUF/resolve/5ad37d0645bfce69cab202c1077fad1243e25bed/ngram/Qwen4-35B-A3B-ngram-Q8_0.gguf"
+      }
+    ]
+  },
+  {
+    "id": "qwen4-35b-a3b-iq3-s",
+    "name": "Qwen4-35B-A3B \u00B7 GSQ-RCO IQ3_S",
+    "description": "Qwen4 un peu moins compress\u00E9 que celui de 32 Go. D\u2019apr\u00E8s les essais publi\u00E9s, il suit bien moins souvent un ordre gliss\u00E9 dans un texte. Ses deux fichiers restent ensemble.",
+    "generation": "Qwen 4",
+    "downloadBytes": 38374437344,
+    "slow": true,
+    "current": true,
+    "trial": true,
+    "legacy": false,
+    "notice": "",
+    "sourceUrl": "https://huggingface.co/Qwen/Qwen4-35B-A3B",
+    "quantizationUrl": "https://huggingface.co/ISTA-DASLab/Qwen4-35B-A3B-GSQ-RCO-GGUF",
+    "files": [
+      {
+        "name": "qwen4-35b-a3b-gsq-rco-iq3_s-00001-of-00002.gguf",
+        "bytes": 16613949728,
+        "sha256": "4177fa7433d4f4d98a079d2520ae85316151ed883b2a2f2fd1ab05d18c2d73c6",
+        "downloadUrl": "https://huggingface.co/ISTA-DASLab/Qwen4-35B-A3B-GSQ-RCO-GGUF/resolve/5b8788d17dd22efd7ba0b78c05ac2d02ce35a121/Qwen4-35B-A3B-GSQ-RCO-IQ3_S-00001-of-00002.gguf"
+      },
+      {
+        "name": "qwen4-35b-a3b-gsq-rco-iq3_s-00002-of-00002.gguf",
+        "bytes": 21760487616,
+        "sha256": "537fac733dd303202d4d13e517fd27eb0726b4e6452a45ae6540fa5db067ba0e",
+        "downloadUrl": "https://huggingface.co/ISTA-DASLab/Qwen4-35B-A3B-GSQ-RCO-GGUF/resolve/5b8788d17dd22efd7ba0b78c05ac2d02ce35a121/ngram/Qwen4-35B-A3B-ngram-Q8_0.gguf"
+      }
+    ]
+  },
+  {
+    "id": "qwen4-35b-a3b-iq2-s",
+    "name": "Qwen4-35B-A3B \u00B7 GSQ-RCO IQ2_S",
+    "description": "Le plus l\u00E9ger des Qwen4 du m\u00EAme auteur, pour un poste de 32 Go charg\u00E9 ou une carte graphique de 16 Go. Plus compress\u00E9, il peut perdre en pr\u00E9cision. Ses deux fichiers restent ensemble.",
+    "generation": "Qwen 4",
+    "downloadBytes": 35146879456,
+    "slow": true,
+    "current": true,
+    "trial": true,
+    "legacy": false,
+    "notice": "",
+    "sourceUrl": "https://huggingface.co/Qwen/Qwen4-35B-A3B",
+    "quantizationUrl": "https://huggingface.co/ISTA-DASLab/Qwen4-35B-A3B-GSQ-RCO-GGUF",
+    "files": [
+      {
+        "name": "qwen4-35b-a3b-gsq-rco-iq2_s-00001-of-00002.gguf",
+        "bytes": 13386391840,
+        "sha256": "d7d93422aa6c6dc9b98aec2e641f4d623c01345e51a7252056694c794e09af11",
+        "downloadUrl": "https://huggingface.co/ISTA-DASLab/Qwen4-35B-A3B-GSQ-RCO-GGUF/resolve/5b8788d17dd22efd7ba0b78c05ac2d02ce35a121/Qwen4-35B-A3B-GSQ-RCO-IQ2_S-00001-of-00002.gguf"
+      },
+      {
+        "name": "qwen4-35b-a3b-gsq-rco-iq2_s-00002-of-00002.gguf",
+        "bytes": 21760487616,
+        "sha256": "537fac733dd303202d4d13e517fd27eb0726b4e6452a45ae6540fa5db067ba0e",
+        "downloadUrl": "https://huggingface.co/ISTA-DASLab/Qwen4-35B-A3B-GSQ-RCO-GGUF/resolve/5b8788d17dd22efd7ba0b78c05ac2d02ce35a121/ngram/Qwen4-35B-A3B-ngram-Q8_0.gguf"
+      }
+    ]
+  },
+  {
+    "id": "qwen4-35b-a3b-ud-iq2-m",
+    "name": "Qwen4-35B-A3B \u00B7 UD-IQ2_M",
+    "description": "Qwen4 compress\u00E9 par Unsloth, avec une table deux fois plus l\u00E9g\u00E8re sur le SSD. Ses deux fichiers restent ensemble.",
+    "generation": "Qwen 4",
+    "downloadBytes": 26612994336,
+    "slow": true,
+    "current": true,
+    "trial": true,
+    "legacy": false,
+    "notice": "",
+    "sourceUrl": "https://huggingface.co/Qwen/Qwen4-35B-A3B",
+    "quantizationUrl": "https://huggingface.co/unsloth/Qwen4-35B-A3B-GGUF",
+    "files": [
+      {
+        "name": "qwen4-35b-a3b-ud-iq2_m-00001-of-00002.gguf",
+        "bytes": 15092736096,
+        "sha256": "8d1e8959bfc6d8311ddb67caf71b3334fccff0d74550abccf89b92babd1327cd",
+        "downloadUrl": "https://huggingface.co/unsloth/Qwen4-35B-A3B-GGUF/resolve/3260a77d6f04ad2a5b227b1915b6a1d148140fad/UD-IQ2_M/Qwen4-35B-A3B-UD-IQ2_M-00001-of-00002.gguf"
+      },
+      {
+        "name": "qwen4-35b-a3b-ud-iq2_m-00002-of-00002.gguf",
+        "bytes": 11520258240,
+        "sha256": "419b93856e79a6f2338160d98d3b6b75042c57786af92c3010405b7b808dc4b4",
+        "downloadUrl": "https://huggingface.co/unsloth/Qwen4-35B-A3B-GGUF/resolve/3260a77d6f04ad2a5b227b1915b6a1d148140fad/UD-IQ2_M/Qwen4-35B-A3B-UD-IQ2_M-00002-of-00002.gguf"
+      }
+    ]
+  },
+  {
+    "id": "gemma-4-26b-a4b",
+    "name": "Gemma 4 26B A4B QAT \u00B7 Q4_0",
+    "description": "Mod\u00E8le de Google pour un poste de 32 Go : le meilleur fran\u00E7ais des essais publi\u00E9s, faits sur sa version non compress\u00E9e. Des textes ab\u00EEm\u00E9s sont signal\u00E9s sur une puce graphique AMD.",
+    "generation": "Gemma 4",
+    "downloadBytes": 14439363584,
+    "slow": true,
+    "current": true,
+    "trial": true,
+    "legacy": false,
+    "notice": "",
+    "sourceUrl": "https://huggingface.co/google/gemma-4-26B-A4B-it",
+    "quantizationUrl": "https://huggingface.co/google/gemma-4-26B-A4B-it-qat-q4_0-gguf",
+    "files": [
+      {
+        "name": "gemma-4-26b-a4b-qat-q4_0.gguf",
+        "bytes": 14439363584,
+        "sha256": "3eca3b8f6d7baf218a7dd6bba5fb59a56ee25fe2d567b6f5f589b4f697eca51d",
+        "downloadUrl": "https://huggingface.co/google/gemma-4-26B-A4B-it-qat-q4_0-gguf/resolve/d1c082be9cf3c8a514acf63b8761f4b41935842e/gemma-4-26B_q4_0-it.gguf"
+      }
+    ]
+  },
+  {
+    "id": "gemma-4-12b",
+    "name": "Gemma 4 12B QAT \u00B7 Q4_0",
+    "description": "Mod\u00E8le de Google pour un poste de 16 Go, \u00E0 comparer au Qwen3.8-9B distill\u00E9. Il \u00E9crit lentement sur un processeur.",
+    "generation": "Gemma 4",
+    "downloadBytes": 6975879296,
+    "slow": true,
+    "current": true,
+    "trial": true,
+    "legacy": false,
+    "notice": "",
+    "sourceUrl": "https://huggingface.co/google/gemma-4-12B-it",
+    "quantizationUrl": "https://huggingface.co/google/gemma-4-12B-it-qat-q4_0-gguf",
+    "files": [
+      {
+        "name": "gemma-4-12b-qat-q4_0.gguf",
+        "bytes": 6975879296,
+        "sha256": "93567e57a8fe10b23569b9d9ec38cd005deedf71e29477c421a4b83f418a538b",
+        "downloadUrl": "https://huggingface.co/google/gemma-4-12B-it-qat-q4_0-gguf/resolve/29d097773436b69ff9feafd636ab4cf873786537/gemma-4-12b-it-qat-q4_0.gguf"
+      }
+    ]
+  },
+  {
+    "id": "gemma-4-e4b",
+    "name": "Gemma 4 E4B QAT \u00B7 Q4_0",
+    "description": "Petit mod\u00E8le de Google pour un poste de 16 Go sans carte graphique, \u00E0 comparer au Qwen3.8-4B distill\u00E9.",
+    "generation": "Gemma 4",
+    "downloadBytes": 5154941280,
+    "slow": false,
+    "current": true,
+    "trial": true,
+    "legacy": false,
+    "notice": "",
+    "sourceUrl": "https://huggingface.co/google/gemma-4-E4B-it",
+    "quantizationUrl": "https://huggingface.co/google/gemma-4-E4B-it-qat-q4_0-gguf",
+    "files": [
+      {
+        "name": "gemma-4-e4b-qat-q4_0.gguf",
+        "bytes": 5154941280,
+        "sha256": "676c35070db6dbe52f93e9c864ee0fba4eddea94b9c875d9cb10daff453fbaee",
+        "downloadUrl": "https://huggingface.co/google/gemma-4-E4B-it-qat-q4_0-gguf/resolve/4b4a2c1d584be7264f87aac328a1bc739ce81b6c/gemma-4-E4B_q4_0-it.gguf"
+      }
+    ]
+  },
+  {
+    "id": "qwen3.5-2b",
+    "name": "Qwen3.5-2B \u00B7 Q4_K_M",
+    "description": "Rapide, pour les petits postes. Il comprend la question et l\u2019application cherche ; les \u00E9tapes des tickets sont cit\u00E9es telles quelles, car il invente trop quand il r\u00E9dige.",
+    "generation": "Qwen 3.5",
+    "downloadBytes": 1280835840,
+    "slow": false,
+    "current": false,
+    "trial": false,
+    "legacy": true,
+    "notice": "Votre ancien mod\u00E8le est conserv\u00E9 et reste utilisable. Choisissez un mod\u00E8le du catalogue pour le remplacer.",
+    "sourceUrl": "https://huggingface.co/Qwen/Qwen3.5-2B",
+    "quantizationUrl": "https://huggingface.co/unsloth/Qwen3.5-2B-GGUF",
+    "files": [
+      {
+        "name": "qwen3.5-2b-q4_k_m.gguf",
+        "bytes": 1280835840,
+        "sha256": "aaf42c8b7c3cab2bf3d69c355048d4a0ee9973d48f16c731c0520ee914699223",
+        "downloadUrl": "https://huggingface.co/unsloth/Qwen3.5-2B-GGUF/resolve/f6d5376be1edb4d416d56da11e5397a961aca8ae/Qwen3.5-2B-Q4_K_M.gguf"
+      }
+    ]
+  },
+  {
+    "id": "qwen3-4b-instruct-2507",
+    "name": "Qwen3-4B-Instruct-2507 \u00B7 Q4_K_M",
+    "description": "Portable. R\u00E9utilise les poids du pack Relais 4B d\u00E9j\u00E0 install\u00E9.",
+    "generation": "Qwen 3",
+    "downloadBytes": 2497280736,
+    "slow": false,
+    "current": false,
+    "trial": false,
+    "legacy": true,
+    "notice": "Votre ancien mod\u00E8le est conserv\u00E9 et reste utilisable. Choisissez un mod\u00E8le du catalogue pour le remplacer.",
+    "sourceUrl": "https://huggingface.co/Qwen/Qwen3-4B-Instruct-2507",
+    "quantizationUrl": "https://huggingface.co/bartowski/Qwen_Qwen3-4B-Instruct-2507-GGUF",
+    "files": [
+      {
+        "name": "qwen3-4b-instruct-2507-q4_k_m.gguf",
+        "bytes": 2497280736,
+        "sha256": "2fde00ce69dd4899c70d020845e2638353015bba0fdf161b3eb965f2bca4464e",
+        "downloadUrl": "https://huggingface.co/bartowski/Qwen_Qwen3-4B-Instruct-2507-GGUF/resolve/ae44f08e1392f39c0e474af10c3ff8355c8b6688/Qwen_Qwen3-4B-Instruct-2507-Q4_K_M.gguf"
+      }
+    ]
+  },
+  {
+    "id": "qwen3.5-4b",
+    "name": "Qwen3.5-4B \u00B7 Q4_K_M",
+    "description": "Portable. Suit mieux une conversation que Qwen3-4B, pour une taille proche.",
+    "generation": "Qwen 3.5",
+    "downloadBytes": 2740937888,
+    "slow": false,
+    "current": false,
+    "trial": false,
+    "legacy": true,
+    "notice": "Votre ancien mod\u00E8le est conserv\u00E9 et reste utilisable. Choisissez un mod\u00E8le du catalogue pour le remplacer.",
+    "sourceUrl": "https://huggingface.co/Qwen/Qwen3.5-4B",
+    "quantizationUrl": "https://huggingface.co/unsloth/Qwen3.5-4B-GGUF",
+    "files": [
+      {
+        "name": "qwen3.5-4b-q4_k_m.gguf",
+        "bytes": 2740937888,
+        "sha256": "00fe7986ff5f6b463e62455821146049db6f9313603938a70800d1fb69ef11a4",
+        "downloadUrl": "https://huggingface.co/unsloth/Qwen3.5-4B-GGUF/resolve/e87f176479d0855a907a41277aca2f8ee7a09523/Qwen3.5-4B-Q4_K_M.gguf"
+      }
+    ]
+  },
+  {
+    "id": "qwen3.5-9b",
+    "name": "Qwen3.5-9B \u00B7 Q4_K_M",
+    "description": "\u00C9quilibr\u00E9. Plus de capacit\u00E9 pour les questions complexes, avec un co\u00FBt de calcul sup\u00E9rieur au 4B.",
+    "generation": "Qwen 3.5",
+    "downloadBytes": 5680522464,
+    "slow": false,
+    "current": false,
+    "trial": false,
+    "legacy": true,
+    "notice": "Votre ancien mod\u00E8le est conserv\u00E9 et reste utilisable. Choisissez un mod\u00E8le du catalogue pour le remplacer.",
+    "sourceUrl": "https://huggingface.co/Qwen/Qwen3.5-9B",
+    "quantizationUrl": "https://huggingface.co/unsloth/Qwen3.5-9B-GGUF",
+    "files": [
+      {
+        "name": "qwen3.5-9b-q4_k_m.gguf",
+        "bytes": 5680522464,
+        "sha256": "03b74727a860a56338e042c4420bb3f04b2fec5734175f4cb9fa853daf52b7e8",
+        "downloadUrl": "https://huggingface.co/unsloth/Qwen3.5-9B-GGUF/resolve/3885219b6810b007914f3a7950a8d1b469d598a5/Qwen3.5-9B-Q4_K_M.gguf"
+      }
+    ]
+  },
+  {
+    "id": "bonsai-2.5-27b",
+    "name": "Ternary-Bonsai-2.5-27B \u00B7 Q2_0",
+    "description": "\u00C0 titre d\u2019essai, trop lent pour converser : plusieurs minutes par r\u00E9ponse sur le processeur. Qwen3.8-27B en poids ternaires de PrismML, pour un poste de 16 Go.",
+    "generation": "Qwen 3.8",
+    "downloadBytes": 7673194848,
+    "slow": true,
+    "current": false,
+    "trial": false,
+    "legacy": true,
+    "notice": "Votre ancien mod\u00E8le est conserv\u00E9 et reste utilisable. Choisissez un mod\u00E8le du catalogue pour le remplacer.",
+    "sourceUrl": "https://huggingface.co/Qwen/Qwen3.8-27B",
+    "quantizationUrl": "https://huggingface.co/prism-ml/Ternary-Bonsai-2.5-27B-GGUF",
+    "files": [
+      {
+        "name": "ternary-bonsai-2.5-27b-q2_0.gguf",
+        "bytes": 7673194848,
+        "sha256": "84496171ca79d4d33fb45612a2afd8303ec494baf916281023b7dc9cb3b3b9fa",
+        "downloadUrl": "https://huggingface.co/prism-ml/Ternary-Bonsai-2.5-27B-GGUF/resolve/28a7093cc25bc151cc2b284c5570f12ce343fdcf/Ternary-Bonsai-2.5-27B-Q2_0.gguf"
+      }
+    ]
+  },
+  {
+    "id": "qwen3.8-27b",
+    "name": "Qwen3.8-27B \u00B7 UD-IQ3_XXS",
+    "description": "Expert, pour un poste de 32 Go : le plus capable et le plus lent, plusieurs minutes par r\u00E9ponse sur le processeur.",
+    "generation": "Qwen 3.8",
+    "downloadBytes": 10934860704,
+    "slow": true,
+    "current": false,
+    "trial": false,
+    "legacy": true,
+    "notice": "Votre ancien mod\u00E8le est conserv\u00E9 et reste utilisable. Choisissez un mod\u00E8le du catalogue pour le remplacer.",
+    "sourceUrl": "https://huggingface.co/Qwen/Qwen3.8-27B",
+    "quantizationUrl": "https://huggingface.co/unsloth/Qwen3.8-27B-GGUF",
+    "files": [
+      {
+        "name": "qwen3.8-27b-ud-iq3_xxs.gguf",
+        "bytes": 10934860704,
+        "sha256": "c0b7c3038681ed2e3040456c1dd45f9858b6c2290bed172c70388a94874f3eee",
+        "downloadUrl": "https://huggingface.co/unsloth/Qwen3.8-27B-GGUF/resolve/4af51b3542f775b0a8e4b310bfb3f17e01c306c9/Qwen3.8-27B-UD-IQ3_XXS.gguf"
+      }
+    ]
+  },
+  {
+    "id": "bge-m3",
+    "name": "Recherche par le sens \u00B7 bge-m3 Q4_K_M",
+    "description": "Retrouve les tickets qui parlent de la m\u00EAme chose avec d\u2019autres mots, m\u00EAme mal \u00E9crits.",
+    "generation": "",
+    "downloadBytes": 437778496,
+    "slow": false,
+    "current": false,
+    "trial": false,
+    "legacy": false,
+    "notice": "",
+    "sourceUrl": "https://huggingface.co/BAAI/bge-m3",
+    "quantizationUrl": "https://huggingface.co/gpustack/bge-m3-GGUF",
+    "files": [
+      {
+        "name": "bge-m3-q4_k_m.gguf",
+        "bytes": 437778496,
+        "sha256": "6d39681b26c61279ac1f82db35a04a05009e94c415b51c858ff571489a82fc06",
+        "downloadUrl": "https://huggingface.co/gpustack/bge-m3-GGUF/resolve/2d48f1737679ad900d5c26c5aad5410e9c70fdca/bge-m3-Q4_K_M.gguf"
+      }
+    ]
+  },
+  {
+    "id": "bge-reranker-v2-m3",
+    "name": "Reclassement des r\u00E9sultats \u00B7 bge-reranker-v2-m3 Q8_0",
+    "description": "Relit les souvenirs de conversation d\u00E9j\u00E0 trouv\u00E9s pour les ordonner selon la question. Le gain de qualit\u00E9 n\u2019est pas encore mesur\u00E9.",
+    "generation": "",
+    "downloadBytes": 635676416,
+    "slow": false,
+    "current": false,
+    "trial": false,
+    "legacy": false,
+    "notice": "",
+    "sourceUrl": "https://huggingface.co/BAAI/bge-reranker-v2-m3",
+    "quantizationUrl": "https://huggingface.co/gpustack/bge-reranker-v2-m3-GGUF",
+    "files": [
+      {
+        "name": "bge-reranker-v2-m3-q8_0.gguf",
+        "bytes": 635676416,
+        "sha256": "a43c7c9b11a4c1517e5bf95151960e1621d1b72f7a493364b01e386cf1aaa1d3",
+        "downloadUrl": "https://huggingface.co/gpustack/bge-reranker-v2-m3-GGUF/resolve/3093af03b1a635e67b084b1d8c03c5f5e020fd05/bge-reranker-v2-m3-Q8_0.gguf"
+      }
+    ]
+  }
+]
