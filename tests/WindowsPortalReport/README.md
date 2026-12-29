@@ -4,7 +4,7 @@ Un dernier mot « PASS » peut coexister avec des commandes sans gestionnaire. C
 
 Le contrôle s’applique aux journaux de [la recette du client Windows](../../rust/parity/RELAIS.md). Il exige les 537 noms de la révision testée, les indicateurs du registre, le retour au bureau en fin de parcours, les marqueurs de nettoyage et la présence de six captures de la fenêtre, dont la carte des tickets, l’aperçu et le planning. Il vérifie les processus observés par le banc. Cette observation ne recense pas toutes les dépendances possibles et ne certifie pas la parité visuelle.
 
-Depuis la racine du dépôt, sur un poste Windows avec Rust, définir `$reports` comme chemin absolu du dossier des rapports. Dans l’archive de ce lot, ce dossier contient `tours7-all.log`, `window-tours7`, `window-tours7-ai`, `window-tours7-gui` et `window-tours7-gui-ai`.
+Depuis la racine du dépôt, sur un poste Windows avec Rust, définir `$reports` comme chemin absolu du dossier des rapports. Dans l’archive de ce lot, ce dossier contient `exports8-all.log`, `window-exports8`, `window-exports8-ai`, `window-exports8-gui` et `window-exports8-gui-ai`.
 
 ```powershell
 $check = 'tests\WindowsPortalReport\main.rs'
@@ -20,15 +20,17 @@ try {
     if ($LASTEXITCODE) { throw 'Autocontrôles' }
     rustc @flags $check -o $exe
     if ($LASTEXITCODE) { throw 'Compilation du vérificateur' }
-    & $exe $reports tours7 (Join-Path $reports 'tours7-all.log')
+    & $exe $reports exports8 (Join-Path $reports 'exports8-all.log')
     if ($LASTEXITCODE) { throw 'Recette incomplète' }
 } finally {
     if (Test-Path -LiteralPath $exe) { Remove-Item -LiteralPath $exe }
 }
 ```
 
-Le [parcours de terrain](../../rust/parity/TOURNEES-GUI.md) vérifie que les 60 commandes de ce lot sont inscrites et accessibles aux techniciens et administrateurs. Les profils demandeurs ne doivent en voir aucune. Cette vérification porte sur les déclarations du registre. Seuls les appels comptabilisés comme réussis sont confirmés par exécution. Pour la création et la sauvegarde, chaque parcours graphique doit réussir une opération et signaler exactement le refus prévu lors de la tentative négative. Une erreur quelconque ne suffit pas.
+Le [parcours de terrain](../../rust/parity/TOURNEES-GUI.md) vérifie que les 64 commandes de ce lot sont inscrites et accessibles aux techniciens et administrateurs. Les profils demandeurs ne doivent en voir aucune. Cette vérification porte sur les déclarations du registre. Seuls les appels comptabilisés comme réussis sont confirmés par exécution. Pour la création et la sauvegarde, chaque parcours graphique doit réussir une opération et signaler exactement le refus prévu lors de la tentative négative. Une erreur quelconque ne suffit pas.
 
-Les tests du vérificateur inversent séparément les cinq indicateurs de chacune des 60 commandes. Ils écartent aussi un message incorrect, un refus supplémentaire et l’absence de réussite avant le refus.
+Les 64 commandes du lot doivent être exercées dans chacun des deux parcours de la fenêtre d’origine. La copie des identifiants doit retourner uniquement « Copie annulée. » après préparation en mémoire du contenu Windows. Les trois commandes d’export préparent leur contenu sans ouvrir le dialogue système et répondent avec une annulation explicite. La commande de départ doit encore constater l’absence d’un briefing. Les tests de conversion et d’écriture sur disque utilisent séparément un dossier temporaire dédié.
+
+Les tests du vérificateur inversent séparément les cinq indicateurs de chacune des 64 commandes. Ils écartent aussi un message incorrect, un refus supplémentaire et l’absence de réussite avant le refus.
 
 L’ancien contrôle négatif utilisait les quatre relevés intermédiaires du lot précédent avec le nom de passage `models`. Ils se terminaient tous par « PASS » et le vérificateur signalait bien l’absence de réponse pour les réglages de génération. Les vérifications opèrent sur des documents de test. Aucune connexion au portail ni lecture de fichiers de compte.

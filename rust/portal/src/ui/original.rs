@@ -82,6 +82,7 @@ static OPS: LazyLock<Vec<&str>> = LazyLock::new(|| {
     list.extend_from_slice(demo::COLLECT_OPS);
     list.extend_from_slice(demo::TERRAIN_OPS);
     list.extend_from_slice(demo::terrain::tours::OPS);
+    list.extend_from_slice(demo::terrain::tours::exports::EXPORTS);
     list.extend_from_slice(demo::terrain::reference::OPS);
     list.extend_from_slice(demo::terrain::MAP_OPS);
     list.extend_from_slice(demo::identity::OPS);
@@ -615,6 +616,50 @@ impl Host {
         }
         if demo::SHARED_OPS.contains(&op) && role == Role::User {
             return Err(PROFILE);
+        }
+        if demo::terrain::tours::exports::EXPORTS.contains(&op) {
+            if role == Role::User {
+                return Err(PROFILE);
+            }
+            let session = self.current();
+            let demo = self.demo.as_mut().ok_or("Aucun relevé chargé.")?;
+            let document = match op {
+                "calendar.export" => {
+                    let search =
+                        demo.calendar_search(args, &session, &self.settings.value, self.revision)?;
+                    demo.export_calendar(args, self.revision, search.as_ref())?
+                }
+                "terrain.tours.export" => demo.export_tour(args, self.revision)?,
+                "terrain.tours.departure" => return demo.check_departure(args, self.revision),
+                "terrain.tours.projectionExport" => demo.export_projection(args, self.revision)?,
+                _ => return Err(UNAVAILABLE),
+            };
+            let (name, filter) = match document.ext {
+                "ics" => ("GLPI-simulation.ics", "Calendrier iCalendar\0*.ics\0"),
+                "html" => ("GLPI-simulation.html", "Document imprimable\0*.html\0"),
+                "csv" => ("GLPI-Tournee-villes.csv", "CSV\0*.csv\0"),
+                _ => return Err(UNAVAILABLE),
+            };
+            // Exercise the converters in checks but never summon a system dialog or publish data.
+            if self.check {
+                return Ok(json!({"cancelled":true,"preparedBytes":document.bytes.len()}));
+            }
+            let path = match files::dialog(win, Some(document.ext), name, filter) {
+                Ok(p) => p,
+                Err("Choix annulé.") => return Ok(json!({"cancelled":true})),
+                Err(e) => return Err(e),
+            };
+            let file = path.to_str().ok_or(team::IO)?;
+            let target = metrics::file_path(file, document.ext)?;
+            if !win.confirm(&format!("Créer un nouveau fichier en clair contenant le planning ou les tickets de la simulation ?\n{file}")){return Ok(json!({"cancelled":true}))}
+            team::write_checked(target, &document.bytes, false, || {
+                if policy::blocked() || policy::profile() != self.profile {
+                    Err(PROFILE)
+                } else {
+                    Ok(())
+                }
+            })?;
+            return Ok(document.saved(demo, file));
         }
         if demo::terrain::MAP_OPS.contains(&op) {
             if role == Role::User || web.local_source().is_none() {
@@ -1179,6 +1224,7 @@ mod tests {
                 .chain(demo::COLLECT_OPS)
                 .chain(demo::TERRAIN_OPS)
                 .chain(demo::terrain::tours::OPS)
+                .chain(demo::terrain::tours::exports::EXPORTS)
                 .chain(demo::terrain::reference::OPS)
                 .chain(demo::terrain::MAP_OPS)
                 .chain(demo::identity::OPS)

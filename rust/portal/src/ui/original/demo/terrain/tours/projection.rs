@@ -2,7 +2,7 @@ use super::*;
 type Scope = (String, bool);
 #[derive(Default)]
 pub(super) struct Order {
-    current: Option<(u64, Scope, Vec<usize>, String)>,
+    pub(super) current: Option<(u64, Scope, Vec<usize>, String)>,
     saved: BTreeMap<Scope, Vec<usize>>,
 }
 pub(super) fn lookup(d: &Demo, a: &Value) -> Local<Value> {

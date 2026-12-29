@@ -5,6 +5,7 @@ use super::*;
 use chrono::{NaiveDate, NaiveDateTime, NaiveTime, TimeDelta};
 use serde::{Deserialize, Serialize};
 mod allocation;
+pub(in crate::ui::original) mod exports;
 mod projection;
 mod schedule;
 #[cfg(test)]
@@ -427,6 +428,7 @@ pub(super) struct Registry {
     services: Option<Value>,
     basket: BTreeSet<usize>,
     projection: projection::Order,
+    reports: BTreeMap<String, exports::Briefing>,
 }
 impl Registry {
     fn state(&self, revision: u64) -> Value {
@@ -590,6 +592,7 @@ impl Demo {
                         }
                         let r = &mut self.terrain.tours;
                         r.saved.remove(&t.id);
+                        r.reports.remove(&t.id);
                         r.baseline = None;
                         r.replace(None, false);
                         return Ok(r.state(rev));

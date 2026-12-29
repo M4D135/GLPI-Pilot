@@ -36,10 +36,26 @@ Le test `original_projection_matches_631_and_rejects_stale_pages` compare l’or
 
 Le vérificateur indépendant dans `tests/WindowsPortalReport/main.rs` attend quatre journaux Windows, dont deux pour l’interface d’origine, avec et sans modèle. Il contrôle les appels réussis, les deux refus de brouillon attendus et les captures de la carte, de l’aperçu et du planning. La matrice distingue l’inscription dans la fenêtre, les appels observés et la preuve partielle par référence.
 
+## Exports et contrôle avant départ
+
+Depuis le planning, choisir **Exporter le calendrier** ou la fiche imprimable. La fenêtre sélectionnée conserve sa borne de fin exclusive et les filtres par technicien et recherche. Les noms affichés remplacent les clés internes. Les documents ne contiennent ni notes privées ni données de contact de l’intervention.
+
+Depuis les tournées, préparer une visite puis ouvrir **Partager et autres actions**. Le calendrier iCalendar utilise les instants UTC et des identifiants stables pour chaque étape. Un horaire local ambigu ou inexistant provoque un refus. Le briefing HTML imprime les horaires de Paris, les lieux, les effectifs de tickets et les avertissements. Après une écriture réussie, **Contrôle avant départ** signale les modifications de la tournée et des disponibilités à partir d’empreintes conservées en mémoire. Un export iCalendar ou une annulation ne crée aucun repère de briefing. Le regroupement des tickets par ville produit un CSV dans l’ordre choisi.
+
+Les fichiers sont créés uniquement après choix d’un chemin local et confirmation dans la fenêtre Windows. Un fichier existant est préservé. Les contrôles automatisés de la fenêtre préparent les données et annulent avant le sélecteur système. Les tests Rust séparés vérifient les conversions et le refus d’écraser ou de publier après annulation. Aucun essai automatisé ne valide le choix manuel du chemin.
+
+```powershell
+cargo test --locked --manifest-path rust/portal/Cargo.toml terrain::tours::exports
+```
+
+La commande de copie de la carte prépare une liste, puis le banc interrompt la copie avant écriture dans le presse-papiers Windows. L’essai des quatre sites attend le texte du fond local et la fin de l’animation d’ouverture avant capture.
+
 ## Limites du lot
+
+- Le regroupement par ville ne produit pas encore le classeur XLSX. La mise en page imprimable reste locale et simplifiée. La comparaison de départ exclut le matériel, les préparations partagées et les traitements sur un autre poste. Les empreintes disparaissent quand l’exercice se termine. La conformité octet par octet des fichiers avec le client historique n’est pas établie.
 
 - La simulation ne modifie aucun serveur GLPI et n’écrit pas de tournée dans la base de l’utilisateur. Le registre partagé, la reprise après fermeture et la concurrence entre postes restent à qualifier. Les champs saisis sont locaux.
 - Le référentiel permet d’essayer des variantes en brouillon. L’application au relevé de démonstration conserve ses quatre sites et communes. Elle refuse les lieux non reconnus, les nouveaux sites et les rattachements non représentables. Les expressions régulières et horaires d’ouverture personnalisés sont exclus de ce parcours.
 - La répartition s’appuie sur les capacités et les plages déclarées. Une plage non compatible est rejetée. Le décalage automatique d’une visite vers la prochaine plage libre, les jours fériés, les séries, les salles exclusives et la synchronisation d’équipe restent incomplets.
-- Les adresses de services sont validées hors ligne. Les requêtes réelles de météo et de routage, les exports et le chargement de données de production ne sont pas qualifiés par ce scénario. Les visites affichées sur une carte indiquent des lieux planifiés.
+- Les adresses de services sont validées hors ligne. Les requêtes réelles de météo et de routage et le chargement de données de production ne sont pas qualifiés par ce scénario. Les visites affichées sur une carte indiquent des lieux planifiés.
 - L’interface d’origine utilise toujours JavaScript et WebView2. Les fonctions de calcul, de sélection et les contrôles de version de ce parcours sont en Rust. Une réussite ne certifie pas la parité globale avec le client 6.3.1.

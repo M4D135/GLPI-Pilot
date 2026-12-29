@@ -24,7 +24,11 @@ const REQUIRED: [&str; 18] = [
     "terrain.review.detail",
 ];
 // These commands must stay hidden from the requester profile.
-const FIELD_COMMANDS: [&str; 60] = [
+const FIELD_COMMANDS: [&str; 64] = [
+    "calendar.export",
+    "terrain.tours.export",
+    "terrain.tours.projectionExport",
+    "terrain.tours.departure",
     "calendar.identity",
     "calendar.reminders.check",
     "calendar.shift",
@@ -201,6 +205,9 @@ fn gui(log: &str, rows: &mut Table, ai: bool) -> Check<()> {
         "original requester fallback preserves warning no send ok",
         "original offline ticket map to tour draft and calculated planning ok",
         "original review 60 tickets four sites stale save and dirty replacement denied delay unchanged ok",
+        "original calendar shift and undo two visits, map copy cancelled, ready from search and projection saved ok",
+        "original projection CSV, calendar and tour ICS HTML prepared, cancelled without briefing marker ok",
+        "original building created and removed, reference preview reset and safe application ok",
         "original exercise exit restored empty source ok",
     ] {
         require(log, marker)?
@@ -227,7 +234,27 @@ fn gui(log: &str, rows: &mut Table, ai: bool) -> Check<()> {
             return Err(format!("missing or failed GUI operation: {op}"));
         }
     }
-    draft_check(log, rows, index)
+    draft_check(log, rows, index)?;
+    require(log, "gui maps.workspace.copyIds Copie annulée.")?;
+    for op in FIELD_COMMANDS {
+        let row = &rows[op];
+        let (min_ok, failures) = match op {
+            "maps.workspace.copyIds" => (0, 1),
+            "terrain.tours.create" | "terrain.tours.save" => (1, 1),
+            "calendar.export"
+            | "terrain.tours.export"
+            | "terrain.tours.departure"
+            | "calendar.shift" => (2, 0),
+            _ => (1, 0),
+        };
+        if row.ok[index] < min_ok
+            || row.failed[index] != failures
+            || min_ok == 0 && row.ok[index] != 0
+        {
+            return Err(format!("incomplete field scenario: {op}"));
+        }
+    }
+    Ok(())
 }
 fn verify(root: &Path, run: &str, trace: &Path) -> Check<()> {
     if run.is_empty() || !run.bytes().all(|c| c.is_ascii_alphanumeric() || c == b'-') {
@@ -312,7 +339,7 @@ mod tests {
                 )
             })
             .collect();
-        assert_eq!(rows.len(), 60);
+        assert_eq!(rows.len(), 64);
         field_access(&rows).unwrap();
         for name in FIELD_COMMANDS {
             for i in 0..5 {

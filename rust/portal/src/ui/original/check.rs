@@ -44,6 +44,7 @@ impl Check {
                 if v != true {
                     return Ok(());
                 }
+                if self.start.elapsed()<Duration::from_secs(3) || web.probe("!document.getAnimations().some(a=>a.playState==='running'&&Number.isFinite(a.effect?.getTiming().iterations))")!=Some(json!(true)){return Ok(())}
                 web.capture("accueil.png")?;
                 writeln!(f, "original home navigation counters icon CSS ready ok")?;
                 web.probe(r#"document.querySelector('.theme-switch [data-set="dark"]').click()"#);
@@ -718,6 +719,32 @@ impl Check {
                     if(current.key!==person)return;
                     if((await api.call('identity.get',{currentOnly:true})).current.key!==person)return;
                     await api.call('identity.clear',{revision});
+                    const created=await api.call('identity.create',{revision,label:'Renfort de démonstration'});
+                    const linked=await api.call('calendar.identity',{revision,key:created.key});
+                    if(linked.personalTechnician!==created.key)return;
+                    await api.call('identity.clear',{revision});
+                    const cal=(op,v={})=>api.call('calendar.'+op,v);
+                    const reminders=await cal('reminders.check',{scope:'all'});
+                    if(reminders.count!==reminders.items.length)return;
+                    const agenda=await cal('get');
+                    const candidates=agenda.occurrences.filter(v=>!v.recurrence&&v.tickets.length&&!['done','cancelled'].includes(v.state));
+                    if(candidates.length<2)return;
+                    const [intervention]=candidates;
+                    const suggestions=await cal('suggest',{from:agenda.from,to:agenda.to,intervention,expectedRevision:intervention.revision,limit:2});
+                    if(!suggestions.suggestions.length)return;
+                    const items=candidates.slice(0,2).map(v=>({id:v.id,occurrenceKey:v.key,originalStartLocal:v.originalStartLocal,expectedRevision:v.revision}));
+                    const before=await cal('shift',{items,minutes:15,preview:true});
+                    const change=await cal('shift',{token:before.token,allowConflicts:true,conflictFingerprint:before.conflictFingerprint});
+                    if(!change.saved||!change.undoToken)return;
+                    const moved=await cal('get');
+                    if(!items.every(i=>moved.occurrences.some(o=>o.id===i.id&&o.startLocal!==i.originalStartLocal)))return;
+                    await cal('undo',{token:change.undoToken});
+                    const after=await cal('get');
+                    if(!items.every(i=>after.occurrences.some(o=>o.id===i.id&&o.startLocal===i.originalStartLocal)))return;
+                    const view=await api.call('maps.workspace.get',{revision});
+                    const mapRows=await api.call('maps.workspace.rows',{token:view.token,limit:2});
+                    if(mapRows.total<2||mapRows.items.length!==2)return;
+                    if(await api.call('maps.workspace.copyIds',{token:view.token}).then(()=>true,()=>false))return;
                     const services=await api.call('terrain.services.get');
                     if(services.routingProfile!=='driving')return;
                     await api.call('terrain.services.save',{settings:services});
@@ -752,6 +779,20 @@ impl Check {
                     if((await tours('list')).total!==0)return;
                     await tours('select',{clear:true});
 
+                    const fromSearch=await tours('createFromSearch',{name:'Visite ciblée',date:'2024-03-04',technician:'NORA EXEMPLE',ticketSearch:{revision,indices:[3]}});
+                    if(fromSearch.draft.tickets!==1)return;
+                    const rebuilt=await tours('rebuild',{draftVersion:fromSearch.draftVersion});
+                    const ready=await tours('transition',{draftVersion:rebuilt.draftVersion,state:'ready',reason:'Contrôle avant départ'});
+                    if(ready.draft.state!=='ready'||ready.dirty)return;
+                    const allocation=await tours('allocate',{draftVersion:ready.draftVersion,technicians:['NORA EXEMPLE'],days:1});
+                    if(!allocation.state.dirty||allocation.assignedStops+allocation.unassigned.length!==1)return;
+                    await tours('delete',{draftVersion:allocation.state.draftVersion,confirmed:true});
+                    const original=await tours('projection',{order:'alphabetical'});
+                    const cityId=original.items[0].cityId;
+                    const reordered=await tours('projectionMove',{cityId,delta:1});
+                    if(reordered.items[1].cityId!==cityId)return;
+                    if(!(await tours('projectionSave')).saved)return;
+                    if((await tours('projection',{order:'saved'})).items[1].cityId!==cityId)return;
                     const sample=await api.call('maps.preview',{kind:'city',id:'1'.padStart(32,'0')});
                     if(sample.routes[0].places[0].label!=='Ville exemple A')return;
                     if((await api.call('library.index.get')).available!==false)return;
@@ -766,6 +807,8 @@ impl Check {
             }
             113=>{
                 if web.probe("document.querySelectorAll('.maps-dialog .maps-marker').length===4&&document.querySelectorAll('.maps-dialog .maps-place').length===4&&!document.querySelector('.maps-dialog .leaflet-tile')")!=Some(json!(true)){return Ok(())}
+                if web.probe(r#"(()=>{const d=document.querySelector('.maps-dialog');return !!d&&d.querySelector('.maps-state')?.textContent==='Fond local · sans rues'&&getComputedStyle(d).opacity==='1'&&!d.getAnimations({subtree:true}).some(a=>a.playState==='running'&&Number.isFinite(a.effect?.getTiming().iterations))})()"#)!=Some(json!(true)){return Ok(())}
+                writeln!(f,"original calendar shift and undo two visits, map copy cancelled, ready from search and projection saved ok")?;
                 web.capture("carte-sites.png")?;
                 writeln!(f,"original four offline sites and city, map permission, simulation isolation ok")?;
                 web.probe("document.querySelector('.maps-dialog .modal-heading button').click()");
@@ -789,6 +832,7 @@ impl Check {
             }
             118=>{
                 if web.probe("document.querySelectorAll('.maps-tour-preview tbody tr').length>0&&!document.querySelector('.maps-replace-draft')")!=Some(json!(true)){return Ok(())}
+                if web.probe("getComputedStyle(document.querySelector('.maps-tour-dialog')).opacity==='1'&&!document.querySelector('.maps-tour-dialog').getAnimations().some(a=>a.playState==='running')")!=Some(json!(true)){return Ok(())}
                 web.capture("tournee-apercu.png")?;
                 web.probe("document.querySelector('.maps-tour-dialog .modal-actions .primary').click()");
             }
@@ -817,11 +861,47 @@ impl Check {
                    const delayed=await call('delay',{revision,draftVersion,stopId:calc.items[0].stopId,delay:5});
                    if(!delayed.items.some(v=>v.shifted))return;
                    if((await call('state')).draftVersion!==draftVersion)return;
+                   const prepare=async(op,v={})=>{
+                     const result=await api.call(op,v);
+                     return result.cancelled===true&&result.preparedBytes>100&&result.path===undefined;
+                   };
+                   if(!(await prepare('terrain.tours.projectionExport',{revision})))return;
+                   if(!(await call('departure',{draftVersion,revision})).missing)return;
+                   for(const format of ['ics','html']){
+                     if(!(await prepare('calendar.export',{scope:'all',format})))return;
+                     if(!(await prepare('terrain.tours.export',{format,revision,draftVersion})))return;
+                   }
+                   if(!(await call('departure',{draftVersion,revision})).missing)return;
+                   let version=ref.draftVersion;
+                   const reference=async(op,options={})=>{
+                     const result=await api.call('terrain.reference.'+op,{revision,draftVersion:version,...options});
+                     version=result.draftVersion??version;
+                     return result;
+                   };
+                   const firstSite=(await reference('list',{kind:'site',limit:1})).items[0].id;
+                   const entry={id:'a523ef1a0e4149f3921f6864ff461219',siteId:firstSite,name:'Bâtiment de formation',aliases:[]};
+                   if((await reference('upsert',{kind:'building',entry})).buildings!==1)return;
+                   if((await reference('delete',{kind:'building',id:entry.id})).buildings!==0)return;
+                   const promoted=await reference('promote',{cityId:plan.items[0].cityId,term:'Connexion'});
+                   if(!promoted.dirty)return;
+                   await reference('configure',{enabled:true,locationColumn:'Lieu',titleColumn:'Titre',sourcePriority:['manual','title','site','location']});
+                   const preview=await reference('preview');
+                   if(!preview.changedRows)return;
+                   const page=await reference('previewPage',{token:preview.token,offset:0,limit:1});
+                   if(page.items.length!==1)return;
+                   if((await reference('reset')).dirty)return;
+                   await reference('promote',{cityId:plan.items[0].cityId,term:'Nom de démonstration isolée'});
+                   const commit=await reference('preview');
+                   if(commit.changedRows!==0)return;
+                   const updated=await reference('apply',{token:commit.token,confirmed:true});
+                   if(updated.dirty||updated.revision!==revision+1)return;
                    document.querySelector('dialog[data-workspace-panel=planning] .modal-heading button').click();
                 })()"#);
             }
             120=>{
                 if web.probe("!document.querySelector('dialog[open]')&&!!document.querySelector('.terrain-map-page[data-ready=true]')")!=Some(json!(true)){return Ok(())}
+                writeln!(f,"original projection CSV, calendar and tour ICS HTML prepared, cancelled without briefing marker ok")?;
+                writeln!(f,"original building created and removed, reference preview reset and safe application ok")?;
                 writeln!(f,"original review 60 tickets four sites stale save and dirty replacement denied delay unchanged ok")?;
                 web.probe("document.querySelector('.local-test-banner button').click()");
             }
