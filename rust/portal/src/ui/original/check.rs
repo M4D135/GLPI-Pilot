@@ -263,6 +263,19 @@ impl Check {
             25 => {
                 if web.probe("document.querySelector('[data-metric-kind=active] .metric-value')?.textContent==='40'&&document.querySelector('[data-metric-kind=unassigned] .metric-value')?.textContent==='5'&&document.querySelectorAll('.home-ticket-row').length===12&&document.querySelectorAll('.home-agenda-item').length===5&&document.querySelector('[data-metric-kind=calendar] .metric-value')?.textContent==='4' && !document.querySelector('.local-test-banner').hidden")!=Some(json!(true)){return Ok(())}
                 web.capture("demonstration.png")?;
+                let demo=&mut host.demo.as_mut().ok_or("simulation")?.updates;
+                let start=demo.run("update.state",&json!({}))?;
+                let archive=demo.run("update.selectArchive",&json!({}))?;
+                let mut next=demo.run("update.prepareLocal",&archive)?;
+                next["confirmed"]=json!(true);
+                let result=demo.run("update.install",&next)?;
+                let mut previous=demo.run("update.prepareRollback",&next)?;
+                previous["confirmed"]=json!(true);
+                let back=demo.run("update.install",&previous)?;
+                if start["version"]==result["version"]||back["version"]!=start["version"]||back["closing"]!=false||demo.run("update.install",&previous).is_ok(){
+                    return Err("simulation des mises à jour".into())
+                }
+                writeln!(f,"original exercise virtual update restore and consumed confirmation ok")?;
                 writeln!(
                     f,
                     "original exercise 60 rows active 40 unassigned 5 priority 12 ok"

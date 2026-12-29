@@ -19,7 +19,7 @@ fn regular(file: &File) -> Local<fs::Metadata> {
     }
     Ok(meta)
 }
-fn input(path: &Path) -> Local<File> {
+pub(super) fn input(path: &Path) -> Local<File> {
     if !matches!(path.components().next(),Some(Component::Prefix(p)) if matches!(p.kind(), Prefix::Disk(_)|Prefix::VerbatimDisk(_)))
         || path
             .file_name()
@@ -195,7 +195,7 @@ pub(super) fn write_part(
     }
     Ok(())
 }
-fn fresh(path: &Path) -> Local<File> {
+pub(super) fn fresh(path: &Path) -> Local<File> {
     File::options()
         .create_new(true)
         .write(true)

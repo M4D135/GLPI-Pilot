@@ -1,0 +1,103 @@
+[
+  {
+    "path": null,
+    "pick": {
+      "cancelled": true,
+      "folder": ""
+    },
+    "save": {
+      "folder": ""
+    }
+  },
+  {
+    "path": "",
+    "pick": null,
+    "save": {
+      "folder": ""
+    }
+  },
+  {
+    "path": " ",
+    "pick": null,
+    "save": {
+      "folder": ""
+    }
+  },
+  {
+    "path": "C:\\",
+    "pick": {
+      "cancelled": false,
+      "folder": "C:\\"
+    },
+    "save": {
+      "folder": "C:\\"
+    }
+  },
+  {
+    "path": "C:\\Temp\\",
+    "pick": {
+      "cancelled": false,
+      "folder": "C:\\Temp"
+    },
+    "save": {
+      "folder": "C:\\Temp"
+    }
+  },
+  {
+    "path": "C:\\Temp\\..\\Test",
+    "pick": {
+      "cancelled": false,
+      "folder": "C:\\Test"
+    },
+    "save": {
+      "folder": "C:\\Test"
+    }
+  },
+  {
+    "path": " C:/Temp/Test/ ",
+    "pick": null,
+    "save": {
+      "folder": "C:\\Temp\\Test"
+    }
+  },
+  {
+    "path": "\\\\example.invalid\\test\\",
+    "pick": {
+      "cancelled": false,
+      "folder": "\\\\example.invalid\\test"
+    },
+    "save": {
+      "folder": "\\\\example.invalid\\test"
+    }
+  },
+  {
+    "path": "\\\\example.invalid\\test\\GLPI\\",
+    "pick": {
+      "cancelled": false,
+      "folder": "\\\\example.invalid\\test\\GLPI"
+    },
+    "save": {
+      "folder": "\\\\example.invalid\\test\\GLPI"
+    }
+  },
+  {
+    "path": "C:subdir",
+    "pick": null,
+    "save": null
+  },
+  {
+    "path": "relative",
+    "pick": null,
+    "save": null
+  },
+  {
+    "path": "C:\\Temp\\x\ny",
+    "pick": null,
+    "save": null
+  },
+  {
+    "path": "http://example.invalid",
+    "pick": null,
+    "save": null
+  }
+]

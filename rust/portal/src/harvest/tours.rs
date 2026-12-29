@@ -13,6 +13,7 @@ use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::fmt::Write;
 mod commands;
+pub(crate) mod share;
 pub use commands::{CHOICES, Outcome, help};
 #[cfg(test)]
 mod tests;

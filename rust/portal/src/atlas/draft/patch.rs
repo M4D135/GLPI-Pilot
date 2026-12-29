@@ -84,14 +84,14 @@ fn manifest(folder: &Path, filename: &str) -> Result<BTreeMap<String, String>> {
     }
     Ok(entries)
 }
-#[derive(Debug)]
-struct Offer {
-    name: String,
-    version: String,
-    bytes: u64,
-    hash: String,
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) struct Offer {
+    pub(crate) name: String,
+    pub(crate) version: String,
+    pub(crate) bytes: u64,
+    pub(crate) hash: String,
 }
-fn find(folder: &Path, edition: &str) -> Result<Offer> {
+pub(crate) fn find(folder: &Path, edition: &str) -> Result<Offer> {
     let pattern = match edition {
         "PROD" | "PROD-LIGHT" => {
             format!(r"^GLPI-Pilot_([0-9]+\.[0-9]+\.[0-9]+)_{edition}_Windows-x64\.zip$")

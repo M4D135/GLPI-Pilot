@@ -4,10 +4,13 @@ use super::*;
 use crate::{document::hash, workspace};
 use std::path::{Path, PathBuf};
 mod contract;
+mod export;
 use contract::{appearance, decode};
 #[cfg(test)]
 mod tests;
-pub(super) const OPS: [&str; 6] = [
+pub(super) const OPS: [&str; 8] = [
+    "deployment.export",
+    "deployment.default.save",
     "deployment.preview",
     "deployment.seed.preview",
     "deployment.apply",
@@ -210,6 +213,9 @@ impl Host {
         guard(profile, epoch)?;
         let local = work::local(false)?;
         match op {
+            "deployment.export" | "deployment.default.save" => {
+                self.write_deployment(win, web, id, args, op == "deployment.default.save")
+            }
             "deployment.parts" => Ok(contract::parts(&self.settings.value)),
             "deployment.decline" => {
                 let state = self.distribution_state()?;

@@ -373,3 +373,96 @@ fn agenda_checks_travel_turnaround_and_ambiguous_identity() {
         .unwrap();
     assert!(report(&cache).contains("ambiguë"));
 }
+
+#[test]
+fn shared_tour_roundtrip_and_reconciliation() {
+    let (run, a, _) = example();
+    let mut t = tour(&Source::new(&run, &a).unwrap());
+    t.id = "1234567890abcdef1234567890abcdef".to_string();
+    let k = "a".repeat(64);
+    let mut b = Book::new(&k);
+    let site = "https://fixture.example/glpi/";
+    let input = format!("{};Europe/Paris", t.id);
+    let build = |b: &Book, key: &str, v: &str| b.contribution(key, site, &run, &a, v);
+    assert!(build(&b, &k, &input).is_err());
+    b.keep(&t).unwrap();
+    assert!(build(&b, &"b".repeat(64), &input).is_err());
+    assert!(build(&b, &k, &t.id).is_err());
+    let change = build(&b, &k, &input).unwrap();
+    let before = change.item.tour_summary().unwrap();
+    let wire = serde_json::to_value(&change.item).unwrap();
+    let reference: Value =
+        serde_json::from_str(include_str!("../../../../parity/shared-tour.json")).unwrap();
+    let t = &wire["payload"]["tour"];
+    let rows = reference["stops"].as_array().unwrap();
+    assert_eq!(rows.len(), t["stops"].as_array().unwrap().len());
+    assert_eq!(reference["Installation"], wire["payload"]["installation"]);
+    assert_eq!(reference["tickets"], t["tickets"].as_array().unwrap().len());
+    for key in [
+        "name",
+        "date",
+        "startTime",
+        "endTime",
+        "timeZoneId",
+        "returnMinutes",
+        "state",
+    ] {
+        assert_eq!(
+            reference[format!("{}{}", key[..1].to_uppercase(), &key[1..])],
+            t[key]
+        )
+    }
+    for (i, row) in rows.iter().enumerate() {
+        for key in [
+            "date",
+            "ticketIds",
+            "technicianKey",
+            "travelMinutes",
+            "durationMinutes",
+            "earliest",
+            "latest",
+        ] {
+            assert_eq!(
+                row[format!("{}{}", key[..1].to_uppercase(), &key[1..])],
+                t["stops"][i][key]
+            )
+        }
+    }
+    assert_eq!(reference["foreign"], true);
+    assert_eq!(reference["duplicate"], true);
+    let mut invalid = wire["payload"].clone();
+    invalid["installation"] = json!("https://other.invalid");
+    assert!(share::summary(&invalid).is_err());
+    invalid = wire["payload"].clone();
+    invalid["tour"]["stops"][0]["ticketIds"] = json!(["101", "101"]);
+    assert!(share::summary(&invalid).is_err());
+    assert!(!before.contains("48.85"));
+    assert!(before.contains("101") && before.contains("ALICE"));
+    if let Some(path) = std::env::var_os("GLPI_TEST_TOUR_OUT") {
+        let f = std::fs::File::create_new(path).unwrap();
+        serde_json::to_writer(f, &wire["payload"]).unwrap();
+    }
+    let dir = std::env::temp_dir().join(format!("glpi-tour-{}", team::guid().unwrap()));
+    let registry = dir.join("common");
+    team::make_local(&registry).unwrap();
+    let admin = || Role::Admin;
+    let tech = || Role::Tech;
+    let mut one = crate::workspace::Store::open(&dir.join("one"), site, admin()).unwrap();
+    one.attach(&registry, true, admin).unwrap();
+    let mut two = crate::workspace::Store::open(&dir.join("two"), site, tech()).unwrap();
+    two.attach(&registry, false, tech).unwrap();
+    let id = change.item.id.clone();
+    one.cache().unwrap().stage(change).unwrap();
+    one.save(tech(), false).unwrap();
+    assert!(one.sync(true, || Role::User).is_err());
+    one.sync(true, tech).unwrap();
+    two.sync(false, tech).unwrap();
+    assert_eq!(
+        two.cache().unwrap().items[&id].tour_summary().unwrap(),
+        before
+    );
+    drop((one, two));
+    std::fs::remove_dir_all(dir).unwrap();
+    b.saved[0].baseline.get_mut(&101).unwrap().stamp = "9".repeat(64);
+    assert!(build(&b, &k, &input).is_err());
+}

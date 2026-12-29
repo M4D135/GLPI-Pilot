@@ -22,7 +22,7 @@ use windows_sys::Win32::Storage::FileSystem::GetDriveTypeW;
 const BAD: &str = "Choisissez un dossier Windows absolu, sans liaison ni chemin de périphérique.";
 const LOCAL: &str = "Choisissez un dossier existant sur un disque local.";
 const FAILED: &str = "Sélecteur de dossiers Windows indisponible.";
-fn checked(raw: &str, shared: bool) -> Result<PathBuf> {
+pub(super) fn checked(raw: &str, shared: bool) -> Result<PathBuf> {
     let p = Path::new(raw);
     if raw.trim().is_empty()
         || raw.encode_utf16().count() > 3000
@@ -48,7 +48,7 @@ fn checked(raw: &str, shared: bool) -> Result<PathBuf> {
     }
     let full = std::path::absolute(p).map_err(|_| BAD)?;
     if shared {
-        if full.parent().is_some() {
+        if full.parent().is_some() || letter.is_none() {
             return Ok(PathBuf::from(
                 full.to_str().ok_or(BAD)?.trim_end_matches(['\\', '/']),
             ));
@@ -72,6 +72,8 @@ pub(super) fn pick(win: &Window, check: bool, op: usize) -> Result<PathBuf> {
         31 => "Choisir le dossier local de la bibliothèque",
         32 => "Choisir le dossier commun aux postes GLPI Pilot",
         33 => "Choisir le dossier des exports",
+        34 => "Choisir le dossier de diffusion",
+        35 => "Créer le MasterPack sans données de tickets",
         _ => return Err(BAD),
     };
     // SAFETY: UI thread runs in a COM STA. The owner window stays alive
@@ -109,7 +111,7 @@ pub(super) fn pick(win: &Window, check: bool, op: usize) -> Result<PathBuf> {
     if policy::blocked() || policy::profile().active() != active {
         return Err("Profil modifié. Choix annulé.");
     }
-    checked(&text, op == 32)
+    checked(&text, matches!(op, 32 | 34))
 }
 fn save(base: &Path, path: &Path, role: Role, guard: impl FnOnce() -> bool) -> Result<()> {
     workspace::require(role, false)?;

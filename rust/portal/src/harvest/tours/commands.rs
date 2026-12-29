@@ -39,6 +39,7 @@ pub const CHOICES: &[&str] = &[
     "Créer un briefing imprimable",
     "Vérifier le départ",
     "Comparer avec l’agenda d’équipe",
+    "Partager une tournée enregistrée…",
 ];
 pub fn help(op: usize) -> &'static str {
     match op {
@@ -52,6 +53,9 @@ pub fn help(op: usize) -> &'static str {
         }
         4 => "Nom ; date AAAA-MM-JJ ; technicien. Les tickets d’un même lieu forment une étape.",
         5 => "Nom ; date AAAA-MM-JJ ; technicien ; recherche sur le relevé.",
+        37 => {
+            "Identifiant de tournée ; fuseau horaire (exemple • Europe/Paris). Prépare une contribution. Vérifiez le registre et publiez depuis Équipe."
+        }
         6 | 21 => "Identifiant de la tournée enregistrée visible dans la liste.",
         7 => "Nom ; début ; fin ; minutes de retour. Exemple • Secteur sud;08:30;17:30;15",
         9 => {

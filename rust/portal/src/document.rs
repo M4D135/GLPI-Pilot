@@ -1,5 +1,6 @@
 //! Public v1 GLPI-Pilot ticket contract. Private desk data is never a source.
 pub(crate) mod corpus;
+mod relay;
 use crate::{
     read::View,
     team::{self, Result},

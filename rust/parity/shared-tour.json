@@ -1,0 +1,49 @@
+{
+  "Installation": "https://fixture.example/glpi",
+  "Name": "Essai",
+  "Date": "2026-10-26",
+  "StartTime": "09:00",
+  "EndTime": "13:00",
+  "TimeZoneId": "Europe/Paris",
+  "ReturnMinutes": 10,
+  "State": "draft",
+  "stops": [
+    {
+      "TicketIds": [
+        "101",
+        "104"
+      ],
+      "Date": "2026-10-26",
+      "TechnicianKey": "ALICE",
+      "TravelMinutes": 15,
+      "DurationMinutes": 30,
+      "Earliest": "09:40",
+      "Latest": ""
+    },
+    {
+      "TicketIds": [
+        "102"
+      ],
+      "Date": "2026-10-26",
+      "TechnicianKey": "ALICE",
+      "TravelMinutes": 15,
+      "DurationMinutes": 35,
+      "Earliest": "",
+      "Latest": "11:00"
+    },
+    {
+      "TicketIds": [
+        "103"
+      ],
+      "Date": "2026-10-27",
+      "TechnicianKey": "ALICE",
+      "TravelMinutes": 15,
+      "DurationMinutes": 30,
+      "Earliest": "",
+      "Latest": ""
+    }
+  ],
+  "tickets": 4,
+  "foreign": true,
+  "duplicate": true
+}

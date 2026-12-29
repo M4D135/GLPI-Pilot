@@ -170,7 +170,7 @@ impl Library {
                 json!([{"installation":site,"label":site,"ticketCount":n}])
             };
             return Ok(
-                json!({"stats":{"ticketCount":n,"contentCount":content,"resolvedCount":solved,"conflictCount":self.state.conflicts+self.keys("alternative/")?.len() as u64,"pendingCount":self.keys("pending/")?.len()},"sources":sources,"settings":{"syncMode":"local"},"sync":{"state":"idle"},"team":{"pending":0},"relaisExport":{"available":false}}),
+                json!({"stats":{"ticketCount":n,"contentCount":content,"resolvedCount":solved,"conflictCount":self.state.conflicts+self.keys("alternative/")?.len() as u64,"pendingCount":self.keys("pending/")?.len()},"sources":sources,"settings":{"syncMode":"local"},"sync":{"state":"idle"},"team":{"pending":0},"relaisExport":{"available":n>0,"installation":site,"message":"Ajoutez des tickets confirmés pour préparer un fichier Relais."}}),
             );
         }
         if op != "library.search" {

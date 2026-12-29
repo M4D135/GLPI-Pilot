@@ -6,6 +6,7 @@ use serde::Deserialize;
 use serde_json::json;
 use sha2::{Digest, Sha256};
 use std::{path::PathBuf, time::Instant};
+pub mod command;
 const INSPECT: &str = include_str!("inspect.js");
 const SUBMIT: &str = include_str!("submit.js");
 pub const KINDS: [Kind; 6] = [

@@ -17,6 +17,7 @@ use std::{
 };
 mod description;
 mod download;
+mod master;
 mod store;
 
 pub(super) const OPS: &[&str] = &[
@@ -25,6 +26,7 @@ pub(super) const OPS: &[&str] = &[
     "relais.agent.adopt",
     "relais.agent.select",
     "relais.agent.import",
+    "relais.agent.master",
     "relais.agent.transfer.cancel",
     "relais.agent.install",
     "relais.agent.install.cancel",
@@ -212,6 +214,7 @@ impl Transfer {
 }
 #[derive(Default)]
 pub(super) struct Manager {
+    master: Option<master::Job>,
     transfer: Option<Transfer>,
     last: Value,
     review: Option<store::Review>,
@@ -225,11 +228,15 @@ impl Manager {
     }
     pub(super) fn pending(&self, id: &str) -> bool {
         self.transfer.as_ref().and_then(|t| t.import_id.as_deref()) == Some(id)
+            || self.master.as_ref().is_some_and(|j| j.id == id)
     }
     pub(super) fn busy(&self) -> bool {
-        self.transfer.is_some()
+        self.transfer.is_some() || self.master.is_some()
     }
     pub(super) fn cancel(&self, import: bool) {
+        if import && let Some(j) = &self.master {
+            j.progress.cancel()
+        }
         if let Some(t) = &self.transfer
             && t.import_id.is_some() == import
         {
@@ -293,6 +300,9 @@ impl Host {
         }
         if self.catalogue.busy() || self.component.busy() || !self.models_free() {
             return Err(BUSY);
+        }
+        if op == "relais.agent.master" {
+            return self.catalogue.begin_master(win, web, id, args, owner);
         }
         let base = crate::ui::model_base()?;
         let role = owner.profile.active();
@@ -451,6 +461,9 @@ impl Host {
     pub(super) fn model_tick(&mut self, web: &Original) -> Result<()> {
         let owner = self.owner();
         let free = self.models_free() && self.demo.is_none() && !self.check;
+        if self.catalogue.master.is_some() {
+            return self.catalogue.tick_master(web, owner, free);
+        }
         let Some(t) = self.catalogue.transfer.as_mut() else {
             return Ok(());
         };

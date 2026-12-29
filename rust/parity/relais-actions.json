@@ -1,0 +1,282 @@
+[
+  {
+    "question": "Ferme le ticket #42 !",
+    "result": {
+      "kind": "status",
+      "id": "42",
+      "fromConversation": false,
+      "value": "6",
+      "message": ""
+    }
+  },
+  {
+    "question": "cl\u00F4turez ce ticket",
+    "result": {
+      "kind": "status",
+      "id": "",
+      "fromConversation": true,
+      "value": "6",
+      "message": ""
+    }
+  },
+  {
+    "question": "Commente le ticket #42 : diagnostic termin\u00E9",
+    "result": {
+      "kind": "followup",
+      "id": "42",
+      "fromConversation": false,
+      "value": "diagnostic termin\u00E9",
+      "message": ""
+    }
+  },
+  {
+    "question": "Ajoute un suivi au ticket n\u00B042 avec le message Essai\nDeuxi\u00E8me ligne",
+    "result": {
+      "kind": "followup",
+      "id": "42",
+      "fromConversation": false,
+      "value": "Essai\nDeuxi\u00E8me ligne",
+      "message": ""
+    }
+  },
+  {
+    "question": "Publie un commentaire sur le ticket 123 : Re\u00E7u",
+    "result": {
+      "kind": "followup",
+      "id": "123",
+      "fromConversation": false,
+      "value": "Re\u00E7u",
+      "message": ""
+    }
+  },
+  {
+    "question": "Cr\u00E9e une t\u00E2che au ticket #42 : V\u00E9rifier les c\u00E2bles",
+    "result": {
+      "kind": "task",
+      "id": "42",
+      "fromConversation": false,
+      "value": "V\u00E9rifier les c\u00E2bles",
+      "message": ""
+    }
+  },
+  {
+    "question": "ajoute la solution au ticket #42 : c\u00E2ble chang\u00E9",
+    "result": {
+      "kind": "solution",
+      "id": "42",
+      "fromConversation": false,
+      "value": "c\u00E2ble chang\u00E9",
+      "message": ""
+    }
+  },
+  {
+    "question": "Peux-tu affecter le ticket 72 \u00E0 Alice ?",
+    "result": {
+      "kind": "assignment",
+      "id": "72",
+      "fromConversation": false,
+      "value": "Alice",
+      "message": ""
+    }
+  },
+  {
+    "question": "Attribue ce ticket \u00E0 Bob",
+    "result": {
+      "kind": "assignment",
+      "id": "",
+      "fromConversation": true,
+      "value": "Bob",
+      "message": ""
+    }
+  },
+  {
+    "question": "Mets la priorit\u00E9 du ticket #42 \u00E0 haute",
+    "result": {
+      "kind": "priority",
+      "id": "42",
+      "fromConversation": false,
+      "value": "haute",
+      "message": ""
+    }
+  },
+  {
+    "question": "Change le statut du ticket #42 en \u00AB R\u00E9solu \u00BB",
+    "result": {
+      "kind": "status",
+      "id": "42",
+      "fromConversation": false,
+      "value": "5",
+      "message": ""
+    }
+  },
+  {
+    "question": "Mets le ticket 42 en cours",
+    "result": {
+      "kind": "status",
+      "id": "42",
+      "fromConversation": false,
+      "value": "cours",
+      "message": ""
+    }
+  },
+  {
+    "question": "Passe le ticket 42 en attente",
+    "result": {
+      "kind": "status",
+      "id": "42",
+      "fromConversation": false,
+      "value": "4",
+      "message": ""
+    }
+  },
+  {
+    "question": "Passe le ticket 42 au statut En cours (Attribu\u00E9)",
+    "result": {
+      "kind": "status",
+      "id": "42",
+      "fromConversation": false,
+      "value": "2",
+      "message": ""
+    }
+  },
+  {
+    "question": "Mets le statut du ticket 42 \u00E0 Planifi\u00E9",
+    "result": {
+      "kind": "status",
+      "id": "42",
+      "fromConversation": false,
+      "value": "3",
+      "message": ""
+    }
+  },
+  {
+    "question": "Passe le ticket #42 en Nouveau",
+    "result": {
+      "kind": "status",
+      "id": "42",
+      "fromConversation": false,
+      "value": "1",
+      "message": ""
+    }
+  },
+  {
+    "question": "Mets le statut du ticket 42 \u00E0 cl\u00F4tur\u00E9",
+    "result": {
+      "kind": "status",
+      "id": "42",
+      "fromConversation": false,
+      "value": "6",
+      "message": ""
+    }
+  },
+  {
+    "question": "Mets le statut du ticket 42 \u00E0 clos",
+    "result": {
+      "kind": "status",
+      "id": "42",
+      "fromConversation": false,
+      "value": "6",
+      "message": ""
+    }
+  },
+  {
+    "question": "Supprime #42",
+    "result": {
+      "kind": "clarify",
+      "id": "",
+      "fromConversation": false,
+      "value": "",
+      "message": "Pr\u00E9cisez une action et un ticket. Par exemple \u00AB Ferme le ticket #42 \u00BB, \u00AB Commente le ticket #42 : diagnostic termin\u00E9 \u00BB ou \u00AB Mets la priorit\u00E9 du ticket #42 \u00E0 haute \u00BB."
+    }
+  },
+  {
+    "question": "Ferme les tickets #42 et #43",
+    "result": {
+      "kind": "clarify",
+      "id": "",
+      "fromConversation": false,
+      "value": "",
+      "message": "Pr\u00E9cisez une action et un ticket. Par exemple \u00AB Ferme le ticket #42 \u00BB, \u00AB Commente le ticket #42 : diagnostic termin\u00E9 \u00BB ou \u00AB Mets la priorit\u00E9 du ticket #42 \u00E0 haute \u00BB."
+    }
+  },
+  {
+    "question": "Comment ouvrir un ticket ?",
+    "result": {
+      "kind": "search",
+      "id": "",
+      "fromConversation": false,
+      "value": "",
+      "message": ""
+    }
+  },
+  {
+    "question": "Note que le ticket #42 est ouvert",
+    "result": {
+      "kind": "search",
+      "id": "",
+      "fromConversation": false,
+      "value": "",
+      "message": ""
+    }
+  },
+  {
+    "question": "Ajoute un suivi \u00E0 ce ticket : oui",
+    "result": {
+      "kind": "followup",
+      "id": "",
+      "fromConversation": true,
+      "value": "oui",
+      "message": ""
+    }
+  },
+  {
+    "question": "Merci de fermer le ticket 3.",
+    "result": {
+      "kind": "status",
+      "id": "3",
+      "fromConversation": false,
+      "value": "6",
+      "message": ""
+    }
+  },
+  {
+    "question": "Ferme le ticket #042",
+    "result": {
+      "kind": "clarify",
+      "id": "",
+      "fromConversation": false,
+      "value": "",
+      "message": "Pr\u00E9cisez une action et un ticket. Par exemple \u00AB Ferme le ticket #42 \u00BB, \u00AB Commente le ticket #42 : diagnostic termin\u00E9 \u00BB ou \u00AB Mets la priorit\u00E9 du ticket #42 \u00E0 haute \u00BB."
+    }
+  },
+  {
+    "question": "Ajoute un suivi au ticket #42 :",
+    "result": {
+      "kind": "clarify",
+      "id": "",
+      "fromConversation": false,
+      "value": "",
+      "message": "Pr\u00E9cisez une action et un ticket. Par exemple \u00AB Ferme le ticket #42 \u00BB, \u00AB Commente le ticket #42 : diagnostic termin\u00E9 \u00BB ou \u00AB Mets la priorit\u00E9 du ticket #42 \u00E0 haute \u00BB."
+    }
+  },
+  {
+    "question": "Lequel a \u00E9t\u00E9 r\u00E9solu ?",
+    "result": {
+      "kind": "search",
+      "id": "",
+      "fromConversation": false,
+      "value": "",
+      "message": ""
+    }
+  },
+  {
+    "question": "Ferme #99999999999999999",
+    "result": {
+      "kind": "clarify",
+      "id": "",
+      "fromConversation": false,
+      "value": "",
+      "message": "Pr\u00E9cisez une action et un ticket. Par exemple \u00AB Ferme le ticket #42 \u00BB, \u00AB Commente le ticket #42 : diagnostic termin\u00E9 \u00BB ou \u00AB Mets la priorit\u00E9 du ticket #42 \u00E0 haute \u00BB."
+    }
+  }
+]

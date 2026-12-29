@@ -143,6 +143,17 @@ impl App {
         if !guard() {
             return Err(PROFILE);
         }
+        if op == 55 {
+            win.set(PRIMARY, "Ouvrir…");
+            win.set(OUTPUT,"Consulter la licence sur le site officiel NVIDIA dans le navigateur par défaut. Aucun téléchargement du moteur.");
+            if cmd != PRIMARY {
+                return Ok(());
+            }
+            if self.check {
+                return Err(PROFILE);
+            }
+            return original::acceleration::notices(win, guard);
+        }
         win.set(PRIMARY, if op >= 50 { "Appliquer…" } else { "Afficher" });
         if cmd != PRIMARY {
             win.set(OUTPUT, m::help(op));
@@ -410,7 +421,7 @@ impl App {
                     OPTION,
                     &[
                         actions::KINDS.map(|k| k.operation()).as_slice(),
-                        &["Créer un ticket"],
+                        &["Créer un ticket", "Préparer une action avec Relais"],
                     ]
                     .concat(),
                 ),
@@ -440,6 +451,7 @@ impl App {
                         assessment::ACTIONS,
                         crate::workspace::model::ACTIONS,
                         power::ACTIONS,
+                        &["Licence et notices NVIDIA CUDA"],
                     ]
                     .concat(),
                 ),
@@ -468,6 +480,7 @@ impl App {
                         crate::workspace::enrichment::ITEMS,
                         collect::REPORTS,
                         crate::workspace::field::CONFLICTS,
+                        collect::live::OPS,
                     ]
                     .concat(),
                 ),
@@ -1056,9 +1069,14 @@ impl App {
                 }
                 ACTIONS => {
                     let b = self.live()?;
-                    let kind = *actions::KINDS.get(option).ok_or("Action invalide.")?;
+                    let relay = option == actions::KINDS.len() + 1;
                     if cmd == PRIMARY {
-                        let proposal = actions::Proposal::prepare(b, kind, &text, self.check)?;
+                        let proposal = if relay {
+                            actions::command::prepare(b, &text, self.check)?
+                        } else {
+                            let kind = *actions::KINDS.get(option).ok_or("Action invalide.")?;
+                            actions::Proposal::prepare(b, kind, &text, self.check)?
+                        };
                         let yes = !self.check && win.confirm(&proposal.message);
                         if yes {
                             win.set(ENTRY, "");
@@ -1073,6 +1091,11 @@ impl App {
                     if cmd == OPTION {
                         win.set(ENTRY, "")
                     }
+                    if relay {
+                        win.set(OUTPUT, actions::command::help());
+                        return Ok("Vérifiez la fiche puis choisissez Aperçu.");
+                    }
+                    let kind = *actions::KINDS.get(option).ok_or("Action invalide.")?;
                     win.set(OUTPUT, &actions::options(b, kind)?);
                     return Ok("Vérifiez les valeurs puis choisissez Aperçu.");
                 }

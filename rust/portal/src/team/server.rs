@@ -44,7 +44,7 @@ fn push(tx: &mut Transaction<'_>, c: &Change) -> Result<bool> {
     let item = &c.item;
     item.validate()?;
     let batch = item.kind == "calendar-intervention";
-    if !identifier(&c.mutation_id) || (!item.writable() && !batch) {
+    if !identifier(&c.mutation_id) || (!item.writable() && !batch && !c.tour_publication()) {
         return Err(INVALID);
     }
     let id = &c.mutation_id;

@@ -408,6 +408,12 @@ impl Browser {
         }
         Ok(generation)
     }
+    pub fn archive(&self, view: &read::View, root: PathBuf) -> Result<crate::transfer::Step> {
+        let item = view.links.iter().find(|i| i.document).ok_or(CHANGED)?;
+        let generation = self.check(item)?;
+        let batch = crate::transfer::Batch::new(&self.site, root, view, generation)?;
+        Ok(batch.next(&self.web, self.current())?)
+    }
     pub fn save(
         &self,
         item: &read::Reference,

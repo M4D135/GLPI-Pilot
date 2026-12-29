@@ -124,6 +124,20 @@ impl Item {
         item.validate()?;
         Ok(item)
     }
+    pub(crate) fn tour_summary(&self) -> Result<String> {
+        if self.kind != "tour"
+            || self.deleted
+            || self.status != "published"
+            || !self.ticket_key.is_empty()
+        {
+            return Err(INVALID);
+        }
+        let raw = self.payload.as_ref().ok_or(INVALID)?.get();
+        if raw.len() > 2 * 1024 * 1024 {
+            return Err(INVALID);
+        }
+        crate::harvest::tours::share::summary(&serde_json::from_str(raw).map_err(|_| INVALID)?)
+    }
     pub fn writable(&self) -> bool {
         matches!(
             self.kind.as_str(),
@@ -421,12 +435,30 @@ pub struct Cache {
     pub pending: BTreeMap<String, Change>,
     pub conflicts: BTreeMap<String, Item>,
 }
+impl Change {
+    pub(crate) fn new_tour(title: &str, body: &str, payload: &serde_json::Value) -> Result<Self> {
+        let mut item = Item::new("tour", title, body, "", "")?;
+        item.status = "published".into();
+        item.payload = Some(RawValue::from_string(payload.to_string()).map_err(|_| INVALID)?);
+        item.tour_summary()?;
+        Ok(Self {
+            mutation_id: guid()?,
+            base_revision: 0,
+            item,
+        })
+    }
+    fn tour_publication(&self) -> bool {
+        self.base_revision == 0
+            && self.item.central_revision == 0
+            && self.item.tour_summary().is_ok()
+    }
+}
 impl Cache {
     pub fn stage(&mut self, c: Change) -> Result<()> {
         if self.pending.contains_key(&c.item.id) {
             return Err("Synchronisez d’abord la version en attente.");
         }
-        if !c.item.writable() && c.item.kind != "calendar-intervention" {
+        if !c.item.writable() && c.item.kind != "calendar-intervention" && !c.tour_publication() {
             return Err(INVALID);
         }
         c.item.validate()?;
@@ -686,7 +718,7 @@ impl Replica {
         ))
     }
     fn append(&mut self, c: &Change) -> Result<bool> {
-        if !c.item.writable() {
+        if !c.item.writable() && !c.tour_publication() {
             return Err(INVALID);
         }
         if let Some((hash, conflict)) = self.seen.get(&c.mutation_id) {

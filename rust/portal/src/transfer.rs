@@ -8,6 +8,7 @@ use glpi_pilot::{
     session::{self, MAX_DOCUMENT},
 };
 use serde_json::{Value, json};
+use sha2::{Digest, Sha256};
 use std::{
     cell::RefCell,
     fs::{self, File},
@@ -21,7 +22,9 @@ use webview2_com::{
     CallDevToolsProtocolMethodCompletedHandler, Microsoft::Web::WebView2::Win32::ICoreWebView2,
 };
 use windows::core::HSTRING;
-use windows_sys::Win32::Storage::FileSystem::MoveFileW;
+mod archive;
+pub(crate) use archive::pin;
+pub use archive::{Batch, Step};
 
 type Result<T> = std::result::Result<T, &'static str>;
 const FAILED: &str = "Transfert refusé ou interrompu. Aucun fichier publié.";
@@ -104,7 +107,10 @@ return async function(stop){{
 
 struct Staging {
     current: Option<File>,
+    #[cfg(test)]
     temporary: PathBuf,
+    archive: Option<archive::Destination>,
+    hash: Sha256,
     target: PathBuf,
     length: i64,
     prefix: Vec<u8>,
@@ -131,6 +137,10 @@ impl Staging {
             target.with_file_name(format!(".glpi-{}-{stamp}.partial", std::process::id()));
         let current = File::options()
             .write(true)
+            .access_mode(
+                windows_sys::Win32::Storage::FileSystem::FILE_GENERIC_WRITE
+                    | windows_sys::Win32::Storage::FileSystem::DELETE,
+            )
             .create_new(true)
             .share_mode(0)
             .open(&temporary)
@@ -138,7 +148,10 @@ impl Staging {
         Ok(Self {
             current: Some(current),
             target,
+            #[cfg(test)]
             temporary,
+            archive: None,
+            hash: Sha256::new(),
             length: 0,
             prefix: vec![],
         })
@@ -187,27 +200,28 @@ impl Staging {
             .ok_or(FILE)?
             .write_all(&bytes)
             .map_err(|_| FILE)?;
+        self.hash.update(&bytes);
         Ok(done)
     }
     fn publish(&mut self) -> Result<()> {
         if self.length == 0 {
             return Err(FAILED);
         }
-        self.current
-            .take()
-            .ok_or(FILE)?
-            .sync_all()
-            .map_err(|_| FILE)?;
-        if unsafe { MoveFileW(wide(&self.temporary).as_ptr(), wide(&self.target).as_ptr()) } == 0 {
-            return Err(FILE);
+        if let Some(a) = &self.archive {
+            self.target = a.path(&format!("{:X}", self.hash.clone().finalize()))?;
         }
+        let file = self.current.as_ref().ok_or(FILE)?;
+        file.sync_all().map_err(|_| FILE)?;
+        archive::publish(file, &self.target)?;
+        self.current.take();
         Ok(())
     }
 }
 impl Drop for Staging {
     fn drop(&mut self) {
-        self.current.take();
-        let _ = fs::remove_file(&self.temporary);
+        if let Some(f) = &self.current {
+            archive::discard(f)
+        }
     }
 }
 
@@ -218,6 +232,7 @@ pub struct Transfer {
     response: Rc<RefCell<Option<Result<Value>>>>,
     reader: Option<String>,
     file: Staging,
+    batch: Option<Batch>,
 }
 impl Transfer {
     pub fn start(
@@ -227,13 +242,29 @@ impl Transfer {
         item: &Reference,
         target: PathBuf,
     ) -> Result<Self> {
+        Self::begin(
+            web,
+            site,
+            generation,
+            item,
+            Staging::new(target, &item.extension())?,
+        )
+    }
+    fn begin(
+        web: &ICoreWebView2,
+        site: &Site,
+        generation: u64,
+        item: &Reference,
+        file: Staging,
+    ) -> Result<Self> {
         let t = Self {
             web: web.clone(),
             generation,
             started: Instant::now(),
             response: Rc::default(),
             reader: None,
-            file: Staging::new(target, &item.extension())?,
+            file,
+            batch: None,
         };
         t.request("Runtime.evaluate",json!({"expression":start_script(item,site),"awaitPromise":true,"returnByValue":false,"silent":true}))?;
         Ok(t)
@@ -303,7 +334,7 @@ impl Drop for Transfer {
 #[cfg(test)]
 mod tests {
     use super::*;
-    fn dir(suffix: &str) -> PathBuf {
+    pub(super) fn dir(suffix: &str) -> PathBuf {
         let folder =
             std::env::temp_dir().join(format!("glpi-portal-{suffix}-{}", std::process::id()));
         fs::create_dir(&folder).unwrap();

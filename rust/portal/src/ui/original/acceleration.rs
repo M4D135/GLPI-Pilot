@@ -80,6 +80,55 @@ fn save(dir: &Path, choice: &str, check: impl FnOnce() -> Local<()>) -> Local<()
         Ok(())
     })
 }
+const URL: &str = "https://docs.nvidia.com/cuda/eula/index.html";
+const QUESTION: &str = "Ouvrir la licence NVIDIA CUDA dans le navigateur par défaut ?";
+fn licence(
+    guard: impl Fn() -> bool,
+    consent: impl FnOnce() -> bool,
+    open: impl FnOnce(&str) -> isize,
+) -> Local<Value> {
+    if !guard() {
+        return Err(PROFILE);
+    }
+    if !consent() {
+        return Ok(json!({"opened":false}));
+    }
+    if !guard() {
+        return Err(PROFILE);
+    }
+    if open(URL) <= 32 {
+        return Err("Impossible d’ouvrir la licence NVIDIA.");
+    }
+    Ok(json!({"opened":true}))
+}
+fn external(win: &Window, url: &str) -> isize {
+    let address = wide(url);
+    // SAFETY: the owner window and NUL-terminated static target outlive this call.
+    unsafe {
+        ShellExecuteW(
+            win.hwnd,
+            w!("open"),
+            address.as_ptr(),
+            null(),
+            null(),
+            SW_SHOWNORMAL,
+        ) as isize
+    }
+}
+pub(in crate::ui) fn notices(win: &Window, guard: impl Fn() -> bool) -> Local<()> {
+    let version = policy::generation();
+    let result = licence(
+        || guard() && version == policy::generation(),
+        || win.confirm(QUESTION),
+        |url| external(win, url),
+    )?;
+    win.status(if result["opened"] == true {
+        "Licence ouverte dans le navigateur."
+    } else {
+        "Ouverture annulée."
+    });
+    Ok(())
+}
 impl Host {
     pub(super) fn accelerator(
         &self,
@@ -103,32 +152,12 @@ impl Host {
             }
         };
         if op == "relais.cuda.licence" {
-            guard()?;
             let version = policy::generation();
-            if !web.confirming(id, || {
-                win.confirm("Ouvrir la licence NVIDIA CUDA dans le navigateur par défaut ?")
-            }) {
-                return Ok(json!({"opened":false}));
-            }
-            guard()?;
-            if version != policy::generation() {
-                return Err(PROFILE);
-            }
-            // The page cannot supply a URL or arguments.
-            let result = unsafe {
-                ShellExecuteW(
-                    win.hwnd,
-                    w!("open"),
-                    w!("https://docs.nvidia.com/cuda/eula/index.html"),
-                    null(),
-                    null(),
-                    SW_SHOWNORMAL,
-                )
-            };
-            if result as isize <= 32 {
-                return Err("Impossible d’ouvrir la licence NVIDIA.");
-            }
-            return Ok(json!({"opened":true}));
+            return licence(
+                || guard().is_ok() && version == policy::generation(),
+                || web.confirming(id, || win.confirm(QUESTION)),
+                |url| external(win, url),
+            );
         }
         if isolated {
             return Ok(if op == "relais.cuda.status" {
@@ -165,6 +194,34 @@ impl Host {
 }
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn exact_target_and_response_no_browser_in_test() {
+        let v: Value =
+            serde_json::from_str(include_str!("../../../../parity/licence.json")).unwrap();
+        let launch = |url: &str| {
+            assert_eq!(url, v["url"]);
+            33
+        };
+        assert_eq!(licence(|| true, || true, launch).unwrap(), v["reply"]);
+        assert_eq!(
+            licence(|| true, || false, |_| panic!()).unwrap()["opened"],
+            false
+        );
+        assert!(licence(|| true, || true, |_| 32).is_err());
+        let current = std::cell::Cell::new(true);
+        assert_eq!(
+            licence(
+                || current.get(),
+                || {
+                    current.set(false);
+                    true
+                },
+                |_| panic!()
+            ),
+            Err(PROFILE)
+        );
+        assert_eq!(licence(|| false, || panic!(), |_| panic!()), Err(PROFILE));
+    }
     use super::*;
     use std::fs;
     struct Fixture(std::path::PathBuf);

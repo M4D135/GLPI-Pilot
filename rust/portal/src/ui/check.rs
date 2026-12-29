@@ -905,6 +905,28 @@ fn verify_tools(app: &mut App, file: &mut std::fs::File) -> Result<()> {
     writeln!(file, "offline QWERTY isolation choices cancel ok")?;
     let b = app.live()?;
     check(b.site.home() == fixture::HOME && app.check, "fixture")?;
+    let current_id = b.binding().ok_or("missing action binding")?.ticket;
+    let message = format!("Ajoute un suivi au ticket #{current_id} : Contrôle isolé");
+    let relay = actions::command::prepare(b, &message, true)?;
+    check(
+        relay.message.contains("Privé") && relay.send(b, true, false) == Ok("Envoi annulé."),
+        "cancel relay",
+    )?;
+    for wrong in [
+        format!("Ferme le ticket #{}", current_id + 1),
+        "Supprime le ticket #42".to_string(),
+        "Commente ce ticket : non".to_string(),
+    ] {
+        check(
+            actions::command::prepare(b, &wrong, true).is_err(),
+            "ambiguous command",
+        )?;
+    }
+    check(fixture::posts() == 0, "no relay post")?;
+    writeln!(
+        file,
+        "Relais private followup preview cancelled, wrong ticket and implicit targets rejected, no POST ok"
+    )?;
     let stale = Proposal::prepare(b, Kind::Followup, "Contrôle isolé", true)?;
     check(stale.message.contains("Privé"), "audience")?;
     b.evaluate("document.getElementById('privacy').value='0'".into())
@@ -1070,6 +1092,23 @@ pub(super) fn verify(app: &mut App, file: &mut std::fs::File, step: &mut i32) ->
             if app.collection.is_none() || !app.win.get(OUTPUT).contains("0 fiches lues") {
                 return Err("inventaire sans ouverture".into());
             }
+            for (op, q, expected) in [
+                (131, "", "profil et entité vérifiés"),
+                (132, "absentintrouvable", "Aucun passage confirmé"),
+                (134, "42", "conversation a expiré"),
+            ] {
+                pick(app, OPTION, op)?;
+                app.win.set(ENTRY, q);
+                app.command(PRIMARY)?;
+                if !app.win.get(OUTPUT).contains(expected) || fixture::posts() != 0 {
+                    writeln!(file, "relay {op} failed {}", app.win.get(OUTPUT))?;
+                    return Err("Relais collecte".into());
+                }
+            }
+            writeln!(
+                file,
+                "relay live scope titles only no stale citations no POST ok"
+            )?;
             pick(app, OPTION, 58)?;
             app.win.set(ENTRY, "messagerie");
             app.command(PRIMARY)?;
@@ -1747,6 +1786,28 @@ pub(super) fn verify(app: &mut App, file: &mut std::fs::File, step: &mut i32) ->
             }
             std::fs::remove_file(name)?;
             writeln!(file, "download ok")?;
+            let all = app.view.as_ref().ok_or(FAILED)?.links.len();
+            pick(app, LINKS, all)?;
+            app.command(OPEN)?;
+            *step = 500;
+            return Ok(false);
+        }
+        500 if app.transfer.is_none() => {
+            let files = std::fs::read_dir("Ticket-42")?.collect::<std::io::Result<Vec<_>>>()?;
+            if !status.starts_with("Transfert refusé")
+                || files.len() != 1
+                || std::fs::read(files[0].path())? != b"%PDF-1.6\nfixture\n%%EOF"
+            {
+                writeln!(file, "archive failure {status} count {}", files.len())?;
+                return Err(FAILED.into());
+            }
+            writeln!(
+                file,
+                "archive saved valid document stopped at invalid response ok"
+            )?;
+            std::fs::remove_file(files[0].path())?;
+            std::fs::remove_dir("Ticket-42")?;
+            *step = 3;
             follow(app, "10")?;
         }
         4..=6 if app.transfer.is_none() => {

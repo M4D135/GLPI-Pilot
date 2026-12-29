@@ -602,6 +602,14 @@ impl Window {
             for item in links {
                 SendMessageW(list, CB_ADDSTRING, 0, wide(&item.label).as_ptr() as isize);
             }
+            if links.iter().any(|e| e.document) {
+                SendMessageW(
+                    list,
+                    CB_ADDSTRING,
+                    0,
+                    wide("Archiver les documents de cette fiche…").as_ptr() as isize,
+                );
+            }
             if !links.is_empty() {
                 SendMessageW(list, CB_SETCURSEL, 0, 0);
             }
@@ -1086,6 +1094,43 @@ impl App {
                 return Ok(());
             }
             let index = unsafe { SendMessageW(self.win.item(LINKS), CB_GETCURSEL, 0, 0) } as usize;
+            if let (Some(view), Some(browser)) = (&self.view, &self.browser)
+                && index == view.links.len()
+                && view.links.iter().any(|e| e.document)
+            {
+                if cmd == LINKS {
+                    self.win.set(OPEN, "Archiver");
+                    return Ok(());
+                }
+                let root = if self.check {
+                    std::env::current_dir()?
+                } else {
+                    let path = match folders::pick(&self.win, false, 33) {
+                        Ok(p) => p,
+                        Err(e) => {
+                            self.win.status(e);
+                            return Ok(());
+                        }
+                    };
+                    if !self.win.confirm(&format!("Enregistrer les pièces jointes de la fiche dans ce dossier ? Elles seront conservées en clair.\n{}",path.display())){return Ok(())}
+                    path
+                };
+                match browser.archive(view, root) {
+                    Ok(transfer::Step::More(t)) => {
+                        self.transfer = Some(*t);
+                        self.win.set(OPEN, "Annuler");
+                        unsafe {
+                            EnableWindow(self.win.item(LINKS), 0);
+                        }
+                        self.win.status("Archivage des pièces jointes…");
+                    }
+                    Ok(transfer::Step::Done(message)) => self.win.status(&message),
+                    Err(_) => self
+                        .win
+                        .status("Vérifiez le dossier et la fiche avant de relancer l’archivage."),
+                }
+                return Ok(());
+            }
             let Some(item) = self.view.as_ref().and_then(|v| v.links.get(index)) else {
                 return Ok(());
             };
@@ -1277,17 +1322,26 @@ impl App {
             return Ok(());
         }
         if let Some(t) = &mut self.transfer {
-            let result = t.poll(self.browser.as_ref().and_then(Browser::current));
-            if result != Ok(false) {
-                self.transfer = None;
-                self.win.status(result.err().unwrap_or(transfer::SAVED));
-                self.win.links(self.view.as_ref());
+            match t.advance(self.browser.as_ref().and_then(Browser::current)) {
+                Ok(None) => {}
+                Ok(Some(transfer::Step::More(next))) => self.transfer = Some(*next),
+                result => {
+                    self.transfer = None;
+                    match result {
+                        Ok(Some(transfer::Step::Done(message))) => self.win.status(&message),
+                        _ => self
+                            .win
+                            .status(result.err().unwrap_or("Transfert interrompu.")),
+                    }
+                    self.win.links(self.view.as_ref());
+                }
             }
         }
         if self.collecting() {
             self.advance_collection();
             return Ok(());
         }
+        self.live_tick();
         if let Err(reason) = self.plan_tick() {
             self.watch = None;
             self.win.set(OUTPUT, reason);

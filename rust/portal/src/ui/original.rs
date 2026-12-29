@@ -8,7 +8,7 @@ use glpi_pilot::{
 };
 use serde_json::{Value, json};
 use std::sync::LazyLock;
-mod acceleration;
+pub(super) mod acceleration;
 mod archives;
 mod assist;
 mod catalogue;
@@ -116,6 +116,7 @@ struct Host {
     catalogue: catalogue::Manager,
     archives: archives::Archives,
     update: Option<updates::Selection>,
+    shared: Option<Box<updates::shared::Shared>>,
     component: opencode::Install,
     close: bridge::CloseHandshake,
     delay: Option<(String, Instant)>,
@@ -188,6 +189,7 @@ impl Host {
             catalogue: catalogue::Manager::default(),
             archives,
             update: None,
+            shared: None,
             component: Default::default(),
             close: Default::default(),
             delay: None,
@@ -346,6 +348,19 @@ impl Host {
         }
         if op == "relais.generation.status" {
             return self.generation_status(args);
+        }
+        if updates::OPS.contains(&op) {
+            if let Some(exercise) = &mut self.demo {
+                if role == Role::User {
+                    return Err(PROFILE);
+                }
+                return exercise.updates.run(op, args);
+            }
+            if matches!(op, "update.install" | "update.prepareRollback") {
+                return Err(
+                    "Installation et retour arrière disponibles uniquement dans la démonstration.",
+                );
+            }
         }
         if updates::OPS.contains(&op)
             || archives::OPS.contains(&op)
@@ -657,7 +672,14 @@ impl Host {
             "session.get" => self.current(),
             "settings.get" => self.settings.value.clone(),
             "operations.list" => json!({"entries":[],"log":[],"health":[]}),
-            "components.list" => pack::components(&pack::root()?),
+            "components.list" => {
+                let base = if self.check || self.demo.is_some() || role == Role::User {
+                    None
+                } else {
+                    Some(work::local(false)?)
+                };
+                updates::offline::list(&pack::root()?, base.as_deref())
+            }
 
             "app.close" => {
                 unsafe {

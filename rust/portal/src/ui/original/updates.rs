@@ -10,6 +10,9 @@ use std::{
     os::windows::fs::{MetadataExt, OpenOptionsExt},
     path::{Component, Path, Prefix},
 };
+pub(super) mod exercise;
+pub(super) mod offline;
+pub(super) mod shared;
 const INVALID: &str = "Archive de mise à jour absente, incomplète ou incorrecte.";
 const LIMIT: u64 = 4 * 1024 * 1024 * 1024;
 const INVENTORY: &str = "wad/SHA256SUMS.txt";
@@ -17,6 +20,12 @@ const VERSION: &str = "wad/version.json";
 const CLIENT: &str = "GLPI-Pilot.exe";
 pub(super) const OPS: &[&str] = &[
     "update.state",
+    "update.prepareRollback",
+    "update.install",
+    "update.shared.pick",
+    "update.shared.save",
+    "update.shared.find",
+    "update.shared.prepare",
     "update.policy",
     "update.selectArchive",
     "update.prepareLocal",
@@ -312,12 +321,13 @@ impl Host {
                 }
                 db.set_update_policy(Role::Admin, &value)?;
                 policy = value;
+                self.shared = None;
                 self.update = None
             }
         }
         Ok(
             json!({"version":env!("CARGO_PKG_VERSION"),"windows":false,"administration":true,"installRoot":pack::root()?,
-    "installedEdition":"Client Rust","automatic":false,"policy":{"requireSignature":policy.require_signature,"trustedPublisherSha256":policy.trusted_publisher_sha256},
+    "sharedFolder":open()?.distribution(Role::Admin)?,"installedEdition":"Client Rust","automatic":false,"policy":{"requireSignature":policy.require_signature,"trustedPublisherSha256":policy.trusted_publisher_sha256},
     "archive":self.update.as_ref().filter(|a|a.site==site).map(Selection::view),"prepared":null,"outcome":null}),
         )
     }

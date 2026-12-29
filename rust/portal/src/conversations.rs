@@ -301,6 +301,28 @@ impl Query {
         self.limited += usize::from(limited);
         false
     }
+    #[cfg(windows)]
+    pub(crate) fn citation(&self, e: &Entry) -> Option<String> {
+        let ok = |s: &str, d: &str| {
+            self.words.matches([s])
+                && ((self.from.is_none() && self.to.is_none())
+                    || date(d).is_some_and(|v| {
+                        self.from.is_none_or(|x| v >= x) && self.to.is_none_or(|x| v <= x)
+                    }))
+        };
+        if let Some(p) = e.body.iter().find(|p| ok(&p.text, &p.date)) {
+            Some(format!(
+                "{} • {} • {}",
+                p.kind,
+                p.date,
+                p.text.chars().take(500).collect::<String>()
+            ))
+        } else if ok(&e.title, &e.opened) {
+            Some(format!("Titre • {}", e.opened))
+        } else {
+            None
+        }
+    }
     pub fn visit(&mut self, e: &Entry) {
         self.scanned += 1;
         self.limited += usize::from(e.limited);

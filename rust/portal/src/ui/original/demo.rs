@@ -72,6 +72,7 @@ struct Selection {
     rows: [Vec<usize>; 7],
 }
 pub(super) struct Demo {
+    pub(super) updates: super::updates::exercise::Exercise,
     table: List,
     book: diary::Book,
     tasks: [String; 6],
@@ -178,6 +179,7 @@ impl Demo {
             return Err(BAD);
         }
         Ok(Self {
+            updates: Default::default(),
             previous,
             actions: Default::default(),
             common: team::business::Business::exercise(&table, &opened.and_utc().to_rfc3339())?,

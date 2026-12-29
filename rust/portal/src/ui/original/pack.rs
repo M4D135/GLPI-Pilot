@@ -29,7 +29,7 @@ pub(super) fn regular(base: &Path, name: &str) -> bool {
             .symlink_metadata()
             .is_ok_and(|m| m.is_file() && m.file_attributes() & 0x400 == 0)
 }
-fn firefox(dir: &Path) -> bool {
+pub(super) fn firefox(dir: &Path) -> bool {
     let base = dir.join(".local-browsers");
     if team::directory(&base).is_err() {
         return false;
@@ -77,9 +77,12 @@ pub(super) fn deployment(dir: &Path) -> Local<Value> {
             sha = format!("{:X}", Sha256::digest(&bytes))
         }
         if serde_json::from_slice::<Value>(&bytes).is_ok_and(|doc| {
-            doc["schema"] == "glpi-pilot.deployment"
+            (doc["schema"] == "glpi-pilot.deployment"
                 && doc["schemaVersion"] == 1
-                && doc["settings"].is_object()
+                && doc["settings"].is_object())
+                || (doc["Schema"] == "glpi-pilot.deployment"
+                    && doc["SchemaVersion"] == 1
+                    && doc["Settings"].is_object())
         }) {
             (
                 "pending",

@@ -15,6 +15,7 @@ use std::{
     thread::JoinHandle,
 };
 pub(super) const OPS: &[&str] = &[
+    "components.install",
     "relais.memory.list",
     "relais.documents.status",
     "relais.documents.read",
@@ -30,6 +31,7 @@ pub(super) const OPS: &[&str] = &[
     "library.collection.get",
     "library.collection.settings",
     "library.export",
+    "library.relais.export",
     "library.conflicts",
 ];
 pub(super) const READ: &[&str] = &[
@@ -160,8 +162,11 @@ impl Archives {
     }
 }
 enum Action {
+    Offline(updates::offline::Component),
     Verify(updates::Selection, Value),
+    Shared(Box<updates::shared::Shared>),
     Corpus(PathBuf),
+    Relay(PathBuf),
     Read(String, Value),
     Export(PathBuf),
     Preview(PathBuf),
@@ -294,20 +299,65 @@ impl Host {
         if op == "library.capture.latest" {
             return Ok(Value::Null);
         }
-        let root = site(&self.settings.value)?;
+        let root = if op == "components.install" {
+            String::new()
+        } else {
+            site(&self.settings.value)?
+        };
         let source = self.archives.source.clone();
         if read(&base)? != source {
             return Err(STALE);
         }
-        if updates::OPS.contains(&op) && op != "update.prepareLocal" {
+        if matches!(
+            op,
+            "update.shared.pick" | "update.shared.find" | "update.shared.save"
+        ) {
+            return self.shared_settings(win, web, id, op, args, &root);
+        }
+        if updates::OPS.contains(&op)
+            && !matches!(op, "update.prepareLocal" | "update.shared.prepare")
+        {
             return self.update_settings(win, web, id, op, args, &root);
         }
         let action = match op {
+            "components.install" => {
+                if role != Role::Admin {
+                    return Err(PROFILE);
+                }
+                let selected = updates::offline::Component::pick(args, epoch, |message| {
+                    web.confirming(id, || win.confirm(message))
+                })?;
+                if !valid() {
+                    return Err(PROFILE);
+                }
+                Action::Offline(selected)
+            }
+            "update.shared.prepare" => {
+                if role != Role::Admin {
+                    return Err(PROFILE);
+                }
+                Action::Shared(updates::shared::Shared::take(self, args, &root)?)
+            }
             "update.prepareLocal" => {
                 if role != Role::Admin {
                     return Err(PROFILE);
                 }
                 Action::Verify(updates::take(self, &root)?, args.clone())
+            }
+            "library.relais.export" => {
+                let mut selected = None;
+                if !web.confirming(id,||{
+                    if !win.confirm(&format!("Exporter les fiches complètes, confirmées et sans conflit de {root} ? Ce fichier non chiffré peut contenir des échanges privés. Réservez-le aux personnes ayant les mêmes droits.")){return false}
+                    selected=Some(files::dialog(win,Some("relais"),"fiches.relais","Connaissances Relais\0*.relais\0"));true
+                })||!valid(){return Ok(json!({"cancelled":true}))}
+                match selected.ok_or(CANCELLED)? {
+                    Ok(path) => {
+                        metrics::file_path(path.to_str().ok_or(INVALID)?, "relais")?;
+                        Action::Relay(path)
+                    }
+                    Err("Choix annulé.") => return Ok(json!({"cancelled":true})),
+                    Err(e) => return Err(e),
+                }
             }
             "library.export" => {
                 let mut chosen = None;
@@ -378,12 +428,39 @@ impl Host {
                 publish()?;
                 let run = || Library::open(&base, &root, role);
                 match action {
+                    Action::Offline(component) => Ok((
+                        component.install(&base, || {
+                            publish()?;
+                            if role != Role::Admin
+                                || policy::generation() != epoch
+                                || policy::blocked()
+                            {
+                                return Err(STALE);
+                            }
+                            Ok(())
+                        })?,
+                        None,
+                    )),
+                    Action::Shared(offer) => Ok((offer.verify(&base, publish)?, None)),
                     Action::Verify(archive, options) => {
                         Ok((archive.verify(&options, check)?, None))
                     }
                     Action::Preview(path) => {
                         let review = Review::read(path, &root, role, epoch, &check)?;
                         Ok((review.view(), Some(review)))
+                    }
+                    Action::Relay(path) => {
+                        let db = run()?;
+                        let _lock = team::exclusive(&base.join("source-bibliotheque.lock"))?;
+                        publish()?;
+                        let body = db.export_relais(&path, role, || {
+                            check()?;
+                            if policy::generation() != epoch || policy::blocked() {
+                                return Err(STALE);
+                            }
+                            Ok(())
+                        })?;
+                        Ok((body, None))
                     }
                     Action::Corpus(path) => {
                         let db = run()?;

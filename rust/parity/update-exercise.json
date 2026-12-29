@@ -1,0 +1,25 @@
+{
+  "missing": "Choisissez d\u2019abord le pack de d\u00E9monstration.",
+  "bad": "Les r\u00E9f\u00E9rences saisies ne correspondent pas au pack de simulation. Reprenez les r\u00E9f\u00E9rences affich\u00E9es \u00E0 sa s\u00E9lection.",
+  "unapproved": "Confirmez le pack de simulation pr\u00E9par\u00E9 et sa version.",
+  "replay": "Confirmez le pack de simulation pr\u00E9par\u00E9 et sa version.",
+  "undo": "Confirmez la pr\u00E9paration du retour arri\u00E8re simul\u00E9.",
+  "archive": {
+    "name": "GLPI-Pilot_6.3.2_PROD_SIMULATION.zip",
+    "bytes": 4096,
+    "sha256": "1111111111111111111111111111111111111111111111111111111111111111",
+    "commit": "2222222222222222222222222222222222222222",
+    "simulation": true
+  },
+  "initial": "6.3.1",
+  "next": "6.3.2",
+  "previous": "6.3.1",
+  "installed": "simulation-installed",
+  "rolled": "simulation-rolled-back",
+  "signature": {
+    "status": "simulation",
+    "publisher": "Exemple local",
+    "certificateSha256": "",
+    "description": "Sc\u00E9nario simul\u00E9 \u00B7 aucune signature ni archive r\u00E9elle contr\u00F4l\u00E9e"
+  }
+}

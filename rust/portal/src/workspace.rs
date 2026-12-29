@@ -419,6 +419,21 @@ impl Store {
         for item in c.items.values().filter(|x| !x.deleted && x.writable()) {
             lines.push(format!("R{} • {}", item.central_revision, item_text(item)));
         }
+        for x in c
+            .items
+            .values()
+            .filter(|x| !x.deleted && x.kind == "tour")
+            .take(50)
+        {
+            if let Ok(steps) = x.tour_summary() {
+                lines.push(format!(
+                    "R{} • {}\r\n{}",
+                    x.central_revision,
+                    item_text(x),
+                    steps
+                ))
+            }
+        }
         let other = c
             .items
             .values()
