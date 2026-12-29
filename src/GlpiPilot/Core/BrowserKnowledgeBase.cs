@@ -181,12 +181,19 @@ public sealed partial class BrowserService
     private KnowledgeSession TrackKnowledge(IPage page, AppSettings settings, string installation, bool faq)
     {
         var path = installation + (faq ? SupportHelp : "/front/knowbaseitem.php");
-        if (page.Url.Split('?', '#')[0] != path) throw new InvalidOperationException(ChangedSession);
+        // GLPI 12 can redirect the technician's shelf to its authorized root article.
+        // Pin the exact destination. No other page, profile or installation qualifies.
+        var opened = page.Url;
+        var rootArticle = installation + "/front/knowbaseitem.form.php?id=";
+        if (opened.Split('?', '#')[0] != path &&
+            (faq || !opened.StartsWith(rootArticle, StringComparison.Ordinal) ||
+             !System.Text.RegularExpressions.Regex.IsMatch(opened[rootArticle.Length..], @"\A[1-9][0-9]{0,18}\z")))
+            throw new InvalidOperationException(ChangedSession);
         var revision = Interlocked.Read(ref _sessionRevision);
         var context = page.Context;
         _navigationTimes.TryGetValue(page, out var observed);
         bool Current() => !page.IsClosed && IsCurrentContext(context, settings) && revision == Interlocked.Read(ref _sessionRevision)
-            && page.Url.Split('?', '#')[0] == path && _navigationTimes.TryGetValue(page, out var latest) && latest == observed
+            && page.Url == opened && _navigationTimes.TryGetValue(page, out var latest) && latest == observed
             && (!faq || HasRelaisSupportSession(settings));
         return new(page, installation, faq, Math.Clamp(settings.ListTimeoutSeconds, 3, 45) * 1000, Current);
     }

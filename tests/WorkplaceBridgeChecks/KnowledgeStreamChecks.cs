@@ -35,6 +35,13 @@ public sealed partial class BrowserService
             if (r.Request.Method == "GET" && url.StartsWith(root + "/", StringComparison.Ordinal)
                 && await r.Request.HeaderValueAsync("cookie") == "fixture=yes")
             {
+                if (url == shelf && mode is "root" or "unrelated")
+                {
+                    var destination = front + (mode == "root" ? "knowbaseitem.form.php?id=17" : "ticket.form.php?id=17");
+                    // Model the landing URL without making a real request to the synthetic origin.
+                    await Reply(account + $"<script>history.replaceState(null, '', '{destination}')</script>");
+                    return;
+                }
                 if (url == shelf || url == root + SupportHelp || url == root + SupportHome)
                 {
                     await Reply(account);
@@ -97,6 +104,17 @@ public sealed partial class BrowserService
         Require(current == "Autre" && views == 2, "concurrent edit matching earlier search in batch");
         await Search(true);
         Require(current == "Saisie concurrente", "concurrent edit");
+        mode = "root";
+        var prior = current;
+        var redirected = await Search(false);
+        Require(redirected.Count == 2 && current == prior, "GLPI 12 root article and restoration");
+        mode = "unrelated";
+        int readBefore = requests;
+        bool refused = false;
+        try { await Search(false); }
+        catch (InvalidOperationException error) when (error.Message == ChangedSession) { refused = true; }
+        Require(refused && requests == readBefore && current == prior, "unrelated redirect refused before reading");
+        mode = "";
         faq = true;
         await portal.GotoAsync(root + SupportHome);
         service._supportSession = new(portal, portal, root, await RelaisSupportIdentityAsync(portal, root, default));

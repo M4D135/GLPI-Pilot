@@ -180,13 +180,19 @@ internal sealed class RelaisResponseBrowser
         else if (script.Contains("table.tab_cadre_fixe td #kbanswer", StringComparison.Ordinal))
             value = Faq.FirstOrDefault(article => article.Url == address) is { } hit ? new[] { hit.Title, hit.Text } : null;
         else if (script.Contains("#c_menu a[href]", StringComparison.Ordinal)) value = true;
-        else if (script.Contains("'24': /^solution$/i", StringComparison.Ordinal)) value = SupportsDescription ? new[] { "21", "24" } : [];
         else if (script.Contains("o.value === '21'", StringComparison.Ordinal) && script.Contains("description|contenu|content", StringComparison.Ordinal))
             value = SupportsDescription;
         else if (script.StartsWith("arg => JSON.stringify((", StringComparison.Ordinal))
         {
             object payload;
             if (argument.TryGetProperty("mode", out _)) payload = new { ready = true, documentReady = true, restoreUrl = SessionFixture.SourceA };
+            // The field picker returns native field descriptors via ReadJsonAsync.
+            // A search result can embed the same helper and must keep its own response.
+            else if (script.Contains("result.push({Field:id,History:''})", StringComparison.Ordinal)
+                && !argument.TryGetProperty("criteria", out _))
+                payload = SupportsDescription
+                    ? new[] { new { Field = "21", History = "" }, new { Field = "24", History = "" } }
+                    : Array.Empty<object>();
             else if (script.Contains("const empty={Field", StringComparison.Ordinal))
                 payload = new { Field = argument.GetProperty("field").GetString(), Operator = "equals", Choices = Array.Empty<object>(), Remote = false };
             else if (script.Contains("const fail=Error=>({Error,Total", StringComparison.Ordinal))
@@ -229,4 +235,3 @@ internal sealed class RelaisResponseBrowser
     internal static string[] Headers => ["Type", "Date", "Auteur", "Contenu", "Informations", "Visibilité"];
     internal static string[] Row(string solution) => ["Solution", "2026-03-01 09:00", "", solution, "", "Publique"];
 }
-
