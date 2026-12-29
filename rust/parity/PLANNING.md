@@ -48,3 +48,9 @@ cargo test --locked --workspace --all-features --manifest-path rust\Cargo.toml -
 ```
 
 Pour la recette graphique, générer un client isolé avec `rust\portal\Package.ps1`. Utiliser `rust\portal\Check.ps1 -InteractiveDesktop -Client <exe> -Reports <dossier neuf> -Original`, puis sans `-Original` pour les outils. Refaire les deux passages avec le dossier Relais local vérifié et `-WithAssistant`. Contrôler le dernier mot PASS dans chaque portal-check.txt et la suppression de la tâche de test. Les captures documentent les écrans parcourus sans certifier une identité au pixel près.
+
+## Inventaire de la fenêtre
+
+Sur le HP, les tests du module `ui::original::registration` produisent une ligne ROUTE par opération quand la sortie est activée avec `--nocapture`. Les cinq indicateurs après le nom donnent, dans l’ordre, l’inscription dans la fenêtre, le caractère interne, l’exposition aux profils demandeur, technicien et administrateur. Le test vérifie les valeurs rendues au démarrage pour chaque profil, indépendamment du rôle réel de la personne qui exécute la recette. L’autre test relit la liste des opérations autorisées du code C# épinglé, après contrôle de l’empreinte du fichier. Conserver le répertoire Runtime à côté de Resources dans l’extraction.
+
+Un nom inscrit ne prouve ni le fonctionnement métier ni la disponibilité sur données réelles. Comparer les lignes ROUTE aux appels `gui … ok` des deux journaux de la fenêtre et à la portée déclarée dans la matrice. Une opération autorisée au demandeur peut être absente du client. L’ouverture des réglages protégés reste soumise au contrôle Windows à l’exécution.

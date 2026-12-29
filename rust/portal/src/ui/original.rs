@@ -19,6 +19,8 @@ mod opencode;
 mod pack;
 mod pilot;
 mod preferences;
+#[cfg(test)]
+mod registration;
 mod startup;
 type Local<T> = std::result::Result<T, &'static str>;
 pub(super) const TOOLS: usize = 0x1ae0;
