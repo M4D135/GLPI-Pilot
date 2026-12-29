@@ -85,6 +85,24 @@ pub struct Vocabulary {
     items: Vec<Word>,
 }
 impl Vocabulary {
+    pub(crate) fn original_list(&self, role: Role) -> Result<serde_json::Value> {
+        use serde_json::json;
+        self.check(role, &self.site)?;
+        let items: Vec<_> = self
+            .items
+            .iter()
+            .rev()
+            .map(|word| {
+                json!({"id":crate::document::hash(word.key(&self.site)),
+      "kind":"vocabulaire","term":word.term,"meaning":word.meaning,"text":word.display(),
+      "source":"Vocabulaire de ce site","author":"","versions":[],"published":false})
+            })
+            .collect();
+        Ok(
+            json!({"available":true,"damaged":false,"reason":"","locked":"Consultation du vocabulaire. Pour le modifier, ouvrez les outils Rust.",
+     "total":items.len(),"items":items,"pending":[],"unreadable":0,"limit":500}),
+        )
+    }
     pub fn new(site: &str) -> Self {
         Self {
             site: site.into(),

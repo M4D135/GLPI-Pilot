@@ -1,5 +1,6 @@
 //! Windows reference guides. The encrypted catalog and original bytes are committed together.
 //! No content, names or queries are written to the shared GLPI ticket library.
+pub(crate) mod original;
 pub mod scan;
 pub(crate) mod text;
 use crate::{

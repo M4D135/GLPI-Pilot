@@ -35,6 +35,52 @@ fn add(h: &mut Hub, input: &str) -> Result<usize> {
     s.commit(h, &code, tech)
 }
 #[test]
+fn original_guides_are_site_scoped_readable_and_rechecked() {
+    let dir = Dir::new();
+    let mut hub = dir.hub();
+    let path = dir.file(
+        "Procédure.txt",
+        "Ancienmodem branchement.\n\nRedémarrer le boîtier.",
+    );
+    add(&mut hub, &path).unwrap();
+    let list = hub
+        .original("relais.documents.status", &json!({}), tech)
+        .unwrap();
+    let id = list["documents"][0]["id"].as_str().unwrap();
+    assert!(!list.to_string().contains(dir.0.to_str().unwrap()));
+    let query = |passage: &str| json!({"id":id,"passageId":passage});
+    let read = hub
+        .original("relais.documents.read", &query(&format!("{id}:1")), tech)
+        .unwrap();
+    assert!(
+        read["passages"][0]["text"]
+            .as_str()
+            .unwrap()
+            .contains("Ancienmodem")
+    );
+    for bad in ["elsewhere:1", &format!("{id}:0"), &format!("{id}:1000000")] {
+        assert!(
+            hub.original("relais.documents.read", &query(bad), tech)
+                .is_err()
+        )
+    }
+    let switch = json!({"id":id,"enabled":false});
+    assert!(
+        hub.original("relais.documents.enable", &switch, || Role::User)
+            .is_err()
+    );
+    hub.original("relais.documents.enable", &switch, tech)
+        .unwrap();
+    drop(hub);
+    assert!(!dir.hub().guide(id).unwrap().enabled);
+    assert!(
+        Hub::open(&dir.0, "elsewhere", tech())
+            .unwrap()
+            .guide(id)
+            .is_err()
+    )
+}
+#[test]
 fn text_boundaries_and_errors_631() {
     let data = fixture();
     let cases = data["cases"].as_array().unwrap();

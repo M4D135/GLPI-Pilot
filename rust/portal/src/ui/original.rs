@@ -17,6 +17,7 @@ mod demo;
 mod distribution;
 mod grid;
 mod home;
+mod kbza;
 mod navigation;
 mod opencode;
 mod pack;
@@ -60,6 +61,7 @@ static OPS: LazyLock<Vec<&str>> = LazyLock::new(|| {
     list.extend_from_slice(&acceleration::OPS);
     list.extend_from_slice(catalogue::OPS);
     list.extend_from_slice(archives::OPS);
+    list.extend_from_slice(&["relais.kbza.status", "relais.generation.status"]);
     list.extend_from_slice(updates::OPS);
     list.push("relais.pilot.navigate");
     list.extend_from_slice(&distribution::OPS);
@@ -333,6 +335,17 @@ impl Host {
                 return Err(PROFILE);
             }
             return navigation::propose(args);
+        }
+        if op == "relais.kbza.status" {
+            return Ok(kbza::status(
+                &pack::root()?,
+                self.check || self.demo.is_some(),
+                self.power.sleeping(),
+                role,
+            ));
+        }
+        if op == "relais.generation.status" {
+            return self.generation_status(args);
         }
         if updates::OPS.contains(&op)
             || archives::OPS.contains(&op)

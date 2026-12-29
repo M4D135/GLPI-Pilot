@@ -191,6 +191,7 @@ impl Check {
                   self.models_scrolled=web.probe("(()=>{const d=document.querySelector('.assistant-model-catalogue');if(!d)return false;d.open=true;d.scrollIntoView({block:'start',behavior:'instant'});return true})()")==Some(json!(true));
                   return Ok(())
                 }
+                if self.last.elapsed()<Duration::from_millis(2400) || web.probe("(()=>{let n=document.querySelector('.assistant-model-catalogue');if(!n||!n.open)return false;for(;n;n=n.parentElement){const s=getComputedStyle(n);if((s.filter!=='none'&&s.filter!=='blur(0px)')||Number(s.opacity)<1)return false}return true})()")!=Some(json!(true)){return Ok(())}
                 web.capture("modeles.png")?;
                 writeln!(f,"original model catalogue 13 cards ok")?;
                 web.probe("document.querySelector('[data-settings-nav=pilotage]').click()");

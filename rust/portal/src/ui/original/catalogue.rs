@@ -15,6 +15,7 @@ use std::{
     },
     thread::JoinHandle,
 };
+mod description;
 mod download;
 mod store;
 

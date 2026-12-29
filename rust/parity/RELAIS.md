@@ -1,6 +1,6 @@
 # Modèles, bibliothèque locale et contrôle des archives
 
-La fenêtre par défaut reprend les ressources web existantes. Ce lot met en œuvre 24 opérations supplémentaires et approfondit 14 opérations partielles. Les outils complémentaires restent dans le menu système de la fenêtre. La matrice distingue la portée fonctionnelle, la présence d’un gestionnaire et les comparaisons avec la référence.
+La fenêtre par défaut reprend les ressources web existantes. Ce lot met en œuvre 25 opérations supplémentaires et approfondit 19 opérations partielles. Les outils complémentaires restent dans le menu système de la fenêtre. La matrice distingue la portée fonctionnelle, la présence d’un gestionnaire et les comparaisons avec la référence.
 
 ## Vérifications reproductibles
 
@@ -9,6 +9,7 @@ La fenêtre par défaut reprend les ressources web existantes. Ce lot met en œu
 | ModelLibraryReference | 11 modèles actuels, 6 anciens et 2 composants BGE. Comparaison avec les noms, tailles et empreintes des fichiers du catalogue Rust pour la génération. | Les deux essais Granite de 6.4 sont conservés à part. Les URL et les libellés de 6.3.1 sont des entrées du client. Leur seule présence ne valide aucun téléchargement. |
 | ArchiveLibraryReference | Un document fictif vérifié, confirmé, sans envoi en attente. Lecture de son ZIP par Rust, puis relecture du ZIP Rust par le code 6.3.1. Contrôle de la clé, des révisions et de l’empreinte métier. | Le ZIP de sortie contient la date réelle. Comparer les documents et les compteurs. Le fichier de référence contient une date fixe. |
 | CollectionWindowReference | 36 cas, deux tailles d’inventaire, six délais et trois zones au changement d’heure, puis huit états de suspension. | La fenêtre enregistre les réglages locaux. Elle refuse d’armer une collecte automatique sans collecteur qualifié. |
+| AssistantStatusReference | 85 descriptions de génération sur 17 modèles, vérification des trois fichiers requis pour KBZA et de la version de référence. | Contrôle du contenu du pack uniquement. Le client ne lance pas de passerelle. |
 | PilotNavigationReference | 48 scores de libellés, cinq choix d’archives, taille maximale et huit décisions sur le certificat éditeur. | La suggestion locale exige une vue unique. Elle ne sollicite aucun service. Le contrôle d’intégrité ne garantit ni la signature ni la compatibilité du pack. |
 
 ## Utilisation et limites
@@ -17,6 +18,7 @@ La fenêtre par défaut reprend les ressources web existantes. Ce lot met en œu
 - Un GGUF en plusieurs parties est choisi dans un seul dossier. L’import ZIP reconnaît la racine et le répertoire publié `wad/relais/models`. La paire Qwen4 peut aussi être déposée sous ses noms du navigateur dans le dossier privé `modeles`. Le client en vérifie les deux empreintes et en fait une copie gérée. Aucun renommage des originaux. Les essais utilisent des poids factices. Le contrôle visuel de génération utilise séparément le modèle fourni sur le banc.
 - Le téléchargement du composant OpenCode 2.4.2 x64 vérifie l’archive et le programme. Une installation reste désactivée. Les tests ne téléchargent ni n’exécutent ce composant. Aucun démarrage de serveur.
 - Dans Données, enregistrer une racine GLPI HTTPS sans paramètres ne fait qu’associer une source locale. Pour les échanges, seuls les ZIP internes de la source active sont acceptés. L’écran demande une habilitation et une confirmation. La relecture vérifie le document complet, y compris les suivis, avant validation transactionnelle. Le curseur de la réplique, les envois en attente et les données distantes restent séparés. Les exports sont en clair.
+- Les réglages de génération affichent l’effort, la température et le budget par modèle. L’inventaire KBZA se limite aux fichiers distribués avec le produit. Les guides du poste sont consultables par pages et peuvent être désactivés pour la recherche. Le vocabulaire technique reste privé à la source configurée. Le profil demandeur n’accède jamais à ces définitions. Les guides et mots sont fermés pendant la recette graphique et en simulation.
 - La recherche locale inclut les titres et les passages visibles. La reprise de l’historique avance de 128 fiches à la fois, quand la fenêtre est disponible. La pause conserve la dernière page validée. Un changement de révision ou d’import invalide la présélection. Une fiche absente de l’index reste recherchée. La couverture indiquée concerne les copies de ce poste. Aucune découverte de nouveaux tickets sur le serveur.
 - Les outils de relevé permettent de comparer deux modifications locales de la même fiche et de garder explicitement une version. Un changement après comparaison exige une nouvelle lecture.
 - La vérification des mises à jour prend un ZIP complet classique et son empreinte. Elle vérifie les chemins, l’inventaire et les octets sans extraction. Aucun jeton d’installation n’est émis. Le bouton d’installation reste indisponible. Les différentiels, Authenticode, les sauvegardes et le retour arrière restent à qualifier.
@@ -30,7 +32,7 @@ $ErrorActionPreference = 'Stop'
 $ref = (Resolve-Path '..\ref631').Path
 $project = "$ref\tests\AssistantChecks"
 $out = New-Item -ItemType Directory -Path (Join-Path $env:TEMP ([guid]::NewGuid().ToString('N')))
-$probes = @{ModelLibrary='model-library'; ArchiveLibrary='library-archive'; CollectionWindow='collection-window'; PilotNavigation='navigation-updates'}
+$probes = @{ModelLibrary='model-library'; ArchiveLibrary='library-archive'; CollectionWindow='collection-window'; PilotNavigation='navigation-updates'; AssistantStatus='assistant-status'}
 foreach ($name in $probes.Keys) {
   $vector = $probes[$name]
   Copy-Item "tests\${name}Reference\Probe.cs" "$project\Probe.cs"

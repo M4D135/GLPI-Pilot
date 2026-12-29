@@ -15,6 +15,10 @@ use std::{
     thread::JoinHandle,
 };
 pub(super) const OPS: &[&str] = &[
+    "relais.memory.list",
+    "relais.documents.status",
+    "relais.documents.read",
+    "relais.documents.enable",
     "library.history.get",
     "library.history.pause",
     "library.history.resume",
@@ -173,7 +177,26 @@ impl Host {
         args: &Value,
     ) -> Local<Value> {
         let role = self.profile.active();
+        let scoped = !self.check && self.demo.is_none() && self.archives.source.is_some();
+        if op == "relais.memory.list" && (role == Role::User || !scoped) {
+            let reason = if role == Role::User {
+                "La mémoire personnelle nécessite une identité GLPI vérifiée."
+            } else {
+                "La mémoire du poste reste fermée sans source locale active."
+            };
+            return Ok(
+                json!({"available":false,"damaged":false,"reason":reason,"locked":"","items":[],"pending":[],"total":0,"limit":500,"unreadable":0}),
+            );
+        }
         if role == Role::User {
+            return Err(PROFILE);
+        }
+        if op == "relais.documents.status" && !scoped {
+            return Ok(crate::guides::original::inactive(
+                "Guides privés fermés sans source locale active.",
+            ));
+        }
+        if op.starts_with("relais.documents.") && !scoped {
             return Err(PROFILE);
         }
         if op == "library.history.get"
@@ -195,6 +218,8 @@ impl Host {
         if self.archives.job.is_some() {
             if self.archives.queue.len() < 12
                 && (op.starts_with("library.history.")
+                    || op == "relais.memory.list"
+                    || op.starts_with("relais.documents.")
                     || matches!(
                         op,
                         "library.collection.get"
@@ -388,6 +413,23 @@ impl Host {
                         let _lock = team::exclusive(&base.join("source-bibliotheque.lock"))?;
                         publish()?;
                         Ok((p.apply(&db, role, epoch, &check)?, None))
+                    }
+                    Action::Read(name, _) if name == "relais.memory.list" => {
+                        let site = Site::parse(&root).ok_or(INVALID)?;
+                        let items = workspace::Store::open(&base, site.home(), role)?
+                            .vocabulary(role)?
+                            .original_list(role)?;
+                        publish()?;
+                        Ok((items, None))
+                    }
+                    Action::Read(name, args) if name.starts_with("relais.documents.") => {
+                        let site = Site::parse(&root).ok_or(INVALID)?;
+                        let mut hub = crate::guides::Hub::open(&base, site.home(), role)?;
+                        let result = hub.original(&name, &args, || {
+                            if publish().is_ok() { role } else { Role::User }
+                        })?;
+                        publish()?;
+                        Ok((result, None))
                     }
                     Action::Read(name, args) => {
                         let db = run()?;
