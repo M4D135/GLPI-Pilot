@@ -169,7 +169,7 @@ impl Demo {
             .collect::<Vec<_>>();
         tickets.sort_by_key(|r| r["pinned"] != true);
         let tickets=tickets.into_iter().map(|t|json!({"key":t["key"],"id":t["id"],"title":t["title"],"pinned":t["pinned"],"queueOrder":t["queueOrder"],"reminderAt":t["reminderAt"],"snoozedUntil":t["snoozedUntil"],"offline":false})).collect::<Vec<_>>();
-        json!({"revision":revision,"activeTicketKey":self.reader.active.map(|i|self.key(i)),"openTickets":opened,"tickets":tickets,"checklistTemplates":{},"sectionOrder":[],"favoriteSections":[],"defaultSection":"timeline","groupTimelineByDay":false,"autoRead":false})
+        self.with_preferences(json!({"revision":revision,"activeTicketKey":self.reader.active.map(|i|self.key(i)),"openTickets":opened,"tickets":tickets}))
     }
     fn remember_ticket(&mut self, i: usize) -> Local<()> {
         let r = &self.table.rows()[i];

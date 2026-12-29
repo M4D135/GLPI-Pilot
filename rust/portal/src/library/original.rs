@@ -60,7 +60,7 @@ impl TimeZones for Zones {
         crate::schedule::wall(utc.naive_utc(), &rules)
     }
 }
-fn apply(state: &mut State, args: &Value) -> Result<()> {
+pub(crate) fn apply(state: &mut State, args: &Value) -> Result<()> {
     let raw = args
         .get("options")
         .filter(|o| o.is_object())

@@ -90,7 +90,7 @@ fn properties(data: &Value, keys: &[&str]) -> Value {
     Value::Object(keys.iter().map(|&s| (s.into(), data[s].clone())).collect())
 }
 // Preserve user-defined mapping keys. Only model property names change case.
-fn convert(x: &Value, export: bool) -> Value {
+pub(super) fn convert(x: &Value, export: bool) -> Value {
     match x {
         Value::Array(a) => Value::Array(a.iter().map(|v| convert(v, export)).collect()),
         Value::Object(m) => Value::Object(
@@ -574,11 +574,40 @@ pub(super) struct Draft {
     revision: u64,
     baseline: String,
     created: std::time::Instant,
-    id: String,
-    source_revision: u64,
+    source: Option<(String, u64)>,
     view: Value,
 }
 impl Demo {
+    pub(in super::super) fn config_bytes(&self, s: &Value) -> Local<Vec<u8>> {
+        validate(s)?;
+        team::wire(&publish(s, env!("CARGO_PKG_VERSION"))?, false)
+    }
+    pub(in super::super) fn config_read(
+        &mut self,
+        s: &Value,
+        revision: u64,
+        name: &str,
+        bytes: &[u8],
+    ) -> Local<Value> {
+        if bytes.len() > 16 * 1024 * 1024 {
+            return Err(INVALID);
+        }
+        let doc = serde_json::from_slice(bytes).map_err(|_| INVALID)?;
+        let view = read(&doc)?;
+        let mut result = review(s, &view)?;
+        let token = team::guid()?;
+        result["token"] = json!(token);
+        result["name"] = json!(name);
+        self.configuration_draft = Some(Draft {
+            token,
+            revision,
+            baseline: crate::document::hash(s.to_string()),
+            created: std::time::Instant::now(),
+            source: None,
+            view,
+        });
+        Ok(result)
+    }
     pub(in super::super) fn configuration(
         &mut self,
         op: &str,
@@ -622,8 +651,7 @@ impl Demo {
                     revision,
                     baseline: crate::document::hash(settings.to_string()),
                     created: std::time::Instant::now(),
-                    id: id.to_owned(),
-                    source_revision: item["revision"].as_u64().ok_or(INVALID)?,
+                    source: Some((id.to_owned(), item["revision"].as_u64().ok_or(INVALID)?)),
                     view,
                 });
                 Ok(result)
@@ -634,8 +662,11 @@ impl Demo {
                     || draft.revision != revision
                     || draft.created.elapsed().as_secs() >= 1200
                     || draft.baseline != crate::document::hash(settings.to_string())
-                    || json!(self.space.get(&draft.id).map_err(|_| EXPIRED)?)["revision"]
-                        != draft.source_revision
+                    || draft.source.as_ref().is_some_and(|(id, version)| {
+                        self.space
+                            .get(id)
+                            .map_or(true, |row| json!(row)["revision"] != *version)
+                    })
                 {
                     return Err(EXPIRED);
                 }

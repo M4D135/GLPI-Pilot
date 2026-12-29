@@ -26,8 +26,10 @@ impl Check {
         host: &mut Host,
         f: &mut std::fs::File,
     ) -> Result<()> {
-        if self.start.elapsed() > Duration::from_secs(240)
-            || (self.phase >= 14 && self.last.elapsed() > Duration::from_secs(12))
+        if self.start.elapsed() > Duration::from_secs(320)
+            || (self.phase >= 14
+                && self.last.elapsed()
+                    > Duration::from_secs(if self.phase == 122 { 40 } else { 12 }))
         {
             let details = web.probe("document.body.innerText.slice(0,1200)");
             writeln!(f, "gui stage {} {details:?}", self.phase)?;
@@ -932,11 +934,46 @@ impl Check {
                 writeln!(f,"original protected snapshots compare ticket history analysis and population edits ok")?;
                 writeln!(f,"original field partial kit catalogue versions and safe printed report ok")?;
                 writeln!(f,"original queries grouped page and explanation pilot group drilldown 60 rows statuses deck undo redo append and reset ok")?;
-                web.probe("document.querySelector('.local-test-banner button').click()");
+                web.probe("document.querySelector('.nav-item[data-page=records]').click()");
             }
             123 => {
+                if web.probe("!!document.querySelector('.tickets-record-grid tbody tr')")!=Some(json!(true)){return Ok(())}
+                web.probe("[...document.querySelectorAll('.tickets-source-list button')].find(b=>b.textContent.trim()==='Outils du tableau').click()");
+            }
+            124 => {
+                if web.probe("!!document.querySelector('.tickets-tools-menu')")!=Some(json!(true)){return Ok(())}
+                web.probe("[...document.querySelectorAll('.tickets-tools-menu button')].find(b=>b.textContent.trim()==='Vues mémorisées').click()");
+            }
+            125 => {
+                if web.probe("(()=>{const d=document.querySelector('dialog[open]');return !!d&&d.innerText.includes('Tickets résolus')&&getComputedStyle(d).opacity==='1'&&!d.getAnimations({subtree:true}).some(a=>a.playState==='running'&&Number.isFinite(a.effect?.getTiming().iterations))})()")!=Some(json!(true)){return Ok(())}
+                web.capture("vues-memorisees.png")?;
+                web.probe("[...document.querySelectorAll('dialog[open] tbody button')].find(b=>b.textContent.trim()==='Ouvrir').click()");
+            }
+            126 => {
+                if web.probe("!document.querySelector('dialog[open]')&&document.querySelector('.tickets-record-grid')?.dataset.total==='10'&&document.querySelector('.tickets-record-grid tbody')?.innerText.includes('Résolu')")!=Some(json!(true)){return Ok(())}
+                writeln!(f,"original named view restored with 10 resolved tickets ok")?;
+                web.capture("vue-resolus.png")?;
+                web.probe("document.querySelector('.local-test-banner button').click()");
+            }
+            127 => {
                 if host.demo.is_some()||web.probe("!!document.querySelector('.home-workspace')&&document.querySelector('.local-test-banner').hidden&&!document.body.innerText.includes('cas fictif')")!=Some(json!(true)){return Ok(())}
                 writeln!(f, "original exercise exit restored empty source ok")?;
+                web.probe(r#"void(async()=>{
+                    const {api}=await import(location.origin+'/js/bridge.js');
+                    const file=await api.call('relais.files.load',{source:'text',text:'Nom;Groupe\r\nFictif;Nord'});
+                    const plan=await api.call('relais.files.preview',{id:file.id,columns:[0],scrub:false,format:'csv'});
+                    const saved=await api.call('relais.files.save',{token:plan.token,confirmed:true});
+                    const cleared=await api.call('relais.files.clear',{id:file.id});
+                    document.body.dataset.localCopy=(file.rows===1 && file.headers.length===2 && plan.preview[0][0]==='' && plan.preview[0][1]==='Nord' && saved.cancelled && !saved.saved && cleared.cleared)?'ok':'invalid';
+                })().catch(()=>{document.body.dataset.localCopy='error'})"#);
+            }
+            128=>{
+                match web.probe("document.body.dataset.localCopy").as_ref().and_then(Value::as_str){
+                    Some("ok")=>{},
+                    Some("invalid"|"error")=>return Err("Échec du masquage de la copie locale.".into()),
+                    _=>return Ok(())
+                }
+                writeln!(f, "original file preview masked one column and cancelled without writing ok")?;
                 host.close(web)?;
             }
             _ => return Ok(()),

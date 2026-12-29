@@ -41,6 +41,7 @@ static MODELS: LazyLock<Vec<Value>> = LazyLock::new(|| {
 pub(super) struct State {
     journals: BTreeMap<String, Journal>,
     run: Option<Run>,
+    report: Value,
 }
 #[derive(Default)]
 struct Journal {
@@ -133,7 +134,7 @@ fn board<'a>(l: &'a Value, a: &Value) -> Local<&'a Value> {
         .find(|b| b["id"] == id)
         .ok_or(MISSING)
 }
-fn check_deck(b: &Value, deck: &Value) -> Local<()> {
+pub(super) fn check_deck(b: &Value, deck: &Value) -> Local<()> {
     if deck.is_null() {
         return Ok(());
     }
@@ -388,6 +389,48 @@ pub(in crate::ui::original) fn export(s: &Value, a: &Value) -> Local<Vec<u8>> {
     serde_json::to_vec(&l).map_err(|_| INVALID)
 }
 impl Demo {
+    pub(super) fn report_view(&self, a: &Value, s: &Value, rev: u64) -> Local<&Value> {
+        let r = self
+            .tableaux
+            .run
+            .as_ref()
+            .filter(|r| r.revision == rev && a["revision"] == rev && a["runId"] == r.id)
+            .ok_or(STALE)?;
+        if hash(&layout(s, &r.group)?)? != r.digest
+            || self.tableaux.report["queries"] != hash(&json!(self.query_library()))?
+        {
+            return Err(STALE);
+        }
+        Ok(&self.tableaux.report)
+    }
+    pub(super) fn add_query_widget(&mut self, a: &Value, s: &mut Value) -> Local<Value> {
+        let q = self
+            .query_library()
+            .iter()
+            .find(|q| q["id"] == a["queryId"])
+            .ok_or("Requête absente.")?;
+        let grouped = a["grouped"] == true && q["groupBy"].as_str().is_some_and(|x| !x.is_empty());
+        let kind = if grouped { "distribution" } else { "metric" };
+        let prefix = if grouped { "query-group" } else { "query" };
+        let source_key = format!("{}:{}", prefix, key(&q["id"])?);
+        let widget = json!({"id":team::guid()?,"kind":kind,"title":q["name"],"sourceKey":source_key,"topCount":8,"span":4,"filters":[],"hidden":false});
+        let g = group(a)?;
+        if !matches!(g.as_str(), "layout" | "personalLayout") {
+            return Err(INVALID);
+        }
+        let old = layout(s, &g)?;
+        let mut next = old.clone();
+        let id = board(&old, a)?["id"].clone();
+        let b = next["boards"]
+            .as_array_mut()
+            .ok_or(INVALID)?
+            .iter_mut()
+            .find(|b| b["id"] == id)
+            .ok_or(MISSING)?;
+        b["widgets"].as_array_mut().ok_or(INVALID)?.push(widget);
+        self.tableaux.change(s, &g, old, next, "save")?;
+        Ok(json!({"added":true,"boardId":id}))
+    }
     pub(in crate::ui::original) fn tableaux(
         &mut self,
         op: &str,
@@ -639,6 +682,7 @@ impl Demo {
                     rows,
                 );
                 let mut result = calculate(self, &mut run, b, a, &common, &focus)?;
+                self.tableaux.report = json!({"name":b["name"],"board":b,"widgets":result["widgets"],"catalog":result["catalog"],"queries":hash(&json!(self.query_library()))?});
                 result["baseFingerprint"] = json!(hash(&old)?);
                 result["layout"] = old;
                 result["layoutHistory"] = history;

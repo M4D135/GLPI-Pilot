@@ -41,6 +41,7 @@ pub(in crate::ui::original) const OPS: &[&str] = &[
     "terrain.tours.point",
     "terrain.tours.list",
     "terrain.tours.state",
+    "workspace.publishTour",
     "terrain.reference.lookup",
 ];
 const INVALID: &str = "Vérifiez les dates, les horaires, le nom et les étapes de la tournée.";
@@ -485,6 +486,53 @@ impl Demo {
                 );
             }
             "terrain.reference.lookup" => return projection::lookup(self, a),
+            "workspace.publishTour" => {
+                let t = reg
+                    .saved
+                    .get(field(a, "id", 80)?)
+                    .ok_or("Enregistrez cette tournée avant de la partager.")?;
+                if (reg.dirty && reg.draft.as_ref().is_some_and(|x| x.id == t.id))
+                    || t.reconcile(self)?.iter().any(|r| r["changed"] == true)
+                {
+                    return Err(RELOAD);
+                }
+                let site = "https://simulation.glpi-pilot.invalid";
+                let tickets=t.source.iter().map(|(id,(loc,status))|{
+                    let key=place_key(*loc);
+                    let stamp=crate::document::hash(format!("{id}/{key}/{status}"));
+                    json!({"ticketId":id,"placeKey":key,"baselineStatus":crate::signals::status(status),"baselineFingerprint":stamp})
+                }).collect::<Vec<_>>();
+                let stops = t
+                    .stops
+                    .iter()
+                    .map(|step| {
+                        let mut row = json!(step);
+                        if step.edit.date.is_empty() {
+                            row["date"] = json!(t.h.date)
+                        }
+                        if step.edit.technician_key.is_empty() {
+                            row["technicianKey"] = json!(t.h.technician_key)
+                        }
+                        for key in ["notes", "contact", "equipment"] {
+                            row[key] = json!("")
+                        }
+                        row
+                    })
+                    .collect::<Vec<_>>();
+                let data = json!({"format":1,"schema":"glpi-pilot.business-document","installation":site,
+                    "tour":{"id":t.id,"sourceKey":site,"name":t.h.name,"date":t.h.date,"startTime":t.h.start_time,"endTime":t.h.end_time,"timeZoneId":t.h.time_zone_id,"returnMinutes":t.h.return_minutes,"state":t.state,"updatedUtc":t.updated,"stops":stops,"tickets":tickets}});
+                let title = format!("Tournée · {}", t.h.name);
+                let body = format!(
+                    "{} · {}–{}\n{} tickets · {} étapes. Simulation uniquement.",
+                    t.h.date,
+                    t.h.start_time,
+                    t.h.end_time,
+                    tickets.len(),
+                    stops.len()
+                );
+                let item = team::Change::new_tour(&title, &body, &data)?.item;
+                return Ok(json!(self.space.save(item, None)?));
+            }
             "terrain.tours.state" => return Ok(reg.state(rev)),
             "terrain.tours.point" => return projection::point(a),
             "terrain.tours.list" => return self.list_tours(a, search),

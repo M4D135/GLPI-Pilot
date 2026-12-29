@@ -584,8 +584,23 @@ pub(super) fn calculate(
             continue;
         }
         let id = key(&w["id"])?;
-        let res =
-            filtered(d, &run.rows, &w["filters"]).and_then(|rows| Ok((widget(d, &rows, w)?, rows)));
+        let res = filtered(d, &run.rows, &w["filters"]).and_then(|rows| {
+            let k = w["sourceKey"].as_str().unwrap_or("");
+            if let Some((kind, query)) = k.split_once(':')
+                && matches!(kind, "query" | "query-group")
+            {
+                if !d.query_library().iter().any(|q| q["id"] == query) {
+                    return Err(UNSUP);
+                }
+                return d.query_widget(
+                    query,
+                    &rows,
+                    kind == "query-group",
+                    num(&w["topCount"], 8, 100)?,
+                );
+            }
+            Ok((widget(d, &rows, w)?, rows))
+        });
         let (content, count, reason) = match res {
             Ok((v, rows)) => {
                 let n = rows.len();

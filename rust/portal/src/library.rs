@@ -6,7 +6,7 @@ mod folder;
 mod history;
 pub mod index;
 mod original;
-pub(crate) use original::lookup;
+pub(crate) use original::{apply as apply_collection_settings, lookup};
 pub(crate) mod package;
 pub mod paper;
 mod relais;

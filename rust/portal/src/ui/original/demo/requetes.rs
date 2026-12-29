@@ -1983,7 +1983,191 @@ impl Demo {
             _ => Err("Opération de requêtes inconnue."),
         }
     }
+    pub(in crate::ui::original) fn query_pack(&self, a: &Value) -> Local<(Vec<u8>, usize)> {
+        let cat = a
+            .get("category")
+            .map_or(Some(""), Value::as_str)
+            .filter(|s| s.encode_utf16().count() <= 80)
+            .ok_or(BAD)?;
+        let library = self
+            .requetes
+            .queries
+            .iter()
+            .filter(|q| cat.is_empty() || q["category"] == cat)
+            .map(|q| super::config::convert(q, true))
+            .collect::<Vec<_>>();
+        if library.is_empty() {
+            return Err("Aucune requête à exporter.");
+        }
+        let bytes=serde_json::to_vec_pretty(&json!({"Name":if cat.is_empty(){"Bibliothèque GLPI Pilot"}else{cat},"Version":1,"ExportedAt":super::team::stamp(),"Description":"","Queries":library})).map_err(|_|BAD)?;
+        if bytes.len() > 2097152 {
+            return Err("Le pack de requêtes dépasse 2 Mio.");
+        }
+        Ok((bytes, library.len()))
+    }
+    pub(super) fn query_export(&self, a: &Value, rev: u64) -> Local<super::List> {
+        let run = require_run(&self.requetes, a, rev)?;
+        if !flag(a, "hierarchy")? {
+            let rows = run
+                .result
+                .rows
+                .iter()
+                .map(|&i| self.table.rows().get(i).cloned().ok_or(STALE_RUN))
+                .collect::<Local<Vec<_>>>()?;
+            return super::List::from_snapshot(self.table.headers.clone(), rows);
+        }
+        let headers = [
+            "Niveau",
+            "Groupe",
+            "Lignes uniques",
+            "Valeur",
+            "Unité",
+            "Échantillon",
+            "Dénominateur",
+            "Contributeurs",
+        ]
+        .map(String::from)
+        .to_vec();
+        let rows = run
+            .result
+            .hierarchy
+            .iter()
+            .map(|g| {
+                vec![
+                    g.path.len().to_string(),
+                    g.path.join(" › "),
+                    g.count.to_string(),
+                    g.value.map(|v| v.to_string()).unwrap_or_default(),
+                    g.unit.to_string(),
+                    g.sample.to_string(),
+                    g.denominator.to_string(),
+                    g.contribution_rows.len().to_string(),
+                ]
+            })
+            .collect();
+        super::List::from_snapshot(headers, rows)
+    }
+    pub(in crate::ui::original) fn query_templates(&self, name: &str) -> Local<Vec<u8>> {
+        let queries = State::default()
+            .queries
+            .into_iter()
+            .filter(|q| q["category"] == name)
+            .map(|q| super::config::convert(&q, true))
+            .collect::<Vec<_>>();
+        if queries.is_empty() {
+            return Err("Pack métier inconnu.");
+        }
+        serde_json::to_vec(&json!({"Name":name,"Version":1,"Description":"Modèles de la simulation.","Queries":queries})).map_err(|_|BAD)
+    }
+    pub(super) fn query_widget(
+        &self,
+        id: &str,
+        indices: &[usize],
+        grouped: bool,
+        top: usize,
+    ) -> Local<(Value, Vec<usize>)> {
+        let q = self
+            .query_library()
+            .iter()
+            .find(|q| q["id"] == id)
+            .ok_or("Requête absente.")?;
+        let def = parse_query(q)?;
+        validate_query(&def)?;
+        let rows = indices
+            .iter()
+            .map(|&i| self.table.rows().get(i).cloned().ok_or(BAD))
+            .collect::<Local<Vec<_>>>()?;
+        let data = evaluate_query(
+            &def,
+            &def.default_parameters(),
+            &rows,
+            &self.table.headers,
+            self.opened,
+        )?;
+        let result = if grouped {
+            if def.group_by.is_empty() {
+                return Err(BAD);
+            }
+            let buckets=data.groups.iter().take(top).map(|g|json!({"label":g.label,"count":g.count,"value":g.value,"unit":g.unit,"sample":g.sample,"missingSample":g.missing_sample,"isAggregate":false})).collect::<Vec<_>>();
+            json!({"key":format!("query-group:{id}"),"available":data.available,"title":def.name,"buckets":buckets,"totalBuckets":data.groups.len(),"truncated":data.groups.len()>top,"denominator":data.base_len,"note":data.message,"unique":data.rows.len(),"assignments":data.rows.len(),"grain":"tickets","shared":0})
+        } else {
+            let mut metric = metric_json(&def, &data);
+            metric["key"] = json!(format!("query:{id}"));
+            metric["label"] = json!(def.name);
+            metric["count"] = json!(data.rows.len());
+            metric["missingSample"] = json!(data.unknown_rows);
+            metric
+        };
+        Ok((result, data.rows.into_iter().map(|i| indices[i]).collect()))
+    }
+    pub(super) fn query_library(&self) -> &[Value] {
+        &self.requetes.queries
+    }
+    pub(super) fn assign_queries(&mut self, values: Vec<Value>) {
+        self.requetes.queries = values;
+        self.requetes.run = None;
+    }
+    pub(super) fn merge_pack(&self, pack: &Value) -> Local<(Vec<Value>, Value)> {
+        let name = pack["Name"].as_str().ok_or(BAD)?;
+        let description = q_str(pack, "Description", "")?;
+        let source = pack["Queries"].as_array().ok_or(BAD)?;
+        if pack["Version"] != 1
+            || !valid_text(name, 120, false, false)
+            || !valid_text(&description, 2000, true, true)
+            || source.is_empty()
+            || source.len() > MAX_QUERIES
+        {
+            return Err(
+                "Pack métier au format 1, nommé et contenant au moins une requête attendu.",
+            );
+        }
+        let mut next = self.requetes.queries.clone();
+        let mut seen = HashSet::new();
+        let mut names = vec![];
+        let (mut identical, mut conflicts) = (0, 0);
+        for raw in source {
+            let mut def = parse_query(&super::config::convert(raw, false))?;
+            validate_query(&def)?;
+            if !seen.insert(def.id.to_ascii_lowercase()) {
+                return Err("Identifiant de requête en double.");
+            }
+            if let Some(old) = next.iter().find(|q| {
+                q["id"]
+                    .as_str()
+                    .is_some_and(|id| id.eq_ignore_ascii_case(&def.id))
+            }) {
+                if parse_query(old)?.to_value() == def.to_value() {
+                    identical += 1;
+                    continue;
+                }
+                conflicts += 1;
+                def.id = super::team::guid()?;
+                def.name.push_str(" · import");
+                while def.name.encode_utf16().count() > 120 {
+                    def.name.pop();
+                }
+                def.name = def.name.trim_end().to_owned();
+            }
+            if next.len() >= MAX_QUERIES {
+                return Err("L’import dépasserait 128 requêtes. Aucun ajout n’a été appliqué.");
+            }
+            validate_query(&def)?;
+            names.push(def.name.clone());
+            next.push(def.to_value());
+        }
+        Ok((
+            next,
+            json!({"name":name,"description":description,"added":names.len(),"identical":identical,"conflicts":conflicts,"names":names}),
+        ))
+    }
     fn requetes_list(&self) -> Value {
+        let mut categories = BTreeMap::<String, usize>::new();
+        for row in State::default().queries {
+            *categories
+                .entry(row["category"].as_str().unwrap_or_default().to_owned())
+                .or_default() += 1;
+        }
+        let packs=categories.into_iter().map(|(name,count)|json!({"name":name,"count":count,"description":"Modèles de la simulation."})).collect::<Vec<_>>();
         let queries = self
             .requetes
             .queries
@@ -2008,7 +2192,7 @@ impl Demo {
             "operators": OPERATORS,
             "functions": FUNCTIONS,
             "dateBuckets": DATE_BUCKETS,
-            "packs": [],
+            "packs": packs,
             "maximum": MAX_QUERIES
         })
     }
@@ -2499,7 +2683,9 @@ mod tests {
                 .iter()
                 .any(|base| base["key"] == "total")
         );
-        assert_eq!(out["packs"], json!([]));
+        assert_eq!(out["packs"][0]["name"], "Général");
+        assert_eq!(out["packs"][0]["count"], 4);
+        assert!(demo.query_templates("inconnu").is_err());
     }
     #[test]
     fn save_get_and_delete_round_trip() {

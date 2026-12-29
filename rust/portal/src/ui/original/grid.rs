@@ -80,7 +80,42 @@ fn parse_indices(args: &Value, key: &str) -> Result<Option<Vec<usize>>, &'static
         .ok_or(BAD)
 }
 
-fn transform(table: &List, indices: &mut Vec<usize>, args: &Value) -> Result<(), &'static str> {
+fn numeric(s: &str) -> Option<f64> {
+    let v = s.replace(char::is_whitespace, "").replace(',', ".");
+    if v.contains(['e', 'E']) {
+        return None;
+    }
+    v.parse::<f64>().ok().filter(|x| x.is_finite())
+}
+
+fn same(x: &str, y: &str) -> bool {
+    use glpi_pilot::ticket::treatment::contains;
+    let (x, y) = (x.trim(), y.trim());
+    contains(x, y) && contains(y, x)
+        || (x
+            .parse::<u64>()
+            .ok()
+            .is_some_and(|n| y.parse::<u64>() == Ok(n)))
+}
+
+fn ordered<T: PartialOrd>(a: Option<T>, b: Option<T>, desc: bool) -> std::cmp::Ordering {
+    use std::cmp::Ordering;
+    match (a, b) {
+        (Some(a), Some(b)) => {
+            let cmp = a.partial_cmp(&b).unwrap_or(Ordering::Equal);
+            if desc { cmp.reverse() } else { cmp }
+        }
+        (Some(_), None) => Ordering::Less,
+        (None, Some(_)) => Ordering::Greater,
+        _ => Ordering::Equal,
+    }
+}
+
+pub(super) fn transform(
+    table: &List,
+    indices: &mut Vec<usize>,
+    args: &Value,
+) -> Result<(), &'static str> {
     use glpi_pilot::ticket::treatment::contains;
     let status = args
         .get("statusScope")
@@ -115,36 +150,79 @@ fn transform(table: &List, indices: &mut Vec<usize>, args: &Value) -> Result<(),
             .filter(|&i| i < table.headers.len())
             .ok_or(BAD)
     };
-    for rule in steps("filters")? {
+    use glpi_pilot::history::parse_date;
+    let (filters, sorts) = (steps("filters")?, steps("sorts")?);
+    if filters.len() > 12 || sorts.len() > 4 {
+        return Err("La vue accepte 12 filtres et 4 niveaux de tri.");
+    }
+    for rule in filters {
         let col = column(rule)?;
-        let text = rule["value"]
-            .as_str()
+        let text = rule
+            .get("value")
+            .map_or(Some(""), Value::as_str)
             .filter(|s| s.encode_utf16().count() <= 2000)
             .ok_or(BAD)?;
-        if rule["operator"] != "contains" {
+        let op = rule
+            .get("operator")
+            .map_or(Some("contains"), Value::as_str)
+            .ok_or(BAD)?;
+        if !matches!(
+            op,
+            "contains"
+                | "not-contains"
+                | "eq"
+                | "ne"
+                | "empty"
+                | "not-empty"
+                | "gt"
+                | "lt"
+                | "before"
+                | "after"
+        ) {
             return Err(TRANSFORM);
         }
-        indices.retain(|&i| contains(&table.rows()[i][col], text))
+        indices.retain(|&i| {
+            let x = &table.rows()[i][col];
+            match op {
+                "contains" | "not-contains" => contains(x, text) == (op == "contains"),
+                "eq" | "ne" => same(x, text) == (op == "eq"),
+                "empty" | "not-empty" => x.trim().is_empty() == (op == "empty"),
+                "gt" | "lt" => numeric(x)
+                    .zip(numeric(text))
+                    .is_some_and(|(x, y)| if op == "gt" { x > y } else { x < y }),
+                _ => parse_date(x)
+                    .zip(parse_date(text))
+                    .is_some_and(|(x, y)| if op == "before" { x < y } else { x > y }),
+            }
+        });
     }
-    for rule in steps("sorts")?.iter().rev() {
+    let mut keys = BTreeSet::new();
+    if !sorts.is_empty() {
+        indices.sort_unstable()
+    }
+    for rule in sorts.iter().rev() {
         let col = column(rule)?;
         let desc = get_bool(rule, "descending", false)?;
-        let kind = rule["type"].as_str().ok_or(BAD)?;
-        if !matches!(kind, "number" | "date" | "text") {
-            return Err(TRANSFORM);
+        let kind = rule
+            .get("type")
+            .map_or(Some("text"), Value::as_str)
+            .ok_or(BAD)?;
+        if !matches!(kind, "number" | "date" | "text") || !keys.insert(col) {
+            return Err("Un niveau de tri est invalide ou répété.");
         }
         indices.sort_by(|&a, &b| {
             let x = &table.rows()[a][col];
             let y = &table.rows()[b][col];
-            let cmp = match kind {
-                "number" => x.parse::<i64>().ok().cmp(&y.parse::<i64>().ok()),
-                "date" => {
-                    glpi_pilot::history::parse_date(x).cmp(&glpi_pilot::history::parse_date(y))
-                }
-                _ => x.to_lowercase().cmp(&y.to_lowercase()),
-            };
-            if desc { cmp.reverse() } else { cmp }
-        });
+            match kind {
+                "number" => ordered(numeric(x), numeric(y), desc),
+                "date" => ordered(parse_date(x), parse_date(y), desc),
+                _ => ordered(
+                    (!x.trim().is_empty()).then(|| x.to_lowercase()),
+                    (!y.trim().is_empty()).then(|| y.to_lowercase()),
+                    desc,
+                ),
+            }
+        })
     }
     Ok(())
 }

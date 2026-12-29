@@ -159,6 +159,49 @@ impl Session {
         };
         Ok(table)
     }
+    pub(crate) fn original_info(&self, id: &str, name: &str) -> Result<serde_json::Value> {
+        let t = self.table()?;
+        Ok(
+            serde_json::json!({"id":id,"name":display(name),"rows":t.count(),"headers":t.headers.iter().map(|h|display(h)).collect::<Vec<_>>(),"suggested":t.suggested,"tabular":t.tabular,"warnings":t.warnings}),
+        )
+    }
+    pub(crate) fn original_preview(
+        &mut self,
+        owner: &Owner,
+        args: &serde_json::Value,
+    ) -> Result<serde_json::Value> {
+        self.invalidate();
+        self.check(owner)?;
+        let Stage::Reading { table, approval } = &mut self.stage else {
+            return Err(STALE);
+        };
+        let columns = args["columns"]
+            .as_array()
+            .filter(|v| v.len() <= 256)
+            .ok_or(OPTIONS)?
+            .iter()
+            .map(|i| {
+                i.as_u64()
+                    .and_then(|v| usize::try_from(v).ok())
+                    .ok_or(OPTIONS)
+            })
+            .collect::<Result<Vec<_>>>()?;
+        let plan = table.plan(
+            args["format"].as_str().ok_or(OPTIONS)?,
+            columns,
+            args["scrub"].as_bool().ok_or(OPTIONS)?,
+        )?;
+        let mut rows = table.preview(&plan)?;
+        for row in &mut rows {
+            for cell in row {
+                *cell = display(cell)
+            }
+        }
+        let token = team::guid()?;
+        let result = serde_json::json!({"token":token,"preview":rows,"warnings":table.warnings,"format":plan.format});
+        *approval = Some((token, plan));
+        Ok(result)
+    }
     pub fn overview(&self) -> Result<String> {
         let t = self.table()?;
         let labels = t

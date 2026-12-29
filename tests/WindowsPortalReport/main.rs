@@ -196,6 +196,142 @@ fn require(data: &str, line: &str) -> Check<()> {
         Err(format!("missing evidence: {line}"))
     }
 }
+const DOSSIERS_GUI: &[&str] = &[
+    "alerts.acknowledge",
+    "alerts.evaluate",
+    "alerts.resolve",
+    "alerts.rules",
+    "alerts.snooze",
+    "assistant.config.get",
+    "assistant.config.save",
+    "assistant.draft",
+    "assistant.generate",
+    "assistant.prepare",
+    "automation.get",
+    "automation.recipe",
+    "automation.save",
+    "automation.tick",
+    "calendar.conflicts.export",
+    "calendar.conflicts.get",
+    "calendar.conflicts.list",
+    "calendar.conflicts.resolve",
+    "calendar.resource.save",
+    "configuration.export",
+    "configuration.preview",
+    "dashboard.catalog",
+    "field.export",
+    "history.export",
+    "history.open",
+    "library.collection.control",
+    "library.collection.events",
+    "library.collection.preview",
+    "library.collection.queues",
+    "library.collection.reception",
+    "library.collection.resumePreview",
+    "library.collection.scope",
+    "library.collection.status",
+    "library.relais.action.prepare",
+    "library.resolution",
+    "library.tickets.total",
+    "mapping.get",
+    "mapping.preview",
+    "mapping.save",
+    "objects.archives",
+    "objects.collect",
+    "objects.discover",
+    "objects.export",
+    "objects.open",
+    "objects.search",
+    "populations.export",
+    "populations.import.commit",
+    "populations.import.preview",
+    "queries.export",
+    "queries.import.commit",
+    "queries.import.preview",
+    "queries.results.export",
+    "queries.widget.add",
+    "records.export",
+    "records.removeView",
+    "records.saveView",
+    "relais.bench.finish",
+    "relais.bench.generate",
+    "relais.bench.load",
+    "relais.bench.next",
+    "relais.bench.save",
+    "relais.bench.start",
+    "relais.bench.starter",
+    "relais.bench.template",
+    "relais.files.clear",
+    "relais.files.load",
+    "relais.files.preview",
+    "relais.files.save",
+    "relais.ticket.create.cancel",
+    "relais.ticket.create.confirm",
+    "relais.ticket.create.prepare",
+    "reports.export",
+    "reports.preview",
+    "sources.capture",
+    "sources.remove",
+    "sources.save",
+    "sources.select",
+    "study.feedback",
+    "study.idle",
+    "study.review",
+    "study.start",
+    "study.stop",
+    "study.view",
+    "terrain.reference.export",
+    "terrain.reference.import",
+    "terrain.reference.importApply",
+    "terrain.reference.importPage",
+    "trial.copy",
+    "trial.erase",
+    "trial.finish",
+    "trial.item",
+    "trial.pause",
+    "trial.report",
+    "trial.resume",
+    "trial.save",
+    "trial.start",
+    "trial.state",
+    "workplace.actions.recheck",
+    "workplace.day.handover",
+    "workplace.day.outages",
+    "workplace.draft.compose",
+    "workplace.draft.copy",
+    "workplace.enrichment.get",
+    "workplace.enrichment.open",
+    "workplace.enrichment.prepare",
+    "workplace.enrichment.run",
+    "workplace.enrichment.update",
+    "workplace.preferences.save",
+    "workplace.reminders.check",
+    "workplace.template.remove",
+    "workplace.template.save",
+    "workspace.conflict.compare",
+    "workspace.conflict.export",
+    "workspace.conflicts",
+    "workspace.publishTour",
+];
+
+fn dossiers(rows: &Table, index: usize) -> Check<()> {
+    for &op in DOSSIERS_GUI {
+        let r = rows.get(op).ok_or("missing command")?;
+        let requester = matches!(
+            op,
+            "relais.ticket.create.prepare"
+                | "relais.ticket.create.cancel"
+                | "relais.ticket.create.confirm"
+        );
+        if r.visible != [true, false, requester, true, true]
+            || r.ok[index] == 0
+            || r.failed[index] != 0
+        {
+            return Err(format!("invalid access or failed exercise: {op}"));
+        }
+    }
+    Ok(())
+}
 const BUSINESS_GUI: [&str; 63] = [
     "dashboard.board.create",
     "dashboard.business.copy",
@@ -275,6 +411,8 @@ fn gui(log: &str, rows: &mut Table, ai: bool) -> Check<()> {
         "original projection CSV, calendar and tour ICS HTML prepared, cancelled without briefing marker ok",
         "original building created and removed, reference preview reset and safe application ok",
         "original pilot workspace visible with sections ok",
+        "original named view restored with 10 resolved tickets ok",
+        "original file preview masked one column and cancelled without writing ok",
         "original queue ticket list links relation document handover recurrence and 59 comparisons ok",
         "original protected snapshots compare ticket history analysis and population edits ok",
         "original field partial kit catalogue versions and safe printed report ok",
@@ -305,6 +443,7 @@ fn gui(log: &str, rows: &mut Table, ai: bool) -> Check<()> {
             return Err(format!("missing or failed GUI operation: {op}"));
         }
     }
+    dossiers(rows, index)?;
     for op in BUSINESS_GUI {
         let row = rows.get(op).ok_or("missing business command")?;
         if row.visible != [true, false, false, true, true] {
@@ -364,6 +503,8 @@ fn verify(root: &Path, run: &str, trace: &Path) -> Check<()> {
                 gui(&log, &mut rows, ai)?;
                 for picture in [
                     "pilotage-tickets.png",
+                    "vue-resolus.png",
+                    "vues-memorisees.png",
                     "accueil.png",
                     "modeles.png",
                     "assistant.png",
@@ -460,6 +601,33 @@ mod tests {
         assert!(draft_check(&log, &rows, 1).is_err());
         rows.get_mut(op).unwrap().failed[0] = 2;
         assert!(draft_check(&log, &rows, 0).is_err());
+    }
+    #[test]
+    fn dossier_checks_require_both_results_and_the_expected_profile() {
+        let mut rows = Table::new();
+        for &name in DOSSIERS_GUI {
+            let requester = name.starts_with("relais.ticket.create.");
+            assert!(
+                rows.insert(
+                    name.to_owned(),
+                    Seen {
+                        visible: [true, false, requester, true, true],
+                        ok: [1, 1],
+                        failed: [0, 0]
+                    }
+                )
+                .is_none()
+            );
+        }
+        assert!(dossiers(&rows, 0).is_ok());
+        let op = "records.saveView";
+        rows.get_mut(op).unwrap().ok[1] = 0;
+        assert!(dossiers(&rows, 1).is_err());
+        rows.get_mut(op).unwrap().visible[2] = true;
+        assert!(dossiers(&rows, 0).is_err());
+        rows.get_mut(op).unwrap().visible[2] = false;
+        rows.get_mut(op).unwrap().failed[0] = 1;
+        assert!(dossiers(&rows, 0).is_err());
     }
     #[test]
     fn registration_is_exact() {

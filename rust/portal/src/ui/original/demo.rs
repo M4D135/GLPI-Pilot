@@ -1,11 +1,29 @@
 //! The exercise owns its table, basket and selections. No portal or private store is opened.
+pub(super) mod apprentissage;
+pub(super) mod automate;
+pub(super) mod banc;
 mod catalog;
+pub(super) mod collecteur;
 mod config;
+pub(super) mod conflits;
+pub(super) mod correspondance;
+pub(super) mod demandes;
+pub(super) mod documents;
+pub(super) mod echanges;
+pub(super) mod enrichissement;
 pub(super) mod historique;
+pub(super) mod imports;
 pub(super) mod materiel;
+pub(super) mod objets;
 pub(super) mod poste;
+pub(super) mod rapports;
+pub(super) mod redaction;
 pub(super) mod requetes;
+pub(super) mod resolution;
+pub(super) mod sources;
+pub(super) mod synthese;
 pub(super) mod tableaux;
+pub(super) mod vues;
 pub(super) use config::OPS as CONFIG_OPS;
 mod collection;
 mod library;
@@ -86,9 +104,26 @@ pub(super) struct Demo {
     book: diary::Book,
     tasks: [String; 6],
     historique: historique::State,
+    archive_id: Option<String>,
     tableaux: tableaux::State,
     materiel: materiel::State,
     requetes: requetes::State,
+    vues: vues::State,
+    apprentissage: apprentissage::State,
+    enrichissement: enrichissement::State,
+    automate: automate::State,
+    objets: objets::State,
+    conflits: conflits::State,
+    correspondance: correspondance::State,
+    echanges: echanges::State,
+    redaction: redaction::State,
+    collecteur: collecteur::State,
+    sources: sources::State,
+    imports: imports::State,
+    demandes: demandes::State,
+    banc: banc::State,
+    rapports: rapports::State,
+    synthese: synthese::State,
     reader: reader::Reader,
     space: team::contributions::Space,
     pub(super) common: team::business::Business,
@@ -202,9 +237,26 @@ impl Demo {
             tasks,
             opened,
             historique: Default::default(),
+            archive_id: None,
             tableaux: Default::default(),
             materiel: Default::default(),
             requetes: Default::default(),
+            vues: Default::default(),
+            apprentissage: Default::default(),
+            enrichissement: Default::default(),
+            automate: Default::default(),
+            objets: Default::default(),
+            conflits: Default::default(),
+            correspondance: Default::default(),
+            echanges: Default::default(),
+            redaction: Default::default(),
+            collecteur: Default::default(),
+            sources: Default::default(),
+            imports: Default::default(),
+            demandes: Default::default(),
+            banc: Default::default(),
+            rapports: Default::default(),
+            synthese: Default::default(),
             reader: Default::default(),
             space: Default::default(),
             configuration_draft: None,
@@ -222,6 +274,7 @@ impl Demo {
     }
     pub(super) fn open_shared(&mut self, args: &Value, choose: bool) -> Local<()> {
         let next = self.common.load(args, choose, &self.table)?;
+        self.archive_id = None;
         self.seed_people = technicians(&next);
         if self.resource_label(&self.people.identity).is_none() {
             self.people.identity.clear();
@@ -253,6 +306,11 @@ impl Demo {
             .as_object_mut()
             .unwrap()
             .extend(demo.as_object().unwrap().clone());
+        if let Some(id) = &self.archive_id {
+            session["historical"] = json!(true);
+            session["snapshotId"] = json!(id);
+            session["title"] = json!("Archive des tickets fictifs");
+        }
         session
     }
     pub(super) fn read(
@@ -271,6 +329,11 @@ impl Demo {
         }
         if PEOPLE_OPS.contains(&op) {
             return self.people_op(op, args, revision);
+        }
+        if op == "library.capture"
+            && (args.get("previewToken").is_some() || args.get("scope").is_some())
+        {
+            return self.capture_selection(args, revision);
         }
         if LIBRARY_OPS.contains(&op) {
             return self.library(op, args);
@@ -331,6 +394,8 @@ impl Demo {
             }
             "workplace.overview" => self.overview(args, revision, now()?),
             "workplace.overview.rows" => self.rows(args, revision),
+            "records.views" => self.vues(op, args, revision),
+            "records.columns" => self.columns(args, session, revision),
             "records.quality" => super::super::lists::exercise_quality(&self.table, self.opened),
             "records.list" => {
                 let mut input = args.clone();
@@ -362,6 +427,9 @@ impl Demo {
                 }
                 input["technicianKeys"] = json!([]);
                 let mut result = grid::call(&mut self.table, session, op, &input)?;
+                if !self.vues.columns.is_empty() {
+                    result["columns"] = json!(self.vues.columns);
+                }
                 result["locationsAvailable"] = json!(true);
                 result["correctionAllowed"] = json!(true);
                 for row in result["rows"].as_array_mut().ok_or(BAD)? {

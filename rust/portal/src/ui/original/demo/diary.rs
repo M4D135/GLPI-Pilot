@@ -133,7 +133,7 @@ fn summary(items: &[Visit]) -> calendar::CalendarSummary {
 }
 fn resources(d: &Demo) -> Vec<Value> {
     let periods=(1..=5).flat_map(|day|[(540,720),(780,1020)].map(|(start,end)|json!({"day":day,"startMinute":start,"endMinute":end,"capacityMinutes":end-start}))).collect::<Vec<_>>();
-    d.seed_people.iter().chain(&d.people.created).map(|(key,label)|json!({"key":key,"label":label,"timeZoneId":"Europe/Paris","teamKeys":[],"active":true,"workPeriods":periods,"capacityDays":[],"capacityKnown":true})).collect()
+    d.seed_people.iter().chain(&d.people.created).map(|(key,label)|d.conflits.resource(key).cloned().unwrap_or_else(||json!({"key":key,"label":label,"timeZoneId":"Europe/Paris","teamKeys":[],"active":true,"workPeriods":periods,"capacityDays":[],"capacityKnown":true}))).collect()
 }
 impl Demo {
     fn visits(&self) -> Local<Vec<Visit>> {

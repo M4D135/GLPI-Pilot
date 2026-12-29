@@ -2,6 +2,16 @@
 use super::*;
 mod differences;
 mod layout;
+
+pub(super) fn structural_key(headers: &[String]) -> String {
+    layout::fingerprint(headers)
+}
+pub(super) fn display_columns(
+    input: &serde_json::Value,
+    count: usize,
+) -> Local<Vec<serde_json::Value>> {
+    layout::from_screen(input, count)
+}
 mod quality;
 pub(super) use quality::exercise_quality;
 mod retained;

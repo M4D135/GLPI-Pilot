@@ -52,10 +52,14 @@ fn flag(args: &Value, k: &str) -> Local<bool> {
 }
 impl Demo {
     fn snapshot(&self) -> Local<Snapshot> {
+        self.snapshot_rows(&(0..self.table.rows().len()).collect::<Vec<_>>())
+    }
+    pub(super) fn snapshot_rows(&self, indices: &[usize]) -> Local<Snapshot> {
         let start = team::stamp();
         let mut data = Vec::new();
         let mut keys = std::collections::BTreeSet::new();
-        for (i, r) in self.table.rows().iter().enumerate() {
+        for &i in indices {
+            let r = self.table.rows().get(i).ok_or(BAD)?;
             if !keys.insert(&r[0]) || r[0].is_empty() {
                 return Err(BAD);
             }
@@ -85,11 +89,11 @@ impl Demo {
         }
         let total = data.len();
         let verified = total > 0
-            && total == self.table.rows().len()
+            && total == indices.len()
             && data
                 .iter()
-                .zip(self.table.rows())
-                .all(|(item, r)| item.doc["ticket"]["id"] == r[0]);
+                .zip(indices)
+                .all(|(item, &i)| item.doc["ticket"]["id"] == self.table.rows()[i][0]);
         if !verified {
             return Err(BAD);
         }

@@ -5,6 +5,9 @@ use tours::page;
 pub(in crate::ui::original) const OPS: &[&str] = &[
     "terrain.review.list",
     "terrain.review.detail",
+    "terrain.reference.import",
+    "terrain.reference.importApply",
+    "terrain.reference.importPage",
     "terrain.reference.state",
     "terrain.reference.list",
     "terrain.reference.detail",
@@ -54,6 +57,60 @@ fn initial() -> Value {
     v["configuration"] = json!({"enabled":true,"titleColumn":"Titre","locationColumn":"Lieu","sourcePriority":["manual","location","building","site","title"]});
     v
 }
+const CSV_COLUMNS: [&str; 21] = [
+    "Type",
+    "Id",
+    "VilleId",
+    "Nom",
+    "Alias",
+    "CodePostal",
+    "Region",
+    "Departement",
+    "Secteur",
+    "Adresse",
+    "Latitude",
+    "Longitude",
+    "Exclusions",
+    "Regles",
+    "Territoire",
+    "SiteId",
+    "Etage",
+    "Ouvertures",
+    "Fermetures",
+    "Contact",
+    "Materiel",
+];
+const CSV_KEYS: [&str; 21] = [
+    "",
+    "id",
+    "cityId",
+    "name",
+    "aliases",
+    "postalCode",
+    "region",
+    "department",
+    "sector",
+    "address",
+    "latitude",
+    "longitude",
+    "excludedTerms",
+    "rules",
+    "territoryPath",
+    "siteId",
+    "floor",
+    "openings",
+    "closedDates",
+    "contact",
+    "equipment",
+];
+struct Import {
+    rev: u64,
+    version: u64,
+    token: String,
+    name: String,
+    next: Value,
+    changes: Vec<Value>,
+}
 struct Preview {
     token: String,
     revision: u64,
@@ -67,6 +124,7 @@ pub(super) struct Reference {
     draft: Value,
     version: u64,
     preview: Option<Preview>,
+    import: Option<Import>,
 }
 impl Default for Reference {
     fn default() -> Self {
@@ -76,6 +134,7 @@ impl Default for Reference {
             saved,
             version: 1,
             preview: None,
+            import: None,
         }
     }
 }
@@ -573,6 +632,193 @@ impl Demo {
         self.terrain.reference.preview = Some(preview);
         self.terrain.reference.changes(a, self.table.rows().len())
     }
+    pub(in crate::ui::original) fn ref_table(
+        &self,
+        a: &Value,
+        rev: u64,
+    ) -> Local<glpi_pilot::copies::lists::List> {
+        let r = &self.terrain.reference;
+        r.check(a, rev)?;
+        validate(&r.draft)?;
+        let headers = CSV_COLUMNS.map(String::from).to_vec();
+        let mut data = vec![];
+        for (k, name) in [
+            ("cities", "Ville"),
+            ("sites", "Site"),
+            ("buildings", "Bâtiment"),
+        ] {
+            for v in rows(&r.draft, k)? {
+                let mut row = vec![String::new(); headers.len()];
+                row[0] = name.into();
+                for (i, key) in CSV_KEYS.iter().enumerate().skip(1) {
+                    let allowed = match k {
+                        "cities" => matches!(i,1|3..=8|10..=14),
+                        "sites" => matches!(i,1..=4|9..=11|17..=20),
+                        _ => matches!(i, 1 | 3 | 4 | 15 | 16),
+                    };
+                    if allowed {
+                        row[i] = match &v[*key] {
+                            Value::String(s) => s.clone(),
+                            Value::Null => String::new(),
+                            Value::Array(values) if matches!(i, 4 | 12 | 18) => values
+                                .iter()
+                                .map(|x| x.as_str().ok_or(BAD))
+                                .collect::<Local<Vec<_>>>()?
+                                .join(" | "),
+                            other => other.to_string(),
+                        }
+                    }
+                }
+                data.push(row)
+            }
+        }
+        glpi_pilot::copies::lists::List::from_snapshot(headers, data)
+    }
+    pub(in crate::ui::original) fn import_reference(
+        &mut self,
+        a: &Value,
+        rev: u64,
+        name: &str,
+        bytes: &[u8],
+    ) -> Local<Value> {
+        let r = &mut self.terrain.reference;
+        r.check(a, rev)?;
+        if bytes.len() > 8 * 1024 * 1024 {
+            return Err(INVALID);
+        }
+        let csv =
+            glpi_pilot::copies::lists::List::csv(std::str::from_utf8(bytes).map_err(|_| INVALID)?)?;
+        let mut cols = BTreeMap::new();
+        for (i, key) in csv.headers.iter().enumerate() {
+            let col = CSV_COLUMNS
+                .iter()
+                .position(|k| k.eq_ignore_ascii_case(key.trim()))
+                .ok_or(INVALID)?;
+            if cols.insert(col, i).is_some() {
+                return Err(INVALID);
+            }
+        }
+        if !cols.contains_key(&3) || !(1..=8000).contains(&csv.rows().len()) {
+            return Err(INVALID);
+        }
+        let mut next = r.draft.clone();
+        let mut changes = vec![];
+        let mut ids = BTreeSet::new();
+        for row in csv.rows() {
+            let col = |i: usize| cols.get(&i).map_or("", |&n| row[n].trim());
+            let (k, label) = match col(0).to_lowercase().as_str() {
+                "" | "ville" => ("cities", "Ville"),
+                "site" => ("sites", "Site"),
+                "bâtiment" | "batiment" => ("buildings", "Bâtiment"),
+                _ => return Err(INVALID),
+            };
+            let name = col(3);
+            let mut matching = rows(&next, k)?.iter().enumerate().filter(|(_, x)| {
+                if !col(1).is_empty() {
+                    x["id"] == col(1)
+                } else {
+                    x["name"]
+                        .as_str()
+                        .is_some_and(|s| s.to_lowercase() == name.to_lowercase())
+                }
+            });
+            let old = matching.next();
+            if matching.next().is_some() {
+                return Err(INVALID);
+            }
+            let mut v = if let Some((_, x)) = old {
+                x.clone()
+            } else {
+                let id = if col(1).is_empty() {
+                    team::guid()?
+                } else {
+                    col(1).to_owned()
+                };
+                let mut x = json!({"id":id,"aliases":[]});
+                if k == "sites" {
+                    x["cityId"] = json!("");
+                    x["openings"] = json!([]);
+                    x["closedDates"] = json!([])
+                }
+                if k == "cities" {
+                    x["rules"] = json!([]);
+                    x["excludedTerms"] = json!([])
+                }
+                x
+            };
+            if !ids.insert(v["id"].clone().to_string()) {
+                return Err(INVALID);
+            }
+            let mut fields = vec![];
+            for &i in cols.keys().filter(|&&c| c > 1) {
+                let allowed = match k {
+                    "cities" => matches!(i,3..=8|10..=14),
+                    "sites" => matches!(i,2..=4|9..=11|17..=20),
+                    _ => matches!(i, 3 | 4 | 15 | 16),
+                };
+                let raw = col(i);
+                if !allowed {
+                    if !raw.is_empty() {
+                        return Err(INVALID);
+                    }
+                    continue;
+                }
+                let key = CSV_KEYS[i];
+                let value = match i {
+                    4 | 12 | 18 => json!(
+                        raw.split('|')
+                            .map(str::trim)
+                            .filter(|s| !s.is_empty())
+                            .collect::<Vec<_>>()
+                    ),
+                    10 | 11 if raw.is_empty() => Value::Null,
+                    10 | 11 => json!(
+                        raw.replace(',', ".")
+                            .parse::<f64>()
+                            .ok()
+                            .filter(|n| n.is_finite())
+                            .ok_or(INVALID)?
+                    ),
+                    13 | 17 if raw.is_empty() => json!([]),
+                    13 | 17 => serde_json::from_str(raw).map_err(|_| INVALID)?,
+                    _ => json!(raw),
+                };
+                if value != v[key] && !(raw.is_empty() && v.get(key).is_none()) {
+                    fields.push(CSV_COLUMNS[i]);
+                    v[key] = value
+                }
+            }
+            let (index, kind) = match old {
+                None => (None, "Ajout"),
+                Some((i, prev)) => (
+                    Some(i),
+                    if *prev == v {
+                        "Identique"
+                    } else {
+                        "Modification"
+                    },
+                ),
+            };
+            let entries = next[k].as_array_mut().ok_or(INVALID)?;
+            if let Some(idx) = index {
+                entries[idx] = v
+            } else {
+                entries.push(v)
+            }
+            changes.push(json!({"name":name,"type":label,"kind":kind,"detail":fields.join(", ")}))
+        }
+        validate(&next)?;
+        let token = team::guid()?;
+        r.import = Some(Import {
+            token: token.clone(),
+            name: name.into(),
+            changes,
+            next,
+            rev,
+            version: r.version,
+        });
+        self.references("terrain.reference.importPage", &json!({"token":token}), rev)
+    }
     pub(in crate::ui::original) fn references(
         &mut self,
         op: &str,
@@ -582,6 +828,35 @@ impl Demo {
         let r = &mut self.terrain.reference;
         match op {
             "terrain.review.list" | "terrain.review.detail" => self.review(op, a, rev),
+            "terrain.reference.importPage" | "terrain.reference.importApply" => {
+                let p = r
+                    .import
+                    .as_ref()
+                    .filter(|p| p.rev == rev && p.version == r.version && a["token"] == p.token)
+                    .ok_or(STALE)?;
+                if op.ends_with("Page") {
+                    let mut view = page(a, p.changes.clone())?;
+                    view["fileName"] = json!(p.name);
+                    view["draftVersion"] = json!(p.version);
+                    view["token"] = json!(p.token);
+                    for (field, kind) in [
+                        ("additions", "Ajout"),
+                        ("modifications", "Modification"),
+                        ("identical", "Identique"),
+                    ] {
+                        view[field] = json!(p.changes.iter().filter(|c| c["kind"] == kind).count())
+                    }
+                    return Ok(view);
+                }
+                if a["confirmed"] != true {
+                    return Err("Confirmez la fusion proposée dans le brouillon.");
+                }
+                let p = r.import.take().ok_or(STALE)?;
+                r.draft = p.next;
+                r.version += 1;
+                r.preview = None;
+                r.state(rev)
+            }
             "terrain.reference.state" => r.state(rev),
             "terrain.reference.detail" => Ok(
                 json!({"entry":entry(&r.draft,kind(a)?,&a["id"])?,"draftVersion":r.version,"revision":rev}),
@@ -653,6 +928,38 @@ impl Demo {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn csv_review_preserves_parent_and_never_changes_the_saved_reference() {
+        let mut d = init();
+        let a = json!({"revision":4,"draftVersion":1});
+        let before = d.terrain.reference.saved.clone();
+        let id = before["sites"][0]["id"].as_str().unwrap();
+        let data = format!("Type;Id;Nom;Alias\r\nSite;{id};Centre local;Nord | Sud\r\n");
+        let p = d
+            .import_reference(&a, 4, "test.csv", data.as_bytes())
+            .unwrap();
+        assert_eq!(p["modifications"], 1);
+        assert!(
+            d.references("terrain.reference.importApply", &p, 4)
+                .is_err()
+        );
+        let approved = json!({"token":p["token"],"confirmed":true});
+        assert!(
+            d.references("terrain.reference.importApply", &approved, 5)
+                .is_err()
+        );
+        d.references("terrain.reference.importApply", &approved, 4)
+            .unwrap();
+        assert!(
+            d.references("terrain.reference.importApply", &approved, 4)
+                .is_err()
+        );
+        assert_eq!(
+            d.terrain.reference.draft["sites"][0]["cityId"],
+            before["sites"][0]["cityId"]
+        );
+        assert_eq!(d.terrain.reference.saved, before);
+    }
     fn init() -> Demo {
         Demo::at(
             Value::Null,

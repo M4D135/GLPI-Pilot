@@ -37,7 +37,7 @@ if ($InteractiveDesktop -and (Get-Process -Id $PID).SessionId -eq 0) {
     $null=Register-ScheduledTask -TaskName $task -Principal $principal -Action $action -Settings $settings
     try {
         Start-ScheduledTask -TaskName $task
-        $limit=(Get-Date).AddSeconds(260)
+        $limit=(Get-Date).AddSeconds(345)
         $children=@()
         do {
             Start-Sleep -Milliseconds 400

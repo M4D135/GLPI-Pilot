@@ -75,7 +75,7 @@ fn help(op: usize) -> &'static str {
         _ => BAD,
     }
 }
-fn template() -> String {
+pub(super) fn template() -> String {
     format!(
         "{}\r\n",
         include_str!("../starter.json")
@@ -253,6 +253,16 @@ pub(super) struct Bench {
     assistant: Assistant,
 }
 impl Bench {
+    pub(super) fn cursor(&self) -> (usize, usize, Option<&'static str>) {
+        (
+            self.results.len(),
+            self.order.len(),
+            self.results.last().copied(),
+        )
+    }
+    pub(super) fn current_index(&self) -> Option<usize> {
+        self.order.get(self.results.len()).copied()
+    }
     fn note(&self) -> &'static str {
         if self.paper.is_some() { PRIVATE } else { LOCAL }
     }
@@ -339,7 +349,7 @@ impl Bench {
             i + 1
         ))
     }
-    fn load(&mut self, site: &str, role: Role, bytes: &[u8]) -> Local<String> {
+    pub(super) fn load(&mut self, site: &str, role: Role, bytes: &[u8]) -> Local<String> {
         crate::workspace::require(role, false)?;
         if self.running {
             return Err(RUNNING);
@@ -354,14 +364,14 @@ impl Bench {
         };
         Ok(format!("{n} questions chargées en mémoire.\r\n{LOCAL}"))
     }
-    fn check(&self, site: &str, role: Role) -> Local<()> {
+    pub(super) fn check(&self, site: &str, role: Role) -> Local<()> {
         crate::workspace::require(role, false)?;
         if self.site != site || self.role != Some(role) {
             return Err(LOST);
         }
         Ok(())
     }
-    fn start(&mut self, selection: &str) -> Local<String> {
+    pub(super) fn start(&mut self, selection: &str) -> Local<String> {
         if self.running {
             return Err(RUNNING);
         }
@@ -393,7 +403,7 @@ impl Bench {
             self.note()
         ))
     }
-    fn next(&mut self, role: Role) -> Local<String> {
+    pub(super) fn next(&mut self, role: Role) -> Local<String> {
         if self.paper.is_some() || !self.running || self.role != Some(role) {
             return Err(FIRST);
         }
@@ -437,7 +447,7 @@ impl Bench {
             i + 1
         ))
     }
-    fn finish(&mut self) -> Local<String> {
+    pub(super) fn finish(&mut self) -> Local<String> {
         if !self.running {
             return Err(FIRST);
         }
@@ -452,7 +462,7 @@ impl Bench {
             self.score()
         ))
     }
-    fn export(&self) -> Local<Vec<u8>> {
+    pub(super) fn export(&self) -> Local<Vec<u8>> {
         if !self.finished {
             return Err("Terminez d’abord le passage.");
         }

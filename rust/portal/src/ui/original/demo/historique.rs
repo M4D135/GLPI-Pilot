@@ -11,6 +11,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 pub(in crate::ui::original) const OPS: &[&str] = &[
     "history.list",
+    "history.open",
     "history.archive",
     "history.protect",
     "history.compare",
@@ -188,7 +189,7 @@ fn metadata_json(s: &Snapshot) -> Value {
     })
 }
 
-fn pop_to_json(p: &Population) -> Value {
+pub(super) fn pop_to_json(p: &Population) -> Value {
     json!({
         "sourceKey": p.source_key,
         "siteId": p.site_id,
@@ -419,7 +420,7 @@ fn diff_snapshots(before: &Snapshot, after: &Snapshot) -> DiffResult {
 }
 
 impl Demo {
-    fn history_source_key(&self) -> String {
+    pub(super) fn history_source_key(&self) -> String {
         format!("demo:{}", self.instance)
     }
 
@@ -437,7 +438,7 @@ impl Demo {
             .collect()
     }
 
-    fn populations_mut(&mut self) -> &mut Inventory {
+    pub(super) fn populations_mut(&mut self) -> &mut Inventory {
         self.historique
             .populations
             .get_or_insert_with(|| Inventory {
@@ -454,6 +455,36 @@ impl Demo {
     ) -> Local<Value> {
         match op {
             "history.list" => self.hist_list(a),
+            "history.open" => {
+                let snap = self
+                    .historique
+                    .snapshots
+                    .iter()
+                    .find(|x| a["id"] == x.id && x.source_key == self.history_source_key())
+                    .ok_or("Archive introuvable.")?;
+                if snap.headers != self.table.headers
+                    || snap.rows.len() != self.table.rows().len()
+                    || snap
+                        .rows
+                        .iter()
+                        .zip(self.table.rows())
+                        .any(|(x, y)| x.first() != y.first())
+                {
+                    return Err("Relevé incompatible avec cette simulation.");
+                }
+                let next = super::List::from_snapshot(snap.headers.clone(), snap.rows.clone())?;
+                let result = json!({"revision":rev.checked_add(1).ok_or(BAD)?,"metadata":metadata_json(snap)});
+                let current = std::mem::replace(&mut self.table, next);
+                self.collector.live.get_or_insert(current);
+                self.archive_id = Some(snap.id.clone());
+                self.terrain.selection_reset();
+                self.selection = None;
+                self.configuration_draft = None;
+                self.historique.comparison = None;
+                self.historique.report = None;
+                self.seed_people = super::technicians(&self.table);
+                Ok(result)
+            }
             "history.archive" => self.hist_archive(a, rev),
             "history.protect" => self.hist_protect(a),
             "history.compare" => self.hist_compare(a),
@@ -470,6 +501,28 @@ impl Demo {
         }
     }
 
+    pub(super) fn archive_rows(&self, a: &Value) -> Local<super::List> {
+        let id = opt_text(a, "id", 96)?;
+        let s = self
+            .historique
+            .snapshots
+            .iter()
+            .find(|s| s.id == id)
+            .ok_or("Archive introuvable.")?;
+        super::List::from_snapshot(s.headers.clone(), s.rows.clone())
+    }
+    pub(super) fn replace_inventory(&mut self, data: Inventory) {
+        self.historique.populations = Some(data);
+        self.historique.report = None;
+    }
+    pub(in crate::ui::original) fn inventory_data(&mut self) -> Local<(Vec<u8>, usize)> {
+        let entries = self.populations_mut();
+        let data = serde_json::to_vec_pretty(entries).map_err(|_| BAD)?;
+        if data.len() > 4194304 {
+            return Err("Le référentiel d’effectifs dépasse 4 Mio.");
+        }
+        Ok((data, entries.entries.len()))
+    }
     fn hist_archive(&mut self, a: &Value, rev: u64) -> Local<Value> {
         check_revision(a, rev)?;
         let source_key = self.history_source_key();
@@ -1221,6 +1274,29 @@ mod tests {
     use super::super::time;
     use super::*;
 
+    #[test]
+    fn opening_a_snapshot_keeps_the_live_view_and_rejects_bad_ids() {
+        let mut d = demo();
+        let p = d
+            .historique("history.archive", &json!({"revision":7}), 7)
+            .unwrap();
+        let original = d.table.rows()[0][1].clone();
+        let mut rows = d.table.rows().to_vec();
+        rows[0][1] = "Nouvelle version".into();
+        d.table = super::super::List::from_snapshot(d.table.headers.clone(), rows).unwrap();
+        assert!(
+            d.historique("history.open", &json!({"id":"absent"}), 7)
+                .is_err()
+        );
+        let opened = d
+            .historique("history.open", &json!({"id":p["id"]}), 7)
+            .unwrap();
+        assert_eq!(opened["revision"], 8);
+        assert_eq!(d.table.rows()[0][1], original);
+        d.recent_collection();
+        assert_eq!(d.table.rows()[0][1], "Nouvelle version");
+        assert!(d.archive_id.is_none());
+    }
     fn demo() -> Demo {
         Demo::at(Value::Null, time("01/03/2024 08:00").unwrap()).unwrap()
     }

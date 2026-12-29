@@ -179,6 +179,7 @@ impl Demo {
         }
     }
     pub(in super::super) fn recent_collection(&mut self) {
+        self.archive_id = None;
         if let Some(table) = self.collector.live.take() {
             self.table = table;
             self.seed_people = super::technicians(&self.table);

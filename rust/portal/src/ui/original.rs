@@ -14,6 +14,7 @@ mod assist;
 mod catalogue;
 pub(crate) use catalogue::{bge, cuda};
 mod check;
+mod copies;
 mod demo;
 mod distribution;
 mod grid;
@@ -82,6 +83,25 @@ static OPS: LazyLock<Vec<&str>> = LazyLock::new(|| {
     list.extend_from_slice(demo::tableaux::OPS);
     list.extend_from_slice(demo::materiel::OPS);
     list.extend_from_slice(demo::requetes::OPS);
+    list.extend_from_slice(demo::vues::OPS);
+    list.extend_from_slice(demo::apprentissage::OPS);
+    list.extend_from_slice(demo::enrichissement::OPS);
+    list.extend_from_slice(demo::automate::OPS);
+    list.extend_from_slice(demo::objets::OPS);
+    list.extend_from_slice(demo::conflits::OPS);
+    list.extend_from_slice(demo::correspondance::OPS);
+    list.extend_from_slice(demo::echanges::OPS);
+    list.extend_from_slice(demo::redaction::OPS);
+    list.extend_from_slice(demo::documents::OPS);
+    list.extend_from_slice(demo::resolution::OPS);
+    list.extend_from_slice(demo::collecteur::OPS);
+    list.extend_from_slice(demo::sources::OPS);
+    list.extend_from_slice(demo::imports::OPS);
+    list.extend_from_slice(demo::demandes::OPS);
+    list.extend_from_slice(demo::banc::OPS);
+    list.extend_from_slice(demo::rapports::OPS);
+    list.extend_from_slice(copies::OPS);
+    list.extend_from_slice(demo::synthese::OPS);
     list.extend_from_slice(demo::PEOPLE_OPS);
     list.extend_from_slice(opencode::OPS);
     list.extend_from_slice(demo::COLLECT_OPS);
@@ -129,6 +149,7 @@ struct Host {
     editing: bool,
     assistant: Assistant,
     power: power::Power,
+    fichier: Option<copies::Work>,
     conversation: Option<(String, Role)>,
     pending: Option<String>,
     catalogue: catalogue::Manager,
@@ -203,6 +224,7 @@ impl Host {
             change: false,
             assistant: Default::default(),
             power: Default::default(),
+            fichier: None,
             conversation: None,
             pending: None,
             catalogue: catalogue::Manager::default(),
@@ -302,6 +324,7 @@ impl Host {
             let exercise = demo::Demo::open(previous.clone())?;
             self.settings.value = previous;
             exercise.simulation_settings(&mut self.settings.value);
+            self.fichier = None;
             self.demo = Some(exercise);
         } else {
             self.settings.value = self
@@ -314,6 +337,57 @@ impl Host {
         self.conversation = None;
         self.assistant = Assistant::default();
         Ok(self.current())
+    }
+    fn save_document(&mut self, win: &Window, file: demo::documents::File) -> Local<Value> {
+        if self.demo.is_none()
+            || policy::blocked()
+            || policy::profile() != self.profile
+            || self.profile.active() == Role::User
+        {
+            return Err(PROFILE);
+        }
+        let cancel = || json!({"simulated":true,"cancelled":true,"saved":false,"count":0,"preparedBytes":file.data.len(),"preparedRows":file.count});
+        if self.check {
+            return Ok(cancel());
+        }
+        let filter = match file.ext {
+            "html" => "HTML\0*.html\0",
+            "csv" => "CSV\0*.csv\0",
+            "xlsx" => "Excel\0*.xlsx\0",
+            "jsonl" => "JSON Lines\0*.jsonl\0",
+            "json" => "JSON\0*.json\0",
+            _ => return Err(UNAVAILABLE),
+        };
+        let suggestion = format!("GLPI-{}-simulation.{}", file.name, file.ext);
+        let path = match files::dialog(win, Some(file.ext), &suggestion, filter) {
+            Ok(p) => p,
+            Err("Choix annulé.") => return Ok(cancel()),
+            Err(e) => return Err(e),
+        };
+        let name = path.to_str().ok_or(team::IO)?;
+        let target = metrics::file_path(name, file.ext)?;
+        if !win.confirm(&format!(
+            "Créer un nouveau fichier en clair avec les données de cette simulation ?\n{name}"
+        )) {
+            return Ok(cancel());
+        }
+        team::write_checked(target, &file.data, false, || {
+            if policy::blocked() || policy::profile() != self.profile {
+                Err(PROFILE)
+            } else {
+                Ok(())
+            }
+        })?;
+        if let Some(token) = file.marker {
+            self.demo.as_mut().ok_or(PROFILE)?.materiel(
+                "field.printed",
+                &json!({"token":token}),
+                self.revision,
+            )?;
+        }
+        Ok(
+            json!({"simulated":true,"path":name,"cancelled":false,"saved":true,"count":file.count,"rows":file.count,"hierarchy":file.hierarchy,"truncatedCells":0}),
+        )
     }
     fn call(
         &mut self,
@@ -389,6 +463,9 @@ impl Host {
             }
             return web.tiles(token, on);
         }
+        if copies::OPS.contains(&op) {
+            return self.copies(win, op, args);
+        }
         if memory::OPS.contains(&op) {
             return self.memory_action(win, web, id, op, args);
         }
@@ -427,6 +504,14 @@ impl Host {
                     "Installation et retour arrière disponibles uniquement dans la démonstration.",
                 );
             }
+        }
+        if matches!(op, "library.collection.get" | "library.collection.settings")
+            && let Some(d) = self.demo.as_mut()
+        {
+            if role == Role::User {
+                return Err(PROFILE);
+            }
+            return d.collection_model(op, args, self.revision);
         }
         if updates::OPS.contains(&op)
             || archives::OPS.contains(&op)
@@ -758,11 +843,15 @@ impl Host {
             if role == Role::User {
                 return Err(PROFILE);
             }
-            return self
+            let value = self
                 .demo
                 .as_mut()
                 .ok_or("Aucun relevé chargé.")?
-                .historique(op, args, self.revision);
+                .historique(op, args, self.revision)?;
+            if op == "history.open" {
+                self.revision += 1
+            }
+            return Ok(value);
         }
         if demo::tableaux::OPS.contains(&op)
             || (matches!(
@@ -848,6 +937,328 @@ impl Host {
                 self.revision,
             );
         }
+        if demo::vues::OPS.contains(&op) {
+            if role == Role::User {
+                return Err(PROFILE);
+            }
+            return self
+                .demo
+                .as_mut()
+                .ok_or("Aucun relevé chargé.")?
+                .vues(op, args, self.revision);
+        }
+        if demo::apprentissage::OPS.contains(&op) {
+            if role == Role::User {
+                return Err(PROFILE);
+            }
+            let value = self
+                .demo
+                .as_mut()
+                .ok_or("Aucun relevé chargé.")?
+                .apprentissage(op, args, self.revision)?;
+            if matches!(op, "trial.copy" | "trial.save") {
+                let text = value["text"].as_str().ok_or(UNAVAILABLE)?;
+                if op == "trial.save" {
+                    return self.save_document(
+                        win,
+                        demo::documents::File::new(
+                            "epreuve-assistant",
+                            "json",
+                            text.as_bytes().to_vec(),
+                            1,
+                        ),
+                    );
+                }
+                return match win.copy_value(
+                    self.check,
+                    || Ok(text.to_owned()),
+                    "le rapport sans texte privé",
+                ) {
+                    Err("Copie annulée.") => Ok(json!({"cancelled":true,"copied":false})),
+                    Err(err) => Err(err),
+                    Ok(_) => Ok(json!({"copied":true})),
+                };
+            }
+            return Ok(value);
+        }
+        if demo::enrichissement::OPS.contains(&op) {
+            if role == Role::User {
+                return Err(PROFILE);
+            }
+            return self
+                .demo
+                .as_mut()
+                .ok_or("Aucun relevé chargé.")?
+                .enrichissement(op, args, self.revision);
+        }
+        if demo::automate::OPS.contains(&op)
+            || self.demo.is_some() && matches!(op, "alerts.get" | "alerts.measures" | "alerts.rows")
+        {
+            if role == Role::User {
+                return Err(PROFILE);
+            }
+            return self.demo.as_mut().ok_or("Aucun relevé chargé.")?.automate(
+                op,
+                args,
+                self.revision,
+            );
+        }
+        if demo::objets::OPS.contains(&op) {
+            if role == Role::User {
+                return Err(PROFILE);
+            }
+            return self.demo.as_mut().ok_or("Aucun relevé chargé.")?.objets(
+                op,
+                args,
+                self.revision,
+            );
+        }
+        if demo::conflits::OPS.contains(&op) {
+            if role == Role::User {
+                return Err(PROFILE);
+            }
+            return self.demo.as_mut().ok_or("Aucun relevé chargé.")?.conflits(
+                op,
+                args,
+                self.revision,
+            );
+        }
+        if demo::correspondance::OPS.contains(&op) {
+            if role == Role::User {
+                return Err(PROFILE);
+            }
+            return self
+                .demo
+                .as_mut()
+                .ok_or("Aucun relevé chargé.")?
+                .correspondance(op, args, self.revision);
+        }
+        if demo::echanges::OPS.contains(&op) {
+            if role == Role::User {
+                return Err(PROFILE);
+            }
+            let result = self.demo.as_mut().ok_or("Aucun relevé chargé.")?.echanges(
+                op,
+                args,
+                self.revision,
+            )?;
+            if op == "workspace.conflict.export" {
+                let bytes = result["_text"]
+                    .as_str()
+                    .ok_or(UNAVAILABLE)?
+                    .as_bytes()
+                    .to_vec();
+                return self
+                    .save_document(win, demo::documents::File::new("Conflit", "json", bytes, 1));
+            }
+            return Ok(result);
+        }
+        if demo::redaction::OPS.contains(&op) {
+            if role == Role::User {
+                return Err(PROFILE);
+            }
+            let result = self
+                .demo
+                .as_mut()
+                .ok_or("Aucun relevé chargé.")?
+                .redaction(op, args, self.revision)?;
+            if op == "workplace.draft.copy" {
+                let text = result["_text"].as_str().ok_or(UNAVAILABLE)?;
+                return match win.copy_value(
+                    self.check,
+                    || Ok(text.to_owned()),
+                    "le brouillon de simulation",
+                ) {
+                    Err("Copie annulée.") => Ok(json!({"cancelled":true,"copied":false})),
+                    Err(err) => Err(err),
+                    Ok(_) => Ok(json!({"copied":true})),
+                };
+            }
+            return Ok(result);
+        }
+        if demo::documents::OPS.contains(&op) {
+            if role == Role::User {
+                return Err(PROFILE);
+            }
+            let file = self
+                .demo
+                .as_mut()
+                .ok_or("Aucun relevé chargé.")?
+                .documents(op, args, self.revision)?;
+            return self.save_document(win, file);
+        }
+        if op == "library.tickets.total" && role != Role::User {
+            return Ok(demo::resolution::unavailable());
+        }
+        if demo::resolution::OPS.contains(&op) {
+            if role == Role::User {
+                return Err(PROFILE);
+            }
+            return self
+                .demo
+                .as_mut()
+                .ok_or("Aucun relevé chargé.")?
+                .resolution(op, args, self.revision);
+        }
+        if demo::collecteur::OPS.contains(&op) {
+            if role == Role::User {
+                return Err(PROFILE);
+            }
+            return self
+                .demo
+                .as_mut()
+                .ok_or("Aucun relevé chargé.")?
+                .collecteur(op, args, self.revision);
+        }
+        if demo::sources::OPS.contains(&op) {
+            if role == Role::User {
+                return Err(PROFILE);
+            }
+            let value = self
+                .demo
+                .as_mut()
+                .ok_or("Aucun relevé chargé.")?
+                .update_source(op, args, self.revision, &mut self.settings.value)?;
+            self.revision += 1;
+            return Ok(value);
+        }
+        if demo::imports::OPS.contains(&op) {
+            if role == Role::User {
+                return Err(PROFILE);
+            }
+            let demo = self.demo.as_mut().ok_or("Aucun relevé chargé.")?;
+            if op == "configuration.export" {
+                let bytes = demo.config_bytes(&self.settings.value)?;
+                return self.save_document(
+                    win,
+                    demo::documents::File::new("GLPI-Pilot-equipe", "json", bytes, 4),
+                );
+            }
+            if op == "configuration.preview" {
+                if args.get("backup").is_some() {
+                    return Err("Version de configuration introuvable.");
+                }
+                let (name, data) = if self.check {
+                    (
+                        "simulation.json".to_owned(),
+                        demo.config_bytes(&self.settings.value)?,
+                    )
+                } else {
+                    let path = match files::dialog(win, None, "", "JSON\0*.json\0") {
+                        Ok(p) => p,
+                        Err("Choix annulé.") => return Ok(json!({"cancelled":true})),
+                        Err(e) => return Err(e),
+                    };
+                    if policy::blocked() || policy::profile() != self.profile {
+                        return Err(PROFILE);
+                    }
+                    let path = metrics::file_path(path.to_str().ok_or(team::IO)?, "json")?;
+                    let name = path
+                        .file_name()
+                        .and_then(|n| n.to_str())
+                        .ok_or(team::IO)?
+                        .to_owned();
+                    (name, team::read(path, 16 * 1024 * 1024)?)
+                };
+                return demo.config_read(&self.settings.value, self.revision, &name, &data);
+            }
+            let data = if op.ends_with(".preview") {
+                if op == "queries.import.preview" && args.get("builtIn").is_some_and(|v| v != "") {
+                    demo.query_templates(args["builtIn"].as_str().ok_or("Pack métier inconnu.")?)?
+                } else if self.check {
+                    if op.starts_with("queries.") {
+                        demo.query_pack(&json!({}))?.0
+                    } else {
+                        demo.inventory_data()?.0
+                    }
+                } else {
+                    let path = match files::dialog(win, None, "", "JSON\0*.json\0") {
+                        Ok(p) => p,
+                        Err("Choix annulé.") => return Ok(json!({"cancelled":true})),
+                        Err(e) => return Err(e),
+                    };
+                    if policy::blocked() || policy::profile() != self.profile {
+                        return Err(PROFILE);
+                    }
+                    let path = metrics::file_path(path.to_str().ok_or(team::IO)?, "json")?;
+                    team::read(
+                        path,
+                        if op.starts_with("queries.") {
+                            2097152
+                        } else {
+                            4194304
+                        },
+                    )?
+                }
+            } else {
+                Vec::new()
+            };
+            return demo.imports(op, args, self.revision, &data);
+        }
+        if demo::demandes::OPS.contains(&op) {
+            if role == Role::User {
+                return Err(PROFILE);
+            }
+            return self.demo.as_mut().ok_or("Aucun relevé chargé.")?.demandes(
+                op,
+                args,
+                self.revision,
+            );
+        }
+        if demo::banc::OPS.contains(&op) {
+            if role == Role::User {
+                return Err(PROFILE);
+            }
+            let demo = self.demo.as_mut().ok_or("Aucun relevé chargé.")?;
+            if matches!(op, "relais.bench.save" | "relais.bench.template") {
+                let (name, data) = if op == "relais.bench.save" {
+                    ("rapport-banc", demo.bench_report(self.revision, role)?)
+                } else {
+                    ("questions", bench::template().into_bytes())
+                };
+                return self.save_document(win, demo::documents::File::new(name, "json", data, 1));
+            }
+            let bytes = if op == "relais.bench.load" {
+                if self.check {
+                    bench::template().into_bytes()
+                } else {
+                    let path = match files::dialog(win, None, "", "JSON\0*.json\0") {
+                        Ok(p) => p,
+                        Err("Choix annulé.") => return Ok(json!({"cancelled":true})),
+                        Err(e) => return Err(e),
+                    };
+                    if policy::blocked() || policy::profile() != self.profile {
+                        return Err(PROFILE);
+                    }
+                    let path = metrics::file_path(path.to_str().ok_or(team::IO)?, "json")?;
+                    team::read(path, 1024 * 1024)?
+                }
+            } else {
+                Vec::new()
+            };
+            return demo.banc(op, args, self.revision, role, &bytes);
+        }
+        if demo::rapports::OPS.contains(&op) {
+            if role == Role::User {
+                return Err(PROFILE);
+            }
+            let demo = self.demo.as_mut().ok_or("Aucun relevé chargé.")?;
+            if op == "reports.export" {
+                let file = demo.rapport_export(args, &self.settings.value, self.revision)?;
+                return self.save_document(win, file);
+            }
+            return demo.rapports(op, args, &mut self.settings.value, self.revision);
+        }
+        if demo::synthese::OPS.contains(&op) {
+            if role == Role::User {
+                return Err(PROFILE);
+            }
+            return self.demo.as_mut().ok_or("Aucun relevé chargé.")?.synthese(
+                op,
+                args,
+                self.revision,
+            );
+        }
         if demo::identity::OPS.contains(&op) {
             if role == Role::User {
                 return Err(PROFILE);
@@ -873,6 +1284,30 @@ impl Host {
                 return Err(PROFILE);
             }
             let demo = self.demo.as_mut().ok_or("Aucun relevé chargé.")?;
+            if op == "terrain.reference.import" {
+                if self.check {
+                    let table = demo.ref_table(args, self.revision)?;
+                    let bytes =
+                        table.export(&(0..table.rows().len()).collect::<Vec<_>>(), "csv")?;
+                    return demo.import_reference(args, self.revision, "simulation.csv", &bytes);
+                }
+                let path = match files::dialog(win, None, "", "CSV\0*.csv\0") {
+                    Ok(p) => p,
+                    Err("Choix annulé.") => return Ok(json!({"cancelled":true})),
+                    Err(e) => return Err(e),
+                };
+                if policy::blocked() || policy::profile() != self.profile {
+                    return Err(PROFILE);
+                }
+                let path = metrics::file_path(path.to_str().ok_or(team::IO)?, "csv")?;
+                let name = path.file_name().and_then(|n| n.to_str()).ok_or(team::IO)?;
+                return demo.import_reference(
+                    args,
+                    self.revision,
+                    name,
+                    &team::read(path, 8 * 1024 * 1024)?,
+                );
+            }
             let result = demo.references(op, args, self.revision)?;
             if op == "terrain.reference.apply" {
                 self.revision += 1;
@@ -1173,7 +1608,11 @@ impl Host {
                                 "settings.changed",
                                 json!({"settings":self.settings.value,"revision":self.revision}),
                             )?,
-                            "collect.campaign"
+                            "populations.import.commit" => {
+                                event(web, "populations.changed", Value::Null)?
+                            }
+                            "history.open"
+                            | "collect.campaign"
                             | "collect.run"
                             | "collect.manual"
                             | "library.loadRecords" => {
@@ -1188,6 +1627,7 @@ impl Host {
                             | "workspace.remove"
                             | "workspace.publishConfiguration"
                             | "workspace.publishStatistics"
+                            | "workspace.publishTour"
                             | "workspace.publishDispatch"
                             | "workspace.publishTechnicians"
                             | "workspace.publishPersonalNote" => {
@@ -1211,7 +1651,8 @@ impl Host {
                             "terrain.reference.apply" | "workplace.actions.confirm" => {
                                 event(web, "session.changed", self.current())?;
                             }
-                            "app.demo" | "records.test.exit" => {
+                            "sources.capture" | "sources.save" | "sources.remove"
+                            | "sources.select" | "app.demo" | "records.test.exit" => {
                                 event(web, "session.changed", self.current())?;
                                 event(
                                     web,
@@ -1373,6 +1814,10 @@ mod tests {
                 role == Role::User
             );
             assert_eq!(caps.contains(&json!("app.appearance")), role != Role::User);
+            for &op in &demo::demandes::OPS[2..] {
+                assert!(op.starts_with("relais.ticket.create.") && permissions::user_operation(op));
+                assert!(caps.contains(&json!(op)));
+            }
             for &op in demo::CONFIG_OPS
                 .iter()
                 .chain(&acceleration::OPS)
@@ -1391,6 +1836,25 @@ mod tests {
                 .chain(demo::tableaux::OPS)
                 .chain(demo::materiel::OPS)
                 .chain(demo::requetes::OPS)
+                .chain(demo::vues::OPS)
+                .chain(demo::apprentissage::OPS)
+                .chain(demo::enrichissement::OPS)
+                .chain(demo::automate::OPS)
+                .chain(demo::objets::OPS)
+                .chain(demo::conflits::OPS)
+                .chain(demo::correspondance::OPS)
+                .chain(demo::echanges::OPS)
+                .chain(demo::redaction::OPS)
+                .chain(demo::documents::OPS)
+                .chain(demo::resolution::OPS)
+                .chain(demo::collecteur::OPS)
+                .chain(demo::sources::OPS)
+                .chain(demo::imports::OPS)
+                .chain(&demo::demandes::OPS[..2])
+                .chain(demo::banc::OPS)
+                .chain(demo::rapports::OPS)
+                .chain(copies::OPS)
+                .chain(demo::synthese::OPS)
                 .chain(demo::PEOPLE_OPS)
                 .chain(pilot::OPS)
                 .chain(&[

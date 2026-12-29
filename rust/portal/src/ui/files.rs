@@ -93,7 +93,7 @@ impl Files {
         Ok(())
     }
 }
-fn file_dialog(win: &Window, extension: Option<&str>) -> Local<PathBuf> {
+pub(super) fn file_dialog(win: &Window, extension: Option<&str>) -> Local<PathBuf> {
     let filter = extension.map_or_else(
         || "Textes, tableaux et Word\0*.txt;*.md;*.csv;*.tsv;*.log;*.docx;*.xlsx\0".to_owned(),
         |v| format!("Copie {v}\0*.{v}\0"),

@@ -16,6 +16,45 @@ pub(super) struct Column {
     width: f64,
     auto_width: bool,
 }
+/// Adapt the original screen's camelCase JSON without changing the on-disk format.
+pub(super) fn from_screen(
+    input: &serde_json::Value,
+    count: usize,
+) -> Local<Vec<serde_json::Value>> {
+    use serde_json::{Value, json};
+    let raw = input
+        .as_array()
+        .filter(|v| v.len() <= 16384)
+        .ok_or(INVALID)?;
+    let mut items = Vec::new();
+    for c in raw.iter().filter(|c| !c.is_null()) {
+        if !c.is_object() {
+            return Err(INVALID);
+        }
+        let num = |key: &str| {
+            c.get(key)
+                .map_or(Some(0), |v| i32::try_from(v.as_i64()?).ok())
+                .ok_or(INVALID)
+        };
+        let flag = |key: &str, default| {
+            c.get(key)
+                .map_or(Some(default), Value::as_bool)
+                .ok_or(INVALID)
+        };
+        items.push(Column {
+            source_index: num("sourceIndex")?,
+            display_index: num("displayIndex")?,
+            visible: flag("visible", true)?,
+            auto_width: flag("autoWidth", false)?,
+            width: c
+                .get("width")
+                .map_or(Some(165.), Value::as_f64)
+                .ok_or(INVALID)?,
+        });
+    }
+    Ok(normalize(&items,count).iter().map(|c|json!({"sourceIndex":c.source_index,"displayIndex":c.display_index,"visible":c.visible,"autoWidth":c.auto_width,"width":c.width})).collect())
+}
+
 impl Column {
     pub(super) fn index(&self) -> usize {
         self.source_index as usize
