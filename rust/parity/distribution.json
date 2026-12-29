@@ -1,0 +1,70 @@
+{
+  "appearance": {
+    "Theme": "light",
+    "InterfaceZoomPercent": 115,
+    "Interface": {
+      "Density": "balanced",
+      "FollowWindowsTheme": true,
+      "Accent": "blue",
+      "HighContrast": false,
+      "ReduceMotion": false,
+      "FocusMode": false,
+      "NavigationCollapsed": false,
+      "ColorVision": "standard",
+      "FollowWindowsMotion": true,
+      "PreferredMonitor": "",
+      "WindowPixelBounds": [],
+      "NavigationDefaultsVersion": 4,
+      "NavigationOrder": [],
+      "HiddenNavigation": [
+        "language",
+        "enrichment",
+        "populations"
+      ],
+      "PinnedNavigation": [],
+      "NavigationGroupOrder": [],
+      "NavigationGroups": {},
+      "OnboardingCompleted": false,
+      "FrozenColumns": 2,
+      "WindowWidth": 0,
+      "WindowHeight": 0,
+      "WindowLeft": null,
+      "WindowTop": null,
+      "WindowMaximized": false
+    }
+  },
+  "checks": [
+    {
+      "name": "original",
+      "valid": true,
+      "theme": "light",
+      "zoom": 115
+    },
+    {
+      "name": "repeat",
+      "valid": false
+    },
+    {
+      "name": "schema",
+      "valid": false
+    },
+    {
+      "name": "old",
+      "valid": false
+    },
+    {
+      "name": "missing",
+      "valid": false
+    },
+    {
+      "name": "unsigned",
+      "valid": false
+    },
+    {
+      "name": "dark",
+      "valid": true,
+      "theme": "dark",
+      "zoom": 115
+    }
+  ]
+}

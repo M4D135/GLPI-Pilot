@@ -8,8 +8,11 @@ use std::collections::HashSet;
 use std::fmt;
 
 pub(crate) fn parse(text: &str) -> Option<Value> {
+    parse_with_depth(text, MAX_DEPTH)
+}
+pub(super) fn parse_with_depth(text: &str, depth: usize) -> Option<Value> {
     let mut de = serde_json::Deserializer::from_str(text);
-    let value = Node(MAX_DEPTH).deserialize(&mut de).ok()?;
+    let value = Node(depth).deserialize(&mut de).ok()?;
     de.end().ok()?;
     Some(value)
 }

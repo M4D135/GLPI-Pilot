@@ -10,7 +10,10 @@ La fenêtre par défaut reste celle des ressources web embarquées. Les scénari
 | StartupReference → startup.json | Douze décisions d’admission, dont source incompatible, session indisponible et interruption | Aucune collecte automatique sur un portail réel. Les repères et la campagne relisent le jeu de simulation. |
 | ReplicaSettingsReference → replica-settings.json | Huit cas de réglages de bibliothèque, ordre des dates, mode, fuseau et TLS | L’exercice copie les modifications locales dans une seconde structure en mémoire. Aucun accès à un serveur, pas de réconciliation distante complète. |
 | OperatorReference → operator.json | Choix selon le plafond du profil Windows | Aucune modification du registre sur le banc. Le changement de profil dans le client rouvre la fenêtre. L’affectation du poste exige élévation et confirmation. |
+| DistributionReference → distribution.json | Sept décisions de lecture, dont le schéma, la version, les doublons, les sections obligatoires et la protection des mises à jour. La sonde conserve seulement la présentation et les résultats déterministes. | Aucune application complète du pack. Les requêtes générées par le profil de référence ne sont pas incluses dans les valeurs comparées. |
 | AccelerationReference → acceleration.json | Cinq états du dossier, identifiant d’installation, préférence CUDA0 et choix graphique | Le marqueur enabled de la référence est comparé à preferenceOn. Un choix n’atteste pas une exécution GPU. La préférence Rust se range à part. L’inférence reste sur processeur. |
+
+Dans Réglages, l’aperçu d’un fichier de déploiement ne présente que les options d’affichage transférables. Les sources, la collecte, les moniteurs, la bibliothèque, l’assistant et la politique de mise à jour restent locaux. Un consentement est valable une fois pendant dix minutes. Le client relit le fichier et le profil, conserve une sauvegarde chiffrée, puis enregistre la présentation. Le même sélecteur permet de relire la sauvegarde .bin sous le même compte. Un refus est lié à une empreinte et à la version du client. L’export complet et l’écriture du pack par défaut restent à réaliser.
 
 La demande d’assistance locale est réservée à la console interactive avec un profil technique. Le code relit session, profil, origine et premier plan après le dialogue. Le diagnostic de version et de mémoire est testé. Les ouvertures des paramètres du poste et de la licence NVIDIA ne sont pas déclenchées par la recette. La référence 6.3.1 ne contient pas la commande d’assistance locale. Aucune comparaison 6.3.1 ne lui est attribuée.
 
@@ -25,7 +28,7 @@ $ErrorActionPreference = 'Stop'
 $ref = (Resolve-Path '..\ref631').Path
 $project = "$ref\tests\AssistantChecks"
 $out = New-Item -ItemType Directory -Path (Join-Path $env:TEMP ([guid]::NewGuid().ToString('N')))
-$probes = @{Planning='planning'; Startup='startup'; ReplicaSettings='replica-settings'; Operator='operator'; Acceleration='acceleration'}
+$probes = @{Planning='planning'; Startup='startup'; ReplicaSettings='replica-settings'; Operator='operator'; Acceleration='acceleration'; Distribution='distribution'}
 foreach ($name in $probes.Keys) {
   $vector = $probes[$name]
   Copy-Item "tests\${name}Reference\Probe.cs" "$project\Probe.cs"

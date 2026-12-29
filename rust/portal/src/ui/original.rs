@@ -12,6 +12,7 @@ mod acceleration;
 mod assist;
 mod check;
 mod demo;
+mod distribution;
 mod grid;
 mod home;
 mod opencode;
@@ -31,7 +32,6 @@ static OPS: LazyLock<Vec<&str>> = LazyLock::new(|| {
         "collect.startup.interrupt",
         "app.close",
         "components.list",
-        "deployment.state",
         "app.closeReady",
         "app.appearance",
         "host.editor",
@@ -52,6 +52,7 @@ static OPS: LazyLock<Vec<&str>> = LazyLock::new(|| {
         "operations.list",
     ];
     list.extend_from_slice(&acceleration::OPS);
+    list.extend_from_slice(&distribution::OPS);
     list.extend_from_slice(home::OPS);
     list.extend_from_slice(demo::OPS);
     list.extend_from_slice(demo::READER_OPS);
@@ -92,6 +93,7 @@ struct Host {
     with_model: bool,
     started: bool,
     startup: startup::Offer,
+    distribution_draft: Option<distribution::Draft>,
     ready: bool,
     change: bool,
     editing: bool,
@@ -150,6 +152,7 @@ impl Host {
                 || std::env::args_os()
                     .nth(1)
                     .is_some_and(|s| s == "--check-gui-ai"),
+            distribution_draft: None,
             startup: startup::Offer::cold(&settings.value, check)?,
             settings,
             profile,
@@ -535,6 +538,9 @@ impl Host {
             }
             return Ok(result);
         }
+        if distribution::OPS.contains(&op) {
+            return self.distribution(win, web, id, op, args);
+        }
         if acceleration::OPS.contains(&op) {
             return self.accelerator(win, web, id, op, args);
         }
@@ -548,6 +554,9 @@ impl Host {
                     data["session"] = self.current();
                     if role != Role::User {
                         data["startupCollection"] = self.startup.state();
+                        if let Ok(state) = self.distribution_state() {
+                            data["deployment"] = state;
+                        }
                     }
                     data
                 }
@@ -590,7 +599,7 @@ impl Host {
             "settings.get" => self.settings.value.clone(),
             "operations.list" => json!({"entries":[],"log":[],"health":[]}),
             "components.list" => pack::components(&pack::root()?),
-            "deployment.state" => pack::deployment(&pack::root()?)?,
+
             "app.close" => {
                 unsafe {
                     PostMessageW(win.hwnd, WM_CLOSE, 0, 0);
@@ -783,7 +792,7 @@ impl Host {
                                     json!({"settings":self.settings.value,"revision":self.revision}),
                                 )?;
                             }
-                            "app.appearance" => event(
+                            "app.appearance" | "deployment.apply" => event(
                                 web,
                                 "settings.changed",
                                 json!({"settings":self.settings.value,"revision":self.revision}),
@@ -925,6 +934,7 @@ mod tests {
             for &op in demo::CONFIG_OPS
                 .iter()
                 .chain(&acceleration::OPS)
+                .chain(&distribution::OPS)
                 .chain(opencode::OPS)
                 .chain(demo::COLLECT_OPS)
                 .chain(demo::TERRAIN_OPS)

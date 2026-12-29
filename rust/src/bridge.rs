@@ -4,6 +4,14 @@
 mod close;
 mod session;
 pub(crate) mod strict;
+/// Duplicate-safe document decoder for the native settings importer.
+/// Apply the same key rules as the bridge, with the smaller deployment depth.
+pub fn configuration_document(text: &str) -> Option<serde_json::Value> {
+    if text.len() > 8 * 1024 * 1024 {
+        return None;
+    }
+    strict::parse_with_depth(text, 32)
+}
 
 pub use close::{CLOSE_DELAY, CloseHandshake};
 pub use session::{Admission, Cancellation, PendingCall, WebBridge};
