@@ -8,7 +8,6 @@ use crate::{
 use chrono::{DateTime, FixedOffset, TimeDelta};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value as V, json};
-use sha2::{Digest, Sha256};
 use std::collections::BTreeMap;
 
 pub const BAD: &str = "Fiche de bibliothèque invalide ou incompatible. Synchronisation suspendue.";
@@ -81,9 +80,7 @@ pub struct Doc {
     pub pending: bool,
     conflicts: u32,
 }
-pub fn hash(s: impl AsRef<[u8]>) -> String {
-    format!("{:x}", Sha256::digest(s.as_ref()))
-}
+pub(crate) use crate::hash;
 fn valid(s: &str, n: usize) -> bool {
     s.encode_utf16().count() <= n && !s.contains('\0')
 }

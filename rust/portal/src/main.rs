@@ -80,6 +80,12 @@ mod update;
 #[cfg(any(windows, test))]
 mod vocabulary;
 
+#[cfg(any(windows, test))]
+fn hash(s: impl AsRef<[u8]>) -> String {
+    use sha2::{Digest, Sha256};
+    format!("{:x}", Sha256::digest(s.as_ref()))
+}
+
 #[cfg(windows)]
 fn main() -> std::process::ExitCode {
     if std::env::args_os()

@@ -105,7 +105,7 @@ impl Vocabulary {
             .iter()
             .rev()
             .map(|word| {
-                json!({"id":crate::document::hash(word.key(&self.site)),
+                json!({"id":crate::hash(word.key(&self.site)),
       "kind":"vocabulaire","term":word.term,"meaning":word.meaning,"text":word.display(),
       "source":"Vocabulaire de ce site","author":"","versions":word.versions,"published":false})
             })
@@ -257,6 +257,24 @@ impl Vocabulary {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn original_vocabulary_keeps_ids_scoped_to_the_site() {
+        let listing = |site| {
+            let mut words = Vocabulary::new(site);
+            words.edit("Réseau;liaison filaire", false).unwrap();
+            assert!(words.original_list(Role::User).is_err());
+            let items = words.original_list(Role::Tech).unwrap();
+            assert_eq!(items["total"], 1);
+            assert_eq!(items["items"][0]["published"], false);
+            assert_eq!(items, words.original_list(Role::Admin).unwrap());
+            items["items"][0]["id"].as_str().unwrap().to_owned()
+        };
+        let id = listing("site");
+        assert_eq!(id.len(), 64);
+        assert_eq!(id, listing("site"));
+        assert_ne!(id, listing("autre"));
+    }
+
     #[test]
     fn pinned_manual_corrections_and_export_do_not_widen_scope() {
         let d: serde_json::Value =
