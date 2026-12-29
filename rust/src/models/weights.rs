@@ -326,11 +326,11 @@ fn read_choice(root: &Path) -> Option<String> {
         [0xfe, 0xff, ..] => u16::from_be_bytes,
         _ => return String::from_utf8(bytes).ok(),
     };
-    let units = bytes[2..].chunks_exact(2);
-    if !units.remainder().is_empty() {
+    let (units, remainder) = bytes[2..].as_chunks::<2>();
+    if !remainder.is_empty() {
         return None;
     }
-    char::decode_utf16(units.map(|b| decode([b[0], b[1]])))
+    char::decode_utf16(units.iter().copied().map(decode))
         .collect::<Result<_, _>>()
         .ok()
 }

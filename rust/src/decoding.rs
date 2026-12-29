@@ -106,11 +106,12 @@ impl Frame {
 /// Mismatched DOM tags must fail the whole section, never shift columns.
 pub fn field_row(row: &[String]) -> Option<Vec<String>> {
     let (label, parts) = row.split_first()?;
-    if parts.is_empty() || !parts.len().is_multiple_of(2) {
+    let (pairs, remainder) = parts.as_chunks::<2>();
+    if pairs.is_empty() || !remainder.is_empty() {
         return None;
     }
-    let controls = parts
-        .chunks_exact(2)
+    let controls = pairs
+        .iter()
         .map(|pair| {
             Control::deserialize(
                 serde::de::value::StrDeserializer::<serde::de::value::Error>::new(&pair[0]),
@@ -120,7 +121,7 @@ pub fn field_row(row: &[String]) -> Option<Vec<String>> {
         .ok()?;
     let values = field(&controls)?
         .into_iter()
-        .zip(parts.chunks_exact(2))
+        .zip(pairs)
         .map(|(replacement, pair)| replacement.unwrap_or(&pair[1]))
         .collect::<Vec<_>>();
     Some(vec![label.clone(), values.join("\n")])
