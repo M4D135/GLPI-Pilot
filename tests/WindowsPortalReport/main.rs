@@ -204,6 +204,7 @@ fn gui(log: &str, rows: &mut Table, ai: bool) -> Check<()> {
         "original new conversation cleared requester warning no previous question ok",
         "original requester fallback preserves warning no send ok",
         "original offline ticket map to tour draft and calculated planning ok",
+        "original applied reference session updated and ticket map reloaded ok",
         "original review 60 tickets four sites stale save and dirty replacement denied delay unchanged ok",
         "original calendar shift and undo two visits, map copy cancelled, ready from search and projection saved ok",
         "original projection CSV, calendar and tour ICS HTML prepared, cancelled without briefing marker ok",

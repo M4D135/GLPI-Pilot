@@ -1051,7 +1051,7 @@ impl Host {
                             {
                                 event(web, "session.changed", self.current())?
                             }
-                            "workplace.actions.confirm" => {
+                            "terrain.reference.apply" | "workplace.actions.confirm" => {
                                 event(web, "session.changed", self.current())?;
                             }
                             "app.demo" | "records.test.exit" => {

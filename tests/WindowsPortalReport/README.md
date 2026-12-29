@@ -4,7 +4,7 @@ Un dernier mot « PASS » peut coexister avec des commandes sans gestionnaire. C
 
 Le contrôle s’applique aux journaux de [la recette du client Windows](../../rust/parity/RELAIS.md). Il exige les 537 noms de la révision testée, les indicateurs du registre, le retour au bureau en fin de parcours, les marqueurs de nettoyage et la présence de six captures de la fenêtre, dont la carte des tickets, l’aperçu et le planning. Il vérifie les processus observés par le banc. Cette observation ne recense pas toutes les dépendances possibles et ne certifie pas la parité visuelle.
 
-Depuis la racine du dépôt, sur un poste Windows avec Rust, définir `$reports` comme chemin absolu du dossier des rapports. Dans l’archive de ce lot, ce dossier contient `exports8-all.log`, `window-exports8`, `window-exports8-ai`, `window-exports8-gui` et `window-exports8-gui-ai`.
+Depuis la racine du dépôt, sur un poste Windows avec Rust, définir `$reports` comme chemin absolu du dossier des rapports. Dans l’archive de ce lot, ce dossier contient `revision9-all.log`, `window-revision9`, `window-revision9-ai`, `window-revision9-gui` et `window-revision9-gui-ai`.
 
 ```powershell
 $check = 'tests\WindowsPortalReport\main.rs'
@@ -20,7 +20,7 @@ try {
     if ($LASTEXITCODE) { throw 'Autocontrôles' }
     rustc @flags $check -o $exe
     if ($LASTEXITCODE) { throw 'Compilation du vérificateur' }
-    & $exe $reports exports8 (Join-Path $reports 'exports8-all.log')
+    & $exe $reports revision9 (Join-Path $reports 'revision9-all.log')
     if ($LASTEXITCODE) { throw 'Recette incomplète' }
 } finally {
     if (Test-Path -LiteralPath $exe) { Remove-Item -LiteralPath $exe }

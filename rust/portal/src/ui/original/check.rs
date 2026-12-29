@@ -893,8 +893,14 @@ impl Check {
                    await reference('promote',{cityId:plan.items[0].cityId,term:'Nom de démonstration isolée'});
                    const commit=await reference('preview');
                    if(commit.changedRows!==0)return;
-                   const updated=await reference('apply',{token:commit.token,confirmed:true});
-                   if(updated.dirty||updated.revision!==revision+1)return;
+                   let published;
+                   const unsubscribe=api.on('session.changed',session=>{published=session.revision;});
+                   let updated;
+                   try {updated=await reference('apply',{token:commit.token,confirmed:true});}
+                   finally {unsubscribe();}
+                   if(updated.dirty||updated.revision!==revision+1||published!==updated.revision)return;
+                   const refreshed=await api.call('maps.workspace.get',{ticketSearch:{revision:published,selectedRows:[3]}});
+                   if(!refreshed.token||refreshed.revision!==published||refreshed.sourceRows!==60)return;
                    document.querySelector('dialog[data-workspace-panel=planning] .modal-heading button').click();
                 })()"#);
             }
@@ -902,6 +908,7 @@ impl Check {
                 if web.probe("!document.querySelector('dialog[open]')&&!!document.querySelector('.terrain-map-page[data-ready=true]')")!=Some(json!(true)){return Ok(())}
                 writeln!(f,"original projection CSV, calendar and tour ICS HTML prepared, cancelled without briefing marker ok")?;
                 writeln!(f,"original building created and removed, reference preview reset and safe application ok")?;
+                writeln!(f,"original applied reference session updated and ticket map reloaded ok")?;
                 writeln!(f,"original review 60 tickets four sites stale save and dirty replacement denied delay unchanged ok")?;
                 web.probe("document.querySelector('.local-test-banner button').click()");
             }
