@@ -607,7 +607,9 @@ mod tests {
     fn stable_id_is_checked_for_every_row() {
         let mut data = json!({"sections":[{"kind":"list","name":"Ticket","headers":["ID","Titre"],"rows":[["1 042","Réseau"],["3","Copie"]],"keys":["Ticket:1042","id:3"]}]});
         let run = |v: &serde_json::Value| decode(&site(), Page::List, &v.to_string());
-        assert!(run(&data).unwrap().render("reseau", 0).contains("#1042"));
+        let list = run(&data).unwrap();
+        assert_eq!(list.evidence.stamp, 0);
+        assert!(list.render("reseau", 0).contains("#1042"));
         data["sections"][0]["keys"][1] = json!("id:1042");
         assert!(run(&data).is_err());
         data["sections"][0]["rows"][1][0] = json!("1042");
@@ -634,6 +636,7 @@ mod tests {
           {"kind":"relation","identity":"3","url":"https://a/support/front/ticket.form.php?id=3","relatedType":"ticket","title":"soi"}
         ]}]});
         let view = decode(&site(), Page::Ticket(3), &v.to_string()).unwrap();
+        assert!(view.evidence.stamp > 0);
         assert_eq!(view.links.len(), 1);
         let link = &view.links[0];
         assert_eq!(link.ticket, 3);

@@ -527,6 +527,13 @@ mod tests {
                 "{v}"
             );
         }
+        let mut settings = Settings::new("test");
+        settings.validate("test").unwrap();
+        assert!(settings.validate("other").is_err());
+        let plan = run.records(&mut settings, 74, "tickets.csv").unwrap();
+        let (name, bytes) = plan.export.unwrap();
+        assert_eq!(name, "tickets.csv");
+        assert_eq!(STANDARD.encode(bytes), d["csv"]);
         let rows = run.matching("", None).unwrap();
         assert_eq!(
             STANDARD.encode(run.export_rows(&rows, &ALL).unwrap()),

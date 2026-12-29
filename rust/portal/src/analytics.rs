@@ -275,6 +275,14 @@ mod tests {
         }
     }
     #[test]
+    fn book_rejects_another_source_or_unknown_format() {
+        let mut book = Book::new("source");
+        book.validate("source").unwrap();
+        assert!(book.validate("other").is_err());
+        book.inventory.version += 1;
+        assert!(book.validate("source").is_err());
+    }
+    #[test]
     fn reference_631_intervals_and_totals() {
         let f = fixture();
         for case in f["cases"].as_array().unwrap() {

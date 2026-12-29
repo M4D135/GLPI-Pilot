@@ -378,7 +378,9 @@ mod tests {
         let mut a = super::Assistant::default();
         a.ask("Mon clavier est en QWERTY.", false, false, User, None)
             .unwrap();
-        assert!(a.show().contains("Espace"));
+        let reply = a.last_reply().unwrap();
+        assert!(reply.contains("Espace") && !reply.starts_with("Vous •"));
+        assert!(a.show().ends_with(reply));
         assert!(!a.busy());
     }
     #[test]

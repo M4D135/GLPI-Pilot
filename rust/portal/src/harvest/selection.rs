@@ -409,6 +409,22 @@ mod tests {
         (data, r, columns, rows)
     }
     #[test]
+    fn collection_summary_and_event_window_preserve_the_selection() {
+        let (_, mut run, _, _) = fixture();
+        assert_eq!(run.entries().len(), 4);
+        assert!(run.match_fields(0).is_ok());
+        assert!(run.match_fields(run.entries().len()).is_err());
+        assert!(run.reception().contains("0 fiches avec solution visible"));
+        assert!(help(62).contains("200"));
+        for i in 0..201 {
+            run.event(i.to_string());
+        }
+        let log = run.events();
+        assert_eq!(log.lines().count(), 200);
+        assert_eq!(log.lines().next(), Some("1"));
+        assert_eq!(log.lines().next_back(), Some("200"));
+    }
+    #[test]
     fn reference_631_collection_selection() {
         let (data, r, _, _) = fixture();
         for row in data["selections"].as_array().unwrap() {

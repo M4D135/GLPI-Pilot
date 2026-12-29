@@ -633,6 +633,19 @@ mod tests {
     use base64::{Engine, engine::general_purpose::STANDARD};
     use serde_json::{Value, json};
     #[test]
+    fn capture_keeps_category_and_asset_with_the_ticket() {
+        let mut history = History::default();
+        let entries = [Entry::new(1, "Imprimante", "2025-01-01", "Nouveau").unwrap()];
+        let context = vec![["Bureau".to_owned(), "Laser".to_owned()]];
+        let owners = [Default::default()];
+        let rows = (entries.as_slice(), owners.as_slice());
+        assert!(history.store("source", 1, 1, "jour", rows, vec![]).is_err());
+        history
+            .store("source", 1, 1, "jour", rows, context.clone())
+            .unwrap();
+        assert_eq!(history.records[0].context, context);
+    }
+    #[test]
     fn reference_631_stock_changes_and_csv() {
         let f: Value = serde_json::from_str(include_str!("../../parity/analytics.json")).unwrap();
         let data = &f["history"];
