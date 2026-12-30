@@ -2,7 +2,6 @@ use chrono::NaiveDate;
 use serde_json::{Map, Value, json};
 
 pub(super) const OPS: &[&str] = &[
-    "cache.state",
     "workplace.overview",
     "workplace.overview.rows",
     "calendar.summary",
@@ -72,7 +71,6 @@ pub(super) fn read(
         return Err("Les paramètres de l’opération doivent être un objet.");
     };
     match op {
-        "cache.state" => Ok(cache_state()),
         "workplace.overview" => overview(args, settings, revision),
         "workplace.overview.rows" => overview_rows(args),
         "calendar.summary" => calendar_summary(args, settings, revision),
@@ -84,21 +82,6 @@ pub(super) fn read(
         "dashboard.selection.get" => dashboard_selection(args, settings),
         _ => Err("Opération inconnue."),
     }
-}
-
-fn cache_state() -> Value {
-    json!({
-        "available": false,
-        "error": "",
-        "fileName": "",
-        "title": "",
-        "sourceKind": "",
-        "rows": 0,
-        "extractedAt": null,
-        "savedAt": null,
-        "complete": false,
-        "recovered": false
-    })
 }
 
 fn overview(
@@ -239,46 +222,7 @@ fn alerts_rows(args: &Map<String, Value>) -> Result<Value, &'static str> {
 }
 
 fn dashboard_selection(args: &Map<String, Value>, settings: &Value) -> Result<Value, &'static str> {
-    const MISSING: &str = "Tableau de bord introuvable.";
-    let dashboard = &settings["dashboard"];
-    let personal = optional_bool(args, "personal")?.unwrap_or_default();
-    let business = optional_string(args, "businessView", 40)?.unwrap_or_default();
-    let requested = optional_string(args, "boardId", 96)?.unwrap_or_default();
-    let (active, boards) = match business.as_str() {
-        "workspace" => (
-            "business-workspace",
-            &dashboard["business"]["boardOverrides"],
-        ),
-        "" => {
-            let layout = &dashboard[if personal { "personalLayout" } else { "layout" }];
-            (
-                layout["activeBoardId"].as_str().unwrap_or_default(),
-                &layout["boards"],
-            )
-        }
-        _ => return Err("Rubrique de pilotage inconnue."),
-    };
-    let id = if requested.is_empty() {
-        active
-    } else {
-        &requested
-    };
-    if id.is_empty() || business == "workspace" && id != active {
-        return Err(MISSING);
-    }
-    let board = boards
-        .as_array()
-        .into_iter()
-        .flatten()
-        .find(|b| b["id"] == id);
-    if board.is_none() && business.is_empty() {
-        return Err(MISSING);
-    }
-    let selected = board.map(|b| &b["savedSelection"]).unwrap_or(&Value::Null);
-    if !selected.is_null() && !selected.is_object() {
-        return Err("Sélection enregistrée invalide.");
-    }
-    Ok(json!({"boardId":id,"selection":selected}))
+    super::demo::tableaux::saved::read(&Value::Object(args.clone()), settings)
 }
 
 fn bootstrap(revision: u64) -> Value {
@@ -434,7 +378,6 @@ mod tests {
     #[test]
     fn ops_are_reads_only() {
         for op in [
-            "cache.state",
             "workplace.overview",
             "workplace.overview.rows",
             "calendar.summary",
@@ -476,15 +419,6 @@ mod tests {
         assert_eq!(value["historical"], json!(false));
         assert_eq!(value["capabilities"]["automaticCollection"], json!(false));
         assert_eq!(value["capabilities"]["ticketDetails"], json!(false));
-    }
-
-    #[test]
-    fn cache_state_has_no_saved_survey() {
-        let value = read("cache.state", &json!({}), &settings(), 0).unwrap();
-        assert_eq!(value["available"], json!(false));
-        assert_eq!(value["rows"], json!(0));
-        assert_eq!(value["extractedAt"], json!(null));
-        assert_eq!(value["savedAt"], json!(null));
     }
 
     #[test]
@@ -733,6 +667,6 @@ mod tests {
         ] {
             assert!(read(op, &json!({}), &settings(), 0).is_err(), "{op}");
         }
-        assert!(read("cache.state", &json!([]), &settings(), 0).is_err());
+        assert!(read("workplace.overview", &json!([]), &settings(), 0).is_err());
     }
 }

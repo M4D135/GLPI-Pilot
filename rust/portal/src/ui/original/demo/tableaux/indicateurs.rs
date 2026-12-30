@@ -59,6 +59,7 @@ const AGES: [&str; 6] = [
     "30 à 89 j",
     "90 j et plus",
 ];
+#[derive(Clone)]
 pub(super) struct Run {
     pub id: String,
     pub group: String,
@@ -105,6 +106,7 @@ fn column(k: &str) -> Local<usize> {
         "created" => Ok(4),
         "updated" => Ok(3),
         "resolved" => Ok(20),
+        "closed" => Ok(15),
         "due" => Ok(21),
         _ => Err(UNSUP),
     }
@@ -294,9 +296,15 @@ fn matches_filter(d: &Source, i: usize, f: &Value) -> Local<bool> {
     let included = |s: &str| {
         let present = |v: &Value| {
             v.as_str().is_some_and(|v| {
-                v == s
-                    || f["includeDescendants"] == true
-                        && s.strip_prefix(v).is_some_and(|x| x.starts_with(" > "))
+                use glpi_pilot::copies::lists::mapping::category_key;
+                let hierarchy = f["includeDescendants"] == true;
+                let actual = category_key(s, hierarchy);
+                let name = category_key(v, hierarchy);
+                actual == name
+                    || hierarchy
+                        && actual
+                            .strip_prefix(&name)
+                            .is_some_and(|x| x.starts_with('>'))
             })
         };
         match f["values"].as_array() {

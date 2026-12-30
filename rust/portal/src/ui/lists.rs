@@ -14,17 +14,7 @@ pub(super) fn display_columns(
 }
 mod quality;
 pub(super) use quality::{analyze_source, exercise_quality};
-mod retained;
-pub(crate) fn clear_retained(base: &Path, role: Role) -> Local<()> {
-    let epoch = policy::generation();
-    retained::Cache::open(base, role)?.clear(|| {
-        !policy::blocked() && policy::profile().active() == role && epoch == policy::generation()
-    })
-}
-pub(crate) type RestoredList = (String, Vec<String>, Vec<Vec<String>>, bool);
-pub(crate) fn restore_retained(base: &Path, role: Role) -> Local<RestoredList> {
-    retained::restore_raw(base, role)
-}
+pub(super) mod retained;
 mod synthesis;
 pub(super) fn column_family(name: &str) -> &'static str {
     layout::family(name)

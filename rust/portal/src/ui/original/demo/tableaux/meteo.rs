@@ -67,21 +67,14 @@ pub(super) fn validate_widget(widget: &Value) -> Local<()> {
     for rule in rules {
         policy(rule)?;
         let scope = &rule["scope"];
-        if !scope.is_object()
-            || scope["version"] != 1
-            || scope["kind"] != "metric"
-            || scope["sourceKey"].as_str().is_none_or(str::is_empty)
-        {
-            return Err(INVALID);
-        }
-        if !keys.insert(hash(scope)?) {
+        if !keys.insert(scope_key(scope)?) {
             return Err("Deux jeux de seuils désignent la même sélection.");
         }
     }
     Ok(())
 }
 
-#[derive(Default)]
+#[derive(Default, Clone)]
 pub(super) struct Selection {
     saved: Value,
     scopes: BTreeMap<String, Value>,
@@ -100,7 +93,14 @@ impl Selection {
         match a.get("mode").map_or(Some("selection"), Value::as_str) {
             Some("selection") => {
                 let mut rules = list(&w["selectionThresholds"])?.to_vec();
-                rules.retain(|r| &r["scope"] != scope);
+                let target = scope_key(scope)?;
+                let mut retained = Vec::new();
+                for existing in rules {
+                    if scope_key(&existing["scope"])? != target {
+                        retained.push(existing);
+                    }
+                }
+                rules = retained;
                 if !remove {
                     if rules.len() >= 64 {
                         return Err(MAX_RULES);
@@ -128,29 +128,31 @@ impl Selection {
 fn strings(v: &Value) -> Local<BTreeSet<&str>> {
     list(v)?.iter().map(|x| x.as_str().ok_or(INVALID)).collect()
 }
-fn canonical(filters: &[Value]) -> Local<Vec<Value>> {
-    let mut normalized = BTreeMap::new();
-    for f in filters {
-        let mut item = json!({"kind":f["kind"],"sourceKey":f["sourceKey"],"exclude":f["exclude"]==true,
-            "includeDescendants":f["includeDescendants"]==true});
-        match f["kind"].as_str() {
-            Some("distribution" | "matrix-row") => {
-                let mut values = strings(&f["values"])?;
-                if values.is_empty() {
-                    values.insert(f["value"].as_str().ok_or(INVALID)?);
-                }
-                item["values"] = json!(values);
-            }
-            Some("date") => {
-                item["value"] = f["value"].clone();
-                item["value2"] = f["value2"].clone();
-            }
-            Some("metric") => {}
-            _ => return Err(INVALID),
-        }
-        normalized.insert(hash(&item)?, item);
+use super::saved::canonical;
+fn scope_key(scope: &Value) -> Local<String> {
+    let digest = |value: &Value| {
+        value
+            .as_str()
+            .is_some_and(|s| s.len() == 64 && s.bytes().all(|b| b.is_ascii_hexdigit()))
+    };
+    if scope["version"] != 1
+        || scope["kind"] != "metric"
+        || !digest(&scope["sourceIdentity"])
+        || !digest(&scope["interpretationIdentity"])
+        || scope["sourceKey"]
+            .as_str()
+            .is_none_or(|v| v.trim().is_empty() || v.encode_utf16().count() > 120)
+        || scope
+            .get("technicianKey")
+            .is_some_and(|v| v.as_str().is_none_or(|v| v.encode_utf16().count() > 300))
+    {
+        return Err(INVALID);
     }
-    Ok(normalized.into_values().collect())
+    hash(
+        &json!({"version":1,"kind":"metric","sourceIdentity":scope["sourceIdentity"],"interpretationIdentity":scope["interpretationIdentity"],"sourceKey":scope["sourceKey"],"technicianKey":scope["technicianKey"].as_str().unwrap_or_default(),
+        "commonFilters":canonical(list(&scope["commonFilters"])?)?,
+        "widgetFilters":canonical(list(&scope["widgetFilters"])?)?}),
+    )
 }
 fn sample(k: &str) -> Option<&'static str> {
     match k {
@@ -187,7 +189,7 @@ pub(super) fn project(
     let technician = a["technicianKey"].as_str().unwrap_or("");
     run.weather.saved = json!({"focusKeys":focus,"technicianKey":technician,"crossFilters":list(&a["crossFilters"])?});
     check_selection(&run.weather.saved)?;
-    let common = canonical(common)?;
+    let interpretation = hash(&json!({"columns":d.mapped,"mapping":d.interpretation()}))?;
 
     let identity = hash(
         &json!({"source":if d.demo.is_some(){"glpi-pilot-demo-v1"}else{d.instance},"focus":focus,"mine":(a["mine"]==true).then_some(d.identity),
@@ -211,11 +213,16 @@ pub(super) fn project(
         }
         validate_widget(w)?;
         let id = key(&w["id"])?;
-        let scope = json!({"version":1,"kind":"metric","sourceIdentity":identity,"interpretationIdentity":hash(&if d.demo.is_some(){json!("demo-6.4")}else{json!(d.mapped)})?,
-            "sourceKey":k,"technicianKey":technician,"commonFilters":common,"widgetFilters":canonical(list(&w["filters"])?)?});
-        let selected = list(&w["selectionThresholds"])?
-            .iter()
-            .find(|r| r["scope"] == scope);
+        let scope = json!({"version":1,"kind":"metric","sourceIdentity":identity,"interpretationIdentity":interpretation,
+            "sourceKey":k,"technicianKey":technician,"commonFilters":common,"widgetFilters":list(&w["filters"])?});
+        let wanted = scope_key(&scope)?;
+        let mut selected = None;
+        for rule in list(&w["selectionThresholds"])? {
+            if scope_key(&rule["scope"])? == wanted {
+                selected = Some(rule);
+                break;
+            }
+        }
         let reusable = &w["weatherThresholdPolicy"];
         let effective = selected.or_else(|| (!reusable.is_null()).then_some(reusable));
         let current = selected.unwrap_or(&Value::Null);
@@ -307,7 +314,7 @@ pub(super) fn project(
                 if lower { "supérieure" } else { "inférieure" }
             )
         };
-        let details = json!({"key":hash(&scope)?,"configured":selected.is_some(),"canEdit":true,
+        let details = json!({"key":wanted,"configured":selected.is_some(),"canEdit":true,
             "scopeDescription":format!("{} · {} · {} tickets avant les filtres du widget", if d.test {"Simulation"} else if d.cached {"Cache local"}else{"Fichier local"},widget["scopeLabel"].as_str().unwrap_or("Sélection"),run.rows.len()),
             "policy":reusable, "effectivePolicy":effective,"unit":current["unit"].as_str().unwrap_or("count"),
             "lowerIsBetter":current["lowerIsBetter"].as_bool().unwrap_or(w["lowerIsBetter"]!=false),

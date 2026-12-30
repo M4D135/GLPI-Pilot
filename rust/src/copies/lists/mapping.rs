@@ -30,6 +30,28 @@ pub fn norm(s: &str) -> String {
         .collect::<Vec<_>>()
         .join(" ")
 }
+/// A subgroup path is a sequence of NFC labels. A literal filter preserves
+/// spaces and punctuation. This key is for matching, never for display.
+pub fn category_key(raw: &str, hierarchical: bool) -> String {
+    let value = if hierarchical {
+        raw.nfc()
+            .collect::<String>()
+            .split('>')
+            .map(str::trim)
+            .collect::<Vec<_>>()
+            .join(">")
+    } else {
+        raw.to_owned()
+    };
+    value
+        .chars()
+        .map(|c| {
+            let mut upper = c.to_uppercase();
+            let first = upper.next().unwrap_or(c);
+            if upper.next().is_some() { c } else { first }
+        })
+        .collect()
+}
 fn stripped(raw: &str) -> Option<&str> {
     let (a, b) = raw.trim().strip_suffix(')')?.rsplit_once('(')?;
     (a.ends_with(char::is_whitespace)

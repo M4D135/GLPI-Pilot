@@ -1,0 +1,674 @@
+[
+  {
+    "request": {
+      "businessView": "workspace"
+    },
+    "result": {
+      "selection": null,
+      "boardId": "business-workspace"
+    },
+    "error": "",
+    "revision": 1
+  },
+  {
+    "request": {
+      "businessView": "weather"
+    },
+    "result": {
+      "selection": null,
+      "boardId": "business-weather"
+    },
+    "error": "",
+    "revision": 1
+  },
+  {
+    "request": {
+      "businessView": "pilotage"
+    },
+    "result": {
+      "selection": null,
+      "boardId": "business-pilotage"
+    },
+    "error": "",
+    "revision": 1
+  },
+  {
+    "request": {
+      "businessView": "groups"
+    },
+    "result": {
+      "selection": null,
+      "boardId": "business-groups"
+    },
+    "error": "",
+    "revision": 1
+  },
+  {
+    "request": {
+      "businessView": "categories"
+    },
+    "result": {
+      "selection": null,
+      "boardId": "business-categories"
+    },
+    "error": "",
+    "revision": 1
+  },
+  {
+    "request": {
+      "businessView": "oldest"
+    },
+    "result": {
+      "selection": null,
+      "boardId": "business-oldest"
+    },
+    "error": "",
+    "revision": 1
+  },
+  {
+    "request": {
+      "businessView": "followup"
+    },
+    "result": {
+      "selection": null,
+      "boardId": "business-followup"
+    },
+    "error": "",
+    "revision": 1
+  },
+  {
+    "request": {
+      "businessView": "participants"
+    },
+    "result": {
+      "selection": null,
+      "boardId": "business-participants"
+    },
+    "error": "",
+    "revision": 1
+  },
+  {
+    "request": {
+      "businessView": "sites"
+    },
+    "result": {
+      "selection": null,
+      "boardId": "business-sites"
+    },
+    "error": "",
+    "revision": 1
+  },
+  {
+    "request": {},
+    "result": {
+      "selection": null,
+      "boardId": "00000000000000000000000000000001"
+    },
+    "error": "",
+    "revision": 1
+  },
+  {
+    "request": {
+      "boardId": ""
+    },
+    "result": {
+      "selection": null,
+      "boardId": "00000000000000000000000000000001"
+    },
+    "error": "",
+    "revision": 1
+  },
+  {
+    "request": {
+      "businessView": "absent"
+    },
+    "result": null,
+    "error": "Rubrique de pilotage inconnue.",
+    "revision": 1
+  },
+  {
+    "request": {
+      "boardId": "absent"
+    },
+    "result": null,
+    "error": "Tableau de bord introuvable.",
+    "revision": 1
+  },
+  {
+    "request": {
+      "personal": true,
+      "boardId": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+    },
+    "result": null,
+    "error": "Champ texte invalide : boardId",
+    "revision": 1
+  },
+  {
+    "request": {
+      "personal": 1
+    },
+    "result": null,
+    "error": "Choix invalide : personal",
+    "revision": 1
+  },
+  {
+    "request": {
+      "businessView": "groups",
+      "selection": {
+        "focusKeys": [
+          "group:B",
+          "group:A",
+          "group:B"
+        ],
+        "technicianKey": "T"
+      }
+    },
+    "result": {
+      "saved": true,
+      "settings": {},
+      "revision": 1
+    },
+    "error": "",
+    "revision": 1
+  },
+  {
+    "request": {
+      "businessView": "groups",
+      "selection": {
+        "focusKeys": [
+          "group:A",
+          "group:B"
+        ],
+        "technicianKey": "T"
+      }
+    },
+    "result": {
+      "saved": false,
+      "settings": {},
+      "revision": 1
+    },
+    "error": "",
+    "revision": 1
+  },
+  {
+    "request": {
+      "businessView": "groups"
+    },
+    "result": {
+      "selection": {
+        "focusKeys": [
+          "group:B",
+          "group:A"
+        ],
+        "technicianKey": "T",
+        "crossFilters": []
+      },
+      "boardId": "business-groups"
+    },
+    "error": "",
+    "revision": 1
+  },
+  {
+    "request": {
+      "personal": true,
+      "selection": {
+        "focusKeys": [
+          "team:A"
+        ]
+      }
+    },
+    "result": {
+      "saved": true,
+      "settings": {},
+      "revision": 1
+    },
+    "error": "",
+    "revision": 1
+  },
+  {
+    "request": {},
+    "result": {
+      "selection": null,
+      "boardId": "00000000000000000000000000000001"
+    },
+    "error": "",
+    "revision": 1
+  },
+  {
+    "request": {
+      "personal": true
+    },
+    "result": {
+      "selection": {
+        "focusKeys": [
+          "team:A"
+        ],
+        "technicianKey": "",
+        "crossFilters": []
+      },
+      "boardId": "00000000000000000000000000000001"
+    },
+    "error": "",
+    "revision": 1
+  },
+  {
+    "request": {
+      "selection": {
+        "crossFilters": [
+          {
+            "kind": "distribution",
+            "sourceKey": "category",
+            "includeDescendants": true,
+            "values": [
+              "A \u003E B\u00E9",
+              "Service \u003E Audio"
+            ]
+          },
+          {
+            "kind": "date",
+            "sourceKey": "closed",
+            "value": "2026-02-01",
+            "value2": "2026-02-28"
+          }
+        ]
+      }
+    },
+    "result": {
+      "saved": true,
+      "settings": {},
+      "revision": 1
+    },
+    "error": "",
+    "revision": 1
+  },
+  {
+    "request": {
+      "selection": {
+        "crossFilters": [
+          {
+            "kind": "date",
+            "sourceKey": "closed",
+            "value": "2026-02-01",
+            "value2": "2026-02-28"
+          },
+          {
+            "kind": "distribution",
+            "sourceKey": "category",
+            "includeDescendants": true,
+            "values": [
+              "service\u003Eaudio",
+              "a\u003EBe\u0301"
+            ]
+          },
+          {
+            "kind": "date",
+            "sourceKey": "closed",
+            "value": "2026-02-01",
+            "value2": "2026-02-28"
+          }
+        ]
+      }
+    },
+    "result": {
+      "saved": false,
+      "settings": {},
+      "revision": 1
+    },
+    "error": "",
+    "revision": 1
+  },
+  {
+    "request": {},
+    "result": {
+      "selection": {
+        "focusKeys": [],
+        "technicianKey": "",
+        "crossFilters": [
+          {
+            "kind": "distribution",
+            "sourceKey": "category",
+            "value": "",
+            "value2": "",
+            "values": [
+              "A \u003E B\u00E9",
+              "Service \u003E Audio"
+            ],
+            "exclude": false,
+            "includeDescendants": true
+          },
+          {
+            "kind": "date",
+            "sourceKey": "closed",
+            "value": "2026-02-01",
+            "value2": "2026-02-28",
+            "values": [],
+            "exclude": false,
+            "includeDescendants": false
+          }
+        ]
+      },
+      "boardId": "00000000000000000000000000000001"
+    },
+    "error": "",
+    "revision": 1
+  },
+  {
+    "request": {
+      "selection": {
+        "crossFilters": [
+          {
+            "kind": "metric",
+            "sourceKey": "active",
+            "exclude": true
+          }
+        ]
+      }
+    },
+    "result": {
+      "saved": true,
+      "settings": {},
+      "revision": 1
+    },
+    "error": "",
+    "revision": 1
+  },
+  {
+    "request": {
+      "selection": {
+        "focusKeys": [
+          "  "
+        ]
+      }
+    },
+    "result": null,
+    "error": "La s\u00E9lection doit contenir au maximum 64 \u00E9quipes ou groupes et une identit\u00E9 valide.",
+    "revision": 1
+  },
+  {
+    "request": {
+      "selection": {
+        "focusKeys": [
+          "x",
+          "x",
+          "x",
+          "x",
+          "x",
+          "x",
+          "x",
+          "x",
+          "x",
+          "x",
+          "x",
+          "x",
+          "x",
+          "x",
+          "x",
+          "x",
+          "x",
+          "x",
+          "x",
+          "x",
+          "x",
+          "x",
+          "x",
+          "x",
+          "x",
+          "x",
+          "x",
+          "x",
+          "x",
+          "x",
+          "x",
+          "x",
+          "x",
+          "x",
+          "x",
+          "x",
+          "x",
+          "x",
+          "x",
+          "x",
+          "x",
+          "x",
+          "x",
+          "x",
+          "x",
+          "x",
+          "x",
+          "x",
+          "x",
+          "x",
+          "x",
+          "x",
+          "x",
+          "x",
+          "x",
+          "x",
+          "x",
+          "x",
+          "x",
+          "x",
+          "x",
+          "x",
+          "x",
+          "x",
+          "x"
+        ]
+      }
+    },
+    "result": null,
+    "error": "La s\u00E9lection doit contenir au maximum 64 \u00E9quipes ou groupes et une identit\u00E9 valide.",
+    "revision": 1
+  },
+  {
+    "request": {
+      "selection": {
+        "technicianKey": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+      }
+    },
+    "result": null,
+    "error": "La s\u00E9lection doit contenir au maximum 64 \u00E9quipes ou groupes et une identit\u00E9 valide.",
+    "revision": 1
+  },
+  {
+    "request": {
+      "selection": {
+        "crossFilters": [
+          {
+            "kind": "date",
+            "sourceKey": "closed",
+            "value": "2026-02-01",
+            "value2": "2026-02-28"
+          },
+          {
+            "kind": "date",
+            "sourceKey": "closed",
+            "value": "2026-02-01",
+            "value2": "2026-02-28"
+          },
+          {
+            "kind": "date",
+            "sourceKey": "closed",
+            "value": "2026-02-01",
+            "value2": "2026-02-28"
+          },
+          {
+            "kind": "date",
+            "sourceKey": "closed",
+            "value": "2026-02-01",
+            "value2": "2026-02-28"
+          },
+          {
+            "kind": "date",
+            "sourceKey": "closed",
+            "value": "2026-02-01",
+            "value2": "2026-02-28"
+          },
+          {
+            "kind": "date",
+            "sourceKey": "closed",
+            "value": "2026-02-01",
+            "value2": "2026-02-28"
+          },
+          {
+            "kind": "date",
+            "sourceKey": "closed",
+            "value": "2026-02-01",
+            "value2": "2026-02-28"
+          },
+          {
+            "kind": "date",
+            "sourceKey": "closed",
+            "value": "2026-02-01",
+            "value2": "2026-02-28"
+          },
+          {
+            "kind": "date",
+            "sourceKey": "closed",
+            "value": "2026-02-01",
+            "value2": "2026-02-28"
+          },
+          {
+            "kind": "date",
+            "sourceKey": "closed",
+            "value": "2026-02-01",
+            "value2": "2026-02-28"
+          },
+          {
+            "kind": "date",
+            "sourceKey": "closed",
+            "value": "2026-02-01",
+            "value2": "2026-02-28"
+          },
+          {
+            "kind": "date",
+            "sourceKey": "closed",
+            "value": "2026-02-01",
+            "value2": "2026-02-28"
+          },
+          {
+            "kind": "date",
+            "sourceKey": "closed",
+            "value": "2026-02-01",
+            "value2": "2026-02-28"
+          }
+        ]
+      }
+    },
+    "result": null,
+    "error": "Un p\u00E9rim\u00E8tre accepte au maximum 12 filtres.",
+    "revision": 1
+  },
+  {
+    "request": {
+      "selection": {
+        "crossFilters": [
+          {
+            "kind": "metric",
+            "sourceKey": "active",
+            "values": [
+              "n"
+            ]
+          }
+        ]
+      }
+    },
+    "result": null,
+    "error": "Un filtre du dashboard est invalide.",
+    "revision": 1
+  },
+  {
+    "request": {
+      "selection": {
+        "crossFilters": [
+          {
+            "kind": "date",
+            "sourceKey": "updated",
+            "value": "2026-02-29",
+            "value2": "2026-03-01"
+          }
+        ]
+      }
+    },
+    "result": null,
+    "error": "Un filtre de dates demande deux dates ISO valides, dans l\u2019ordre chronologique.",
+    "revision": 1
+  },
+  {
+    "request": {
+      "selection": {
+        "crossFilters": [
+          {
+            "kind": "distribution",
+            "sourceKey": "category",
+            "includeDescendants": true,
+            "value": "A\u003E \u003EB"
+          }
+        ]
+      }
+    },
+    "result": null,
+    "error": "Les sous-cat\u00E9gories n\u00E9cessitent une cat\u00E9gorie valide, dont chaque niveau est s\u00E9par\u00E9 par \u003E.",
+    "revision": 1
+  },
+  {
+    "request": {},
+    "result": {
+      "selection": {
+        "focusKeys": [],
+        "technicianKey": "",
+        "crossFilters": [
+          {
+            "kind": "metric",
+            "sourceKey": "active",
+            "value": "",
+            "value2": "",
+            "values": [],
+            "exclude": true,
+            "includeDescendants": false
+          }
+        ]
+      },
+      "boardId": "00000000000000000000000000000001"
+    },
+    "error": "",
+    "revision": 1
+  },
+  {
+    "request": {
+      "selection": {}
+    },
+    "result": {
+      "saved": true,
+      "settings": {},
+      "revision": 1
+    },
+    "error": "",
+    "revision": 1
+  },
+  {
+    "request": {
+      "selection": {}
+    },
+    "result": {
+      "saved": false,
+      "settings": {},
+      "revision": 1
+    },
+    "error": "",
+    "revision": 1
+  },
+  {
+    "request": {},
+    "result": {
+      "selection": {
+        "focusKeys": [],
+        "technicianKey": "",
+        "crossFilters": []
+      },
+      "boardId": "00000000000000000000000000000001"
+    },
+    "error": "",
+    "revision": 1
+  }
+]

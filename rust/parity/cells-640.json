@@ -1,0 +1,4810 @@
+{
+  "cells": [
+    {
+      "request": {
+        "revision": 7
+      },
+      "answer": {
+        "row": 0,
+        "column": 0,
+        "header": "ID",
+        "role": "id",
+        "raw": "31",
+        "interpreted": "31",
+        "date": "1970-01-01T00:00:00+00:00",
+        "historical": false
+      },
+      "error": ""
+    },
+    {
+      "request": {
+        "revision": 7,
+        "row": 1
+      },
+      "answer": {
+        "row": 1,
+        "column": 0,
+        "header": "ID",
+        "role": "id",
+        "raw": "32",
+        "interpreted": "32",
+        "date": "1970-01-01T00:00:00+00:00",
+        "historical": false
+      },
+      "error": ""
+    },
+    {
+      "request": {
+        "revision": 7,
+        "column": 2
+      },
+      "answer": {
+        "row": 0,
+        "column": 2,
+        "header": "Statut",
+        "role": "status",
+        "raw": "Nouveau",
+        "interpreted": "Nouveau",
+        "date": "1970-01-01T00:00:00+00:00",
+        "historical": false
+      },
+      "error": ""
+    },
+    {
+      "request": {
+        "revision": 7,
+        "row": -1
+      },
+      "answer": null,
+      "error": "Valeur num\u00E9rique hors limites : row"
+    },
+    {
+      "request": {
+        "revision": 7,
+        "column": 6
+      },
+      "answer": null,
+      "error": "Valeur num\u00E9rique hors limites : column"
+    },
+    {
+      "request": {
+        "revision": 7,
+        "row": 8
+      },
+      "answer": null,
+      "error": "Valeur num\u00E9rique hors limites : row"
+    },
+    {
+      "request": {
+        "revision": 6
+      },
+      "answer": null,
+      "error": "Le relev\u00E9 a chang\u00E9. Actualisez cet \u00E9cran avant de poursuivre."
+    },
+    {
+      "request": {},
+      "answer": null,
+      "error": "Le relev\u00E9 a chang\u00E9. Actualisez cet \u00E9cran avant de poursuivre."
+    },
+    {
+      "request": {
+        "revision": 7,
+        "row": 0.25
+      },
+      "answer": null,
+      "error": "Valeur num\u00E9rique hors limites : row"
+    },
+    {
+      "request": {
+        "revision": 7,
+        "row": 0,
+        "column": 0
+      },
+      "answer": {
+        "row": 0,
+        "column": 0,
+        "header": "ID",
+        "role": "id",
+        "raw": "31",
+        "interpreted": "31",
+        "date": "1970-01-01T00:00:00+00:00",
+        "historical": false
+      },
+      "error": ""
+    },
+    {
+      "request": {
+        "revision": 7,
+        "row": 0,
+        "column": 1
+      },
+      "answer": {
+        "row": 0,
+        "column": 1,
+        "header": "Titre",
+        "role": "title",
+        "raw": "Essai",
+        "interpreted": "Essai",
+        "date": "1970-01-01T00:00:00+00:00",
+        "historical": false
+      },
+      "error": ""
+    },
+    {
+      "request": {
+        "revision": 7,
+        "row": 0,
+        "column": 2
+      },
+      "answer": {
+        "row": 0,
+        "column": 2,
+        "header": "Statut",
+        "role": "status",
+        "raw": "Nouveau",
+        "interpreted": "Nouveau",
+        "date": "1970-01-01T00:00:00+00:00",
+        "historical": false
+      },
+      "error": ""
+    },
+    {
+      "request": {
+        "revision": 7,
+        "row": 0,
+        "column": 3
+      },
+      "answer": {
+        "row": 0,
+        "column": 3,
+        "header": "Date d\u0027ouverture",
+        "role": "created",
+        "raw": "2026-01-02",
+        "interpreted": "2026-01-02 00:00:00",
+        "date": "1970-01-01T00:00:00+00:00",
+        "historical": false
+      },
+      "error": ""
+    },
+    {
+      "request": {
+        "revision": 7,
+        "row": 0,
+        "column": 4
+      },
+      "answer": {
+        "row": 0,
+        "column": 4,
+        "header": "Attribu\u00E9 \u00E0 - Groupe",
+        "role": "group",
+        "raw": "Bleu;Bleu;Vert",
+        "interpreted": "Bleu | Vert",
+        "date": "1970-01-01T00:00:00+00:00",
+        "historical": false
+      },
+      "error": ""
+    },
+    {
+      "request": {
+        "revision": 7,
+        "row": 0,
+        "column": 5
+      },
+      "answer": {
+        "row": 0,
+        "column": 5,
+        "header": "Autre",
+        "role": "text",
+        "raw": "\uD83C\uDFAB",
+        "interpreted": "\uD83C\uDFAB",
+        "date": "1970-01-01T00:00:00+00:00",
+        "historical": false
+      },
+      "error": ""
+    },
+    {
+      "request": {
+        "revision": 7,
+        "row": 1,
+        "column": 0
+      },
+      "answer": {
+        "row": 1,
+        "column": 0,
+        "header": "ID",
+        "role": "id",
+        "raw": "32",
+        "interpreted": "32",
+        "date": "1970-01-01T00:00:00+00:00",
+        "historical": false
+      },
+      "error": ""
+    },
+    {
+      "request": {
+        "revision": 7,
+        "row": 1,
+        "column": 1
+      },
+      "answer": {
+        "row": 1,
+        "column": 1,
+        "header": "Titre",
+        "role": "title",
+        "raw": "",
+        "interpreted": "Non renseign\u00E9",
+        "date": "1970-01-01T00:00:00+00:00",
+        "historical": false
+      },
+      "error": ""
+    },
+    {
+      "request": {
+        "revision": 7,
+        "row": 1,
+        "column": 2
+      },
+      "answer": {
+        "row": 1,
+        "column": 2,
+        "header": "Statut",
+        "role": "status",
+        "raw": "Clos",
+        "interpreted": "Clos",
+        "date": "1970-01-01T00:00:00+00:00",
+        "historical": false
+      },
+      "error": ""
+    },
+    {
+      "request": {
+        "revision": 7,
+        "row": 1,
+        "column": 3
+      },
+      "answer": {
+        "row": 1,
+        "column": 3,
+        "header": "Date d\u0027ouverture",
+        "role": "created",
+        "raw": "2026-03-03T11:08:00Z",
+        "interpreted": "2026-03-03 11:08:00",
+        "date": "1970-01-01T00:00:00+00:00",
+        "historical": false
+      },
+      "error": ""
+    },
+    {
+      "request": {
+        "revision": 7,
+        "row": 1,
+        "column": 4
+      },
+      "answer": {
+        "row": 1,
+        "column": 4,
+        "header": "Attribu\u00E9 \u00E0 - Groupe",
+        "role": "group",
+        "raw": "Nord\u003Cbr\u003ESud",
+        "interpreted": "Nord | Sud",
+        "date": "1970-01-01T00:00:00+00:00",
+        "historical": false
+      },
+      "error": ""
+    },
+    {
+      "request": {
+        "revision": 7,
+        "row": 1,
+        "column": 5
+      },
+      "answer": {
+        "row": 1,
+        "column": 5,
+        "header": "Autre",
+        "role": "text",
+        "raw": "Test",
+        "interpreted": "Test",
+        "date": "1970-01-01T00:00:00+00:00",
+        "historical": false
+      },
+      "error": ""
+    },
+    {
+      "request": {
+        "revision": 7,
+        "row": 2,
+        "column": 0
+      },
+      "answer": {
+        "row": 2,
+        "column": 0,
+        "header": "ID",
+        "role": "id",
+        "raw": "33",
+        "interpreted": "33",
+        "date": "1970-01-01T00:00:00+00:00",
+        "historical": false
+      },
+      "error": ""
+    },
+    {
+      "request": {
+        "revision": 7,
+        "row": 2,
+        "column": 1
+      },
+      "answer": {
+        "row": 2,
+        "column": 1,
+        "header": "Titre",
+        "role": "title",
+        "raw": "Suite",
+        "interpreted": "Suite",
+        "date": "1970-01-01T00:00:00+00:00",
+        "historical": false
+      },
+      "error": ""
+    },
+    {
+      "request": {
+        "revision": 7,
+        "row": 2,
+        "column": 2
+      },
+      "answer": {
+        "row": 2,
+        "column": 2,
+        "header": "Statut",
+        "role": "status",
+        "raw": "En attente",
+        "interpreted": "En attente",
+        "date": "1970-01-01T00:00:00+00:00",
+        "historical": false
+      },
+      "error": ""
+    },
+    {
+      "request": {
+        "revision": 7,
+        "row": 2,
+        "column": 3
+      },
+      "answer": {
+        "row": 2,
+        "column": 3,
+        "header": "Date d\u0027ouverture",
+        "role": "created",
+        "raw": "invalide",
+        "interpreted": "Date non interpr\u00E9table",
+        "date": "1970-01-01T00:00:00+00:00",
+        "historical": false
+      },
+      "error": ""
+    },
+    {
+      "request": {
+        "revision": 7,
+        "row": 2,
+        "column": 4
+      },
+      "answer": {
+        "row": 2,
+        "column": 4,
+        "header": "Attribu\u00E9 \u00E0 - Groupe",
+        "role": "group",
+        "raw": "N/A",
+        "interpreted": "",
+        "date": "1970-01-01T00:00:00+00:00",
+        "historical": false
+      },
+      "error": ""
+    },
+    {
+      "request": {
+        "revision": 7,
+        "row": 2,
+        "column": 5
+      },
+      "answer": {
+        "row": 2,
+        "column": 5,
+        "header": "Autre",
+        "role": "text",
+        "raw": "",
+        "interpreted": "Non renseign\u00E9",
+        "date": "1970-01-01T00:00:00+00:00",
+        "historical": false
+      },
+      "error": ""
+    }
+  ],
+  "roles": [
+    {
+      "headers": [
+        "ID",
+        "Titre",
+        "Statut",
+        "Date d\u0027ouverture",
+        "Attribu\u00E9 \u00E0 - Groupe",
+        "Autre"
+      ],
+      "target": "",
+      "roles": [
+        {
+          "role": "id",
+          "label": "Identifiant du ticket",
+          "index": 0,
+          "header": "ID",
+          "state": "auto"
+        },
+        {
+          "role": "title",
+          "label": "Titre",
+          "index": 1,
+          "header": "Titre",
+          "state": "auto"
+        },
+        {
+          "role": "status",
+          "label": "Statut",
+          "index": 2,
+          "header": "Statut",
+          "state": "auto"
+        },
+        {
+          "role": "priority",
+          "label": "Priorit\u00E9",
+          "index": null,
+          "header": "",
+          "state": "missing"
+        },
+        {
+          "role": "urgency",
+          "label": "Urgence",
+          "index": null,
+          "header": "",
+          "state": "missing"
+        },
+        {
+          "role": "impact",
+          "label": "Impact",
+          "index": null,
+          "header": "",
+          "state": "missing"
+        },
+        {
+          "role": "type",
+          "label": "Type",
+          "index": null,
+          "header": "",
+          "state": "missing"
+        },
+        {
+          "role": "created",
+          "label": "Date d\u2019ouverture",
+          "index": 3,
+          "header": "Date d\u0027ouverture",
+          "state": "auto"
+        },
+        {
+          "role": "updated",
+          "label": "Derni\u00E8re modification",
+          "index": null,
+          "header": "",
+          "state": "missing"
+        },
+        {
+          "role": "resolved",
+          "label": "Date de r\u00E9solution",
+          "index": null,
+          "header": "",
+          "state": "missing"
+        },
+        {
+          "role": "closed",
+          "label": "Date de cl\u00F4ture",
+          "index": null,
+          "header": "",
+          "state": "missing"
+        },
+        {
+          "role": "due",
+          "label": "\u00C9ch\u00E9ance de r\u00E9solution",
+          "index": null,
+          "header": "",
+          "state": "missing"
+        },
+        {
+          "role": "assignee",
+          "label": "Technicien attribu\u00E9",
+          "index": null,
+          "header": "",
+          "state": "missing"
+        },
+        {
+          "role": "group",
+          "label": "Groupe attribu\u00E9",
+          "index": 4,
+          "header": "Attribu\u00E9 \u00E0 - Groupe",
+          "state": "auto"
+        },
+        {
+          "role": "requester",
+          "label": "Demandeur",
+          "index": null,
+          "header": "",
+          "state": "missing"
+        },
+        {
+          "role": "category",
+          "label": "Cat\u00E9gorie",
+          "index": null,
+          "header": "",
+          "state": "missing"
+        },
+        {
+          "role": "entity",
+          "label": "Entit\u00E9",
+          "index": null,
+          "header": "",
+          "state": "missing"
+        },
+        {
+          "role": "location",
+          "label": "Lieu",
+          "index": null,
+          "header": "",
+          "state": "missing"
+        },
+        {
+          "role": "city",
+          "label": "Ville",
+          "index": null,
+          "header": "",
+          "state": "missing"
+        },
+        {
+          "role": "postal",
+          "label": "Code postal",
+          "index": null,
+          "header": "",
+          "state": "missing"
+        },
+        {
+          "role": "source",
+          "label": "Origine de la demande",
+          "index": null,
+          "header": "",
+          "state": "missing"
+        },
+        {
+          "role": "updatedBy",
+          "label": "Derni\u00E8re modification par",
+          "index": null,
+          "header": "",
+          "state": "missing"
+        },
+        {
+          "role": "satisfaction",
+          "label": "Note de satisfaction",
+          "index": null,
+          "header": "",
+          "state": "missing"
+        },
+        {
+          "role": "satisfaction-invited",
+          "label": "Invitation \u00E0 l\u2019enqu\u00EAte de satisfaction",
+          "index": null,
+          "header": "",
+          "state": "missing"
+        },
+        {
+          "role": "solution",
+          "label": "Solution",
+          "index": null,
+          "header": "",
+          "state": "missing"
+        },
+        {
+          "role": "followupAuthor",
+          "label": "R\u00E9dacteur de suivi \u00B7 source",
+          "index": null,
+          "header": "",
+          "state": "missing"
+        },
+        {
+          "role": "taskAuthor",
+          "label": "R\u00E9dacteur de t\u00E2che \u00B7 source",
+          "index": null,
+          "header": "",
+          "state": "missing"
+        },
+        {
+          "role": "ttrProgress",
+          "label": "TTR et progression \u00B7 source",
+          "index": null,
+          "header": "",
+          "state": "missing"
+        },
+        {
+          "role": "takeIntoAccount",
+          "label": "D\u00E9lai de prise en compte \u00B7 source",
+          "index": null,
+          "header": "",
+          "state": "missing"
+        },
+        {
+          "role": "reportedAge",
+          "label": "\u00C2ge d\u00E9clar\u00E9 \u00B7 source",
+          "index": null,
+          "header": "",
+          "state": "missing"
+        },
+        {
+          "role": "reportedGroupCount",
+          "label": "Nombre de groupes d\u00E9clar\u00E9 \u00B7 source",
+          "index": null,
+          "header": "",
+          "state": "missing"
+        },
+        {
+          "role": "reportedAuthorCount",
+          "label": "Nombre de r\u00E9dacteurs d\u00E9clar\u00E9 \u00B7 source",
+          "index": null,
+          "header": "",
+          "state": "missing"
+        },
+        {
+          "role": "description",
+          "label": "Description du ticket",
+          "index": null,
+          "header": "",
+          "state": "missing"
+        }
+      ]
+    },
+    {
+      "headers": [
+        "ID",
+        "Titre",
+        "Statut",
+        "Date d\u0027ouverture",
+        "Attribu\u00E9 \u00E0 - Groupe",
+        "Autre"
+      ],
+      "target": "ID",
+      "roles": [
+        {
+          "role": "id",
+          "label": "Identifiant du ticket",
+          "index": 0,
+          "header": "ID",
+          "state": "configured"
+        },
+        {
+          "role": "title",
+          "label": "Titre",
+          "index": 1,
+          "header": "Titre",
+          "state": "auto"
+        },
+        {
+          "role": "status",
+          "label": "Statut",
+          "index": 2,
+          "header": "Statut",
+          "state": "auto"
+        },
+        {
+          "role": "priority",
+          "label": "Priorit\u00E9",
+          "index": null,
+          "header": "",
+          "state": "missing"
+        },
+        {
+          "role": "urgency",
+          "label": "Urgence",
+          "index": null,
+          "header": "",
+          "state": "missing"
+        },
+        {
+          "role": "impact",
+          "label": "Impact",
+          "index": null,
+          "header": "",
+          "state": "missing"
+        },
+        {
+          "role": "type",
+          "label": "Type",
+          "index": null,
+          "header": "",
+          "state": "missing"
+        },
+        {
+          "role": "created",
+          "label": "Date d\u2019ouverture",
+          "index": 3,
+          "header": "Date d\u0027ouverture",
+          "state": "auto"
+        },
+        {
+          "role": "updated",
+          "label": "Derni\u00E8re modification",
+          "index": null,
+          "header": "",
+          "state": "missing"
+        },
+        {
+          "role": "resolved",
+          "label": "Date de r\u00E9solution",
+          "index": null,
+          "header": "",
+          "state": "missing"
+        },
+        {
+          "role": "closed",
+          "label": "Date de cl\u00F4ture",
+          "index": null,
+          "header": "",
+          "state": "missing"
+        },
+        {
+          "role": "due",
+          "label": "\u00C9ch\u00E9ance de r\u00E9solution",
+          "index": null,
+          "header": "",
+          "state": "missing"
+        },
+        {
+          "role": "assignee",
+          "label": "Technicien attribu\u00E9",
+          "index": null,
+          "header": "",
+          "state": "missing"
+        },
+        {
+          "role": "group",
+          "label": "Groupe attribu\u00E9",
+          "index": 4,
+          "header": "Attribu\u00E9 \u00E0 - Groupe",
+          "state": "auto"
+        },
+        {
+          "role": "requester",
+          "label": "Demandeur",
+          "index": null,
+          "header": "",
+          "state": "missing"
+        },
+        {
+          "role": "category",
+          "label": "Cat\u00E9gorie",
+          "index": null,
+          "header": "",
+          "state": "missing"
+        },
+        {
+          "role": "entity",
+          "label": "Entit\u00E9",
+          "index": null,
+          "header": "",
+          "state": "missing"
+        },
+        {
+          "role": "location",
+          "label": "Lieu",
+          "index": null,
+          "header": "",
+          "state": "missing"
+        },
+        {
+          "role": "city",
+          "label": "Ville",
+          "index": null,
+          "header": "",
+          "state": "missing"
+        },
+        {
+          "role": "postal",
+          "label": "Code postal",
+          "index": null,
+          "header": "",
+          "state": "missing"
+        },
+        {
+          "role": "source",
+          "label": "Origine de la demande",
+          "index": null,
+          "header": "",
+          "state": "missing"
+        },
+        {
+          "role": "updatedBy",
+          "label": "Derni\u00E8re modification par",
+          "index": null,
+          "header": "",
+          "state": "missing"
+        },
+        {
+          "role": "satisfaction",
+          "label": "Note de satisfaction",
+          "index": null,
+          "header": "",
+          "state": "missing"
+        },
+        {
+          "role": "satisfaction-invited",
+          "label": "Invitation \u00E0 l\u2019enqu\u00EAte de satisfaction",
+          "index": null,
+          "header": "",
+          "state": "missing"
+        },
+        {
+          "role": "solution",
+          "label": "Solution",
+          "index": null,
+          "header": "",
+          "state": "missing"
+        },
+        {
+          "role": "followupAuthor",
+          "label": "R\u00E9dacteur de suivi \u00B7 source",
+          "index": null,
+          "header": "",
+          "state": "missing"
+        },
+        {
+          "role": "taskAuthor",
+          "label": "R\u00E9dacteur de t\u00E2che \u00B7 source",
+          "index": null,
+          "header": "",
+          "state": "missing"
+        },
+        {
+          "role": "ttrProgress",
+          "label": "TTR et progression \u00B7 source",
+          "index": null,
+          "header": "",
+          "state": "missing"
+        },
+        {
+          "role": "takeIntoAccount",
+          "label": "D\u00E9lai de prise en compte \u00B7 source",
+          "index": null,
+          "header": "",
+          "state": "missing"
+        },
+        {
+          "role": "reportedAge",
+          "label": "\u00C2ge d\u00E9clar\u00E9 \u00B7 source",
+          "index": null,
+          "header": "",
+          "state": "missing"
+        },
+        {
+          "role": "reportedGroupCount",
+          "label": "Nombre de groupes d\u00E9clar\u00E9 \u00B7 source",
+          "index": null,
+          "header": "",
+          "state": "missing"
+        },
+        {
+          "role": "reportedAuthorCount",
+          "label": "Nombre de r\u00E9dacteurs d\u00E9clar\u00E9 \u00B7 source",
+          "index": null,
+          "header": "",
+          "state": "missing"
+        },
+        {
+          "role": "description",
+          "label": "Description du ticket",
+          "index": null,
+          "header": "",
+          "state": "missing"
+        }
+      ]
+    },
+    {
+      "headers": [
+        "ID",
+        "Titre",
+        "Statut",
+        "Date d\u0027ouverture",
+        "Attribu\u00E9 \u00E0 - Groupe",
+        "Autre"
+      ],
+      "target": "num\u00E9ro DU Ticket",
+      "roles": [
+        {
+          "role": "id",
+          "label": "Identifiant du ticket",
+          "index": 0,
+          "header": "ID",
+          "state": "configured-alias"
+        },
+        {
+          "role": "title",
+          "label": "Titre",
+          "index": 1,
+          "header": "Titre",
+          "state": "auto"
+        },
+        {
+          "role": "status",
+          "label": "Statut",
+          "index": 2,
+          "header": "Statut",
+          "state": "auto"
+        },
+        {
+          "role": "priority",
+          "label": "Priorit\u00E9",
+          "index": null,
+          "header": "",
+          "state": "missing"
+        },
+        {
+          "role": "urgency",
+          "label": "Urgence",
+          "index": null,
+          "header": "",
+          "state": "missing"
+        },
+        {
+          "role": "impact",
+          "label": "Impact",
+          "index": null,
+          "header": "",
+          "state": "missing"
+        },
+        {
+          "role": "type",
+          "label": "Type",
+          "index": null,
+          "header": "",
+          "state": "missing"
+        },
+        {
+          "role": "created",
+          "label": "Date d\u2019ouverture",
+          "index": 3,
+          "header": "Date d\u0027ouverture",
+          "state": "auto"
+        },
+        {
+          "role": "updated",
+          "label": "Derni\u00E8re modification",
+          "index": null,
+          "header": "",
+          "state": "missing"
+        },
+        {
+          "role": "resolved",
+          "label": "Date de r\u00E9solution",
+          "index": null,
+          "header": "",
+          "state": "missing"
+        },
+        {
+          "role": "closed",
+          "label": "Date de cl\u00F4ture",
+          "index": null,
+          "header": "",
+          "state": "missing"
+        },
+        {
+          "role": "due",
+          "label": "\u00C9ch\u00E9ance de r\u00E9solution",
+          "index": null,
+          "header": "",
+          "state": "missing"
+        },
+        {
+          "role": "assignee",
+          "label": "Technicien attribu\u00E9",
+          "index": null,
+          "header": "",
+          "state": "missing"
+        },
+        {
+          "role": "group",
+          "label": "Groupe attribu\u00E9",
+          "index": 4,
+          "header": "Attribu\u00E9 \u00E0 - Groupe",
+          "state": "auto"
+        },
+        {
+          "role": "requester",
+          "label": "Demandeur",
+          "index": null,
+          "header": "",
+          "state": "missing"
+        },
+        {
+          "role": "category",
+          "label": "Cat\u00E9gorie",
+          "index": null,
+          "header": "",
+          "state": "missing"
+        },
+        {
+          "role": "entity",
+          "label": "Entit\u00E9",
+          "index": null,
+          "header": "",
+          "state": "missing"
+        },
+        {
+          "role": "location",
+          "label": "Lieu",
+          "index": null,
+          "header": "",
+          "state": "missing"
+        },
+        {
+          "role": "city",
+          "label": "Ville",
+          "index": null,
+          "header": "",
+          "state": "missing"
+        },
+        {
+          "role": "postal",
+          "label": "Code postal",
+          "index": null,
+          "header": "",
+          "state": "missing"
+        },
+        {
+          "role": "source",
+          "label": "Origine de la demande",
+          "index": null,
+          "header": "",
+          "state": "missing"
+        },
+        {
+          "role": "updatedBy",
+          "label": "Derni\u00E8re modification par",
+          "index": null,
+          "header": "",
+          "state": "missing"
+        },
+        {
+          "role": "satisfaction",
+          "label": "Note de satisfaction",
+          "index": null,
+          "header": "",
+          "state": "missing"
+        },
+        {
+          "role": "satisfaction-invited",
+          "label": "Invitation \u00E0 l\u2019enqu\u00EAte de satisfaction",
+          "index": null,
+          "header": "",
+          "state": "missing"
+        },
+        {
+          "role": "solution",
+          "label": "Solution",
+          "index": null,
+          "header": "",
+          "state": "missing"
+        },
+        {
+          "role": "followupAuthor",
+          "label": "R\u00E9dacteur de suivi \u00B7 source",
+          "index": null,
+          "header": "",
+          "state": "missing"
+        },
+        {
+          "role": "taskAuthor",
+          "label": "R\u00E9dacteur de t\u00E2che \u00B7 source",
+          "index": null,
+          "header": "",
+          "state": "missing"
+        },
+        {
+          "role": "ttrProgress",
+          "label": "TTR et progression \u00B7 source",
+          "index": null,
+          "header": "",
+          "state": "missing"
+        },
+        {
+          "role": "takeIntoAccount",
+          "label": "D\u00E9lai de prise en compte \u00B7 source",
+          "index": null,
+          "header": "",
+          "state": "missing"
+        },
+        {
+          "role": "reportedAge",
+          "label": "\u00C2ge d\u00E9clar\u00E9 \u00B7 source",
+          "index": null,
+          "header": "",
+          "state": "missing"
+        },
+        {
+          "role": "reportedGroupCount",
+          "label": "Nombre de groupes d\u00E9clar\u00E9 \u00B7 source",
+          "index": null,
+          "header": "",
+          "state": "missing"
+        },
+        {
+          "role": "reportedAuthorCount",
+          "label": "Nombre de r\u00E9dacteurs d\u00E9clar\u00E9 \u00B7 source",
+          "index": null,
+          "header": "",
+          "state": "missing"
+        },
+        {
+          "role": "description",
+          "label": "Description du ticket",
+          "index": null,
+          "header": "",
+          "state": "missing"
+        }
+      ]
+    },
+    {
+      "headers": [
+        "ID",
+        "Titre",
+        "Statut",
+        "Date d\u0027ouverture",
+        "Attribu\u00E9 \u00E0 - Groupe",
+        "Autre"
+      ],
+      "target": "absent",
+      "roles": [
+        {
+          "role": "id",
+          "label": "Identifiant du ticket",
+          "index": null,
+          "header": "absent",
+          "state": "missing-override"
+        },
+        {
+          "role": "title",
+          "label": "Titre",
+          "index": 1,
+          "header": "Titre",
+          "state": "auto"
+        },
+        {
+          "role": "status",
+          "label": "Statut",
+          "index": 2,
+          "header": "Statut",
+          "state": "auto"
+        },
+        {
+          "role": "priority",
+          "label": "Priorit\u00E9",
+          "index": null,
+          "header": "",
+          "state": "missing"
+        },
+        {
+          "role": "urgency",
+          "label": "Urgence",
+          "index": null,
+          "header": "",
+          "state": "missing"
+        },
+        {
+          "role": "impact",
+          "label": "Impact",
+          "index": null,
+          "header": "",
+          "state": "missing"
+        },
+        {
+          "role": "type",
+          "label": "Type",
+          "index": null,
+          "header": "",
+          "state": "missing"
+        },
+        {
+          "role": "created",
+          "label": "Date d\u2019ouverture",
+          "index": 3,
+          "header": "Date d\u0027ouverture",
+          "state": "auto"
+        },
+        {
+          "role": "updated",
+          "label": "Derni\u00E8re modification",
+          "index": null,
+          "header": "",
+          "state": "missing"
+        },
+        {
+          "role": "resolved",
+          "label": "Date de r\u00E9solution",
+          "index": null,
+          "header": "",
+          "state": "missing"
+        },
+        {
+          "role": "closed",
+          "label": "Date de cl\u00F4ture",
+          "index": null,
+          "header": "",
+          "state": "missing"
+        },
+        {
+          "role": "due",
+          "label": "\u00C9ch\u00E9ance de r\u00E9solution",
+          "index": null,
+          "header": "",
+          "state": "missing"
+        },
+        {
+          "role": "assignee",
+          "label": "Technicien attribu\u00E9",
+          "index": null,
+          "header": "",
+          "state": "missing"
+        },
+        {
+          "role": "group",
+          "label": "Groupe attribu\u00E9",
+          "index": 4,
+          "header": "Attribu\u00E9 \u00E0 - Groupe",
+          "state": "auto"
+        },
+        {
+          "role": "requester",
+          "label": "Demandeur",
+          "index": null,
+          "header": "",
+          "state": "missing"
+        },
+        {
+          "role": "category",
+          "label": "Cat\u00E9gorie",
+          "index": null,
+          "header": "",
+          "state": "missing"
+        },
+        {
+          "role": "entity",
+          "label": "Entit\u00E9",
+          "index": null,
+          "header": "",
+          "state": "missing"
+        },
+        {
+          "role": "location",
+          "label": "Lieu",
+          "index": null,
+          "header": "",
+          "state": "missing"
+        },
+        {
+          "role": "city",
+          "label": "Ville",
+          "index": null,
+          "header": "",
+          "state": "missing"
+        },
+        {
+          "role": "postal",
+          "label": "Code postal",
+          "index": null,
+          "header": "",
+          "state": "missing"
+        },
+        {
+          "role": "source",
+          "label": "Origine de la demande",
+          "index": null,
+          "header": "",
+          "state": "missing"
+        },
+        {
+          "role": "updatedBy",
+          "label": "Derni\u00E8re modification par",
+          "index": null,
+          "header": "",
+          "state": "missing"
+        },
+        {
+          "role": "satisfaction",
+          "label": "Note de satisfaction",
+          "index": null,
+          "header": "",
+          "state": "missing"
+        },
+        {
+          "role": "satisfaction-invited",
+          "label": "Invitation \u00E0 l\u2019enqu\u00EAte de satisfaction",
+          "index": null,
+          "header": "",
+          "state": "missing"
+        },
+        {
+          "role": "solution",
+          "label": "Solution",
+          "index": null,
+          "header": "",
+          "state": "missing"
+        },
+        {
+          "role": "followupAuthor",
+          "label": "R\u00E9dacteur de suivi \u00B7 source",
+          "index": null,
+          "header": "",
+          "state": "missing"
+        },
+        {
+          "role": "taskAuthor",
+          "label": "R\u00E9dacteur de t\u00E2che \u00B7 source",
+          "index": null,
+          "header": "",
+          "state": "missing"
+        },
+        {
+          "role": "ttrProgress",
+          "label": "TTR et progression \u00B7 source",
+          "index": null,
+          "header": "",
+          "state": "missing"
+        },
+        {
+          "role": "takeIntoAccount",
+          "label": "D\u00E9lai de prise en compte \u00B7 source",
+          "index": null,
+          "header": "",
+          "state": "missing"
+        },
+        {
+          "role": "reportedAge",
+          "label": "\u00C2ge d\u00E9clar\u00E9 \u00B7 source",
+          "index": null,
+          "header": "",
+          "state": "missing"
+        },
+        {
+          "role": "reportedGroupCount",
+          "label": "Nombre de groupes d\u00E9clar\u00E9 \u00B7 source",
+          "index": null,
+          "header": "",
+          "state": "missing"
+        },
+        {
+          "role": "reportedAuthorCount",
+          "label": "Nombre de r\u00E9dacteurs d\u00E9clar\u00E9 \u00B7 source",
+          "index": null,
+          "header": "",
+          "state": "missing"
+        },
+        {
+          "role": "description",
+          "label": "Description du ticket",
+          "index": null,
+          "header": "",
+          "state": "missing"
+        }
+      ]
+    },
+    {
+      "headers": [
+        "Ticket \u003E G\u00E9n\u00E9ral \u003E ID",
+        "Titre",
+        "Titre (2)",
+        "Demandeur - ID",
+        "Lieu - Ville"
+      ],
+      "target": "",
+      "roles": [
+        {
+          "role": "id",
+          "label": "Identifiant du ticket",
+          "index": 0,
+          "header": "Ticket \u003E G\u00E9n\u00E9ral \u003E ID",
+          "state": "auto"
+        },
+        {
+          "role": "title",
+          "label": "Titre",
+          "index": null,
+          "header": "",
+          "state": "ambiguous"
+        },
+        {
+          "role": "status",
+          "label": "Statut",
+          "index": null,
+          "header": "",
+          "state": "missing"
+        },
+        {
+          "role": "priority",
+          "label": "Priorit\u00E9",
+          "index": null,
+          "header": "",
+          "state": "missing"
+        },
+        {
+          "role": "urgency",
+          "label": "Urgence",
+          "index": null,
+          "header": "",
+          "state": "missing"
+        },
+        {
+          "role": "impact",
+          "label": "Impact",
+          "index": null,
+          "header": "",
+          "state": "missing"
+        },
+        {
+          "role": "type",
+          "label": "Type",
+          "index": null,
+          "header": "",
+          "state": "missing"
+        },
+        {
+          "role": "created",
+          "label": "Date d\u2019ouverture",
+          "index": null,
+          "header": "",
+          "state": "missing"
+        },
+        {
+          "role": "updated",
+          "label": "Derni\u00E8re modification",
+          "index": null,
+          "header": "",
+          "state": "missing"
+        },
+        {
+          "role": "resolved",
+          "label": "Date de r\u00E9solution",
+          "index": null,
+          "header": "",
+          "state": "missing"
+        },
+        {
+          "role": "closed",
+          "label": "Date de cl\u00F4ture",
+          "index": null,
+          "header": "",
+          "state": "missing"
+        },
+        {
+          "role": "due",
+          "label": "\u00C9ch\u00E9ance de r\u00E9solution",
+          "index": null,
+          "header": "",
+          "state": "missing"
+        },
+        {
+          "role": "assignee",
+          "label": "Technicien attribu\u00E9",
+          "index": null,
+          "header": "",
+          "state": "missing"
+        },
+        {
+          "role": "group",
+          "label": "Groupe attribu\u00E9",
+          "index": null,
+          "header": "",
+          "state": "missing"
+        },
+        {
+          "role": "requester",
+          "label": "Demandeur",
+          "index": null,
+          "header": "",
+          "state": "missing"
+        },
+        {
+          "role": "category",
+          "label": "Cat\u00E9gorie",
+          "index": null,
+          "header": "",
+          "state": "missing"
+        },
+        {
+          "role": "entity",
+          "label": "Entit\u00E9",
+          "index": null,
+          "header": "",
+          "state": "missing"
+        },
+        {
+          "role": "location",
+          "label": "Lieu",
+          "index": null,
+          "header": "",
+          "state": "missing"
+        },
+        {
+          "role": "city",
+          "label": "Ville",
+          "index": 4,
+          "header": "Lieu - Ville",
+          "state": "auto"
+        },
+        {
+          "role": "postal",
+          "label": "Code postal",
+          "index": null,
+          "header": "",
+          "state": "missing"
+        },
+        {
+          "role": "source",
+          "label": "Origine de la demande",
+          "index": null,
+          "header": "",
+          "state": "missing"
+        },
+        {
+          "role": "updatedBy",
+          "label": "Derni\u00E8re modification par",
+          "index": null,
+          "header": "",
+          "state": "missing"
+        },
+        {
+          "role": "satisfaction",
+          "label": "Note de satisfaction",
+          "index": null,
+          "header": "",
+          "state": "missing"
+        },
+        {
+          "role": "satisfaction-invited",
+          "label": "Invitation \u00E0 l\u2019enqu\u00EAte de satisfaction",
+          "index": null,
+          "header": "",
+          "state": "missing"
+        },
+        {
+          "role": "solution",
+          "label": "Solution",
+          "index": null,
+          "header": "",
+          "state": "missing"
+        },
+        {
+          "role": "followupAuthor",
+          "label": "R\u00E9dacteur de suivi \u00B7 source",
+          "index": null,
+          "header": "",
+          "state": "missing"
+        },
+        {
+          "role": "taskAuthor",
+          "label": "R\u00E9dacteur de t\u00E2che \u00B7 source",
+          "index": null,
+          "header": "",
+          "state": "missing"
+        },
+        {
+          "role": "ttrProgress",
+          "label": "TTR et progression \u00B7 source",
+          "index": null,
+          "header": "",
+          "state": "missing"
+        },
+        {
+          "role": "takeIntoAccount",
+          "label": "D\u00E9lai de prise en compte \u00B7 source",
+          "index": null,
+          "header": "",
+          "state": "missing"
+        },
+        {
+          "role": "reportedAge",
+          "label": "\u00C2ge d\u00E9clar\u00E9 \u00B7 source",
+          "index": null,
+          "header": "",
+          "state": "missing"
+        },
+        {
+          "role": "reportedGroupCount",
+          "label": "Nombre de groupes d\u00E9clar\u00E9 \u00B7 source",
+          "index": null,
+          "header": "",
+          "state": "missing"
+        },
+        {
+          "role": "reportedAuthorCount",
+          "label": "Nombre de r\u00E9dacteurs d\u00E9clar\u00E9 \u00B7 source",
+          "index": null,
+          "header": "",
+          "state": "missing"
+        },
+        {
+          "role": "description",
+          "label": "Description du ticket",
+          "index": null,
+          "header": "",
+          "state": "missing"
+        }
+      ]
+    },
+    {
+      "headers": [
+        "Ticket \u003E G\u00E9n\u00E9ral \u003E ID",
+        "Titre",
+        "Titre (2)",
+        "Demandeur - ID",
+        "Lieu - Ville"
+      ],
+      "target": "ID",
+      "roles": [
+        {
+          "role": "id",
+          "label": "Identifiant du ticket",
+          "index": 0,
+          "header": "Ticket \u003E G\u00E9n\u00E9ral \u003E ID",
+          "state": "configured-alias"
+        },
+        {
+          "role": "title",
+          "label": "Titre",
+          "index": null,
+          "header": "",
+          "state": "ambiguous"
+        },
+        {
+          "role": "status",
+          "label": "Statut",
+          "index": null,
+          "header": "",
+          "state": "missing"
+        },
+        {
+          "role": "priority",
+          "label": "Priorit\u00E9",
+          "index": null,
+          "header": "",
+          "state": "missing"
+        },
+        {
+          "role": "urgency",
+          "label": "Urgence",
+          "index": null,
+          "header": "",
+          "state": "missing"
+        },
+        {
+          "role": "impact",
+          "label": "Impact",
+          "index": null,
+          "header": "",
+          "state": "missing"
+        },
+        {
+          "role": "type",
+          "label": "Type",
+          "index": null,
+          "header": "",
+          "state": "missing"
+        },
+        {
+          "role": "created",
+          "label": "Date d\u2019ouverture",
+          "index": null,
+          "header": "",
+          "state": "missing"
+        },
+        {
+          "role": "updated",
+          "label": "Derni\u00E8re modification",
+          "index": null,
+          "header": "",
+          "state": "missing"
+        },
+        {
+          "role": "resolved",
+          "label": "Date de r\u00E9solution",
+          "index": null,
+          "header": "",
+          "state": "missing"
+        },
+        {
+          "role": "closed",
+          "label": "Date de cl\u00F4ture",
+          "index": null,
+          "header": "",
+          "state": "missing"
+        },
+        {
+          "role": "due",
+          "label": "\u00C9ch\u00E9ance de r\u00E9solution",
+          "index": null,
+          "header": "",
+          "state": "missing"
+        },
+        {
+          "role": "assignee",
+          "label": "Technicien attribu\u00E9",
+          "index": null,
+          "header": "",
+          "state": "missing"
+        },
+        {
+          "role": "group",
+          "label": "Groupe attribu\u00E9",
+          "index": null,
+          "header": "",
+          "state": "missing"
+        },
+        {
+          "role": "requester",
+          "label": "Demandeur",
+          "index": null,
+          "header": "",
+          "state": "missing"
+        },
+        {
+          "role": "category",
+          "label": "Cat\u00E9gorie",
+          "index": null,
+          "header": "",
+          "state": "missing"
+        },
+        {
+          "role": "entity",
+          "label": "Entit\u00E9",
+          "index": null,
+          "header": "",
+          "state": "missing"
+        },
+        {
+          "role": "location",
+          "label": "Lieu",
+          "index": null,
+          "header": "",
+          "state": "missing"
+        },
+        {
+          "role": "city",
+          "label": "Ville",
+          "index": 4,
+          "header": "Lieu - Ville",
+          "state": "auto"
+        },
+        {
+          "role": "postal",
+          "label": "Code postal",
+          "index": null,
+          "header": "",
+          "state": "missing"
+        },
+        {
+          "role": "source",
+          "label": "Origine de la demande",
+          "index": null,
+          "header": "",
+          "state": "missing"
+        },
+        {
+          "role": "updatedBy",
+          "label": "Derni\u00E8re modification par",
+          "index": null,
+          "header": "",
+          "state": "missing"
+        },
+        {
+          "role": "satisfaction",
+          "label": "Note de satisfaction",
+          "index": null,
+          "header": "",
+          "state": "missing"
+        },
+        {
+          "role": "satisfaction-invited",
+          "label": "Invitation \u00E0 l\u2019enqu\u00EAte de satisfaction",
+          "index": null,
+          "header": "",
+          "state": "missing"
+        },
+        {
+          "role": "solution",
+          "label": "Solution",
+          "index": null,
+          "header": "",
+          "state": "missing"
+        },
+        {
+          "role": "followupAuthor",
+          "label": "R\u00E9dacteur de suivi \u00B7 source",
+          "index": null,
+          "header": "",
+          "state": "missing"
+        },
+        {
+          "role": "taskAuthor",
+          "label": "R\u00E9dacteur de t\u00E2che \u00B7 source",
+          "index": null,
+          "header": "",
+          "state": "missing"
+        },
+        {
+          "role": "ttrProgress",
+          "label": "TTR et progression \u00B7 source",
+          "index": null,
+          "header": "",
+          "state": "missing"
+        },
+        {
+          "role": "takeIntoAccount",
+          "label": "D\u00E9lai de prise en compte \u00B7 source",
+          "index": null,
+          "header": "",
+          "state": "missing"
+        },
+        {
+          "role": "reportedAge",
+          "label": "\u00C2ge d\u00E9clar\u00E9 \u00B7 source",
+          "index": null,
+          "header": "",
+          "state": "missing"
+        },
+        {
+          "role": "reportedGroupCount",
+          "label": "Nombre de groupes d\u00E9clar\u00E9 \u00B7 source",
+          "index": null,
+          "header": "",
+          "state": "missing"
+        },
+        {
+          "role": "reportedAuthorCount",
+          "label": "Nombre de r\u00E9dacteurs d\u00E9clar\u00E9 \u00B7 source",
+          "index": null,
+          "header": "",
+          "state": "missing"
+        },
+        {
+          "role": "description",
+          "label": "Description du ticket",
+          "index": null,
+          "header": "",
+          "state": "missing"
+        }
+      ]
+    },
+    {
+      "headers": [
+        "Ticket \u003E G\u00E9n\u00E9ral \u003E ID",
+        "Titre",
+        "Titre (2)",
+        "Demandeur - ID",
+        "Lieu - Ville"
+      ],
+      "target": "num\u00E9ro DU Ticket",
+      "roles": [
+        {
+          "role": "id",
+          "label": "Identifiant du ticket",
+          "index": 0,
+          "header": "Ticket \u003E G\u00E9n\u00E9ral \u003E ID",
+          "state": "configured-alias"
+        },
+        {
+          "role": "title",
+          "label": "Titre",
+          "index": null,
+          "header": "",
+          "state": "ambiguous"
+        },
+        {
+          "role": "status",
+          "label": "Statut",
+          "index": null,
+          "header": "",
+          "state": "missing"
+        },
+        {
+          "role": "priority",
+          "label": "Priorit\u00E9",
+          "index": null,
+          "header": "",
+          "state": "missing"
+        },
+        {
+          "role": "urgency",
+          "label": "Urgence",
+          "index": null,
+          "header": "",
+          "state": "missing"
+        },
+        {
+          "role": "impact",
+          "label": "Impact",
+          "index": null,
+          "header": "",
+          "state": "missing"
+        },
+        {
+          "role": "type",
+          "label": "Type",
+          "index": null,
+          "header": "",
+          "state": "missing"
+        },
+        {
+          "role": "created",
+          "label": "Date d\u2019ouverture",
+          "index": null,
+          "header": "",
+          "state": "missing"
+        },
+        {
+          "role": "updated",
+          "label": "Derni\u00E8re modification",
+          "index": null,
+          "header": "",
+          "state": "missing"
+        },
+        {
+          "role": "resolved",
+          "label": "Date de r\u00E9solution",
+          "index": null,
+          "header": "",
+          "state": "missing"
+        },
+        {
+          "role": "closed",
+          "label": "Date de cl\u00F4ture",
+          "index": null,
+          "header": "",
+          "state": "missing"
+        },
+        {
+          "role": "due",
+          "label": "\u00C9ch\u00E9ance de r\u00E9solution",
+          "index": null,
+          "header": "",
+          "state": "missing"
+        },
+        {
+          "role": "assignee",
+          "label": "Technicien attribu\u00E9",
+          "index": null,
+          "header": "",
+          "state": "missing"
+        },
+        {
+          "role": "group",
+          "label": "Groupe attribu\u00E9",
+          "index": null,
+          "header": "",
+          "state": "missing"
+        },
+        {
+          "role": "requester",
+          "label": "Demandeur",
+          "index": null,
+          "header": "",
+          "state": "missing"
+        },
+        {
+          "role": "category",
+          "label": "Cat\u00E9gorie",
+          "index": null,
+          "header": "",
+          "state": "missing"
+        },
+        {
+          "role": "entity",
+          "label": "Entit\u00E9",
+          "index": null,
+          "header": "",
+          "state": "missing"
+        },
+        {
+          "role": "location",
+          "label": "Lieu",
+          "index": null,
+          "header": "",
+          "state": "missing"
+        },
+        {
+          "role": "city",
+          "label": "Ville",
+          "index": 4,
+          "header": "Lieu - Ville",
+          "state": "auto"
+        },
+        {
+          "role": "postal",
+          "label": "Code postal",
+          "index": null,
+          "header": "",
+          "state": "missing"
+        },
+        {
+          "role": "source",
+          "label": "Origine de la demande",
+          "index": null,
+          "header": "",
+          "state": "missing"
+        },
+        {
+          "role": "updatedBy",
+          "label": "Derni\u00E8re modification par",
+          "index": null,
+          "header": "",
+          "state": "missing"
+        },
+        {
+          "role": "satisfaction",
+          "label": "Note de satisfaction",
+          "index": null,
+          "header": "",
+          "state": "missing"
+        },
+        {
+          "role": "satisfaction-invited",
+          "label": "Invitation \u00E0 l\u2019enqu\u00EAte de satisfaction",
+          "index": null,
+          "header": "",
+          "state": "missing"
+        },
+        {
+          "role": "solution",
+          "label": "Solution",
+          "index": null,
+          "header": "",
+          "state": "missing"
+        },
+        {
+          "role": "followupAuthor",
+          "label": "R\u00E9dacteur de suivi \u00B7 source",
+          "index": null,
+          "header": "",
+          "state": "missing"
+        },
+        {
+          "role": "taskAuthor",
+          "label": "R\u00E9dacteur de t\u00E2che \u00B7 source",
+          "index": null,
+          "header": "",
+          "state": "missing"
+        },
+        {
+          "role": "ttrProgress",
+          "label": "TTR et progression \u00B7 source",
+          "index": null,
+          "header": "",
+          "state": "missing"
+        },
+        {
+          "role": "takeIntoAccount",
+          "label": "D\u00E9lai de prise en compte \u00B7 source",
+          "index": null,
+          "header": "",
+          "state": "missing"
+        },
+        {
+          "role": "reportedAge",
+          "label": "\u00C2ge d\u00E9clar\u00E9 \u00B7 source",
+          "index": null,
+          "header": "",
+          "state": "missing"
+        },
+        {
+          "role": "reportedGroupCount",
+          "label": "Nombre de groupes d\u00E9clar\u00E9 \u00B7 source",
+          "index": null,
+          "header": "",
+          "state": "missing"
+        },
+        {
+          "role": "reportedAuthorCount",
+          "label": "Nombre de r\u00E9dacteurs d\u00E9clar\u00E9 \u00B7 source",
+          "index": null,
+          "header": "",
+          "state": "missing"
+        },
+        {
+          "role": "description",
+          "label": "Description du ticket",
+          "index": null,
+          "header": "",
+          "state": "missing"
+        }
+      ]
+    },
+    {
+      "headers": [
+        "Ticket \u003E G\u00E9n\u00E9ral \u003E ID",
+        "Titre",
+        "Titre (2)",
+        "Demandeur - ID",
+        "Lieu - Ville"
+      ],
+      "target": "absent",
+      "roles": [
+        {
+          "role": "id",
+          "label": "Identifiant du ticket",
+          "index": null,
+          "header": "absent",
+          "state": "missing-override"
+        },
+        {
+          "role": "title",
+          "label": "Titre",
+          "index": null,
+          "header": "",
+          "state": "ambiguous"
+        },
+        {
+          "role": "status",
+          "label": "Statut",
+          "index": null,
+          "header": "",
+          "state": "missing"
+        },
+        {
+          "role": "priority",
+          "label": "Priorit\u00E9",
+          "index": null,
+          "header": "",
+          "state": "missing"
+        },
+        {
+          "role": "urgency",
+          "label": "Urgence",
+          "index": null,
+          "header": "",
+          "state": "missing"
+        },
+        {
+          "role": "impact",
+          "label": "Impact",
+          "index": null,
+          "header": "",
+          "state": "missing"
+        },
+        {
+          "role": "type",
+          "label": "Type",
+          "index": null,
+          "header": "",
+          "state": "missing"
+        },
+        {
+          "role": "created",
+          "label": "Date d\u2019ouverture",
+          "index": null,
+          "header": "",
+          "state": "missing"
+        },
+        {
+          "role": "updated",
+          "label": "Derni\u00E8re modification",
+          "index": null,
+          "header": "",
+          "state": "missing"
+        },
+        {
+          "role": "resolved",
+          "label": "Date de r\u00E9solution",
+          "index": null,
+          "header": "",
+          "state": "missing"
+        },
+        {
+          "role": "closed",
+          "label": "Date de cl\u00F4ture",
+          "index": null,
+          "header": "",
+          "state": "missing"
+        },
+        {
+          "role": "due",
+          "label": "\u00C9ch\u00E9ance de r\u00E9solution",
+          "index": null,
+          "header": "",
+          "state": "missing"
+        },
+        {
+          "role": "assignee",
+          "label": "Technicien attribu\u00E9",
+          "index": null,
+          "header": "",
+          "state": "missing"
+        },
+        {
+          "role": "group",
+          "label": "Groupe attribu\u00E9",
+          "index": null,
+          "header": "",
+          "state": "missing"
+        },
+        {
+          "role": "requester",
+          "label": "Demandeur",
+          "index": null,
+          "header": "",
+          "state": "missing"
+        },
+        {
+          "role": "category",
+          "label": "Cat\u00E9gorie",
+          "index": null,
+          "header": "",
+          "state": "missing"
+        },
+        {
+          "role": "entity",
+          "label": "Entit\u00E9",
+          "index": null,
+          "header": "",
+          "state": "missing"
+        },
+        {
+          "role": "location",
+          "label": "Lieu",
+          "index": null,
+          "header": "",
+          "state": "missing"
+        },
+        {
+          "role": "city",
+          "label": "Ville",
+          "index": 4,
+          "header": "Lieu - Ville",
+          "state": "auto"
+        },
+        {
+          "role": "postal",
+          "label": "Code postal",
+          "index": null,
+          "header": "",
+          "state": "missing"
+        },
+        {
+          "role": "source",
+          "label": "Origine de la demande",
+          "index": null,
+          "header": "",
+          "state": "missing"
+        },
+        {
+          "role": "updatedBy",
+          "label": "Derni\u00E8re modification par",
+          "index": null,
+          "header": "",
+          "state": "missing"
+        },
+        {
+          "role": "satisfaction",
+          "label": "Note de satisfaction",
+          "index": null,
+          "header": "",
+          "state": "missing"
+        },
+        {
+          "role": "satisfaction-invited",
+          "label": "Invitation \u00E0 l\u2019enqu\u00EAte de satisfaction",
+          "index": null,
+          "header": "",
+          "state": "missing"
+        },
+        {
+          "role": "solution",
+          "label": "Solution",
+          "index": null,
+          "header": "",
+          "state": "missing"
+        },
+        {
+          "role": "followupAuthor",
+          "label": "R\u00E9dacteur de suivi \u00B7 source",
+          "index": null,
+          "header": "",
+          "state": "missing"
+        },
+        {
+          "role": "taskAuthor",
+          "label": "R\u00E9dacteur de t\u00E2che \u00B7 source",
+          "index": null,
+          "header": "",
+          "state": "missing"
+        },
+        {
+          "role": "ttrProgress",
+          "label": "TTR et progression \u00B7 source",
+          "index": null,
+          "header": "",
+          "state": "missing"
+        },
+        {
+          "role": "takeIntoAccount",
+          "label": "D\u00E9lai de prise en compte \u00B7 source",
+          "index": null,
+          "header": "",
+          "state": "missing"
+        },
+        {
+          "role": "reportedAge",
+          "label": "\u00C2ge d\u00E9clar\u00E9 \u00B7 source",
+          "index": null,
+          "header": "",
+          "state": "missing"
+        },
+        {
+          "role": "reportedGroupCount",
+          "label": "Nombre de groupes d\u00E9clar\u00E9 \u00B7 source",
+          "index": null,
+          "header": "",
+          "state": "missing"
+        },
+        {
+          "role": "reportedAuthorCount",
+          "label": "Nombre de r\u00E9dacteurs d\u00E9clar\u00E9 \u00B7 source",
+          "index": null,
+          "header": "",
+          "state": "missing"
+        },
+        {
+          "role": "description",
+          "label": "Description du ticket",
+          "index": null,
+          "header": "",
+          "state": "missing"
+        }
+      ]
+    },
+    {
+      "headers": [
+        "Num\u00E9ro du ticket",
+        "Statut",
+        "Date de cl\u00F4ture"
+      ],
+      "target": "",
+      "roles": [
+        {
+          "role": "id",
+          "label": "Identifiant du ticket",
+          "index": 0,
+          "header": "Num\u00E9ro du ticket",
+          "state": "auto"
+        },
+        {
+          "role": "title",
+          "label": "Titre",
+          "index": null,
+          "header": "",
+          "state": "missing"
+        },
+        {
+          "role": "status",
+          "label": "Statut",
+          "index": 1,
+          "header": "Statut",
+          "state": "auto"
+        },
+        {
+          "role": "priority",
+          "label": "Priorit\u00E9",
+          "index": null,
+          "header": "",
+          "state": "missing"
+        },
+        {
+          "role": "urgency",
+          "label": "Urgence",
+          "index": null,
+          "header": "",
+          "state": "missing"
+        },
+        {
+          "role": "impact",
+          "label": "Impact",
+          "index": null,
+          "header": "",
+          "state": "missing"
+        },
+        {
+          "role": "type",
+          "label": "Type",
+          "index": null,
+          "header": "",
+          "state": "missing"
+        },
+        {
+          "role": "created",
+          "label": "Date d\u2019ouverture",
+          "index": null,
+          "header": "",
+          "state": "missing"
+        },
+        {
+          "role": "updated",
+          "label": "Derni\u00E8re modification",
+          "index": null,
+          "header": "",
+          "state": "missing"
+        },
+        {
+          "role": "resolved",
+          "label": "Date de r\u00E9solution",
+          "index": null,
+          "header": "",
+          "state": "missing"
+        },
+        {
+          "role": "closed",
+          "label": "Date de cl\u00F4ture",
+          "index": 2,
+          "header": "Date de cl\u00F4ture",
+          "state": "auto"
+        },
+        {
+          "role": "due",
+          "label": "\u00C9ch\u00E9ance de r\u00E9solution",
+          "index": null,
+          "header": "",
+          "state": "missing"
+        },
+        {
+          "role": "assignee",
+          "label": "Technicien attribu\u00E9",
+          "index": null,
+          "header": "",
+          "state": "missing"
+        },
+        {
+          "role": "group",
+          "label": "Groupe attribu\u00E9",
+          "index": null,
+          "header": "",
+          "state": "missing"
+        },
+        {
+          "role": "requester",
+          "label": "Demandeur",
+          "index": null,
+          "header": "",
+          "state": "missing"
+        },
+        {
+          "role": "category",
+          "label": "Cat\u00E9gorie",
+          "index": null,
+          "header": "",
+          "state": "missing"
+        },
+        {
+          "role": "entity",
+          "label": "Entit\u00E9",
+          "index": null,
+          "header": "",
+          "state": "missing"
+        },
+        {
+          "role": "location",
+          "label": "Lieu",
+          "index": null,
+          "header": "",
+          "state": "missing"
+        },
+        {
+          "role": "city",
+          "label": "Ville",
+          "index": null,
+          "header": "",
+          "state": "missing"
+        },
+        {
+          "role": "postal",
+          "label": "Code postal",
+          "index": null,
+          "header": "",
+          "state": "missing"
+        },
+        {
+          "role": "source",
+          "label": "Origine de la demande",
+          "index": null,
+          "header": "",
+          "state": "missing"
+        },
+        {
+          "role": "updatedBy",
+          "label": "Derni\u00E8re modification par",
+          "index": null,
+          "header": "",
+          "state": "missing"
+        },
+        {
+          "role": "satisfaction",
+          "label": "Note de satisfaction",
+          "index": null,
+          "header": "",
+          "state": "missing"
+        },
+        {
+          "role": "satisfaction-invited",
+          "label": "Invitation \u00E0 l\u2019enqu\u00EAte de satisfaction",
+          "index": null,
+          "header": "",
+          "state": "missing"
+        },
+        {
+          "role": "solution",
+          "label": "Solution",
+          "index": null,
+          "header": "",
+          "state": "missing"
+        },
+        {
+          "role": "followupAuthor",
+          "label": "R\u00E9dacteur de suivi \u00B7 source",
+          "index": null,
+          "header": "",
+          "state": "missing"
+        },
+        {
+          "role": "taskAuthor",
+          "label": "R\u00E9dacteur de t\u00E2che \u00B7 source",
+          "index": null,
+          "header": "",
+          "state": "missing"
+        },
+        {
+          "role": "ttrProgress",
+          "label": "TTR et progression \u00B7 source",
+          "index": null,
+          "header": "",
+          "state": "missing"
+        },
+        {
+          "role": "takeIntoAccount",
+          "label": "D\u00E9lai de prise en compte \u00B7 source",
+          "index": null,
+          "header": "",
+          "state": "missing"
+        },
+        {
+          "role": "reportedAge",
+          "label": "\u00C2ge d\u00E9clar\u00E9 \u00B7 source",
+          "index": null,
+          "header": "",
+          "state": "missing"
+        },
+        {
+          "role": "reportedGroupCount",
+          "label": "Nombre de groupes d\u00E9clar\u00E9 \u00B7 source",
+          "index": null,
+          "header": "",
+          "state": "missing"
+        },
+        {
+          "role": "reportedAuthorCount",
+          "label": "Nombre de r\u00E9dacteurs d\u00E9clar\u00E9 \u00B7 source",
+          "index": null,
+          "header": "",
+          "state": "missing"
+        },
+        {
+          "role": "description",
+          "label": "Description du ticket",
+          "index": null,
+          "header": "",
+          "state": "missing"
+        }
+      ]
+    },
+    {
+      "headers": [
+        "Num\u00E9ro du ticket",
+        "Statut",
+        "Date de cl\u00F4ture"
+      ],
+      "target": "ID",
+      "roles": [
+        {
+          "role": "id",
+          "label": "Identifiant du ticket",
+          "index": 0,
+          "header": "Num\u00E9ro du ticket",
+          "state": "configured-alias"
+        },
+        {
+          "role": "title",
+          "label": "Titre",
+          "index": null,
+          "header": "",
+          "state": "missing"
+        },
+        {
+          "role": "status",
+          "label": "Statut",
+          "index": 1,
+          "header": "Statut",
+          "state": "auto"
+        },
+        {
+          "role": "priority",
+          "label": "Priorit\u00E9",
+          "index": null,
+          "header": "",
+          "state": "missing"
+        },
+        {
+          "role": "urgency",
+          "label": "Urgence",
+          "index": null,
+          "header": "",
+          "state": "missing"
+        },
+        {
+          "role": "impact",
+          "label": "Impact",
+          "index": null,
+          "header": "",
+          "state": "missing"
+        },
+        {
+          "role": "type",
+          "label": "Type",
+          "index": null,
+          "header": "",
+          "state": "missing"
+        },
+        {
+          "role": "created",
+          "label": "Date d\u2019ouverture",
+          "index": null,
+          "header": "",
+          "state": "missing"
+        },
+        {
+          "role": "updated",
+          "label": "Derni\u00E8re modification",
+          "index": null,
+          "header": "",
+          "state": "missing"
+        },
+        {
+          "role": "resolved",
+          "label": "Date de r\u00E9solution",
+          "index": null,
+          "header": "",
+          "state": "missing"
+        },
+        {
+          "role": "closed",
+          "label": "Date de cl\u00F4ture",
+          "index": 2,
+          "header": "Date de cl\u00F4ture",
+          "state": "auto"
+        },
+        {
+          "role": "due",
+          "label": "\u00C9ch\u00E9ance de r\u00E9solution",
+          "index": null,
+          "header": "",
+          "state": "missing"
+        },
+        {
+          "role": "assignee",
+          "label": "Technicien attribu\u00E9",
+          "index": null,
+          "header": "",
+          "state": "missing"
+        },
+        {
+          "role": "group",
+          "label": "Groupe attribu\u00E9",
+          "index": null,
+          "header": "",
+          "state": "missing"
+        },
+        {
+          "role": "requester",
+          "label": "Demandeur",
+          "index": null,
+          "header": "",
+          "state": "missing"
+        },
+        {
+          "role": "category",
+          "label": "Cat\u00E9gorie",
+          "index": null,
+          "header": "",
+          "state": "missing"
+        },
+        {
+          "role": "entity",
+          "label": "Entit\u00E9",
+          "index": null,
+          "header": "",
+          "state": "missing"
+        },
+        {
+          "role": "location",
+          "label": "Lieu",
+          "index": null,
+          "header": "",
+          "state": "missing"
+        },
+        {
+          "role": "city",
+          "label": "Ville",
+          "index": null,
+          "header": "",
+          "state": "missing"
+        },
+        {
+          "role": "postal",
+          "label": "Code postal",
+          "index": null,
+          "header": "",
+          "state": "missing"
+        },
+        {
+          "role": "source",
+          "label": "Origine de la demande",
+          "index": null,
+          "header": "",
+          "state": "missing"
+        },
+        {
+          "role": "updatedBy",
+          "label": "Derni\u00E8re modification par",
+          "index": null,
+          "header": "",
+          "state": "missing"
+        },
+        {
+          "role": "satisfaction",
+          "label": "Note de satisfaction",
+          "index": null,
+          "header": "",
+          "state": "missing"
+        },
+        {
+          "role": "satisfaction-invited",
+          "label": "Invitation \u00E0 l\u2019enqu\u00EAte de satisfaction",
+          "index": null,
+          "header": "",
+          "state": "missing"
+        },
+        {
+          "role": "solution",
+          "label": "Solution",
+          "index": null,
+          "header": "",
+          "state": "missing"
+        },
+        {
+          "role": "followupAuthor",
+          "label": "R\u00E9dacteur de suivi \u00B7 source",
+          "index": null,
+          "header": "",
+          "state": "missing"
+        },
+        {
+          "role": "taskAuthor",
+          "label": "R\u00E9dacteur de t\u00E2che \u00B7 source",
+          "index": null,
+          "header": "",
+          "state": "missing"
+        },
+        {
+          "role": "ttrProgress",
+          "label": "TTR et progression \u00B7 source",
+          "index": null,
+          "header": "",
+          "state": "missing"
+        },
+        {
+          "role": "takeIntoAccount",
+          "label": "D\u00E9lai de prise en compte \u00B7 source",
+          "index": null,
+          "header": "",
+          "state": "missing"
+        },
+        {
+          "role": "reportedAge",
+          "label": "\u00C2ge d\u00E9clar\u00E9 \u00B7 source",
+          "index": null,
+          "header": "",
+          "state": "missing"
+        },
+        {
+          "role": "reportedGroupCount",
+          "label": "Nombre de groupes d\u00E9clar\u00E9 \u00B7 source",
+          "index": null,
+          "header": "",
+          "state": "missing"
+        },
+        {
+          "role": "reportedAuthorCount",
+          "label": "Nombre de r\u00E9dacteurs d\u00E9clar\u00E9 \u00B7 source",
+          "index": null,
+          "header": "",
+          "state": "missing"
+        },
+        {
+          "role": "description",
+          "label": "Description du ticket",
+          "index": null,
+          "header": "",
+          "state": "missing"
+        }
+      ]
+    },
+    {
+      "headers": [
+        "Num\u00E9ro du ticket",
+        "Statut",
+        "Date de cl\u00F4ture"
+      ],
+      "target": "num\u00E9ro DU Ticket",
+      "roles": [
+        {
+          "role": "id",
+          "label": "Identifiant du ticket",
+          "index": 0,
+          "header": "Num\u00E9ro du ticket",
+          "state": "configured-normalized"
+        },
+        {
+          "role": "title",
+          "label": "Titre",
+          "index": null,
+          "header": "",
+          "state": "missing"
+        },
+        {
+          "role": "status",
+          "label": "Statut",
+          "index": 1,
+          "header": "Statut",
+          "state": "auto"
+        },
+        {
+          "role": "priority",
+          "label": "Priorit\u00E9",
+          "index": null,
+          "header": "",
+          "state": "missing"
+        },
+        {
+          "role": "urgency",
+          "label": "Urgence",
+          "index": null,
+          "header": "",
+          "state": "missing"
+        },
+        {
+          "role": "impact",
+          "label": "Impact",
+          "index": null,
+          "header": "",
+          "state": "missing"
+        },
+        {
+          "role": "type",
+          "label": "Type",
+          "index": null,
+          "header": "",
+          "state": "missing"
+        },
+        {
+          "role": "created",
+          "label": "Date d\u2019ouverture",
+          "index": null,
+          "header": "",
+          "state": "missing"
+        },
+        {
+          "role": "updated",
+          "label": "Derni\u00E8re modification",
+          "index": null,
+          "header": "",
+          "state": "missing"
+        },
+        {
+          "role": "resolved",
+          "label": "Date de r\u00E9solution",
+          "index": null,
+          "header": "",
+          "state": "missing"
+        },
+        {
+          "role": "closed",
+          "label": "Date de cl\u00F4ture",
+          "index": 2,
+          "header": "Date de cl\u00F4ture",
+          "state": "auto"
+        },
+        {
+          "role": "due",
+          "label": "\u00C9ch\u00E9ance de r\u00E9solution",
+          "index": null,
+          "header": "",
+          "state": "missing"
+        },
+        {
+          "role": "assignee",
+          "label": "Technicien attribu\u00E9",
+          "index": null,
+          "header": "",
+          "state": "missing"
+        },
+        {
+          "role": "group",
+          "label": "Groupe attribu\u00E9",
+          "index": null,
+          "header": "",
+          "state": "missing"
+        },
+        {
+          "role": "requester",
+          "label": "Demandeur",
+          "index": null,
+          "header": "",
+          "state": "missing"
+        },
+        {
+          "role": "category",
+          "label": "Cat\u00E9gorie",
+          "index": null,
+          "header": "",
+          "state": "missing"
+        },
+        {
+          "role": "entity",
+          "label": "Entit\u00E9",
+          "index": null,
+          "header": "",
+          "state": "missing"
+        },
+        {
+          "role": "location",
+          "label": "Lieu",
+          "index": null,
+          "header": "",
+          "state": "missing"
+        },
+        {
+          "role": "city",
+          "label": "Ville",
+          "index": null,
+          "header": "",
+          "state": "missing"
+        },
+        {
+          "role": "postal",
+          "label": "Code postal",
+          "index": null,
+          "header": "",
+          "state": "missing"
+        },
+        {
+          "role": "source",
+          "label": "Origine de la demande",
+          "index": null,
+          "header": "",
+          "state": "missing"
+        },
+        {
+          "role": "updatedBy",
+          "label": "Derni\u00E8re modification par",
+          "index": null,
+          "header": "",
+          "state": "missing"
+        },
+        {
+          "role": "satisfaction",
+          "label": "Note de satisfaction",
+          "index": null,
+          "header": "",
+          "state": "missing"
+        },
+        {
+          "role": "satisfaction-invited",
+          "label": "Invitation \u00E0 l\u2019enqu\u00EAte de satisfaction",
+          "index": null,
+          "header": "",
+          "state": "missing"
+        },
+        {
+          "role": "solution",
+          "label": "Solution",
+          "index": null,
+          "header": "",
+          "state": "missing"
+        },
+        {
+          "role": "followupAuthor",
+          "label": "R\u00E9dacteur de suivi \u00B7 source",
+          "index": null,
+          "header": "",
+          "state": "missing"
+        },
+        {
+          "role": "taskAuthor",
+          "label": "R\u00E9dacteur de t\u00E2che \u00B7 source",
+          "index": null,
+          "header": "",
+          "state": "missing"
+        },
+        {
+          "role": "ttrProgress",
+          "label": "TTR et progression \u00B7 source",
+          "index": null,
+          "header": "",
+          "state": "missing"
+        },
+        {
+          "role": "takeIntoAccount",
+          "label": "D\u00E9lai de prise en compte \u00B7 source",
+          "index": null,
+          "header": "",
+          "state": "missing"
+        },
+        {
+          "role": "reportedAge",
+          "label": "\u00C2ge d\u00E9clar\u00E9 \u00B7 source",
+          "index": null,
+          "header": "",
+          "state": "missing"
+        },
+        {
+          "role": "reportedGroupCount",
+          "label": "Nombre de groupes d\u00E9clar\u00E9 \u00B7 source",
+          "index": null,
+          "header": "",
+          "state": "missing"
+        },
+        {
+          "role": "reportedAuthorCount",
+          "label": "Nombre de r\u00E9dacteurs d\u00E9clar\u00E9 \u00B7 source",
+          "index": null,
+          "header": "",
+          "state": "missing"
+        },
+        {
+          "role": "description",
+          "label": "Description du ticket",
+          "index": null,
+          "header": "",
+          "state": "missing"
+        }
+      ]
+    },
+    {
+      "headers": [
+        "Num\u00E9ro du ticket",
+        "Statut",
+        "Date de cl\u00F4ture"
+      ],
+      "target": "absent",
+      "roles": [
+        {
+          "role": "id",
+          "label": "Identifiant du ticket",
+          "index": null,
+          "header": "absent",
+          "state": "missing-override"
+        },
+        {
+          "role": "title",
+          "label": "Titre",
+          "index": null,
+          "header": "",
+          "state": "missing"
+        },
+        {
+          "role": "status",
+          "label": "Statut",
+          "index": 1,
+          "header": "Statut",
+          "state": "auto"
+        },
+        {
+          "role": "priority",
+          "label": "Priorit\u00E9",
+          "index": null,
+          "header": "",
+          "state": "missing"
+        },
+        {
+          "role": "urgency",
+          "label": "Urgence",
+          "index": null,
+          "header": "",
+          "state": "missing"
+        },
+        {
+          "role": "impact",
+          "label": "Impact",
+          "index": null,
+          "header": "",
+          "state": "missing"
+        },
+        {
+          "role": "type",
+          "label": "Type",
+          "index": null,
+          "header": "",
+          "state": "missing"
+        },
+        {
+          "role": "created",
+          "label": "Date d\u2019ouverture",
+          "index": null,
+          "header": "",
+          "state": "missing"
+        },
+        {
+          "role": "updated",
+          "label": "Derni\u00E8re modification",
+          "index": null,
+          "header": "",
+          "state": "missing"
+        },
+        {
+          "role": "resolved",
+          "label": "Date de r\u00E9solution",
+          "index": null,
+          "header": "",
+          "state": "missing"
+        },
+        {
+          "role": "closed",
+          "label": "Date de cl\u00F4ture",
+          "index": 2,
+          "header": "Date de cl\u00F4ture",
+          "state": "auto"
+        },
+        {
+          "role": "due",
+          "label": "\u00C9ch\u00E9ance de r\u00E9solution",
+          "index": null,
+          "header": "",
+          "state": "missing"
+        },
+        {
+          "role": "assignee",
+          "label": "Technicien attribu\u00E9",
+          "index": null,
+          "header": "",
+          "state": "missing"
+        },
+        {
+          "role": "group",
+          "label": "Groupe attribu\u00E9",
+          "index": null,
+          "header": "",
+          "state": "missing"
+        },
+        {
+          "role": "requester",
+          "label": "Demandeur",
+          "index": null,
+          "header": "",
+          "state": "missing"
+        },
+        {
+          "role": "category",
+          "label": "Cat\u00E9gorie",
+          "index": null,
+          "header": "",
+          "state": "missing"
+        },
+        {
+          "role": "entity",
+          "label": "Entit\u00E9",
+          "index": null,
+          "header": "",
+          "state": "missing"
+        },
+        {
+          "role": "location",
+          "label": "Lieu",
+          "index": null,
+          "header": "",
+          "state": "missing"
+        },
+        {
+          "role": "city",
+          "label": "Ville",
+          "index": null,
+          "header": "",
+          "state": "missing"
+        },
+        {
+          "role": "postal",
+          "label": "Code postal",
+          "index": null,
+          "header": "",
+          "state": "missing"
+        },
+        {
+          "role": "source",
+          "label": "Origine de la demande",
+          "index": null,
+          "header": "",
+          "state": "missing"
+        },
+        {
+          "role": "updatedBy",
+          "label": "Derni\u00E8re modification par",
+          "index": null,
+          "header": "",
+          "state": "missing"
+        },
+        {
+          "role": "satisfaction",
+          "label": "Note de satisfaction",
+          "index": null,
+          "header": "",
+          "state": "missing"
+        },
+        {
+          "role": "satisfaction-invited",
+          "label": "Invitation \u00E0 l\u2019enqu\u00EAte de satisfaction",
+          "index": null,
+          "header": "",
+          "state": "missing"
+        },
+        {
+          "role": "solution",
+          "label": "Solution",
+          "index": null,
+          "header": "",
+          "state": "missing"
+        },
+        {
+          "role": "followupAuthor",
+          "label": "R\u00E9dacteur de suivi \u00B7 source",
+          "index": null,
+          "header": "",
+          "state": "missing"
+        },
+        {
+          "role": "taskAuthor",
+          "label": "R\u00E9dacteur de t\u00E2che \u00B7 source",
+          "index": null,
+          "header": "",
+          "state": "missing"
+        },
+        {
+          "role": "ttrProgress",
+          "label": "TTR et progression \u00B7 source",
+          "index": null,
+          "header": "",
+          "state": "missing"
+        },
+        {
+          "role": "takeIntoAccount",
+          "label": "D\u00E9lai de prise en compte \u00B7 source",
+          "index": null,
+          "header": "",
+          "state": "missing"
+        },
+        {
+          "role": "reportedAge",
+          "label": "\u00C2ge d\u00E9clar\u00E9 \u00B7 source",
+          "index": null,
+          "header": "",
+          "state": "missing"
+        },
+        {
+          "role": "reportedGroupCount",
+          "label": "Nombre de groupes d\u00E9clar\u00E9 \u00B7 source",
+          "index": null,
+          "header": "",
+          "state": "missing"
+        },
+        {
+          "role": "reportedAuthorCount",
+          "label": "Nombre de r\u00E9dacteurs d\u00E9clar\u00E9 \u00B7 source",
+          "index": null,
+          "header": "",
+          "state": "missing"
+        },
+        {
+          "role": "description",
+          "label": "Description du ticket",
+          "index": null,
+          "header": "",
+          "state": "missing"
+        }
+      ]
+    }
+  ],
+  "values": [
+    {
+      "role": "satisfaction",
+      "raw": "0",
+      "culture": "fr-FR",
+      "dates": "fr-FR",
+      "zone": "",
+      "separators": ";\n|",
+      "result": "0"
+    },
+    {
+      "role": "satisfaction",
+      "raw": "\u002B5,6",
+      "culture": "fr-FR",
+      "dates": "fr-FR",
+      "zone": "",
+      "separators": ";\n|",
+      "result": "5.6"
+    },
+    {
+      "role": "satisfaction",
+      "raw": "12,34,567",
+      "culture": "fr-FR",
+      "dates": "fr-FR",
+      "zone": "",
+      "separators": ";\n|",
+      "result": "Nombre non interpr\u00E9table"
+    },
+    {
+      "role": "satisfaction",
+      "raw": "1 423,5",
+      "culture": "fr-FR",
+      "dates": "fr-FR",
+      "zone": "",
+      "separators": ";\n|",
+      "result": "1423.5"
+    },
+    {
+      "role": "satisfaction",
+      "raw": "1.234,56",
+      "culture": "fr-FR",
+      "dates": "fr-FR",
+      "zone": "",
+      "separators": ";\n|",
+      "result": "Nombre non interpr\u00E9table"
+    },
+    {
+      "role": "satisfaction",
+      "raw": "1.5",
+      "culture": "fr-FR",
+      "dates": "fr-FR",
+      "zone": "",
+      "separators": ";\n|",
+      "result": "1.5"
+    },
+    {
+      "role": "satisfaction",
+      "raw": "2e-6",
+      "culture": "fr-FR",
+      "dates": "fr-FR",
+      "zone": "",
+      "separators": ";\n|",
+      "result": "2E-06"
+    },
+    {
+      "role": "satisfaction",
+      "raw": "-0,0",
+      "culture": "fr-FR",
+      "dates": "fr-FR",
+      "zone": "",
+      "separators": ";\n|",
+      "result": "-0"
+    },
+    {
+      "role": "satisfaction",
+      "raw": " 1\u00A0234 ",
+      "culture": "fr-FR",
+      "dates": "fr-FR",
+      "zone": "",
+      "separators": ";\n|",
+      "result": "1234"
+    },
+    {
+      "role": "satisfaction",
+      "raw": "1e12345",
+      "culture": "fr-FR",
+      "dates": "fr-FR",
+      "zone": "",
+      "separators": ";\n|",
+      "result": "Nombre non interpr\u00E9table"
+    },
+    {
+      "role": "satisfaction",
+      "raw": "NaN",
+      "culture": "fr-FR",
+      "dates": "fr-FR",
+      "zone": "",
+      "separators": ";\n|",
+      "result": "Nombre non interpr\u00E9table"
+    },
+    {
+      "role": "satisfaction",
+      "raw": "1E\u002B18",
+      "culture": "fr-FR",
+      "dates": "fr-FR",
+      "zone": "",
+      "separators": ";\n|",
+      "result": "1E\u002B18"
+    },
+    {
+      "role": "satisfaction",
+      "raw": "1e-4",
+      "culture": "fr-FR",
+      "dates": "fr-FR",
+      "zone": "",
+      "separators": ";\n|",
+      "result": "0.0001"
+    },
+    {
+      "role": "satisfaction",
+      "raw": ".125",
+      "culture": "fr-FR",
+      "dates": "fr-FR",
+      "zone": "",
+      "separators": ";\n|",
+      "result": "0.125"
+    },
+    {
+      "role": "satisfaction",
+      "raw": "1.",
+      "culture": "fr-FR",
+      "dates": "fr-FR",
+      "zone": "",
+      "separators": ";\n|",
+      "result": "Nombre non interpr\u00E9table"
+    },
+    {
+      "role": "satisfaction",
+      "raw": "1,003",
+      "culture": "fr-FR",
+      "dates": "fr-FR",
+      "zone": "",
+      "separators": ";\n|",
+      "result": "1.003"
+    },
+    {
+      "role": "satisfaction",
+      "raw": "1 2",
+      "culture": "fr-FR",
+      "dates": "fr-FR",
+      "zone": "",
+      "separators": ";\n|",
+      "result": "Nombre non interpr\u00E9table"
+    },
+    {
+      "role": "satisfaction",
+      "raw": "-1,",
+      "culture": "fr-FR",
+      "dates": "fr-FR",
+      "zone": "",
+      "separators": ";\n|",
+      "result": "Nombre non interpr\u00E9table"
+    },
+    {
+      "role": "satisfaction",
+      "raw": "0",
+      "culture": "en-GB",
+      "dates": "fr-FR",
+      "zone": "",
+      "separators": ";\n|",
+      "result": "0"
+    },
+    {
+      "role": "satisfaction",
+      "raw": "\u002B5,6",
+      "culture": "en-GB",
+      "dates": "fr-FR",
+      "zone": "",
+      "separators": ";\n|",
+      "result": "Nombre non interpr\u00E9table"
+    },
+    {
+      "role": "satisfaction",
+      "raw": "12,34,567",
+      "culture": "en-GB",
+      "dates": "fr-FR",
+      "zone": "",
+      "separators": ";\n|",
+      "result": "Nombre non interpr\u00E9table"
+    },
+    {
+      "role": "satisfaction",
+      "raw": "1 423,5",
+      "culture": "en-GB",
+      "dates": "fr-FR",
+      "zone": "",
+      "separators": ";\n|",
+      "result": "Nombre non interpr\u00E9table"
+    },
+    {
+      "role": "satisfaction",
+      "raw": "1.234,56",
+      "culture": "en-GB",
+      "dates": "fr-FR",
+      "zone": "",
+      "separators": ";\n|",
+      "result": "Nombre non interpr\u00E9table"
+    },
+    {
+      "role": "satisfaction",
+      "raw": "1.5",
+      "culture": "en-GB",
+      "dates": "fr-FR",
+      "zone": "",
+      "separators": ";\n|",
+      "result": "1.5"
+    },
+    {
+      "role": "satisfaction",
+      "raw": "2e-6",
+      "culture": "en-GB",
+      "dates": "fr-FR",
+      "zone": "",
+      "separators": ";\n|",
+      "result": "2E-06"
+    },
+    {
+      "role": "satisfaction",
+      "raw": "-0,0",
+      "culture": "en-GB",
+      "dates": "fr-FR",
+      "zone": "",
+      "separators": ";\n|",
+      "result": "Nombre non interpr\u00E9table"
+    },
+    {
+      "role": "satisfaction",
+      "raw": " 1\u00A0234 ",
+      "culture": "en-GB",
+      "dates": "fr-FR",
+      "zone": "",
+      "separators": ";\n|",
+      "result": "Nombre non interpr\u00E9table"
+    },
+    {
+      "role": "satisfaction",
+      "raw": "1e12345",
+      "culture": "en-GB",
+      "dates": "fr-FR",
+      "zone": "",
+      "separators": ";\n|",
+      "result": "Nombre non interpr\u00E9table"
+    },
+    {
+      "role": "satisfaction",
+      "raw": "NaN",
+      "culture": "en-GB",
+      "dates": "fr-FR",
+      "zone": "",
+      "separators": ";\n|",
+      "result": "Nombre non interpr\u00E9table"
+    },
+    {
+      "role": "satisfaction",
+      "raw": "1E\u002B18",
+      "culture": "en-GB",
+      "dates": "fr-FR",
+      "zone": "",
+      "separators": ";\n|",
+      "result": "1E\u002B18"
+    },
+    {
+      "role": "satisfaction",
+      "raw": "1e-4",
+      "culture": "en-GB",
+      "dates": "fr-FR",
+      "zone": "",
+      "separators": ";\n|",
+      "result": "0.0001"
+    },
+    {
+      "role": "satisfaction",
+      "raw": ".125",
+      "culture": "en-GB",
+      "dates": "fr-FR",
+      "zone": "",
+      "separators": ";\n|",
+      "result": "0.125"
+    },
+    {
+      "role": "satisfaction",
+      "raw": "1.",
+      "culture": "en-GB",
+      "dates": "fr-FR",
+      "zone": "",
+      "separators": ";\n|",
+      "result": "Nombre non interpr\u00E9table"
+    },
+    {
+      "role": "satisfaction",
+      "raw": "1,003",
+      "culture": "en-GB",
+      "dates": "fr-FR",
+      "zone": "",
+      "separators": ";\n|",
+      "result": "1003"
+    },
+    {
+      "role": "satisfaction",
+      "raw": "1 2",
+      "culture": "en-GB",
+      "dates": "fr-FR",
+      "zone": "",
+      "separators": ";\n|",
+      "result": "Nombre non interpr\u00E9table"
+    },
+    {
+      "role": "satisfaction",
+      "raw": "-1,",
+      "culture": "en-GB",
+      "dates": "fr-FR",
+      "zone": "",
+      "separators": ";\n|",
+      "result": "Nombre non interpr\u00E9table"
+    },
+    {
+      "role": "satisfaction",
+      "raw": "0",
+      "culture": "de-DE",
+      "dates": "fr-FR",
+      "zone": "",
+      "separators": ";\n|",
+      "result": "0"
+    },
+    {
+      "role": "satisfaction",
+      "raw": "\u002B5,6",
+      "culture": "de-DE",
+      "dates": "fr-FR",
+      "zone": "",
+      "separators": ";\n|",
+      "result": "5.6"
+    },
+    {
+      "role": "satisfaction",
+      "raw": "12,34,567",
+      "culture": "de-DE",
+      "dates": "fr-FR",
+      "zone": "",
+      "separators": ";\n|",
+      "result": "Nombre non interpr\u00E9table"
+    },
+    {
+      "role": "satisfaction",
+      "raw": "1 423,5",
+      "culture": "de-DE",
+      "dates": "fr-FR",
+      "zone": "",
+      "separators": ";\n|",
+      "result": "Nombre non interpr\u00E9table"
+    },
+    {
+      "role": "satisfaction",
+      "raw": "1.234,56",
+      "culture": "de-DE",
+      "dates": "fr-FR",
+      "zone": "",
+      "separators": ";\n|",
+      "result": "1234.56"
+    },
+    {
+      "role": "satisfaction",
+      "raw": "1.5",
+      "culture": "de-DE",
+      "dates": "fr-FR",
+      "zone": "",
+      "separators": ";\n|",
+      "result": "Nombre non interpr\u00E9table"
+    },
+    {
+      "role": "satisfaction",
+      "raw": "2e-6",
+      "culture": "de-DE",
+      "dates": "fr-FR",
+      "zone": "",
+      "separators": ";\n|",
+      "result": "2E-06"
+    },
+    {
+      "role": "satisfaction",
+      "raw": "-0,0",
+      "culture": "de-DE",
+      "dates": "fr-FR",
+      "zone": "",
+      "separators": ";\n|",
+      "result": "-0"
+    },
+    {
+      "role": "satisfaction",
+      "raw": " 1\u00A0234 ",
+      "culture": "de-DE",
+      "dates": "fr-FR",
+      "zone": "",
+      "separators": ";\n|",
+      "result": "Nombre non interpr\u00E9table"
+    },
+    {
+      "role": "satisfaction",
+      "raw": "1e12345",
+      "culture": "de-DE",
+      "dates": "fr-FR",
+      "zone": "",
+      "separators": ";\n|",
+      "result": "Nombre non interpr\u00E9table"
+    },
+    {
+      "role": "satisfaction",
+      "raw": "NaN",
+      "culture": "de-DE",
+      "dates": "fr-FR",
+      "zone": "",
+      "separators": ";\n|",
+      "result": "Nombre non interpr\u00E9table"
+    },
+    {
+      "role": "satisfaction",
+      "raw": "1E\u002B18",
+      "culture": "de-DE",
+      "dates": "fr-FR",
+      "zone": "",
+      "separators": ";\n|",
+      "result": "1E\u002B18"
+    },
+    {
+      "role": "satisfaction",
+      "raw": "1e-4",
+      "culture": "de-DE",
+      "dates": "fr-FR",
+      "zone": "",
+      "separators": ";\n|",
+      "result": "0.0001"
+    },
+    {
+      "role": "satisfaction",
+      "raw": ".125",
+      "culture": "de-DE",
+      "dates": "fr-FR",
+      "zone": "",
+      "separators": ";\n|",
+      "result": "Nombre non interpr\u00E9table"
+    },
+    {
+      "role": "satisfaction",
+      "raw": "1.",
+      "culture": "de-DE",
+      "dates": "fr-FR",
+      "zone": "",
+      "separators": ";\n|",
+      "result": "Nombre non interpr\u00E9table"
+    },
+    {
+      "role": "satisfaction",
+      "raw": "1,003",
+      "culture": "de-DE",
+      "dates": "fr-FR",
+      "zone": "",
+      "separators": ";\n|",
+      "result": "1.003"
+    },
+    {
+      "role": "satisfaction",
+      "raw": "1 2",
+      "culture": "de-DE",
+      "dates": "fr-FR",
+      "zone": "",
+      "separators": ";\n|",
+      "result": "Nombre non interpr\u00E9table"
+    },
+    {
+      "role": "satisfaction",
+      "raw": "-1,",
+      "culture": "de-DE",
+      "dates": "fr-FR",
+      "zone": "",
+      "separators": ";\n|",
+      "result": "Nombre non interpr\u00E9table"
+    },
+    {
+      "role": "satisfaction",
+      "raw": "0",
+      "culture": "en-US",
+      "dates": "fr-FR",
+      "zone": "",
+      "separators": ";\n|",
+      "result": "0"
+    },
+    {
+      "role": "satisfaction",
+      "raw": "\u002B5,6",
+      "culture": "en-US",
+      "dates": "fr-FR",
+      "zone": "",
+      "separators": ";\n|",
+      "result": "Nombre non interpr\u00E9table"
+    },
+    {
+      "role": "satisfaction",
+      "raw": "12,34,567",
+      "culture": "en-US",
+      "dates": "fr-FR",
+      "zone": "",
+      "separators": ";\n|",
+      "result": "Nombre non interpr\u00E9table"
+    },
+    {
+      "role": "satisfaction",
+      "raw": "1 423,5",
+      "culture": "en-US",
+      "dates": "fr-FR",
+      "zone": "",
+      "separators": ";\n|",
+      "result": "Nombre non interpr\u00E9table"
+    },
+    {
+      "role": "satisfaction",
+      "raw": "1.234,56",
+      "culture": "en-US",
+      "dates": "fr-FR",
+      "zone": "",
+      "separators": ";\n|",
+      "result": "Nombre non interpr\u00E9table"
+    },
+    {
+      "role": "satisfaction",
+      "raw": "1.5",
+      "culture": "en-US",
+      "dates": "fr-FR",
+      "zone": "",
+      "separators": ";\n|",
+      "result": "1.5"
+    },
+    {
+      "role": "satisfaction",
+      "raw": "2e-6",
+      "culture": "en-US",
+      "dates": "fr-FR",
+      "zone": "",
+      "separators": ";\n|",
+      "result": "2E-06"
+    },
+    {
+      "role": "satisfaction",
+      "raw": "-0,0",
+      "culture": "en-US",
+      "dates": "fr-FR",
+      "zone": "",
+      "separators": ";\n|",
+      "result": "Nombre non interpr\u00E9table"
+    },
+    {
+      "role": "satisfaction",
+      "raw": " 1\u00A0234 ",
+      "culture": "en-US",
+      "dates": "fr-FR",
+      "zone": "",
+      "separators": ";\n|",
+      "result": "Nombre non interpr\u00E9table"
+    },
+    {
+      "role": "satisfaction",
+      "raw": "1e12345",
+      "culture": "en-US",
+      "dates": "fr-FR",
+      "zone": "",
+      "separators": ";\n|",
+      "result": "Nombre non interpr\u00E9table"
+    },
+    {
+      "role": "satisfaction",
+      "raw": "NaN",
+      "culture": "en-US",
+      "dates": "fr-FR",
+      "zone": "",
+      "separators": ";\n|",
+      "result": "Nombre non interpr\u00E9table"
+    },
+    {
+      "role": "satisfaction",
+      "raw": "1E\u002B18",
+      "culture": "en-US",
+      "dates": "fr-FR",
+      "zone": "",
+      "separators": ";\n|",
+      "result": "1E\u002B18"
+    },
+    {
+      "role": "satisfaction",
+      "raw": "1e-4",
+      "culture": "en-US",
+      "dates": "fr-FR",
+      "zone": "",
+      "separators": ";\n|",
+      "result": "0.0001"
+    },
+    {
+      "role": "satisfaction",
+      "raw": ".125",
+      "culture": "en-US",
+      "dates": "fr-FR",
+      "zone": "",
+      "separators": ";\n|",
+      "result": "0.125"
+    },
+    {
+      "role": "satisfaction",
+      "raw": "1.",
+      "culture": "en-US",
+      "dates": "fr-FR",
+      "zone": "",
+      "separators": ";\n|",
+      "result": "Nombre non interpr\u00E9table"
+    },
+    {
+      "role": "satisfaction",
+      "raw": "1,003",
+      "culture": "en-US",
+      "dates": "fr-FR",
+      "zone": "",
+      "separators": ";\n|",
+      "result": "1003"
+    },
+    {
+      "role": "satisfaction",
+      "raw": "1 2",
+      "culture": "en-US",
+      "dates": "fr-FR",
+      "zone": "",
+      "separators": ";\n|",
+      "result": "Nombre non interpr\u00E9table"
+    },
+    {
+      "role": "satisfaction",
+      "raw": "-1,",
+      "culture": "en-US",
+      "dates": "fr-FR",
+      "zone": "",
+      "separators": ";\n|",
+      "result": "Nombre non interpr\u00E9table"
+    },
+    {
+      "role": "satisfaction",
+      "raw": "0",
+      "culture": "invariant",
+      "dates": "fr-FR",
+      "zone": "",
+      "separators": ";\n|",
+      "result": "0"
+    },
+    {
+      "role": "satisfaction",
+      "raw": "\u002B5,6",
+      "culture": "invariant",
+      "dates": "fr-FR",
+      "zone": "",
+      "separators": ";\n|",
+      "result": "Nombre non interpr\u00E9table"
+    },
+    {
+      "role": "satisfaction",
+      "raw": "12,34,567",
+      "culture": "invariant",
+      "dates": "fr-FR",
+      "zone": "",
+      "separators": ";\n|",
+      "result": "Nombre non interpr\u00E9table"
+    },
+    {
+      "role": "satisfaction",
+      "raw": "1 423,5",
+      "culture": "invariant",
+      "dates": "fr-FR",
+      "zone": "",
+      "separators": ";\n|",
+      "result": "Nombre non interpr\u00E9table"
+    },
+    {
+      "role": "satisfaction",
+      "raw": "1.234,56",
+      "culture": "invariant",
+      "dates": "fr-FR",
+      "zone": "",
+      "separators": ";\n|",
+      "result": "Nombre non interpr\u00E9table"
+    },
+    {
+      "role": "satisfaction",
+      "raw": "1.5",
+      "culture": "invariant",
+      "dates": "fr-FR",
+      "zone": "",
+      "separators": ";\n|",
+      "result": "1.5"
+    },
+    {
+      "role": "satisfaction",
+      "raw": "2e-6",
+      "culture": "invariant",
+      "dates": "fr-FR",
+      "zone": "",
+      "separators": ";\n|",
+      "result": "2E-06"
+    },
+    {
+      "role": "satisfaction",
+      "raw": "-0,0",
+      "culture": "invariant",
+      "dates": "fr-FR",
+      "zone": "",
+      "separators": ";\n|",
+      "result": "Nombre non interpr\u00E9table"
+    },
+    {
+      "role": "satisfaction",
+      "raw": " 1\u00A0234 ",
+      "culture": "invariant",
+      "dates": "fr-FR",
+      "zone": "",
+      "separators": ";\n|",
+      "result": "Nombre non interpr\u00E9table"
+    },
+    {
+      "role": "satisfaction",
+      "raw": "1e12345",
+      "culture": "invariant",
+      "dates": "fr-FR",
+      "zone": "",
+      "separators": ";\n|",
+      "result": "Nombre non interpr\u00E9table"
+    },
+    {
+      "role": "satisfaction",
+      "raw": "NaN",
+      "culture": "invariant",
+      "dates": "fr-FR",
+      "zone": "",
+      "separators": ";\n|",
+      "result": "Nombre non interpr\u00E9table"
+    },
+    {
+      "role": "satisfaction",
+      "raw": "1E\u002B18",
+      "culture": "invariant",
+      "dates": "fr-FR",
+      "zone": "",
+      "separators": ";\n|",
+      "result": "1E\u002B18"
+    },
+    {
+      "role": "satisfaction",
+      "raw": "1e-4",
+      "culture": "invariant",
+      "dates": "fr-FR",
+      "zone": "",
+      "separators": ";\n|",
+      "result": "0.0001"
+    },
+    {
+      "role": "satisfaction",
+      "raw": ".125",
+      "culture": "invariant",
+      "dates": "fr-FR",
+      "zone": "",
+      "separators": ";\n|",
+      "result": "0.125"
+    },
+    {
+      "role": "satisfaction",
+      "raw": "1.",
+      "culture": "invariant",
+      "dates": "fr-FR",
+      "zone": "",
+      "separators": ";\n|",
+      "result": "Nombre non interpr\u00E9table"
+    },
+    {
+      "role": "satisfaction",
+      "raw": "1,003",
+      "culture": "invariant",
+      "dates": "fr-FR",
+      "zone": "",
+      "separators": ";\n|",
+      "result": "1003"
+    },
+    {
+      "role": "satisfaction",
+      "raw": "1 2",
+      "culture": "invariant",
+      "dates": "fr-FR",
+      "zone": "",
+      "separators": ";\n|",
+      "result": "Nombre non interpr\u00E9table"
+    },
+    {
+      "role": "satisfaction",
+      "raw": "-1,",
+      "culture": "invariant",
+      "dates": "fr-FR",
+      "zone": "",
+      "separators": ";\n|",
+      "result": "Nombre non interpr\u00E9table"
+    },
+    {
+      "role": "group",
+      "raw": "A;B;A",
+      "culture": "invariant",
+      "dates": "fr-FR",
+      "zone": "",
+      "separators": ";\n|",
+      "result": "A | B"
+    },
+    {
+      "role": "group",
+      "raw": "Groupe X | groupe x\u003Cbr\u003E\u00C9quipe 2",
+      "culture": "invariant",
+      "dates": "fr-FR",
+      "zone": "",
+      "separators": ";\n|",
+      "result": "Groupe X | \u00C9quipe 2"
+    },
+    {
+      "role": "group",
+      "raw": "A,B",
+      "culture": "invariant",
+      "dates": "fr-FR",
+      "zone": "",
+      "separators": ";\n|",
+      "result": "A,B"
+    },
+    {
+      "role": "group",
+      "raw": "a|b",
+      "culture": "invariant",
+      "dates": "fr-FR",
+      "zone": "",
+      "separators": ";\n|",
+      "result": "a|b"
+    },
+    {
+      "role": "group",
+      "raw": "N/A; non attribu\u00E9;0",
+      "culture": "invariant",
+      "dates": "fr-FR",
+      "zone": "",
+      "separators": ";\n|",
+      "result": ""
+    },
+    {
+      "role": "group",
+      "raw": "A  B;\r\nA B",
+      "culture": "invariant",
+      "dates": "fr-FR",
+      "zone": "",
+      "separators": ";\n|",
+      "result": "A B"
+    },
+    {
+      "role": "assignee",
+      "raw": "N/A; Luc;LUC, Bob",
+      "culture": "invariant",
+      "dates": "fr-FR",
+      "zone": "",
+      "separators": ",;",
+      "result": "Luc | Bob"
+    },
+    {
+      "role": "assignee",
+      "raw": "A\nB",
+      "culture": "invariant",
+      "dates": "fr-FR",
+      "zone": "",
+      "separators": ",;",
+      "result": "A\nB"
+    },
+    {
+      "role": "assignee",
+      "raw": "A | B",
+      "culture": "invariant",
+      "dates": "fr-FR",
+      "zone": "",
+      "separators": ",;",
+      "result": "A | B"
+    },
+    {
+      "role": "created",
+      "raw": "02/01/2025",
+      "culture": "invariant",
+      "dates": "fr-FR",
+      "zone": "",
+      "separators": ",;",
+      "result": "2025-01-02 00:00:00"
+    },
+    {
+      "role": "created",
+      "raw": "30-12-2026 9:27",
+      "culture": "invariant",
+      "dates": "fr-FR",
+      "zone": "",
+      "separators": ",;",
+      "result": "2026-12-30 09:27:00"
+    },
+    {
+      "role": "created",
+      "raw": "2025-01-03T11:04:00Z",
+      "culture": "invariant",
+      "dates": "fr-FR",
+      "zone": "",
+      "separators": ",;",
+      "result": "2025-01-03 11:04:00"
+    },
+    {
+      "role": "created",
+      "raw": "2025-01-03 14:04:00\u002B0300",
+      "culture": "invariant",
+      "dates": "fr-FR",
+      "zone": "",
+      "separators": ",;",
+      "result": "2025-01-03 11:04:00"
+    },
+    {
+      "role": "created",
+      "raw": "2025-01-03T11:04:00.151",
+      "culture": "invariant",
+      "dates": "fr-FR",
+      "zone": "",
+      "separators": ",;",
+      "result": "2025-01-03 11:04:00"
+    },
+    {
+      "role": "created",
+      "raw": "01/02/2025 9:30 PM",
+      "culture": "invariant",
+      "dates": "fr-FR",
+      "zone": "",
+      "separators": ",;",
+      "result": "2025-02-01 21:30:00"
+    },
+    {
+      "role": "created",
+      "raw": "15 janvier 2025",
+      "culture": "invariant",
+      "dates": "fr-FR",
+      "zone": "",
+      "separators": ",;",
+      "result": "2025-01-15 00:00:00"
+    },
+    {
+      "role": "created",
+      "raw": "15 May 2025 8:45",
+      "culture": "invariant",
+      "dates": "fr-FR",
+      "zone": "",
+      "separators": ",;",
+      "result": "Date non interpr\u00E9table"
+    },
+    {
+      "role": "created",
+      "raw": "1888-01-01",
+      "culture": "invariant",
+      "dates": "fr-FR",
+      "zone": "",
+      "separators": ",;",
+      "result": "Date non interpr\u00E9table"
+    },
+    {
+      "role": "created",
+      "raw": "2024-02-29",
+      "culture": "invariant",
+      "dates": "fr-FR",
+      "zone": "",
+      "separators": ",;",
+      "result": "2024-02-29 00:00:00"
+    },
+    {
+      "role": "created",
+      "raw": "2025-02-29",
+      "culture": "invariant",
+      "dates": "fr-FR",
+      "zone": "",
+      "separators": ",;",
+      "result": "Date non interpr\u00E9table"
+    },
+    {
+      "role": "created",
+      "raw": "-",
+      "culture": "invariant",
+      "dates": "fr-FR",
+      "zone": "",
+      "separators": ",;",
+      "result": "Date non interpr\u00E9table"
+    },
+    {
+      "role": "created",
+      "raw": "02/01/2025",
+      "culture": "invariant",
+      "dates": "en-GB",
+      "zone": "",
+      "separators": ",;",
+      "result": "2025-01-02 00:00:00"
+    },
+    {
+      "role": "created",
+      "raw": "30-12-2026 9:27",
+      "culture": "invariant",
+      "dates": "en-GB",
+      "zone": "",
+      "separators": ",;",
+      "result": "2026-12-30 09:27:00"
+    },
+    {
+      "role": "created",
+      "raw": "2025-01-03T11:04:00Z",
+      "culture": "invariant",
+      "dates": "en-GB",
+      "zone": "",
+      "separators": ",;",
+      "result": "2025-01-03 11:04:00"
+    },
+    {
+      "role": "created",
+      "raw": "2025-01-03 14:04:00\u002B0300",
+      "culture": "invariant",
+      "dates": "en-GB",
+      "zone": "",
+      "separators": ",;",
+      "result": "2025-01-03 11:04:00"
+    },
+    {
+      "role": "created",
+      "raw": "2025-01-03T11:04:00.151",
+      "culture": "invariant",
+      "dates": "en-GB",
+      "zone": "",
+      "separators": ",;",
+      "result": "2025-01-03 11:04:00"
+    },
+    {
+      "role": "created",
+      "raw": "01/02/2025 9:30 PM",
+      "culture": "invariant",
+      "dates": "en-GB",
+      "zone": "",
+      "separators": ",;",
+      "result": "2025-02-01 21:30:00"
+    },
+    {
+      "role": "created",
+      "raw": "15 janvier 2025",
+      "culture": "invariant",
+      "dates": "en-GB",
+      "zone": "",
+      "separators": ",;",
+      "result": "Date non interpr\u00E9table"
+    },
+    {
+      "role": "created",
+      "raw": "15 May 2025 8:45",
+      "culture": "invariant",
+      "dates": "en-GB",
+      "zone": "",
+      "separators": ",;",
+      "result": "2025-05-15 08:45:00"
+    },
+    {
+      "role": "created",
+      "raw": "1888-01-01",
+      "culture": "invariant",
+      "dates": "en-GB",
+      "zone": "",
+      "separators": ",;",
+      "result": "Date non interpr\u00E9table"
+    },
+    {
+      "role": "created",
+      "raw": "2024-02-29",
+      "culture": "invariant",
+      "dates": "en-GB",
+      "zone": "",
+      "separators": ",;",
+      "result": "2024-02-29 00:00:00"
+    },
+    {
+      "role": "created",
+      "raw": "2025-02-29",
+      "culture": "invariant",
+      "dates": "en-GB",
+      "zone": "",
+      "separators": ",;",
+      "result": "Date non interpr\u00E9table"
+    },
+    {
+      "role": "created",
+      "raw": "-",
+      "culture": "invariant",
+      "dates": "en-GB",
+      "zone": "",
+      "separators": ",;",
+      "result": "Date non interpr\u00E9table"
+    },
+    {
+      "role": "created",
+      "raw": "02/01/2025",
+      "culture": "invariant",
+      "dates": "en-US",
+      "zone": "",
+      "separators": ",;",
+      "result": "2025-02-01 00:00:00"
+    },
+    {
+      "role": "created",
+      "raw": "30-12-2026 9:27",
+      "culture": "invariant",
+      "dates": "en-US",
+      "zone": "",
+      "separators": ",;",
+      "result": "Date non interpr\u00E9table"
+    },
+    {
+      "role": "created",
+      "raw": "2025-01-03T11:04:00Z",
+      "culture": "invariant",
+      "dates": "en-US",
+      "zone": "",
+      "separators": ",;",
+      "result": "2025-01-03 11:04:00"
+    },
+    {
+      "role": "created",
+      "raw": "2025-01-03 14:04:00\u002B0300",
+      "culture": "invariant",
+      "dates": "en-US",
+      "zone": "",
+      "separators": ",;",
+      "result": "2025-01-03 11:04:00"
+    },
+    {
+      "role": "created",
+      "raw": "2025-01-03T11:04:00.151",
+      "culture": "invariant",
+      "dates": "en-US",
+      "zone": "",
+      "separators": ",;",
+      "result": "2025-01-03 11:04:00"
+    },
+    {
+      "role": "created",
+      "raw": "01/02/2025 9:30 PM",
+      "culture": "invariant",
+      "dates": "en-US",
+      "zone": "",
+      "separators": ",;",
+      "result": "2025-01-02 21:30:00"
+    },
+    {
+      "role": "created",
+      "raw": "15 janvier 2025",
+      "culture": "invariant",
+      "dates": "en-US",
+      "zone": "",
+      "separators": ",;",
+      "result": "Date non interpr\u00E9table"
+    },
+    {
+      "role": "created",
+      "raw": "15 May 2025 8:45",
+      "culture": "invariant",
+      "dates": "en-US",
+      "zone": "",
+      "separators": ",;",
+      "result": "2025-05-15 08:45:00"
+    },
+    {
+      "role": "created",
+      "raw": "1888-01-01",
+      "culture": "invariant",
+      "dates": "en-US",
+      "zone": "",
+      "separators": ",;",
+      "result": "Date non interpr\u00E9table"
+    },
+    {
+      "role": "created",
+      "raw": "2024-02-29",
+      "culture": "invariant",
+      "dates": "en-US",
+      "zone": "",
+      "separators": ",;",
+      "result": "2024-02-29 00:00:00"
+    },
+    {
+      "role": "created",
+      "raw": "2025-02-29",
+      "culture": "invariant",
+      "dates": "en-US",
+      "zone": "",
+      "separators": ",;",
+      "result": "Date non interpr\u00E9table"
+    },
+    {
+      "role": "created",
+      "raw": "-",
+      "culture": "invariant",
+      "dates": "en-US",
+      "zone": "",
+      "separators": ",;",
+      "result": "Date non interpr\u00E9table"
+    },
+    {
+      "role": "created",
+      "raw": "02/01/2025",
+      "culture": "invariant",
+      "dates": "invariant",
+      "zone": "",
+      "separators": ",;",
+      "result": "Date non interpr\u00E9table"
+    },
+    {
+      "role": "created",
+      "raw": "30-12-2026 9:27",
+      "culture": "invariant",
+      "dates": "invariant",
+      "zone": "",
+      "separators": ",;",
+      "result": "Date non interpr\u00E9table"
+    },
+    {
+      "role": "created",
+      "raw": "2025-01-03T11:04:00Z",
+      "culture": "invariant",
+      "dates": "invariant",
+      "zone": "",
+      "separators": ",;",
+      "result": "2025-01-03 11:04:00"
+    },
+    {
+      "role": "created",
+      "raw": "2025-01-03 14:04:00\u002B0300",
+      "culture": "invariant",
+      "dates": "invariant",
+      "zone": "",
+      "separators": ",;",
+      "result": "2025-01-03 11:04:00"
+    },
+    {
+      "role": "created",
+      "raw": "2025-01-03T11:04:00.151",
+      "culture": "invariant",
+      "dates": "invariant",
+      "zone": "",
+      "separators": ",;",
+      "result": "2025-01-03 11:04:00"
+    },
+    {
+      "role": "created",
+      "raw": "01/02/2025 9:30 PM",
+      "culture": "invariant",
+      "dates": "invariant",
+      "zone": "",
+      "separators": ",;",
+      "result": "Date non interpr\u00E9table"
+    },
+    {
+      "role": "created",
+      "raw": "15 janvier 2025",
+      "culture": "invariant",
+      "dates": "invariant",
+      "zone": "",
+      "separators": ",;",
+      "result": "Date non interpr\u00E9table"
+    },
+    {
+      "role": "created",
+      "raw": "15 May 2025 8:45",
+      "culture": "invariant",
+      "dates": "invariant",
+      "zone": "",
+      "separators": ",;",
+      "result": "Date non interpr\u00E9table"
+    },
+    {
+      "role": "created",
+      "raw": "1888-01-01",
+      "culture": "invariant",
+      "dates": "invariant",
+      "zone": "",
+      "separators": ",;",
+      "result": "Date non interpr\u00E9table"
+    },
+    {
+      "role": "created",
+      "raw": "2024-02-29",
+      "culture": "invariant",
+      "dates": "invariant",
+      "zone": "",
+      "separators": ",;",
+      "result": "2024-02-29 00:00:00"
+    },
+    {
+      "role": "created",
+      "raw": "2025-02-29",
+      "culture": "invariant",
+      "dates": "invariant",
+      "zone": "",
+      "separators": ",;",
+      "result": "Date non interpr\u00E9table"
+    },
+    {
+      "role": "created",
+      "raw": "-",
+      "culture": "invariant",
+      "dates": "invariant",
+      "zone": "",
+      "separators": ",;",
+      "result": "Date non interpr\u00E9table"
+    },
+    {
+      "role": "due",
+      "raw": "2026-03-29 02:35",
+      "culture": "invariant",
+      "dates": "fr-FR",
+      "zone": "Europe/Paris",
+      "separators": ",;",
+      "result": "Date non interpr\u00E9table"
+    },
+    {
+      "role": "due",
+      "raw": "2026-10-25 02:45",
+      "culture": "invariant",
+      "dates": "fr-FR",
+      "zone": "Europe/Paris",
+      "separators": ",;",
+      "result": "Date non interpr\u00E9table"
+    },
+    {
+      "role": "due",
+      "raw": "2025-12-15 14:00",
+      "culture": "invariant",
+      "dates": "fr-FR",
+      "zone": "Europe/Paris",
+      "separators": ",;",
+      "result": "2025-12-15 13:00:00"
+    },
+    {
+      "role": "due",
+      "raw": "2025-07-14 08:42",
+      "culture": "invariant",
+      "dates": "fr-FR",
+      "zone": "Europe/Paris",
+      "separators": ",;",
+      "result": "2025-07-14 06:42:00"
+    },
+    {
+      "role": "due",
+      "raw": "2025-07-14T08:42:00Z",
+      "culture": "invariant",
+      "dates": "fr-FR",
+      "zone": "Europe/Paris",
+      "separators": ",;",
+      "result": "2025-07-14 08:42:00"
+    }
+  ],
+  "cache": [
+    {
+      "available": false,
+      "simulation": false,
+      "cachedSource": false,
+      "sourceKind": "",
+      "fileName": "",
+      "title": "",
+      "source": "",
+      "extractedAt": null,
+      "savedAt": null,
+      "rows": 0,
+      "columns": 0,
+      "complete": false,
+      "recovered": false,
+      "error": "",
+      "detail": "Aucun relev\u00E9 n\u2019est conserv\u00E9 sur ce poste. Une importation ou collecte r\u00E9ussie pr\u00E9pare automatiquement la prochaine consultation."
+    },
+    {
+      "available": true,
+      "simulation": false,
+      "cachedSource": false,
+      "sourceKind": "file",
+      "fileName": "source.csv",
+      "title": "source.csv",
+      "source": "",
+      "extractedAt": "1970-01-01T00:00:00+00:00",
+      "savedAt": "1970-01-01T00:00:00+00:00",
+      "rows": 3,
+      "columns": 6,
+      "complete": false,
+      "recovered": false,
+      "error": "",
+      "detail": "Copie locale du dernier relev\u00E9 r\u00E9ussi, avec sa date et son interpr\u00E9tation. Aucun fichier original ni r\u00E9seau n\u00E9cessaire. Rappels et partage continuent. Une collecte, lanc\u00E9e ici ou programm\u00E9e, actualise les donn\u00E9es."
+    },
+    {
+      "available": false,
+      "simulation": true,
+      "cachedSource": false,
+      "sourceKind": "",
+      "fileName": "",
+      "title": "",
+      "source": "",
+      "extractedAt": null,
+      "savedAt": null,
+      "rows": 0,
+      "columns": 0,
+      "complete": false,
+      "recovered": false,
+      "error": "",
+      "detail": "La d\u00E9monstration reste s\u00E9par\u00E9e du cache r\u00E9el."
+    },
+    {
+      "available": true,
+      "simulation": false,
+      "cachedSource": true,
+      "sourceKind": "file",
+      "fileName": "source.csv",
+      "title": "source.csv",
+      "source": "",
+      "extractedAt": "1970-01-01T00:00:00+00:00",
+      "savedAt": "1970-01-01T00:00:00+00:00",
+      "rows": 3,
+      "columns": 6,
+      "complete": false,
+      "recovered": false,
+      "error": "",
+      "detail": "Copie locale du dernier relev\u00E9 r\u00E9ussi, avec sa date et son interpr\u00E9tation. Aucun fichier original ni r\u00E9seau n\u00E9cessaire. Rappels et partage continuent. Une collecte, lanc\u00E9e ici ou programm\u00E9e, actualise les donn\u00E9es."
+    },
+    {
+      "available": true,
+      "simulation": false,
+      "cachedSource": true,
+      "sourceKind": "file",
+      "fileName": "source.csv",
+      "title": "source.csv",
+      "source": "",
+      "extractedAt": "1970-01-01T00:00:00+00:00",
+      "savedAt": "1970-01-01T00:00:00+00:00",
+      "rows": 3,
+      "columns": 6,
+      "complete": false,
+      "recovered": true,
+      "error": "",
+      "detail": "Copie locale du dernier relev\u00E9 r\u00E9ussi, avec sa date et son interpr\u00E9tation. Aucun fichier original ni r\u00E9seau n\u00E9cessaire. Rappels et partage continuent. Une collecte, lanc\u00E9e ici ou programm\u00E9e, actualise les donn\u00E9es."
+    },
+    {
+      "available": false,
+      "simulation": false,
+      "cachedSource": true,
+      "sourceKind": "",
+      "fileName": "",
+      "title": "",
+      "source": "",
+      "extractedAt": null,
+      "savedAt": null,
+      "rows": 0,
+      "columns": 0,
+      "complete": false,
+      "recovered": true,
+      "error": "",
+      "detail": "Aucun relev\u00E9 n\u2019est conserv\u00E9 sur ce poste. Une importation ou collecte r\u00E9ussie pr\u00E9pare automatiquement la prochaine consultation."
+    }
+  ]
+}

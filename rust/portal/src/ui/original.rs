@@ -987,6 +987,15 @@ impl Host {
                 return Err(PROFILE);
             }
             if self.demo.is_none() && self.records_cache.file.is_none() {
+                if op == "dashboard.selection.remember" {
+                    let mut next = self.settings.value.clone();
+                    let answer = demo::tableaux::saved::remember(args, &mut next, self.revision)?;
+                    if answer["saved"] == true {
+                        self.pilot.save(&next, role)?;
+                        self.settings.value = next;
+                    }
+                    return Ok(answer);
+                }
                 return Err("Aucun relevé chargé.");
             }
             if op == "dashboard.layout.import" || op == "dashboard.layout.export" {
@@ -1037,15 +1046,6 @@ impl Host {
                 })?;
                 return Ok(json!({"path":name,"saved":true}));
             }
-            let threshold = matches!(
-                op,
-                "dashboard.weatherSelection.save" | "dashboard.weatherSelection.remove"
-            );
-            let next_revision = if threshold {
-                self.revision.checked_add(1).ok_or(UNAVAILABLE)?
-            } else {
-                self.revision
-            };
             let mut answer = if let Some(d) = self.demo.as_mut() {
                 d.tableaux(op, args, &mut self.settings.value, self.revision)?
             } else {
@@ -1054,12 +1054,15 @@ impl Host {
                     .file
                     .as_mut()
                     .ok_or("Aucun relevé chargé.")?
-                    .board(op, args, &session, &self.settings.value, self.revision)?
+                    .dispatch_board(
+                        op,
+                        args,
+                        &session,
+                        &mut self.settings.value,
+                        self.revision,
+                        |value| self.pilot.save(value, role),
+                    )?
             };
-            if threshold {
-                self.revision = next_revision;
-                answer["revision"] = json!(self.revision);
-            }
             if op == "dashboard.copyIds" {
                 let data = answer
                     .as_object_mut()
@@ -1559,6 +1562,7 @@ impl Host {
             "host.assist" => return self.assist(win, web, id, args),
             "app.demo" | "records.test.exit" => return self.switch_exercise(op == "app.demo"),
             "app.bootstrap" => {
+                self.startup_source()?;
                 self.started = true;
                 {
                     let mut data = bootstrap(self.profile, self.revision, &self.settings.value);
@@ -1815,6 +1819,20 @@ impl Host {
                             {
                                 event(web, "library.changed", json!({"simulated":true}))?
                             }
+                            "dashboard.selection.remember"
+                            | "dashboard.weatherSelection.save"
+                            | "dashboard.weatherSelection.remove" => {
+                                // A board change invalidates its run, not the source revision.
+                                if let Ok(result) = &answer
+                                    && result["saved"] == true
+                                {
+                                    event(
+                                        web,
+                                        "settings.changed",
+                                        json!({"settings":result["settings"],"revision":self.revision}),
+                                    )?;
+                                }
+                            }
                             "settings.save" | "collect.selection" | "collect.pick" => event(
                                 web,
                                 "settings.changed",
@@ -1835,10 +1853,17 @@ impl Host {
                             "mapping.save" if self.records_cache.file.is_some() => {
                                 event(web, "session.changed", self.current())?
                             }
-                            "cache.restore"
-                            | "records.import"
-                            | "records.file.close"
-                            | "records.test.import" => {
+                            "records.import" => {
+                                let error = &self.records_cache.cache_error;
+                                let update = if error.is_empty() {
+                                    json!({"saved":true})
+                                } else {
+                                    json!({"saved":false,"message":error})
+                                };
+                                event(web, "cache.changed", update)?;
+                                event(web, "session.changed", self.current())?;
+                            }
+                            "cache.restore" | "records.file.close" | "records.test.import" => {
                                 event(web, "session.changed", self.current())?;
                             }
                             "history.open"

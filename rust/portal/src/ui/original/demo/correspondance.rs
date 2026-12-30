@@ -1,7 +1,9 @@
 //! In-memory column mapping, validation and cell interpretation for private imports and exercises.
 //! Enforces unique role assignment, culture-aware date/number parsing, and revision checks.
 use super::{BAD, Demo, Local};
-use chrono::{NaiveDate, NaiveDateTime};
+use chrono::NaiveDateTime;
+use glpi_pilot::copies::lists::mapping::{self, ROLES};
+mod values;
 use glpi_pilot::context::plain;
 use serde_json::{Value, json};
 use std::collections::{BTreeMap, BTreeSet};
@@ -10,7 +12,7 @@ pub(in crate::ui::original) const OPS: &[&str] =
     &["mapping.get", "mapping.preview", "mapping.save"];
 
 const DATE_CULTURES: &[&str] = &["fr-FR", "en-GB", "en-US", "invariant"];
-const NUMBER_CULTURES: &[&str] = &["fr-FR", "en-GB", "en-US", "de-DE"];
+const NUMBER_CULTURES: &[&str] = &["fr-FR", "en-GB", "en-US", "de-DE", "invariant"];
 const MAX_DUE_SOON_HOURS: u32 = 720;
 
 const STALE_REV: &str = "Le relevé a changé. Actualisez cet écran avant de poursuivre.";
@@ -21,295 +23,6 @@ const ERR_TIMEZONE: &str = "Tableau de bord : fuseau horaire de la source non re
 const ERR_MAPPINGS: &str = "Tableau de bord : correspondances de colonnes invalides.";
 const ERR_DUPLICATE_COL: &str = "Une même colonne ne peut pas être affectée à plusieurs rôles.";
 const ERR_DICTIONARY: &str = "Tableau de bord : dictionnaire de valeurs invalide.";
-
-struct RoleDef {
-    key: &'static str,
-    label: &'static str,
-    aliases: &'static [&'static str],
-}
-
-const ROLES: &[RoleDef] = &[
-    RoleDef {
-        key: "id",
-        label: "Identifiant du ticket",
-        aliases: &[
-            "ID",
-            "Identifiant",
-            "Ticket ID",
-            "ID du ticket",
-            "Numéro du ticket",
-        ],
-    },
-    RoleDef {
-        key: "title",
-        label: "Titre",
-        aliases: &["Titre", "Title", "Objet", "Sujet", "Ticket title"],
-    },
-    RoleDef {
-        key: "status",
-        label: "Statut",
-        aliases: &["Statut", "Status", "État", "État du ticket"],
-    },
-    RoleDef {
-        key: "priority",
-        label: "Priorité",
-        aliases: &["Priorité", "Priority"],
-    },
-    RoleDef {
-        key: "urgency",
-        label: "Urgence",
-        aliases: &["Urgence", "Urgency", "Niveau d'urgence"],
-    },
-    RoleDef {
-        key: "impact",
-        label: "Impact",
-        aliases: &["Impact", "Niveau d'impact"],
-    },
-    RoleDef {
-        key: "type",
-        label: "Type",
-        aliases: &["Type", "Type de ticket", "Ticket type"],
-    },
-    RoleDef {
-        key: "created",
-        label: "Date d’ouverture",
-        aliases: &[
-            "Date d'ouverture",
-            "Date d’ouverture",
-            "Date d'ouverture du ticket",
-            "Ouverture",
-            "Date de création",
-            "Opening date",
-            "Creation date",
-            "Created",
-            "Created at",
-        ],
-    },
-    RoleDef {
-        key: "updated",
-        label: "Dernière modification",
-        aliases: &[
-            "Dernière modification",
-            "Dernière modif",
-            "Date de modification",
-            "Date de dernière modification",
-            "Last update",
-            "Last modification",
-            "Modification date",
-            "Updated at",
-        ],
-    },
-    RoleDef {
-        key: "resolved",
-        label: "Date de résolution",
-        aliases: &[
-            "Date de résolution",
-            "Date de resolution",
-            "Resolution date",
-            "Date de solution",
-            "Solved date",
-            "Solved at",
-            "Resolved at",
-        ],
-    },
-    RoleDef {
-        key: "closed",
-        label: "Date de clôture",
-        aliases: &[
-            "Date de clôture",
-            "Closing date",
-            "Closed date",
-            "Closed at",
-        ],
-    },
-    RoleDef {
-        key: "due",
-        label: "Échéance de résolution",
-        aliases: &[
-            "Temps de résolution",
-            "Date limite de résolution",
-            "Échéance de résolution",
-            "Échéance",
-            "Time to resolve",
-            "Resolution due date",
-            "Due date",
-            "Date d'échéance",
-            "TTR",
-        ],
-    },
-    RoleDef {
-        key: "assignee",
-        label: "Technicien attribué",
-        aliases: &[
-            "Attribué à - Technicien",
-            "Attribué à - Techniciens",
-            "Assigned to - Technician",
-            "Assigned to - Technicians",
-            "Technicien",
-            "Techniciens",
-            "Assigned technician",
-            "Assignee",
-        ],
-    },
-    RoleDef {
-        key: "group",
-        label: "Groupe attribué",
-        aliases: &[
-            "Attribué à - Groupe de techniciens",
-            "Attribué à - Groupes de techniciens",
-            "Attribué à - Groupe",
-            "Assigned to - Technician group",
-            "Assigned to - Group",
-            "Groupe de techniciens",
-            "Groupe attribué",
-            "Groupe",
-            "Assignment group",
-        ],
-    },
-    RoleDef {
-        key: "requester",
-        label: "Demandeur",
-        aliases: &[
-            "Demandeur",
-            "Demandeur - Demandeur",
-            "Demandeur - Utilisateur",
-            "Demandeurs",
-            "Requester",
-            "Requester - Requester",
-            "Requester - User",
-        ],
-    },
-    RoleDef {
-        key: "category",
-        label: "Catégorie",
-        aliases: &["Catégorie", "Catégorie ITIL", "Category", "ITIL category"],
-    },
-    RoleDef {
-        key: "entity",
-        label: "Entité",
-        aliases: &["Entité", "Entités", "Entity", "Entities"],
-    },
-    RoleDef {
-        key: "location",
-        label: "Lieu",
-        aliases: &["Lieu", "Localisation", "Location"],
-    },
-    RoleDef {
-        key: "city",
-        label: "Ville",
-        aliases: &["Ville", "City", "Town"],
-    },
-    RoleDef {
-        key: "postal",
-        label: "Code postal",
-        aliases: &["Code postal", "Postal code", "Postcode", "ZIP code"],
-    },
-    RoleDef {
-        key: "source",
-        label: "Origine de la demande",
-        aliases: &[
-            "Source de la demande",
-            "Origine de la demande",
-            "Source de demande",
-            "Request source",
-            "Source",
-        ],
-    },
-    RoleDef {
-        key: "updatedBy",
-        label: "Dernière modification par",
-        aliases: &[
-            "Dernière modification par",
-            "Last update by",
-            "Last edited by",
-            "Updated by",
-        ],
-    },
-    RoleDef {
-        key: "satisfaction",
-        label: "Note de satisfaction",
-        aliases: &[
-            "Satisfaction",
-            "Note de satisfaction",
-            "Satisfaction score",
-            "Satisfaction - Note",
-        ],
-    },
-    RoleDef {
-        key: "satisfaction-invited",
-        label: "Invitation à l’enquête de satisfaction",
-        aliases: &[
-            "Date d'envoi de l'enquête",
-            "Enquête envoyée",
-            "Satisfaction - Date d'envoi",
-            "Survey sent",
-        ],
-    },
-    RoleDef {
-        key: "solution",
-        label: "Solution",
-        aliases: &[
-            "Solution",
-            "Solution - Description",
-            "Solutions - Description",
-            "Solution description",
-        ],
-    },
-    RoleDef {
-        key: "followupAuthor",
-        label: "Rédacteur de suivi · source",
-        aliases: &[
-            "Suivis - Rédacteur",
-            "Suivi - Rédacteur",
-            "Suivis - Rédacteurs",
-            "Suivis - Auteur",
-        ],
-    },
-    RoleDef {
-        key: "taskAuthor",
-        label: "Rédacteur de tâche · source",
-        aliases: &[
-            "Tâches - Rédacteur",
-            "Tâche - Rédacteur",
-            "Tâches - Rédacteurs",
-            "Tâches - Auteur",
-        ],
-    },
-    RoleDef {
-        key: "ttrProgress",
-        label: "TTR et progression · source",
-        aliases: &["TTR + Progression", "TTR - Progression"],
-    },
-    RoleDef {
-        key: "takeIntoAccount",
-        label: "Délai de prise en compte · source",
-        aliases: &[
-            "Statistiques - Délai de prise en compte",
-            "Délai de prise en compte",
-            "Délai prise en compte",
-        ],
-    },
-    RoleDef {
-        key: "reportedAge",
-        label: "Âge déclaré · source",
-        aliases: &["Âge (jours)", "Âge en jours", "Âge"],
-    },
-    RoleDef {
-        key: "reportedGroupCount",
-        label: "Nombre de groupes déclaré · source",
-        aliases: &["Nombre de groupes", "Nb groupes"],
-    },
-    RoleDef {
-        key: "reportedAuthorCount",
-        label: "Nombre de rédacteurs déclaré · source",
-        aliases: &["Nombre de rédacteurs", "Nb rédacteurs"],
-    },
-    RoleDef {
-        key: "description",
-        label: "Description du ticket",
-        aliases: &["Description", "Description du ticket", "Ticket description"],
-    },
-];
 
 #[derive(Default)]
 pub(in crate::ui::original) struct State {
@@ -335,7 +48,7 @@ impl Default for MappingSettings {
             date_culture: "fr-FR".to_owned(),
             number_culture: "fr-FR".to_owned(),
             source_time_zone: String::new(),
-            multi_value_separators: ";,".to_owned(),
+            multi_value_separators: ";\n|".to_owned(),
             stale_days: 7,
             old_days: 30,
             due_soon_hours: 24,
@@ -343,14 +56,6 @@ impl Default for MappingSettings {
             value_dictionaries: BTreeMap::new(),
         }
     }
-}
-
-struct ResolvedColumn {
-    role: &'static str,
-    label: &'static str,
-    index: Option<usize>,
-    header: String,
-    state: &'static str,
 }
 
 fn check_revision(a: &Value, rev: u64) -> Local<()> {
@@ -364,7 +69,7 @@ fn canonical_role(key: &str) -> Option<&'static str> {
     ROLES
         .iter()
         .find(|r| r.key.eq_ignore_ascii_case(key))
-        .map(|r| r.key)
+        .map(|r| r.key.as_str())
 }
 
 fn settings_json(s: &MappingSettings) -> Value {
@@ -492,170 +197,8 @@ fn parse_and_validate_settings(v: &Value, current: &MappingSettings) -> Local<Ma
     })
 }
 
-fn resolve_columns(headers: &[String], settings: &MappingSettings) -> Vec<ResolvedColumn> {
-    let norm_headers: Vec<String> = headers.iter().map(|h| plain(h)).collect();
-    let mut claimed = BTreeSet::new();
-    let mut resolved = Vec::with_capacity(ROLES.len());
-
-    // First pass: explicit overrides claim their columns first.
-    let mut explicit: BTreeMap<&'static str, (Option<usize>, String, &'static str)> =
-        BTreeMap::new();
-    for role in ROLES {
-        if let Some(configured) = settings.column_mappings.get(role.key) {
-            if let Some(idx) = headers.iter().position(|h| h == configured) {
-                claimed.insert(idx);
-                explicit.insert(role.key, (Some(idx), headers[idx].clone(), "configured"));
-            } else {
-                let target = plain(configured);
-                let matches: Vec<usize> = norm_headers
-                    .iter()
-                    .enumerate()
-                    .filter(|(i, h)| !claimed.contains(i) && **h == target)
-                    .map(|(i, _)| i)
-                    .collect();
-                if matches.len() == 1 {
-                    let idx = matches[0];
-                    claimed.insert(idx);
-                    explicit.insert(
-                        role.key,
-                        (Some(idx), headers[idx].clone(), "configured-normalized"),
-                    );
-                } else {
-                    explicit.insert(role.key, (None, String::new(), "missing-override"));
-                }
-            }
-        }
-    }
-
-    for role in ROLES {
-        if let Some((index, header, state)) = explicit.remove(role.key) {
-            resolved.push(ResolvedColumn {
-                role: role.key,
-                label: role.label,
-                index,
-                header,
-                state,
-            });
-            continue;
-        }
-        let aliases: Vec<String> = role.aliases.iter().map(|a| plain(a)).collect();
-        let matches: Vec<usize> = norm_headers
-            .iter()
-            .enumerate()
-            .filter(|(i, h)| !claimed.contains(i) && aliases.iter().any(|a| a == *h))
-            .map(|(i, _)| i)
-            .collect();
-        match matches.len() {
-            0 => resolved.push(ResolvedColumn {
-                role: role.key,
-                label: role.label,
-                index: None,
-                header: String::new(),
-                state: "missing",
-            }),
-            1 => {
-                let idx = matches[0];
-                claimed.insert(idx);
-                resolved.push(ResolvedColumn {
-                    role: role.key,
-                    label: role.label,
-                    index: Some(idx),
-                    header: headers[idx].clone(),
-                    state: "detected",
-                });
-            }
-            _ => resolved.push(ResolvedColumn {
-                role: role.key,
-                label: role.label,
-                index: None,
-                header: String::new(),
-                state: "ambiguous",
-            }),
-        }
-    }
-    resolved
-}
-
-fn parse_source_date(raw: &str, culture: &str) -> Option<NaiveDateTime> {
-    let s = raw.trim();
-    let fmts: &[&str] = match culture {
-        "en-US" | "invariant" => &[
-            "%m/%d/%Y %H:%M:%S",
-            "%m/%d/%Y %H:%M",
-            "%Y-%m-%d %H:%M:%S",
-            "%Y-%m-%d %H:%M",
-            "%Y-%m-%dT%H:%M:%S",
-        ],
-        _ => &[
-            "%d/%m/%Y %H:%M:%S",
-            "%d/%m/%Y %H:%M",
-            "%Y-%m-%d %H:%M:%S",
-            "%Y-%m-%d %H:%M",
-            "%Y-%m-%dT%H:%M:%S",
-        ],
-    };
-    for fmt in fmts {
-        if let Ok(dt) = NaiveDateTime::parse_from_str(s, fmt) {
-            return Some(dt);
-        }
-    }
-    let date_fmts: &[&str] = match culture {
-        "en-US" | "invariant" => &["%m/%d/%Y", "%Y-%m-%d"],
-        _ => &["%d/%m/%Y", "%Y-%m-%d"],
-    };
-    for fmt in date_fmts {
-        if let Ok(d) = NaiveDate::parse_from_str(s, fmt) {
-            return d.and_hms_opt(0, 0, 0);
-        }
-    }
-    None
-}
-
-fn parse_source_number(raw: &str, culture: &str) -> Option<f64> {
-    let cleaned: String = raw
-        .trim()
-        .chars()
-        .filter(|c| !matches!(c, ' ' | '\u{00a0}' | '\u{202f}'))
-        .collect();
-    let normalized = match culture {
-        "fr-FR" => cleaned.replace(',', "."),
-        "de-DE" => cleaned.replace('.', "").replace(',', "."),
-        _ => cleaned.replace(',', ""),
-    };
-    normalized.parse::<f64>().ok().filter(|n| n.is_finite())
-}
-
-fn interpret_cell(raw: &str, role: &str, settings: &MappingSettings) -> String {
-    if raw.is_empty() {
-        return "Non renseigné".to_owned();
-    }
-    if matches!(role, "created" | "updated" | "resolved" | "closed" | "due") {
-        return match parse_source_date(raw, &settings.date_culture) {
-            Some(dt) => dt.format("%Y-%m-%d %H:%M:%S").to_string(),
-            None => "Date non interprétable".to_owned(),
-        };
-    }
-    let normalized = settings
-        .value_dictionaries
-        .get(role)
-        .and_then(|dict| dict.get(raw))
-        .map_or(raw, String::as_str);
-    if matches!(role, "assignee" | "group") {
-        let seps = &settings.multi_value_separators;
-        let parts: Vec<&str> = normalized
-            .split(|c: char| c == '\n' || c == '\r' || seps.contains(c))
-            .map(str::trim)
-            .filter(|s| !s.is_empty())
-            .collect();
-        return parts.join(" | ");
-    }
-    if role == "satisfaction" {
-        return match parse_source_number(normalized, &settings.number_culture) {
-            Some(n) => format!("{n}"),
-            None => "Nombre non interprétable".to_owned(),
-        };
-    }
-    normalized.to_owned()
+fn resolve_columns(headers: &[String], settings: &MappingSettings) -> Vec<mapping::Binding> {
+    mapping::resolve(headers, &settings.column_mappings)
 }
 
 impl Demo {
@@ -669,17 +212,30 @@ impl Demo {
     }
 }
 impl State {
+    pub(in crate::ui::original) fn restored(value: &Value) -> Local<Self> {
+        Ok(Self {
+            settings: parse_and_validate_settings(value, &MappingSettings::default())?,
+        })
+    }
+    pub(in crate::ui::original) fn interpretation(&self) -> Value {
+        settings_json(&self.settings)
+    }
     pub(in crate::ui::original) fn indices(
         &self,
         headers: &[String],
     ) -> BTreeMap<&'static str, usize> {
         resolve_columns(headers, &self.settings)
             .into_iter()
-            .filter_map(|r| Some((r.role, r.index?)))
+            .filter_map(|r| Some((r.key, r.index?)))
             .collect()
     }
-    pub(in crate::ui::original) fn interpret(&self, role: &str, raw: &str) -> String {
-        interpret_cell(raw, role, &self.settings)
+    pub(in crate::ui::original) fn interpret(&self, role: &str, raw: &str, date: &Value) -> String {
+        let offset = date
+            .as_str()
+            .and_then(|v| chrono::DateTime::parse_from_rfc3339(v).ok())
+            .map(|dt| *dt.offset())
+            .unwrap_or_else(|| chrono::Offset::fix(&chrono::Utc));
+        values::interpret(raw, role, &self.settings, offset)
     }
     pub(in crate::ui::original) fn normalize<'a>(&'a self, role: &str, raw: &'a str) -> &'a str {
         self.settings
@@ -689,7 +245,7 @@ impl State {
             .map_or(raw, String::as_str)
     }
     pub(in crate::ui::original) fn date(&self, raw: &str) -> Option<NaiveDateTime> {
-        parse_source_date(raw, &self.settings.date_culture)
+        values::date(raw, &self.settings, chrono::Offset::fix(&chrono::Utc))
     }
     pub(in crate::ui::original) fn days(&self, old: bool) -> i64 {
         i64::from(if old {
@@ -725,11 +281,11 @@ impl State {
                 let raw = row.get(idx).map_or("", String::as_str);
                 out.push(json!({
                     "row": row_idx,
-                    "role": col.role,
+                    "role": col.key,
                     "label": col.label,
                     "header": col.header,
                     "raw": raw,
-                    "interpreted": interpret_cell(raw, col.role, settings)
+                    "interpreted": values::interpret(raw, col.key, settings,chrono::Offset::fix(&chrono::Utc))
                 }));
             }
         }
@@ -742,7 +298,7 @@ impl State {
             .into_iter()
             .map(|c| {
                 json!({
-                    "role": c.role,
+                    "role": c.key,
                     "label": c.label,
                     "index": c.index,
                     "header": c.header,
@@ -797,7 +353,7 @@ mod tests {
         let roles = state["roles"].as_array().unwrap();
         let id_role = roles.iter().find(|r| r["role"] == "id").unwrap();
         assert_eq!(id_role["index"], 0);
-        assert_eq!(id_role["state"], "detected");
+        assert_eq!(id_role["state"], "auto");
 
         // Preview has interpreted ISO dates for created column.
         let preview = state["preview"].as_array().unwrap();

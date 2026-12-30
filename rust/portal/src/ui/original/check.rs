@@ -1022,7 +1022,7 @@ impl Check {
                 self.csv=Some(CheckCsv(path.clone()));
                 file.write_all("Statut;Priorité;Titre;ID\r\nNouveau;Haute;Panne;18\r\nClos;Haute;Clôture;19\r\nEn attente;;Rappel;20".as_bytes())?;
                 drop(file);
-                host.check_csv(path)?;
+                host.check_csv(path,false)?;
                 web.probe(include_str!("check-source.js"));
             }
             130=>{
@@ -1031,9 +1031,47 @@ impl Check {
                     Some(stage)=>{writeln!(f,"source failure {stage}")?;return Err("Échec du relevé local.".into())},
                     None=>return Ok(())
                 }
-                let csv=self.csv.take().ok_or("Fichier de test manquant.")?;
-                std::fs::remove_file(&csv.0)?;
                 writeln!(f,"original CSV import reordered columns filtered grid active rows and source restoration ok")?;
+                web.probe(include_str!("check-selections.js"));
+            }
+            131=>{
+                match web.probe("document.body.dataset.localSelectionTest").as_ref().and_then(Value::as_str){
+                    Some("saved")=>(),
+                    Some(stage)=>{writeln!(f,"saved selection failure {stage}")?;return Err("Échec des sélections du tableau.".into())},
+                    None=>return Ok(())
+                }
+                let mut reloaded=preferences::defaults();
+                let _profile=pilot::Pilot::load(&mut reloaded,true,host.profile.active())?;
+                let read=demo::tableaux::saved::read(&json!({"businessView":"groups"}),&reloaded)?;
+                if read["selection"]["focusKeys"]!=json!(["group:B","group:A"]){return Err("Relecture des sélections impossible.".into())}
+                let path=self.csv.as_ref().ok_or("Fichier de test manquant.")?.0.clone();
+                host.check_csv(path,true)?;
+                web.probe(include_str!("check-test-file.js"));
+            }
+            132=>{
+                match web.probe("document.body.dataset.localTrialTest").as_ref().and_then(Value::as_str){
+                    Some("ok") if host.records_cache.file.is_none()=>(),
+                    Some(stage)=>{writeln!(f,"test file failure {stage}")?;return Err("Échec de l’isolation des sélections.".into())},
+                    None=>return Ok(())
+                }
+                let mut reloaded=preferences::defaults();
+                let _profile=pilot::Pilot::load(&mut reloaded,true,host.profile.active())?;
+                let read=demo::tableaux::saved::read(&json!({"businessView":"groups"}),&reloaded)?;
+                if read["selection"]["focusKeys"]!=json!(["group:B","group:A"]){return Err("Profil du test non isolé.".into())}
+                let csv=self.csv.take().ok_or("Fichier de test manquant.")?;
+                let path=csv.0.clone();
+                drop(csv);
+                if path.try_exists()?{return Err("Le fichier de test est toujours présent.".into())}
+                writeln!(f,"original saved selection encrypted reload order preserved test file isolated ok")?;
+                web.probe(include_str!("check-offline.js"));
+            }
+            133=>{
+                match web.probe("document.body.dataset.localOfflineTest").as_ref().and_then(Value::as_str){
+                    Some("ok")=>(),
+                    Some(stage)=>{writeln!(f,"offline failure {stage}")?;return Err("Échec du relevé conservé.".into())},
+                    None=>return Ok(())
+                }
+                writeln!(f,"original offline cache restored without input file, clear kept rows and basket ok")?;
                 host.close(web)?;
             }
             _ => return Ok(()),

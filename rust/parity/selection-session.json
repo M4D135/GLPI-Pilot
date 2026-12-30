@@ -1,0 +1,110 @@
+[
+  {
+    "loaded": false,
+    "keys": [
+      "group:B",
+      "group:A",
+      "group:B"
+    ],
+    "saved": true,
+    "selection": [
+      "group:B",
+      "group:A"
+    ],
+    "delta": 0,
+    "notifications": [
+      "settings.changed"
+    ]
+  },
+  {
+    "loaded": false,
+    "keys": [
+      "group:A",
+      "group:B"
+    ],
+    "saved": false,
+    "selection": [
+      "group:B",
+      "group:A"
+    ],
+    "delta": 0,
+    "notifications": []
+  },
+  {
+    "loaded": false,
+    "keys": [
+      "group:C"
+    ],
+    "saved": true,
+    "selection": [
+      "group:C"
+    ],
+    "delta": 0,
+    "notifications": [
+      "settings.changed"
+    ]
+  },
+  {
+    "loaded": true,
+    "keys": [
+      "group:B",
+      "group:A",
+      "group:B"
+    ],
+    "saved": true,
+    "selection": [
+      "group:B",
+      "group:A"
+    ],
+    "delta": 0,
+    "notifications": [
+      "settings.changed"
+    ]
+  },
+  {
+    "loaded": true,
+    "keys": [
+      "group:A",
+      "group:B"
+    ],
+    "saved": false,
+    "selection": [
+      "group:B",
+      "group:A"
+    ],
+    "delta": 0,
+    "notifications": []
+  },
+  {
+    "loaded": true,
+    "keys": [
+      "group:C"
+    ],
+    "saved": true,
+    "selection": [
+      "group:C"
+    ],
+    "delta": 0,
+    "notifications": [
+      "settings.changed"
+    ]
+  },
+  {
+    "loaded": true,
+    "remove": false,
+    "saved": true,
+    "delta": 0,
+    "notifications": [
+      "settings.changed"
+    ]
+  },
+  {
+    "loaded": true,
+    "remove": true,
+    "saved": true,
+    "delta": 0,
+    "notifications": [
+      "settings.changed"
+    ]
+  }
+]

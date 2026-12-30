@@ -21,6 +21,9 @@ on:
       - 'src/GlpiPilot/Assistant/**'
       - 'src/GlpiPilot/Runtime/**'
       - 'src/GlpiPilot/Resources/**'
+      - 'tests/SourceSessionReference/**'
+      - 'tests/RecordReference/**'
+      - 'tests/WeatherReference/**'
       - 'tests/RustReference/**'
       - 'tests/AssistantChecks/**'
       - 'tests/RuntimeSessionChecks/TicketAskedTable.cs'
@@ -141,6 +144,47 @@ jobs:
           $observed = Get-Content -Raw -Encoding utf8 $actual
           if ($observed.Replace("`r`n","`n").TrimEnd() -cne $expected.Replace("`r`n","`n").TrimEnd()) {
             throw "Divergence avec les autorisations ou les paniers de la version 6.4"
+          }
+      - name: Comparer les cellules et le cache à la version 6.4
+        shell: pwsh
+        run: |
+          $actual = Join-Path $env:RUNNER_TEMP 'cells-640.json'
+          ./tests/RecordReference/Check-Cells.ps1 -OutFile $actual
+          $expected = Get-Content -Raw -Encoding utf8 rust/parity/cells-640.json
+          $observed = Get-Content -Raw -Encoding utf8 $actual
+          if ($observed.Replace("`r`n","`n").TrimEnd() -cne $expected.Replace("`r`n","`n").TrimEnd()) {
+            throw "Divergence avec les cellules ou le cache de la version 6.4"
+          }
+      - name: Vérifier les changements de révision sur le moteur de session 6.4
+        shell: pwsh
+        run: |
+          # Git tree IDs at 06d3832239ec3c4dc84754031cbad3829ff09bd5.
+          $trees = @{
+            'src/GlpiPilot/Runtime' = '07cae5ca994e89fddf23122fed1ed1e14a9ddc13'
+            'src/GlpiPilot/Core' = '2dffff9d577688da0c06a96554ffe4512dba75bf'
+            'tests/RuntimeSessionChecks' = 'cca88b32bf034a11d97e495242612a2b6e490fca'
+            'tests/TicketResolutionChecks/RelaisReadingFakes.cs' = 'da68e89758580ee5cbea8ffa95d96dc3ab2b1084'
+          }
+          foreach ($item in $trees.GetEnumerator()) {
+            if ((git rev-parse "HEAD:$($item.Key)") -cne $item.Value) { throw "Référence 6.4 modifiée dans $($item.Key)" }
+          }
+          $actual = Join-Path $env:RUNNER_TEMP 'selection-session.json'
+          dotnet run --project tests/SourceSessionReference -c Release -p:PlaywrightPlatform=win -- $actual
+          if ($LASTEXITCODE) { throw 'Échec de la session de référence' }
+          $expected = Get-Content -Raw -Encoding utf8 rust/parity/selection-session.json
+          $observed = Get-Content -Raw -Encoding utf8 $actual
+          if (($observed -replace [char]13,'').TrimEnd() -cne ($expected -replace [char]13,'').TrimEnd()) {
+            throw 'Divergence avec les notifications ou les révisions de la version 6.4'
+          }
+      - name: Comparer les sélections mémorisées à la version 6.4
+        shell: pwsh
+        run: |
+          $actual = Join-Path $env:RUNNER_TEMP 'selection-saved.json'
+          ./tests/WeatherReference/Check-Saved.ps1 -OutFile $actual
+          $expected = Get-Content -Raw -Encoding utf8 rust/parity/selection-saved.json
+          $observed = Get-Content -Raw -Encoding utf8 $actual
+          if ($observed.Replace("`r`n","`n").TrimEnd() -cne $expected.Replace("`r`n","`n").TrimEnd()) {
+            throw "Divergence avec les sélections mémorisées de la version 6.4"
           }
       - name: Comparer les seuils de sélection et les numéros copiés à la version 6.4
         shell: pwsh

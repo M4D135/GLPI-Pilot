@@ -1,0 +1,37 @@
+// Calls the unmodified C# runtime on the isolated SessionFixture. It must not
+// navigate, start the browser, open a real profile or use registered accounts.
+using System.Text.Json;
+if (args.Length != 1 || File.Exists(args[0])) throw new ArgumentException("Expected a new output file");
+var steps=new List<object>();
+foreach (var loaded in new[]{false,true}){
+    await using var f=new SessionFixture(loadResult:loaded);
+    var baseline=f.App.Revision;
+    foreach(var keys in new[]{new[]{"group:B","group:A","group:B"},new[]{"group:A","group:B"},new[]{"group:C"}}){
+        f.Events.Clear();
+        var result=await f.Call("dashboard.selection.remember",new{businessView="groups",selection=new{focusKeys=keys}});
+        var state=await f.Call("dashboard.selection.get",new{businessView="groups"});
+        var selection=state.GetProperty("selection").GetProperty("focusKeys");
+        var saved=result.GetProperty("saved").GetBoolean();
+        var delta=f.App.Revision-baseline;
+        var notifications=f.Events.Select(e=>e.Name).Where(s=>s=="settings.changed"||s=="session.changed").ToArray();
+        if (result.GetProperty("revision").GetInt64()!=f.App.Revision)throw new InvalidDataException("Stale response");
+        Console.WriteLine($"saved={saved}, delta={delta}, events={string.Join(',',notifications)}");
+        steps.Add(new{loaded,keys,saved,selection,delta,notifications});
+    }
+    if(loaded){
+        await f.Call("queries.fields",new{revision=f.App.Revision,search="Titre"});
+        foreach(var remove in new[]{false,true}){
+            var model=await f.Call("dashboard.get",new{businessView="weather"});
+            var widget=model.GetProperty("widgets").EnumerateArray().First(w=>w.TryGetProperty("weatherSelection",out var a) && a.ValueKind==JsonValueKind.Object && a.GetProperty("canEdit").GetBoolean());
+            f.Events.Clear();
+            var response=await f.Call(remove?"dashboard.weatherSelection.remove":"dashboard.weatherSelection.save",new{
+                runId=model.GetProperty("runId"), revision=f.App.Revision, widgetId=widget.GetProperty("id"),
+                mode="selection",unit="count",denominatorKey="selection-active",warningValue=3,criticalValue=5,lowerIsBetter=true
+            });
+            var delta=f.App.Revision-baseline;
+            var notifications=f.Events.Select(e=>e.Name).Where(s=>s=="settings.changed"||s=="session.changed").ToArray();
+            steps.Add(new{loaded,remove,saved=response.GetProperty("saved"),delta,notifications});
+        }
+    }
+}
+File.WriteAllBytes(args[0],JsonSerializer.SerializeToUtf8Bytes(steps,new JsonSerializerOptions{WriteIndented=true,NewLine="\n"}));

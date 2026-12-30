@@ -26,7 +26,7 @@ const ROLES: [&str; 22] = [
     "",
     "type",
     "group",
-    "",
+    "closed",
     "",
     "",
     "",
@@ -107,6 +107,15 @@ impl<'a> Source<'a> {
             test: session["testMode"] == true,
         }
     }
+    pub fn interpretation(&self) -> Value {
+        match self.mapping {
+            Some(m) => m.interpretation(),
+            None => self
+                .demo
+                .map(|d| d.correspondance.interpretation())
+                .unwrap_or_default(),
+        }
+    }
     pub fn ready(&self) -> bool {
         self.complete && self.reliable && self.known
     }
@@ -118,6 +127,9 @@ impl<'a> Source<'a> {
         self.mapping.map_or(raw, |m| m.normalize(ROLES[k], raw))
     }
     pub fn require(&self, k: usize) -> Local<()> {
+        if k == 15 && self.demo.is_some() {
+            return Err(UNSUP);
+        }
         self.mapped[k].map(|_| ()).ok_or(UNSUP)
     }
     pub fn date(&self, i: usize, k: usize) -> Local<NaiveDateTime> {

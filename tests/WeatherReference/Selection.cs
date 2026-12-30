@@ -45,7 +45,7 @@ class Probe {
     Layout AnalyticsLayout(bool p)=>new(Board);
     Layout AnalyticsBusinessLayout(string k)=>new(Board);
     DashboardWeatherSelectionScope AnalyticsSelectionScope(Run r,DashboardWidgetSettings w)=>new(){SourceKey="active",SourceIdentity=new('A',64),InterpretationIdentity=new('B',64)};
-    void AnalyticsStoreSelectionBoard(string b,bool p,Board board){Board=board;Revision++;}
+    void AnalyticsStoreSelectionBoard(string b,bool p,Board board){Board=board;}
     record Layout(Board Board) {
         public Board[] Boards=>[Board];
         public Layout Copy()=>new(JsonSerializer.Deserialize<Board>(JsonSerializer.Serialize(Board))!);

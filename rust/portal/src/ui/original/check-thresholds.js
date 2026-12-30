@@ -28,8 +28,8 @@ void (async () => {
     await show();
     const entry=widget();
     if(!entry.weatherSelection.configured || entry.content.volumeWeather.state!=='sun'
-       || entry.weatherSelection.evaluation.evaluatedValue!==100 || model.revision!==first+1) throw Error('save');
+       || entry.weatherSelection.evaluation.evaluatedValue!==100 || model.revision!==first) throw Error('save');
     await show();
-    if(widget().weatherSelection.configured || widget().content.volumeWeather.state!==original || model.revision!==first+2) throw Error('remove');
+    if(widget().weatherSelection.configured || widget().content.volumeWeather.state!==original || model.revision!==first) throw Error('remove');
     document.body.dataset.thresholdTest='ok';
 })().catch(()=>{document.body.dataset.thresholdTest='error'});

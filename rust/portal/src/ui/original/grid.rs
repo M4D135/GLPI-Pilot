@@ -413,13 +413,21 @@ fn list(
 }
 
 fn trunc(value: &str) -> String {
-    if value.chars().count() > 2000 {
-        let mut out: String = value.chars().take(2000).collect();
-        out.push('…');
-        out
-    } else {
-        value.to_string()
+    // Match the serialized 2,000 UTF-16 code units, even if the boundary
+    // separates a pair (System.Text.Json replaces an isolated surrogate).
+    let mut units = 0;
+    for (i, c) in value.char_indices() {
+        units += c.len_utf16();
+        if units > 2000 {
+            let mut out = value[..i].to_owned();
+            if units == 2001 && c.len_utf16() == 2 {
+                out.push(char::REPLACEMENT_CHARACTER);
+            }
+            out.push('…');
+            return out;
+        }
     }
+    value.to_owned()
 }
 
 fn cell(
@@ -428,14 +436,19 @@ fn cell(
     session: &Value,
     mapping: &Mapping,
 ) -> Result<Value, &'static str> {
-    let row = num(&args["row"]).ok_or(BAD)?;
-    let column = num(&args["column"]).ok_or(BAD)?;
-    if row >= table.rows().len() {
-        return Err("Ligne hors limites.");
-    }
-    if column >= table.headers.len() {
-        return Err("Colonne hors limites.");
-    }
+    let index = |k: &str, n: usize, err: &'static str| {
+        get_usize(args, k, 0).ok().filter(|v| *v < n).ok_or(err)
+    };
+    let row = index(
+        "row",
+        table.rows().len(),
+        "Valeur numérique hors limites : row",
+    )?;
+    let column = index(
+        "column",
+        table.headers.len(),
+        "Valeur numérique hors limites : column",
+    )?;
     let raw = table.rows()[row].get(column).map_or("", String::as_str);
     let role = mapping
         .indices(&table.headers)
@@ -448,7 +461,7 @@ fn cell(
         "header": table.headers[column],
         "role": role,
         "raw": raw,
-        "interpreted": mapping.interpret(role,raw),
+        "interpreted": mapping.interpret(role,raw,&session["date"]),
         "date":session["date"],
         "historical": session["historical"]==true
     }))
@@ -605,6 +618,67 @@ mod tests {
         assert!(call(&mut table, &session, "records.list", &json!({"mine": true})).is_err());
     }
 
+    #[test]
+    fn original_640_cells_coordinates_values_and_roles() {
+        let data: Value =
+            serde_json::from_str(include_str!("../../../../parity/cells-640.json")).unwrap();
+        let roles = data["roles"].as_array().unwrap();
+        assert_eq!(roles.len(), 12);
+        for case in roles {
+            let headers: Vec<String> = serde_json::from_value(case["headers"].clone()).unwrap();
+            let table = List::from_snapshot(headers, vec![]).unwrap();
+            let map = if case["target"] == "" {
+                json!({})
+            } else {
+                json!({"id":case["target"]})
+            };
+            let mut state = Mapping::restored(&json!({"columnMappings":map})).unwrap();
+            let resolved = state.request(&table, "mapping.get", &json!({}), 7).unwrap();
+            assert_eq!(resolved["roles"], case["roles"], "{case}");
+        }
+        let rows = [
+            [
+                "31",
+                "Essai",
+                "Nouveau",
+                "2026-01-02",
+                "Bleu;Bleu;Vert",
+                "🎫",
+            ],
+            [
+                "32",
+                "",
+                "Clos",
+                "2026-03-03T11:08:00Z",
+                "Nord<br>Sud",
+                "Test",
+            ],
+            ["33", "Suite", "En attente", "invalide", "N/A", ""],
+        ];
+        let mut table = List::from_snapshot(
+            serde_json::from_value(roles[0]["headers"].clone()).unwrap(),
+            rows.iter()
+                .map(|r| r.iter().map(|s| s.to_string()).collect())
+                .collect(),
+        )
+        .unwrap();
+        let session = json!({"loaded":true,"fileSource":true,"revision":7,"date":"1970-01-01T00:00:00+00:00"});
+        let cases = data["cells"].as_array().unwrap();
+        assert_eq!(cases.len(), 27);
+        for c in cases {
+            let actual = call(&mut table, &session, "records.cell", &c["request"]);
+            if c["error"] == "" {
+                assert_eq!(actual.unwrap(), c["answer"], "{c}")
+            } else {
+                assert_eq!(actual.unwrap_err(), c["error"].as_str().unwrap(), "{c}")
+            }
+        }
+        for (n, end) in [(1998, "🎫…"), (1999, "�…"), (2000, "…")] {
+            let prefix = "a".repeat(n);
+            assert_eq!(trunc(&format!("{prefix}🎫z")), format!("{prefix}{end}"));
+        }
+        assert_eq!(trunc(&"🎫".repeat(1000)), "🎫".repeat(1000));
+    }
     #[test]
     fn cell_interprets_and_checks_bounds() {
         let (mut table, session) = setup();

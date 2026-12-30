@@ -2,6 +2,7 @@
 //! Les modèles de rubriques viennent de la sonde 6.3.1, jamais les résultats des indicateurs.
 mod indicateurs;
 mod meteo;
+pub(in crate::ui::original) mod saved;
 mod source;
 use super::{BAD, Demo, Local, team};
 pub(super) use indicateurs::row_metric;
@@ -42,13 +43,13 @@ static MODELS: LazyLock<Vec<Value>> = LazyLock::new(|| {
     serde_json::from_str(include_str!("../../../../../parity/boards-models.json"))
         .expect("modèles 6.3.1")
 });
-#[derive(Default)]
+#[derive(Default, Clone)]
 pub(in crate::ui::original) struct State {
     journals: BTreeMap<String, Journal>,
     run: Option<Run>,
     report: Value,
 }
-#[derive(Default)]
+#[derive(Default, Clone)]
 struct Journal {
     undo: Vec<Value>,
     redo: Vec<Value>,
@@ -218,20 +219,9 @@ pub(super) fn check_deck(b: &Value, deck: &Value) -> Local<()> {
     Ok(())
 }
 fn check_selection(a: &Value) -> Local<()> {
-    if !a.is_object()
-        || list(&a["focusKeys"])?.len() > 64
-        || a.get("technicianKey")
-            .is_some_and(|k| k.as_str().is_none_or(|s| s.encode_utf16().count() > 300))
-    {
-        return Err(INVALID);
-    }
-    for k in list(&a["focusKeys"])? {
-        text(k, 1200)?;
-    }
-    filters(&a["crossFilters"])?;
-    Ok(())
+    saved::normalized(a).map(|_| ())
 }
-fn validate(l: &Value) -> Local<()> {
+pub(in crate::ui::original) fn validate(l: &Value) -> Local<()> {
     let bs = array(&l["boards"])?;
     if l["version"] != 1 || !(1..=12).contains(&bs.len()) {
         return Err(INVALID);
@@ -511,9 +501,6 @@ impl State {
                 layout(s, "business-workspace")?["boards"][0]["savedSelection"].clone();
             return Ok(info);
         }
-        let g = group(a)?;
-        let business = g.starts_with("business-");
-        let old = layout(s, &g)?;
         if matches!(
             op,
             "dashboard.rows"
@@ -592,35 +579,22 @@ impl State {
             }
             return indicateurs::page(data.table, &selected, a, rev);
         }
+        if op == "dashboard.selection.get" {
+            return saved::read(a, s);
+        }
+        if op == "dashboard.selection.remember" {
+            let reply = saved::remember(a, s, rev)?;
+            if reply["saved"] == true {
+                self.run = None;
+                self.journals.remove(&saved::target_group(a)?);
+            }
+            return Ok(reply);
+        }
+        let g = group(a)?;
+        let business = g.starts_with("business-");
+        let old = layout(s, &g)?;
         match op {
             "dashboard.layout.get" => Ok(old),
-            "dashboard.selection.get" => {
-                let b = board(&old, a)?;
-                Ok(json!({"selection":b["savedSelection"],"boardId":b["id"]}))
-            }
-            "dashboard.selection.remember" => {
-                let mut sel = a["selection"].clone();
-                check_selection(&sel)?;
-                scope_for(data, &sel)?;
-                if let Some(keys) = sel["focusKeys"].as_array_mut() {
-                    let mut seen = BTreeSet::new();
-                    keys.retain(|v| seen.insert(v.clone().to_string()));
-                }
-                let base = board(&old, a)?;
-                let changed = base["savedSelection"] != sel;
-                if changed {
-                    let mut l = old.clone();
-                    let b = l["boards"]
-                        .as_array_mut()
-                        .ok_or(INVALID)?
-                        .iter_mut()
-                        .find(|b| b["id"] == base["id"])
-                        .ok_or(MISSING)?;
-                    b["savedSelection"] = sel;
-                    self.change(s, &g, old, l, "replace")?;
-                }
-                Ok(json!({"saved":changed,"revision":rev,"settings":s}))
-            }
             "dashboard.business.reset" if business => {
                 s["dashboard"]["business"]["boardOverrides"]
                     .as_array_mut()

@@ -103,6 +103,38 @@ fn edit(current: &Value, revision: u64, args: &Value) -> Local<Value> {
     valid(&next)?;
     Ok(next)
 }
+// Keep the original encrypted v1 envelope readable. Older installations only
+// have business settings and cities, so missing layouts retain their defaults.
+fn snapshot(v: &Value) -> Local<Vec<u8>> {
+    valid(v)?;
+    let mut profile = selected(v);
+    for k in ["layout", "personalLayout"] {
+        super::demo::tableaux::validate(&v["dashboard"][k])?;
+        profile[k] = v["dashboard"][k].clone();
+    }
+    let bytes = workspace::sealed(&json!({"format":1,"settings":profile}))?;
+    if bytes.len() > LIMIT {
+        return Err(BAD);
+    }
+    Ok(bytes)
+}
+fn restore(current: &Value, bytes: &[u8]) -> Local<Value> {
+    let doc: Value = workspace::unseal(bytes)?;
+    if doc["format"] != 1 {
+        return Err(BAD);
+    }
+    let mut next = current.clone();
+    next["dashboard"]["business"] = doc["settings"]["business"].clone();
+    next["cities"] = doc["settings"]["cities"].clone();
+    for k in ["layout", "personalLayout"] {
+        if let Some(l) = doc["settings"].get(k) {
+            super::demo::tableaux::validate(l)?;
+            next["dashboard"][k] = l.clone();
+        }
+    }
+    valid(&next)?;
+    Ok(next)
+}
 impl Pilot {
     pub(super) fn load(value: &mut Value, check: bool, role: Role) -> Local<Self> {
         if role == Role::User {
@@ -111,14 +143,7 @@ impl Pilot {
         let path = work::local(check)?.join("pilotage-v1.bin");
         let source = storage(&path)?;
         if let Some(bytes) = &source {
-            let doc: Value = workspace::unseal(bytes)?;
-            if doc["format"] != 1 {
-                return Err(BAD);
-            }
-            let mut next = value.clone();
-            next["dashboard"]["business"] = doc["settings"]["business"].clone();
-            next["cities"] = doc["settings"]["cities"].clone();
-            valid(&next)?;
+            let next = restore(value, bytes)?;
             *value = next;
         }
         Ok(Self {
@@ -175,17 +200,18 @@ impl Pilot {
         }
         Ok(draft.next)
     }
-    fn save(&mut self, value: &Value, role: Role) -> Local<()> {
+    pub(super) fn save(&mut self, value: &Value, role: Role) -> Local<()> {
         if role == Role::User || self.path.as_os_str().is_empty() {
             return Err(PROFILE);
         }
-        let bytes = workspace::sealed(&json!({"format":1,"settings":selected(value)}))?;
-        if bytes.len() > LIMIT {
-            return Err(BAD);
-        }
+        let epoch = policy::generation();
+        let bytes = snapshot(value)?;
         std::fs::create_dir_all(self.path.parent().ok_or(team::IO)?).map_err(|_| team::IO)?;
         team::write_checked(&self.path, &bytes, self.source.is_some(), || {
-            if policy::blocked() || policy::profile().active() != role {
+            if policy::blocked()
+                || policy::profile().active() != role
+                || policy::generation() != epoch
+            {
                 return Err(PROFILE);
             }
             if storage(&self.path)? != self.source {
@@ -206,8 +232,17 @@ impl Host {
         if active == Role::User || policy::blocked() || policy::profile() != self.profile {
             return Err(PROFILE);
         }
-        let value = &self.settings.value;
-        let simulation = self.demo.is_some();
+        let test = self.records_cache.testing();
+        let value = if test {
+            self.records_cache
+                .file
+                .as_ref()
+                .ok_or(PROFILE)?
+                .settings(&self.settings.value)
+        } else {
+            &self.settings.value
+        };
+        let simulation = self.demo.is_some() || test;
         let next = match op {
             "dashboard.business.settings.get" => {
                 let mut model = super::home::read(
@@ -275,11 +310,17 @@ impl Host {
             self.pilot.save(&next, active)?
         }
         self.pilot.draft = None;
-        self.settings.value = next;
+        if test {
+            self.records_cache
+                .file
+                .as_mut()
+                .ok_or(PROFILE)?
+                .set_settings(next.clone());
+        } else {
+            self.settings.value = next.clone();
+        }
         self.revision += 1;
-        Ok(
-            json!({"simulation":simulation,"settings":self.settings.value,"saved":true,"revision":self.revision}),
-        )
+        Ok(json!({"simulation":simulation,"settings":next,"saved":true,"revision":self.revision}))
     }
 }
 
@@ -298,6 +339,36 @@ mod tests {
         local["aliases"] = json!(["Accueil"]);
         settings["cities"]["sites"] = json!([local]);
         (reference, data, settings)
+    }
+    #[test]
+    fn encrypted_boards_roundtrip_and_accept_legacy_business_profiles() {
+        let base = super::super::preferences::defaults();
+        let mut next = base.clone();
+        let cases = [
+            json!({"businessView":"weather"}),
+            json!({"personal":true}),
+            json!({}),
+        ];
+        for (i, key) in cases.iter().enumerate() {
+            let mut a = key.clone();
+            a["selection"] = json!({"focusKeys":[format!("group:private-{i}")]});
+            super::super::demo::tableaux::saved::remember(&a, &mut next, 8).unwrap();
+        }
+        let bytes = snapshot(&next).unwrap();
+        assert!(!String::from_utf8_lossy(&bytes).contains("group:private"));
+        let restored = restore(&base, &bytes).unwrap();
+        for (i, key) in cases.iter().enumerate() {
+            assert_eq!(
+                super::super::demo::tableaux::saved::read(key, &restored).unwrap()["selection"]["focusKeys"]
+                    [0],
+                format!("group:private-{i}")
+            );
+        }
+        let legacy = workspace::sealed(&json!({"format":1,"settings":selected(&base)})).unwrap();
+        assert_eq!(restore(&base, &legacy).unwrap(), base);
+        let mut invalid = bytes;
+        invalid[0] ^= 1;
+        assert!(restore(&base, &invalid).is_err());
     }
     #[test]
     fn workbook_reference_rules_sites_and_visibility() {

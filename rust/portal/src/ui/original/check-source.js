@@ -16,6 +16,6 @@ void (async () => {
     const rows = await api.call('dashboard.rows', selection);
     if (rows.total !== 2 || rows.rows[1].index !== 2 || rows.rows[1].values[3] !== '20') throw Error('rows');
     const closed = await api.call('records.file.close', {});
-    if (!closed.closed || closed.session.loaded) throw Error('restore');
+    if (closed.loaded || closed.fileSource || closed.revision <= source.revision) throw Error('restore');
     document.body.dataset.localSourceTest = 'ok';
 })().catch(err=>{document.body.dataset.localSourceTest=['import','grid','metrics','rows','restore'].includes(err.message)?err.message:'bridge'});

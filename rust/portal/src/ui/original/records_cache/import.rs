@@ -20,6 +20,7 @@ pub(super) struct Draft {
     epoch: i64,
     since: Instant,
     sheets: Vec<String>,
+    profile: Option<(Value, Value)>,
 }
 fn read(path: &std::path::Path) -> Local<Vec<u8>> {
     crate::guides::local_read(path, LIMIT).map_err(|_| ERR_BAD_FILE)
@@ -44,9 +45,51 @@ impl Draft {
             revision,
             epoch,
             sheets,
+            profile: None,
             hash: Sha256::digest(&bytes).into(),
             since: Instant::now(),
         })
+    }
+    fn inspect(&mut self, settings: &Value) -> Local<()> {
+        if self.sheets.is_empty() {
+            return Ok(());
+        }
+        let bytes = self.bytes()?;
+        if let Ok((mut preview, next)) =
+            glpi_pilot::copies::workbook::inspect(self.name()?, &bytes, settings)
+        {
+            let mut profile = preview["profile"].take();
+            if let Some(fields) = profile.as_object_mut() {
+                fields.retain(|name, _| {
+                    matches!(
+                        name.as_str(),
+                        "available"
+                            | "parameterSheet"
+                            | "weatherRuleCount"
+                            | "visibleWeatherRuleCount"
+                            | "siteCount"
+                            | "aliasCount"
+                            | "notes"
+                            | "freshnessWarningHours"
+                            | "warnings"
+                    )
+                });
+            }
+            profile["warnings"] = preview["warnings"].take();
+            self.profile = Some((profile, next));
+        }
+        drop(bytes);
+        drop(self.bytes()?);
+        Ok(())
+    }
+    fn fingerprint(&self, a: &Value) -> Local<String> {
+        let path = self.path.to_str().ok_or(ERR_BAD_FILE)?.to_uppercase();
+        let sheet = a["sheetName"].as_str().unwrap_or_default();
+        let row = a["headerRow"].as_u64().unwrap_or_default();
+        Ok(format!(
+            "file:{:x}",
+            Sha256::digest(format!("{path}\n{sheet}\n{row}").as_bytes())
+        ))
     }
     fn name(&self) -> Local<&str> {
         self.path
@@ -60,6 +103,11 @@ impl Draft {
             offer["readyToImport"] = json!(true);
         } else {
             offer["selectionRequired"] = json!(true);
+            offer["workbookProfile"] = self.profile.as_ref().map_or_else(
+                || json!({"available":false}),
+                |(summary, _)| summary.clone(),
+            );
+            offer["warnings"] = json!([]);
             offer["sheets"] = json!(self.sheets);
             offer["suggestedSheet"] = json!(
                 self.sheets
@@ -109,6 +157,15 @@ impl Draft {
         drop(bytes);
         drop(self.bytes()?);
         let mut file = LocalFileState::new(name.to_owned(), table, self.test);
+        if !self.test {
+            file.fingerprint = Some(self.fingerprint(a)?);
+        }
+        if let Some((_, settings)) = &self.profile
+            && a["useWorkbookProfile"] != false
+        {
+            file.settings = Some(settings.clone());
+            file.workbook_profile = true;
+        }
         file.missing = missing;
         file.hidden = hidden;
         Ok(file)
@@ -137,11 +194,11 @@ impl State {
     }
 }
 impl Host {
-    pub(in crate::ui::original) fn check_csv(&mut self, path: PathBuf) -> Local<()> {
+    pub(in crate::ui::original) fn check_csv(&mut self, path: PathBuf, test: bool) -> Local<()> {
         if !self.check || self.demo.is_some() || self.records_cache.file.is_some() {
             return Err(PROFILE);
         }
-        let draft = Draft::prepare(path, false, self.revision, policy::generation())?;
+        let draft = Draft::prepare(path, test, self.revision, policy::generation())?;
         self.records_cache.draft = Some(draft);
         Ok(())
     }
@@ -170,9 +227,9 @@ impl Host {
         let mut request = a.clone();
         if a.get("token").is_none() {
             if self.check
-                && !test
                 && a["prepareOnly"] == true
                 && let Some(draft) = &self.records_cache.draft
+                && draft.test == test
             {
                 return draft.offer();
             }
@@ -191,7 +248,8 @@ impl Host {
                 Err(e) => return Err(e),
             };
             guard()?;
-            let draft = Draft::prepare(path, test, self.revision, epoch)?;
+            let mut draft = Draft::prepare(path, test, self.revision, epoch)?;
+            draft.inspect(&self.settings.value)?;
             let offer = draft.offer()?;
             let prompt = !draft.sheets.is_empty() || a["prepareOnly"] == true;
             guard()?;
@@ -209,6 +267,7 @@ impl Host {
             return Ok(json!({"cancelled":true}));
         }
         self.revision = next;
+        self.remember_import(epoch)?;
         self.feedback = None;
         self.proposed = None;
         self.memory_review = None;
@@ -219,6 +278,43 @@ impl Host {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn workbook_preview_discloses_only_summary_and_sheet_identity_is_stable() {
+        use base64::Engine;
+        let fixture: Value =
+            serde_json::from_str(include_str!("../../../../../parity/workbook.json")).unwrap();
+        let bytes = base64::engine::general_purpose::STANDARD
+            .decode(fixture["workbook"].as_str().unwrap())
+            .unwrap();
+        let path = std::env::temp_dir().join(format!("glpi-{}.xlsx", team::guid().unwrap()));
+        std::fs::write(&path, bytes).unwrap();
+        let settings = preferences::defaults();
+        let mut draft = Draft::prepare(path.clone(), false, 8, 2).unwrap();
+        draft.inspect(&settings).unwrap();
+        let offer = draft.offer().unwrap();
+        let profile = &offer["workbookProfile"];
+        assert_eq!(profile["available"], true);
+        assert_eq!(profile["weatherRuleCount"], 3);
+        assert_eq!(profile["visibleWeatherRuleCount"], 2);
+        assert_eq!(profile["siteCount"], 2);
+        assert!(profile.get("sites").is_none() && profile.get("weatherRules").is_none());
+        let a = json!({"sheetName":"Tickets","headerRow":2});
+        let key = draft.fingerprint(&a).unwrap();
+        assert_eq!(key.len(), 69);
+        assert_ne!(
+            key,
+            draft
+                .fingerprint(&json!({"sheetName":"Autre","headerRow":2}))
+                .unwrap()
+        );
+        assert_ne!(
+            key,
+            draft
+                .fingerprint(&json!({"sheetName":"Tickets","headerRow":1}))
+                .unwrap()
+        );
+        std::fs::remove_file(path).unwrap();
+    }
     #[test]
     fn file_choice_is_ephemeral_revision_bound_and_rechecked_before_activation() {
         let path = std::env::temp_dir().join(format!("glpi-{}.csv", team::guid().unwrap()));

@@ -1,4 +1,5 @@
-//! Two DPAPI-protected generations of an explicitly retained *file* list.
+//! Two DPAPI-protected generations of an imported list. The original interface and
+//! the manual list tool use independent stores, including independent recovery slots.
 //! The selector and both values commit together. No live browser state.
 use super::{List, Local, Overrides, Path, Role, View, mapping, team};
 use crate::{
@@ -34,10 +35,37 @@ struct Data {
     headers: Vec<String>,
     rows: Vec<Vec<String>>,
     map: Overrides,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    observation: Option<Observation>,
+}
+#[derive(Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(in crate::ui) struct Observation {
+    pub extracted: String,
+    pub scope: String,
+    pub missing: usize,
+    pub hidden: bool,
+    pub interpretation: serde_json::Value,
+}
+pub(in crate::ui) struct Snapshot {
+    pub name: String,
+    pub saved: String,
+    pub table: List,
+    pub observation: Observation,
+    pub recovered: bool,
 }
 impl Data {
     fn validate(&self) -> Local<()> {
         if self.version != 1
+            || self.observation.as_ref().is_some_and(|o| {
+                chrono::DateTime::parse_from_rfc3339(&o.extracted).is_err()
+                    || !o
+                        .scope
+                        .strip_prefix("file:")
+                        .is_some_and(|s| s.len() == 64 && s.bytes().all(|b| b.is_ascii_hexdigit()))
+                    || !o.interpretation.is_object()
+                    || !self.map.is_empty()
+            })
             || self.name.is_empty()
             || self.name.contains(['\\', '/'])
             || self.name.encode_utf16().count() > 500
@@ -66,6 +94,19 @@ impl Data {
         }
         if ids.is_empty() {
             return None;
+        }
+        if let Some(obs) = &self.observation {
+            return Some(hash(
+                serde_json::to_vec(&(
+                    &self.owner,
+                    &obs.scope,
+                    &self.name,
+                    &self.headers,
+                    &obs.interpretation,
+                    ids,
+                ))
+                .ok()?,
+            ));
         }
         Some(hash(
             serde_json::to_vec(&(&self.owner, &self.name, &self.headers, &self.map, ids)).ok()?,
@@ -111,35 +152,60 @@ impl Stored {
         })
     }
 }
-pub(super) struct Cache {
+pub(in crate::ui) struct Cache {
     db: Database,
     owner: String,
 }
 impl Cache {
     pub(super) fn open(base: &Path, role: Role) -> Local<Self> {
+        Self::open_at(base, role, false, true)?.ok_or(BUSY)
+    }
+    pub(in crate::ui) fn automatic(base: &Path, role: Role, create: bool) -> Local<Option<Self>> {
+        Self::open_at(base, role, true, create)
+    }
+    fn open_at(base: &Path, role: Role, automatic: bool, create: bool) -> Local<Option<Self>> {
         require(role, false)?;
         let owner = match role {
             Role::Tech => "technician",
             Role::Admin => "admin",
             Role::User => return Err(LOST),
         };
-        let dir = base.join("retained-files");
-        team::make_local(&dir)?;
-        team::directory(&dir)?;
+        let dir = base.join(if automatic {
+            "last-source"
+        } else {
+            "retained-files"
+        });
         let path = dir.join(format!("{owner}.redb"));
+        if create {
+            team::make_local(&dir)?;
+        } else if !path.try_exists().map_err(|_| BUSY)? {
+            return Ok(None);
+        }
+        team::directory(&dir)?;
         match path.symlink_metadata() {
             Ok(m) if m.is_file() && m.file_attributes() & 0x400 == 0 => (),
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => (),
+            Err(e) if create && e.kind() == std::io::ErrorKind::NotFound => (),
             _ => return Err(BUSY),
         }
-        let db = Database::create(path).map_err(|_| BUSY)?;
-        let tx = db.begin_write().map_err(|_| BUSY)?;
-        tx.open_table(TABLE).map_err(|_| BUSY)?;
-        tx.commit().map_err(|_| BUSY)?;
-        Ok(Self {
+        let db = if create {
+            Database::create(path)
+        } else {
+            Database::open(path)
+        }
+        .map_err(|_| BUSY)?;
+        if create {
+            let tx = db.begin_write().map_err(|_| BUSY)?;
+            tx.open_table(TABLE).map_err(|_| BUSY)?;
+            tx.commit().map_err(|_| BUSY)?;
+        }
+        Ok(Some(Self {
             db,
-            owner: owner.into(),
-        })
+            owner: if automatic {
+                format!("last-source:{owner}")
+            } else {
+                owner.into()
+            },
+        }))
     }
     fn bytes(&self, key: &str) -> Local<Option<Vec<u8>>> {
         let tx = self.db.begin_read().map_err(|_| BUSY)?;
@@ -190,15 +256,51 @@ impl Cache {
         if !valid() {
             return Err(LOST);
         }
+        self.store(&v.name, &v.table, v.map.clone(), None, valid)
+    }
+    pub(in crate::ui) fn remember(
+        &self,
+        name: &str,
+        table: &List,
+        observation: Observation,
+        valid: impl Fn() -> bool,
+    ) -> Local<()> {
+        if !self.owner.starts_with("last-source:") || !valid() {
+            return Err(LOST);
+        }
+        self.store(name, table, Overrides::new(), Some(observation), valid)
+    }
+    pub(in crate::ui) fn snapshot(&self) -> Local<Option<Snapshot>> {
+        let Some(stored) = self.read()? else {
+            return Ok(None);
+        };
+        let d = stored.data;
+        Ok(Some(Snapshot {
+            name: d.name,
+            saved: d.saved,
+            table: List::from_snapshot(d.headers, d.rows)?,
+            observation: d.observation.ok_or(BAD)?,
+            recovered: stored.recovered,
+        }))
+    }
+    fn store(
+        &self,
+        name: &str,
+        table: &List,
+        map: Overrides,
+        observation: Option<Observation>,
+        valid: impl Fn() -> bool,
+    ) -> Local<()> {
         let data = Data {
             version: 1,
             id: team::guid()?,
             owner: self.owner.clone(),
             saved: team::stamp(),
-            name: v.name.clone(),
-            headers: v.table.headers.clone(),
-            rows: v.table.rows().to_vec(),
-            map: v.map.clone(),
+            name: name.to_owned(),
+            headers: table.headers.clone(),
+            rows: table.rows().to_vec(),
+            map,
+            observation,
         };
         data.validate()?;
         let membership = data.membership();
@@ -232,7 +334,7 @@ impl Cache {
         }
         tx.commit().map_err(|_| BUSY)
     }
-    pub(super) fn clear(&self, valid: impl Fn() -> bool) -> Local<()> {
+    pub(in crate::ui) fn clear(&self, valid: impl Fn() -> bool) -> Local<()> {
         let tx = self.db.begin_write().map_err(|_| BUSY)?;
         {
             let mut t = tx.open_table(TABLE).map_err(|_| BUSY)?;
@@ -245,13 +347,6 @@ impl Cache {
         }
         tx.commit().map_err(|_| BUSY)
     }
-}
-
-pub(super) fn restore_raw(base: &Path, role: Role) -> Local<super::RestoredList> {
-    let stored = Cache::open(base, role)?.load()?;
-    let recovered = stored.recovered;
-    let d = stored.data;
-    Ok((d.name, d.headers, d.rows, recovered))
 }
 
 #[cfg(test)]
