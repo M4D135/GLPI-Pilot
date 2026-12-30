@@ -78,7 +78,9 @@ pub(super) fn read(
         "alerts.get" => Ok(alerts_get(revision)),
         "alerts.measures" => Ok(json!([])),
         "alerts.rows" => alerts_rows(args),
-        "dashboard.business.bootstrap" => Ok(bootstrap(revision)),
+        "dashboard.business.bootstrap" => {
+            super::demo::tableaux::weather::bootstrap(settings, revision, None)
+        }
         "dashboard.selection.get" => dashboard_selection(args, settings),
         _ => Err("Opération inconnue."),
     }
@@ -223,26 +225,6 @@ fn alerts_rows(args: &Map<String, Value>) -> Result<Value, &'static str> {
 
 fn dashboard_selection(args: &Map<String, Value>, settings: &Value) -> Result<Value, &'static str> {
     super::demo::tableaux::saved::read(&Value::Object(args.clone()), settings)
-}
-
-fn bootstrap(revision: u64) -> Value {
-    json!({
-        "revision": revision,
-        "hasSource": false,
-        "business": {"weatherRules": []},
-        "groups": [],
-        "categories": [],
-        "focus": [],
-        "sites": [],
-        "cities": [],
-        "fingerprint": "",
-        "configured": false,
-        "savedSelection": null,
-        "usingWeatherDefaults": true,
-        "weatherThresholdPresets": [],
-        "views": [],
-        "emptyWeather": null
-    })
 }
 
 fn personal_technician(settings: &Value) -> String {

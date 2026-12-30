@@ -10,6 +10,8 @@ if (args.Length==2 && args[0]=="--packs") {await Packs.Run(args[1]);return;}
 if (args.Length==2 && args[0]=="--layouts") {await Layouts.Run(args[1]);return;}
 if (args.Length==2 && args[0]=="--slides") {await Slides.Run(args[1]);return;}
 if (args.Length==2 && args[0]=="--differences") {await Differences.Run(args[1]);return;}
+if (args.Length==2 && args[0]=="--weather") {await Weather.Run(args[1]);return;}
+if (args.Length==2 && args[0]=="--calendar") {await CalendarProbe.Run(args[1]);return;}
 if (args.Length==2 && args[0]=="--exports") {await Exports.Run(args[1]);return;}
 if (args.Length==2 && args[0]=="--history") {await History.Run(args[1]);return;}
 if (args.Length==2 && args[0]=="--views") {await Views.Run(args[1]);return;}

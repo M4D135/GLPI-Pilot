@@ -51,14 +51,16 @@ fn content(path: &Path) -> Local<Vec<u8>> {
 fn selected(settings: &Value) -> Value {
     json!({"business":settings["dashboard"]["business"],"cities":settings["cities"]})
 }
-fn fingerprint(v: &Value) -> String {
-    hash(selected(v).to_string()).to_ascii_uppercase()
+pub(super) fn fingerprint(v: &Value) -> Local<String> {
+    Ok(hash(team::wire(&selected(v), false)?).to_ascii_uppercase())
 }
 fn valid(v: &Value) -> Local<()> {
     workbook::validate(&v["dashboard"]["business"], &v["cities"]["sites"]).map_err(|_| BAD)
 }
-fn edit(current: &Value, revision: u64, args: &Value) -> Local<Value> {
-    if args["baseFingerprint"] != fingerprint(current) || args["revision"] != revision {
+pub(super) fn edit(current: &Value, revision: u64, args: &Value) -> Local<Value> {
+    if args["baseFingerprint"] != fingerprint(current)?
+        || args.get("revision").is_some_and(|r| r != revision)
+    {
         return Err(OLD);
     }
     let mut next = current.clone();
@@ -66,6 +68,25 @@ fn edit(current: &Value, revision: u64, args: &Value) -> Local<Value> {
     let old = &current["dashboard"]["business"];
     if !b.is_object() || b["boardOverrides"] != old["boardOverrides"] {
         return Err(BAD);
+    }
+    let bound = "Les paramètres de pilotage dépassent les limites autorisées.";
+    let rules = b["weatherRules"].as_array().ok_or(bound)?;
+    if rules.len() > 48
+        || b["notes"]
+            .as_str()
+            .is_none_or(|s| s.encode_utf16().count() > 4000)
+        || !b["freshnessWarningHours"].is_null()
+            && !matches!(b["freshnessWarningHours"].as_u64(), Some(1..=8760))
+        || !matches!(b["siteInterventionThreshold"].as_u64(), Some(1..=1_000_000))
+        || b["boardOverrides"].as_array().is_none_or(|bs| bs.len() > 9)
+    {
+        return Err(bound);
+    }
+    let mut ids = std::collections::BTreeSet::new();
+    for rule in rules {
+        if !ids.insert(rule["id"].as_str().ok_or(BAD)?) {
+            return Err("Deux règles météo portent le même identifiant.");
+        }
     }
     for k in [
         "weatherRules",
@@ -244,30 +265,6 @@ impl Host {
         };
         let simulation = self.demo.is_some() || test;
         let next = match op {
-            "dashboard.business.settings.get" => {
-                let mut model = super::home::read(
-                    "dashboard.business.bootstrap",
-                    &json!({}),
-                    value,
-                    self.revision,
-                )?;
-                let business = &value["dashboard"]["business"];
-                model["business"] = business.clone();
-                model["configured"] = json!(
-                    business["weatherRules"]
-                        .as_array()
-                        .is_some_and(|r| !r.is_empty())
-                );
-                model["sites"] = value["cities"]["sites"].clone();
-                model["cities"] = value["cities"]["cities"].clone();
-                model["fingerprint"] = json!(fingerprint(value));
-                if let Some(d) = &self.demo {
-                    model["hasSource"] = json!(true);
-                    model["groups"] = d.distinct_values(14);
-                    model["categories"] = d.distinct_values(8);
-                }
-                return Ok(model);
-            }
             "dashboard.business.profile.preview" => {
                 self.pilot.draft = None;
                 if self.check {
@@ -303,7 +300,17 @@ impl Host {
                 return self.pilot.preview(path, self.revision, value, simulation);
             }
             "dashboard.business.profile.apply" => self.pilot.take(args, self.revision, value)?,
-            "dashboard.business.settings.save" => edit(value, self.revision, args)?,
+            "dashboard.business.settings.save" => {
+                use super::demo::tableaux::{Source, weather};
+                let mut next = edit(value, self.revision, args)?;
+                let data = self
+                    .demo
+                    .as_ref()
+                    .map(Source::exercise)
+                    .or_else(|| self.records_cache.file.as_ref().map(|f| f.weather_source()));
+                weather::refresh(value, &mut next, data.as_ref())?;
+                next
+            }
             _ => return Err(BAD),
         };
         if !simulation {
@@ -318,6 +325,16 @@ impl Host {
                 .set_settings(next.clone());
         } else {
             self.settings.value = next.clone();
+        }
+        self.boards.invalidate_business();
+        if let Some(d) = &mut self.demo {
+            d.invalidate_business()
+        }
+        if let Some(f) = &mut self.records_cache.file {
+            f.invalidate_business()
+        }
+        if op == "dashboard.business.settings.save" {
+            return Ok(json!({"settings":next,"saved":true,"revision":self.revision}));
         }
         self.revision += 1;
         Ok(json!({"simulation":simulation,"settings":next,"saved":true,"revision":self.revision}))
@@ -434,7 +451,7 @@ mod tests {
     #[test]
     fn workbook_settings_partial_edit_preserves_unrelated_values() {
         let (_, _, current) = sample();
-        let mut args = json!({"revision":2,"baseFingerprint":fingerprint(&current),"business":current["dashboard"]["business"],"sites":current["cities"]["sites"]});
+        let mut args = json!({"revision":2,"baseFingerprint":fingerprint(&current).unwrap(),"business":current["dashboard"]["business"],"sites":current["cities"]["sites"]});
         args["business"]["notes"] = json!("Analyse");
         args["sites"][0]["address"] = json!("ignored");
         assert_eq!(edit(&current, 3, &args).unwrap_err(), OLD);

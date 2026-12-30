@@ -1,5 +1,6 @@
 //! Calendar in the isolated exercise. Dates are wall times in Europe/Paris.
 //! The seed is fixed at creation, while the upcoming/past boundary follows the clock.
+pub(in crate::ui::original) mod live;
 use super::{BAD, BTreeSet, Demo, Local, Value, catalog, json};
 use chrono::{DateTime, Datelike, Days, NaiveDate, NaiveDateTime, TimeDelta, Utc, Weekday};
 use chrono_tz::Europe::Paris;

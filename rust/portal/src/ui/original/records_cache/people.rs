@@ -344,7 +344,11 @@ fn run(
     }
 }
 
-fn active_store(settings: &Value, check: bool, role: Role) -> Local<Store> {
+pub(in crate::ui::original) fn active_store(
+    settings: &Value,
+    check: bool,
+    role: Role,
+) -> Local<Store> {
     let home = if settings["portalUrl"] == "" {
         "original:private-local".to_owned()
     } else {

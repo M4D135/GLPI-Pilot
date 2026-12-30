@@ -16,6 +16,13 @@ void (async () => {
     const rows = await api.call('dashboard.rows', selection);
     if (rows.total !== 2 || rows.rows[1].index !== 2 || rows.rows[1].values[3] !== '20') throw Error('rows');
     const revision=source.revision;
+    const diagnostic=await api.call('records.divergences',{revision});
+    if (diagnostic.available!==false || !diagnostic.reason.startsWith('Aucun diagnostic') || diagnostic.document) throw Error('diagnostic');
+    const profile=await api.call('dashboard.business.bootstrap',{});
+    const editorProfile=await api.call('dashboard.business.settings.get',{});
+    if (!profile.hasSource || profile.revision!==revision || !/^[0-9A-F]{64}$/.test(profile.fingerprint) ||
+        profile.views.length!==9 || profile.weatherThresholdPresets.length!==14 || profile.emptyWeather!==null ||
+        !profile.business.weatherRules.length || JSON.stringify(profile)!==JSON.stringify(editorProfile)) throw Error('weatherprofile');
     const columns=(await api.call('records.columns',{})).columns;
     columns[1].width=444;
     const saved=await api.call('records.saveView',{revision,name:'Rappels privés',search:'Rappel',
@@ -137,4 +144,4 @@ void (async () => {
     if((await api.call('dashboard.layout.get',{personal:true})).activeBoardId!==id.boardId) throw Error('redo');
     await api.call('dashboard.layout.undo',{personal:true});
     document.body.dataset.localSourceTest = 'ok';
-})().catch(err=>{document.body.dataset.localSourceTest=['import','grid','metrics','rows','restore','view','export','mapping','isolation','quality','query','querysave','queryrun','queryrestore','querycopy','querypack','querypackrestore','queryimport','querywidget','querywidgetrows','queryundo','deckwidget','deckread','deckreset','roster','choose','mine','personalexport','clear','board','undo','redo'].includes(err.message)?err.message:'bridge'});
+})().catch(err=>{document.body.dataset.localSourceTest=['diagnostic','weatherprofile','import','grid','metrics','rows','restore','view','export','mapping','isolation','quality','query','querysave','queryrun','queryrestore','querycopy','querypack','querypackrestore','queryimport','querywidget','querywidgetrows','queryundo','deckwidget','deckread','deckreset','roster','choose','mine','personalexport','clear','board','undo','redo'].includes(err.message)?err.message:'bridge'});

@@ -670,6 +670,17 @@ impl Host {
             }
             return self.weather_sites_action(op, args);
         }
+        if self.demo.is_none() && op == "calendar.item" {
+            if self.journal.active() {
+                return Err(PROFILE);
+            }
+            return self.calendar_item(web, args);
+        }
+        let op = if op == "dashboard.business.settings.get" {
+            "dashboard.business.bootstrap"
+        } else {
+            op
+        };
         if pilot::OPS.contains(&op) {
             return self.business(win, op, args);
         }

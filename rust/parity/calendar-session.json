@@ -1,0 +1,532 @@
+[
+  {
+    "input": {},
+    "document": null,
+    "response": null,
+    "error": "Cette intervention n\u2019existe plus dans le planning. Actualisez la vue.",
+    "events": [],
+    "delta": 0
+  },
+  {
+    "input": {
+      "id": null
+    },
+    "document": null,
+    "response": null,
+    "error": "Cette intervention n\u2019existe plus dans le planning. Actualisez la vue.",
+    "events": [],
+    "delta": 0
+  },
+  {
+    "input": {
+      "id": 42
+    },
+    "document": null,
+    "response": null,
+    "error": "Champ texte invalide : id",
+    "events": [],
+    "delta": 0
+  },
+  {
+    "input": {
+      "id": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\uD83D\uDCC5"
+    },
+    "document": null,
+    "response": null,
+    "error": "Cette intervention n\u2019existe plus dans le planning. Actualisez la vue.",
+    "events": [],
+    "delta": 0
+  },
+  {
+    "input": {
+      "id": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\uD83D\uDCC5"
+    },
+    "document": null,
+    "response": null,
+    "error": "Champ texte invalide : id",
+    "events": [],
+    "delta": 0
+  },
+  {
+    "input": {
+      "id": "77777777777777777777777777777777"
+    },
+    "document": null,
+    "response": null,
+    "error": "Cette intervention n\u2019existe plus dans le planning. Actualisez la vue.",
+    "events": [],
+    "delta": 0
+  },
+  {
+    "input": {
+      "id": "77777777777777777777777777777777",
+      "revision": -5,
+      "intervention": {
+        "title": "Ignored"
+      }
+    },
+    "document": {
+      "format": 1,
+      "id": "77777777777777777777777777777777",
+      "kind": "calendar-intervention",
+      "title": "Visite \u00E9quipe \u00E9cole \uD83D\uDCC5",
+      "body": "Fictif\nDeuxi\u00E8me ligne",
+      "ticketKey": "",
+      "assignee": "",
+      "status": "open",
+      "author": "Alice",
+      "createdAt": "2026-10-12T08:15:00+00:00",
+      "updatedAt": "2026-10-12T08:15:00+00:00",
+      "deleted": false,
+      "payload": {
+        "id": "77777777777777777777777777777777",
+        "revision": 0,
+        "seriesId": "",
+        "occurrenceOffset": 0,
+        "title": "Visite \u00E9quipe \u00E9cole \uD83D\uDCC5",
+        "kind": "maintenance",
+        "startLocal": "2026-10-19T10:00",
+        "endLocal": "2026-10-19T11:00",
+        "timeZoneId": "Europe/Paris",
+        "startOffsetMinutes": null,
+        "endOffsetMinutes": null,
+        "allDay": false,
+        "participantKeys": [
+          "A TEST",
+          "B TEST"
+        ],
+        "tickets": [
+          {
+            "key": "ticket-fictif",
+            "installation": "https://calendar.invalid",
+            "id": "42",
+            "url": "https://calendar.invalid/front/ticket.form.php?id=42",
+            "title": "Essai"
+          }
+        ],
+        "siteId": "",
+        "location": "Salle de test",
+        "address": "",
+        "remote": false,
+        "state": "planned",
+        "notes": "Fictif\nDeuxi\u00E8me ligne",
+        "contact": "",
+        "equipment": "",
+        "requiredSkills": [
+          "R\u00E9seau"
+        ],
+        "travelBeforeMinutes": 20,
+        "travelAfterMinutes": 0,
+        "reminderMinutes": 15,
+        "recurrence": null,
+        "exceptions": [],
+        "history": [
+          {
+            "atUtc": "2026-10-12T08:15:00\u002B00:00",
+            "actor": "Alice",
+            "action": "create",
+            "detail": "Version initiale"
+          }
+        ]
+      },
+      "revision": 1,
+      "centralRevision": 0,
+      "pending": true,
+      "conflicts": 0
+    },
+    "response": {
+      "intervention": {
+        "id": "77777777777777777777777777777777",
+        "revision": 1,
+        "seriesId": "",
+        "occurrenceOffset": 0,
+        "title": "Visite \u00E9quipe \u00E9cole \uD83D\uDCC5",
+        "kind": "maintenance",
+        "startLocal": "2026-10-19T10:00",
+        "endLocal": "2026-10-19T11:00",
+        "timeZoneId": "Europe/Paris",
+        "startOffsetMinutes": null,
+        "endOffsetMinutes": null,
+        "allDay": false,
+        "participantKeys": [
+          "A TEST",
+          "B TEST"
+        ],
+        "tickets": [
+          {
+            "key": "ticket-fictif",
+            "installation": "https://calendar.invalid",
+            "id": "42",
+            "url": "https://calendar.invalid/front/ticket.form.php?id=42",
+            "title": "Essai"
+          }
+        ],
+        "siteId": "",
+        "location": "Salle de test",
+        "address": "",
+        "remote": false,
+        "state": "planned",
+        "notes": "Fictif\nDeuxi\u00E8me ligne",
+        "contact": "",
+        "equipment": "",
+        "requiredSkills": [
+          "R\u00E9seau"
+        ],
+        "travelBeforeMinutes": 20,
+        "travelAfterMinutes": 0,
+        "reminderMinutes": 15,
+        "recurrence": null,
+        "exceptions": [],
+        "history": [
+          {
+            "atUtc": "2026-10-12T08:15:00\u002B00:00",
+            "actor": "Alice",
+            "action": "create",
+            "detail": "Version initiale"
+          }
+        ]
+      },
+      "revision": 1,
+      "pending": true,
+      "conflicts": 0,
+      "deleted": false,
+      "author": "Alice",
+      "updatedAt": "2026-10-12T08:15:00+00:00",
+      "history": [
+        {
+          "atUtc": "2026-10-12T08:15:00\u002B00:00",
+          "actor": "Alice",
+          "action": "create",
+          "detail": "Version initiale"
+        }
+      ]
+    },
+    "error": null,
+    "events": [],
+    "delta": 0
+  },
+  {
+    "input": {
+      "id": "77777777777777777777777777777777"
+    },
+    "document": {
+      "format": 1,
+      "id": "77777777777777777777777777777777",
+      "kind": "calendar-intervention",
+      "title": "Visite report\u00E9e",
+      "body": "Fictif\nDeuxi\u00E8me ligne",
+      "ticketKey": "",
+      "assignee": "",
+      "status": "open",
+      "author": "Bob",
+      "createdAt": "2026-10-12T08:15:00+00:00",
+      "updatedAt": "2026-10-12T08:15:00+00:00",
+      "deleted": false,
+      "payload": {
+        "id": "77777777777777777777777777777777",
+        "revision": 0,
+        "seriesId": "",
+        "occurrenceOffset": 0,
+        "title": "Visite report\u00E9e",
+        "kind": "maintenance",
+        "startLocal": "2026-10-19T10:00",
+        "endLocal": "2026-10-19T11:00",
+        "timeZoneId": "Europe/Paris",
+        "startOffsetMinutes": null,
+        "endOffsetMinutes": null,
+        "allDay": false,
+        "participantKeys": [
+          "A TEST",
+          "B TEST"
+        ],
+        "tickets": [
+          {
+            "key": "ticket-fictif",
+            "installation": "https://calendar.invalid",
+            "id": "42",
+            "url": "https://calendar.invalid/front/ticket.form.php?id=42",
+            "title": "Essai"
+          }
+        ],
+        "siteId": "",
+        "location": "Salle de test",
+        "address": "",
+        "remote": false,
+        "state": "confirmed",
+        "notes": "Fictif\nDeuxi\u00E8me ligne",
+        "contact": "",
+        "equipment": "",
+        "requiredSkills": [
+          "R\u00E9seau"
+        ],
+        "travelBeforeMinutes": 20,
+        "travelAfterMinutes": 0,
+        "reminderMinutes": 15,
+        "recurrence": {
+          "frequency": "weekly",
+          "interval": 1,
+          "weekDays": [
+            1
+          ],
+          "until": "",
+          "count": 3
+        },
+        "exceptions": [
+          {
+            "originalStartLocal": "2026-10-26T10:00",
+            "cancelled": true,
+            "replacement": null
+          }
+        ],
+        "history": [
+          {
+            "atUtc": "2026-10-12T08:15:00\u002B00:00",
+            "actor": "Alice",
+            "action": "create",
+            "detail": "Version initiale"
+          },
+          {
+            "atUtc": "2026-10-12T09:15:00\u002B00:00",
+            "actor": "Bob",
+            "action": "edit",
+            "detail": "S\u00E9rie"
+          }
+        ]
+      },
+      "revision": 2,
+      "centralRevision": 0,
+      "pending": true,
+      "conflicts": 0
+    },
+    "response": {
+      "intervention": {
+        "id": "77777777777777777777777777777777",
+        "revision": 2,
+        "seriesId": "",
+        "occurrenceOffset": 0,
+        "title": "Visite report\u00E9e",
+        "kind": "maintenance",
+        "startLocal": "2026-10-19T10:00",
+        "endLocal": "2026-10-19T11:00",
+        "timeZoneId": "Europe/Paris",
+        "startOffsetMinutes": null,
+        "endOffsetMinutes": null,
+        "allDay": false,
+        "participantKeys": [
+          "A TEST",
+          "B TEST"
+        ],
+        "tickets": [
+          {
+            "key": "ticket-fictif",
+            "installation": "https://calendar.invalid",
+            "id": "42",
+            "url": "https://calendar.invalid/front/ticket.form.php?id=42",
+            "title": "Essai"
+          }
+        ],
+        "siteId": "",
+        "location": "Salle de test",
+        "address": "",
+        "remote": false,
+        "state": "confirmed",
+        "notes": "Fictif\nDeuxi\u00E8me ligne",
+        "contact": "",
+        "equipment": "",
+        "requiredSkills": [
+          "R\u00E9seau"
+        ],
+        "travelBeforeMinutes": 20,
+        "travelAfterMinutes": 0,
+        "reminderMinutes": 15,
+        "recurrence": {
+          "frequency": "weekly",
+          "interval": 1,
+          "weekDays": [
+            1
+          ],
+          "until": "",
+          "count": 3
+        },
+        "exceptions": [
+          {
+            "originalStartLocal": "2026-10-26T10:00",
+            "cancelled": true,
+            "replacement": null
+          }
+        ],
+        "history": [
+          {
+            "atUtc": "2026-10-12T08:15:00\u002B00:00",
+            "actor": "Alice",
+            "action": "create",
+            "detail": "Version initiale"
+          },
+          {
+            "atUtc": "2026-10-12T09:15:00\u002B00:00",
+            "actor": "Bob",
+            "action": "edit",
+            "detail": "S\u00E9rie"
+          }
+        ]
+      },
+      "revision": 2,
+      "pending": true,
+      "conflicts": 0,
+      "deleted": false,
+      "author": "Bob",
+      "updatedAt": "2026-10-12T08:15:00+00:00",
+      "history": [
+        {
+          "atUtc": "2026-10-12T08:15:00\u002B00:00",
+          "actor": "Alice",
+          "action": "create",
+          "detail": "Version initiale"
+        },
+        {
+          "atUtc": "2026-10-12T09:15:00\u002B00:00",
+          "actor": "Bob",
+          "action": "edit",
+          "detail": "S\u00E9rie"
+        }
+      ]
+    },
+    "error": null,
+    "events": [],
+    "delta": 0
+  },
+  {
+    "input": {
+      "id": "77777777777777777777777777777777"
+    },
+    "document": {
+      "format": 1,
+      "id": "77777777777777777777777777777777",
+      "kind": "calendar-intervention",
+      "title": "Visite report\u00E9e",
+      "body": "Fictif\nDeuxi\u00E8me ligne",
+      "ticketKey": "",
+      "assignee": "",
+      "status": "open",
+      "author": "Bob",
+      "createdAt": "2026-10-12T08:15:00+00:00",
+      "updatedAt": "2026-10-12T08:15:00+00:00",
+      "deleted": true,
+      "payload": {
+        "id": "77777777777777777777777777777777",
+        "revision": 0,
+        "seriesId": "",
+        "occurrenceOffset": 0,
+        "title": "Visite report\u00E9e",
+        "kind": "maintenance",
+        "startLocal": "2026-10-19T10:00",
+        "endLocal": "2026-10-19T11:00",
+        "timeZoneId": "Europe/Paris",
+        "startOffsetMinutes": null,
+        "endOffsetMinutes": null,
+        "allDay": false,
+        "participantKeys": [
+          "A TEST",
+          "B TEST"
+        ],
+        "tickets": [
+          {
+            "key": "ticket-fictif",
+            "installation": "https://calendar.invalid",
+            "id": "42",
+            "url": "https://calendar.invalid/front/ticket.form.php?id=42",
+            "title": "Essai"
+          }
+        ],
+        "siteId": "",
+        "location": "Salle de test",
+        "address": "",
+        "remote": false,
+        "state": "confirmed",
+        "notes": "Fictif\nDeuxi\u00E8me ligne",
+        "contact": "",
+        "equipment": "",
+        "requiredSkills": [
+          "R\u00E9seau"
+        ],
+        "travelBeforeMinutes": 20,
+        "travelAfterMinutes": 0,
+        "reminderMinutes": 15,
+        "recurrence": {
+          "frequency": "weekly",
+          "interval": 1,
+          "weekDays": [
+            1
+          ],
+          "until": "",
+          "count": 3
+        },
+        "exceptions": [
+          {
+            "originalStartLocal": "2026-10-26T10:00",
+            "cancelled": true,
+            "replacement": null
+          }
+        ],
+        "history": [
+          {
+            "atUtc": "2026-10-12T08:15:00\u002B00:00",
+            "actor": "Alice",
+            "action": "create",
+            "detail": "Version initiale"
+          },
+          {
+            "atUtc": "2026-10-12T09:15:00\u002B00:00",
+            "actor": "Bob",
+            "action": "edit",
+            "detail": "S\u00E9rie"
+          }
+        ]
+      },
+      "revision": 3,
+      "centralRevision": 0,
+      "pending": true,
+      "conflicts": 0
+    },
+    "response": null,
+    "error": "Cette intervention n\u2019existe plus dans le planning. Actualisez la vue.",
+    "events": [],
+    "delta": 0
+  },
+  {
+    "input": {
+      "id": "f351662e79aa1d1f2383b844238b237f"
+    },
+    "document": {
+      "format": 1,
+      "id": "f351662e79aa1d1f2383b844238b237f",
+      "kind": "calendar-resource",
+      "title": "Alice",
+      "body": "",
+      "ticketKey": "",
+      "assignee": "",
+      "status": "open",
+      "author": "Alice",
+      "createdAt": "2026-10-12T08:15:00+00:00",
+      "updatedAt": "2026-10-12T08:15:00+00:00",
+      "deleted": false,
+      "payload": {
+        "key": "A TEST",
+        "label": "Alice",
+        "teamKeys": [],
+        "timeZoneId": "Europe/Paris",
+        "workPeriods": [],
+        "capacityDays": [],
+        "active": true
+      },
+      "revision": 1,
+      "centralRevision": 0,
+      "pending": true,
+      "conflicts": 0
+    },
+    "response": null,
+    "error": "Cette intervention n\u2019existe plus dans le planning. Actualisez la vue.",
+    "events": [],
+    "delta": 0
+  }
+]

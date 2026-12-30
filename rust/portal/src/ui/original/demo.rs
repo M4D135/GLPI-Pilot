@@ -40,7 +40,7 @@ pub(super) use library::OPS as LIBRARY_OPS;
 pub(super) use sharing::OPS as SHARED_OPS;
 mod forms;
 pub(super) use forms::OPS as FORM_OPS;
-mod diary;
+pub(in crate::ui::original) mod diary;
 mod personal;
 mod reader;
 use super::{Local, grid, home, team};
@@ -286,15 +286,8 @@ impl Demo {
         self.configuration_draft = None;
         Ok(())
     }
-    pub(super) fn distinct_values(&self, k: usize) -> Value {
-        json!(
-            self.table
-                .rows()
-                .iter()
-                .flat_map(|r| r[k].lines())
-                .filter(|v| !v.trim().is_empty())
-                .collect::<BTreeSet<_>>()
-        )
+    pub(super) fn invalidate_business(&mut self) {
+        self.tableaux.invalidate_business()
     }
     pub(super) fn describe(&self, mut session: Value) -> Value {
         let title = "Démonstration · tickets fictifs";

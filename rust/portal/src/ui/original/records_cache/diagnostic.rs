@@ -127,6 +127,35 @@ impl State {
         )
     }
 }
+/// Protect a user's existing destination if it changes while the save
+/// confirmation is open. Never follow a link at the destination.
+fn write_export(
+    target: &std::path::Path,
+    bytes: &[u8],
+    confirm: impl FnOnce(bool) -> bool,
+    check: impl Fn() -> Local<()>,
+) -> Local<bool> {
+    let state = || match target.symlink_metadata() {
+        Ok(_) => Ok(Some(crate::hash(team::read(target, 8 << 20)?))),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
+        Err(_) => Err(team::IO),
+    };
+    check()?;
+    let before = state()?;
+    if !confirm(before.is_some()) {
+        return Ok(false);
+    }
+    check()?;
+    team::write_checked(target, bytes, before.is_some(), || {
+        if state()? != before {
+            return Err(
+                "Le fichier a changé pendant la confirmation. Choisissez à nouveau la destination.",
+            );
+        }
+        check()
+    })?;
+    Ok(true)
+}
 impl Host {
     pub(super) fn diagnostic_action(&self, win: &Window, op: &str, a: &Value) -> Local<Value> {
         if self.journal.active() {
@@ -170,13 +199,21 @@ impl Host {
                 check()?;
                 let file = path.to_str().ok_or(team::IO)?;
                 let target = metrics::file_path(file, "json")?;
-                if !win.confirm(&format!(
-                    "Exporter le diagnostic d’écarts en clair dans un nouveau fichier ?\n{file}"
-                )) {
+                if !write_export(
+                    target,
+                    bytes,
+                    |exists| {
+                        let verb = if exists {
+                            "Remplacer le fichier par le diagnostic d’écarts en clair"
+                        } else {
+                            "Enregistrer le diagnostic d’écarts en clair"
+                        };
+                        win.confirm(&format!("{verb} ?\n{file}"))
+                    },
+                    check,
+                )? {
                     return Ok(None);
                 }
-                check()?;
-                team::write_checked(target, bytes, false, check)?;
                 Ok(Some(file.to_owned()))
             },
         )
@@ -188,6 +225,42 @@ mod tests {
     use super::*;
     use divergences::Cell;
 
+    #[test]
+    fn cancelled_changed_and_blocked_exports_preserve_the_destination() {
+        let path = std::env::temp_dir().join(format!("glpi-{}.json", team::guid().unwrap()));
+        assert!(write_export(&path, b"first", |exists| !exists, || Ok(())).unwrap());
+        assert!(!write_export(&path, b"cancelled", |exists| !exists, || Ok(())).unwrap());
+        assert_eq!(std::fs::read(&path).unwrap(), b"first");
+        assert!(
+            write_export(
+                &path,
+                b"wrong",
+                |_| {
+                    std::fs::write(&path, b"concurrent").unwrap();
+                    true
+                },
+                || Ok(())
+            )
+            .is_err()
+        );
+        let access = std::cell::Cell::new(true);
+        assert!(
+            write_export(
+                &path,
+                b"blocked",
+                |_| {
+                    access.set(false);
+                    true
+                },
+                || access.get().then_some(()).ok_or(PROFILE)
+            )
+            .is_err()
+        );
+        assert_eq!(std::fs::read(&path).unwrap(), b"concurrent");
+        assert!(write_export(&path, b"last", |exists| exists, || Ok(())).unwrap());
+        assert_eq!(std::fs::read(&path).unwrap(), b"last");
+        std::fs::remove_file(path).unwrap();
+    }
     #[test]
     fn published_diagnostic_answers_document_and_errors() {
         let data: Value = serde_json::from_str(include_str!(

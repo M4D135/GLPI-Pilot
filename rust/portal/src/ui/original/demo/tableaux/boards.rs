@@ -61,10 +61,23 @@ pub(in crate::ui::original) fn handles(op: &str) -> bool {
     )
 }
 impl State {
-    pub(super) fn arrange(&mut self, op: &str, a: &Value, s: &mut Value) -> Local<Value> {
-        let g = group(a)?;
+    pub(super) fn arrange(
+        &mut self,
+        op: &str,
+        a: &Value,
+        s: &mut Value,
+        data: Option<&Source<'_>>,
+    ) -> Local<Value> {
+        let g = if matches!(op, "dashboard.business.copy" | "dashboard.business.reset") {
+            if a["businessView"].as_str().unwrap_or("").trim().is_empty() {
+                return Err("Choisissez une rubrique.");
+            }
+            group(a).map_err(|_| "Rubrique de pilotage inconnue.")?
+        } else {
+            group(a)?
+        };
         let business = g.starts_with("business-");
-        let old = layout(s, &g)?;
+        let old = layout_for(s, &g, data)?;
         match op {
             "dashboard.layout.get" => Ok(old),
             "queries.widget.add" if !business => {
@@ -186,7 +199,7 @@ impl State {
         }
         let mut next = settings.clone();
         let mut state = self.clone();
-        let response = state.arrange(op, a, &mut next)?;
+        let response = state.arrange(op, a, &mut next, None)?;
         if *settings != next {
             commit(&next)?;
             *settings = next;

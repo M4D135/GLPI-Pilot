@@ -112,6 +112,21 @@ impl LocalFileState {
         }
         Ok(result)
     }
+    pub(super) fn weather_source(&self) -> demo::tableaux::Source<'_> {
+        demo::tableaux::Source::local(
+            &self.table,
+            &Value::Null,
+            "",
+            Default::default(),
+            &self.mapping,
+        )
+    }
+    pub(super) fn invalidate_business(&mut self) {
+        self.boards.invalidate_business();
+        if !self.test_mode && !self.workbook_profile {
+            self.settings = None;
+        }
+    }
     pub(super) fn set_settings(&mut self, v: Value) {
         self.settings = Some(v);
         self.boards = Default::default();

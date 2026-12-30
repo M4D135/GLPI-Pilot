@@ -9,6 +9,7 @@ mod meteo;
 pub(in crate::ui::original) mod saved;
 mod slides;
 mod source;
+pub(in crate::ui::original) mod weather;
 use super::{BAD, Demo, Local, team};
 use indicateurs::{Run, calculate, filtered, filters, indices, scope_for};
 pub(super) use indicateurs::{page as query_page, row_metric};
@@ -148,6 +149,9 @@ fn group(a: &Value) -> Local<String> {
     }
 }
 fn layout(s: &Value, g: &str) -> Local<Value> {
+    layout_for(s, g, None)
+}
+fn layout_for(s: &Value, g: &str, data: Option<&Source<'_>>) -> Local<Value> {
     let d = &s["dashboard"];
     if !g.starts_with("business-") {
         return Ok(d[g].clone());
@@ -159,7 +163,11 @@ fn layout(s: &Value, g: &str) -> Local<Value> {
         .ok_or(MISSING)?;
     let mut l = d["layout"].clone();
     l["activeBoardId"] = json!(g);
-    l["boards"] = json!([b]);
+    l["boards"] = if g == "business-weather" {
+        json!([weather::board_for(s, data)?])
+    } else {
+        json!([b])
+    };
     Ok(l)
 }
 fn board<'a>(l: &'a Value, a: &Value) -> Local<&'a Value> {
@@ -309,6 +317,11 @@ fn store(s: &mut Value, g: &str, l: &Value) -> Local<()> {
 }
 
 impl State {
+    pub(in crate::ui::original) fn invalidate_business(&mut self) {
+        self.journals.retain(|key, _| !key.starts_with("business-"));
+        self.run = None;
+        self.report = Value::Null;
+    }
     fn journal(&mut self, g: &str, before: &Value) -> Local<&mut Journal> {
         let j = self.journals.entry(g.to_owned()).or_default();
         let digest = hash(before)?;
@@ -411,7 +424,7 @@ impl Demo {
             .as_ref()
             .filter(|r| r.revision == rev && a["revision"] == rev && a["runId"] == r.id)
             .ok_or(STALE)?;
-        if hash(&layout(s, &r.group)?)? != r.digest
+        if hash(&layout_for(s, &r.group, Some(&Source::exercise(self)))?)? != r.digest
             || self.tableaux.report["queries"] != hash(&json!(self.query_library()))?
         {
             return Err(STALE);
@@ -425,7 +438,7 @@ impl Demo {
             .find(|q| q["id"] == a["queryId"])
             .ok_or("Requête introuvable.")?;
         let args = boards::widget_args(a, q)?;
-        self.tableaux.arrange("queries.widget.add", &args, s)
+        self.tableaux.arrange("queries.widget.add", &args, s, None)
     }
     pub(in crate::ui::original) fn tableaux(
         &mut self,
@@ -460,25 +473,7 @@ impl State {
             return Err(STALE);
         }
         if op == "dashboard.business.bootstrap" {
-            let mut info = super::super::home::read(op, a, s, rev)?;
-            let labels = |col: usize| {
-                data.table
-                    .rows()
-                    .iter()
-                    .enumerate()
-                    .flat_map(|(i, _)| data.cell(i, col).lines())
-                    .map(str::trim)
-                    .filter(|x| !x.is_empty())
-                    .collect::<BTreeSet<_>>()
-            };
-            info["hasSource"] = json!(true);
-            info["groups"] = json!(labels(14));
-            info["categories"] = json!(labels(8));
-            info["fingerprint"] = json!(hash(&s["dashboard"]["business"])?);
-            info["views"]=json!(MODELS.iter().map(|b|json!({"key":b["id"].as_str().unwrap_or("").trim_start_matches("business-"),"label":b["name"]})).collect::<Vec<_>>());
-            info["savedSelection"] =
-                layout(s, "business-workspace")?["boards"][0]["savedSelection"].clone();
-            return Ok(info);
+            return weather::bootstrap(s, rev, Some(data));
         }
         if matches!(
             op,
@@ -497,7 +492,7 @@ impl State {
                 .filter(|r| r.revision == rev && a["revision"] == rev && r.id == a["runId"])
                 .ok_or(if presentation { slides::NO_RUN } else { STALE })?;
             let g = run.group.clone();
-            let mut l = layout(s, &g)?;
+            let mut l = layout_for(s, &g, Some(data))?;
             if hash(&l)? != run.digest {
                 return Err(STALE);
             }
@@ -512,7 +507,7 @@ impl State {
                 "dashboard.weatherSelection.save" | "dashboard.weatherSelection.remove"
             ) {
                 run.weather.update(b, a, op.ends_with(".remove"))?;
-                self.change(s, &g, layout(s, &g)?, l, "replace")?;
+                self.change(s, &g, layout_for(s, &g, Some(data))?, l, "replace")?;
                 self.run = None;
                 return Ok(json!({"saved":true,"settings":s,"revision":rev}));
             }
@@ -570,10 +565,10 @@ impl State {
             return Ok(reply);
         }
         if boards::handles(op) {
-            return self.arrange(op, a, s);
+            return self.arrange(op, a, s, Some(data));
         }
         let g = group(a)?;
-        let old = layout(s, &g)?;
+        let old = layout_for(s, &g, Some(data))?;
         match op {
             "dashboard.get" => {
                 let b = board(&old, a)?;
