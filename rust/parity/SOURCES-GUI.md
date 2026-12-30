@@ -93,3 +93,9 @@ La sonde `--layouts` exécute deux séquences de quinze étapes du client 6.4, a
 ## Diapositives du tableau de bord
 
 La sonde `--slides` compare vingt appels de lecture et d’écriture au niveau de la session, sur le même calcul. Les comparaisons portent sur les empreintes exactes, la disposition conservée, les refus et les événements. Un champ inconnu est refusé dans les deux moteurs, le détail technique de l’exception de désérialisation .NET est propre à ce moteur. Le test Windows sauvegarde, relit puis restaure la présentation du premier tableau. Le test Rust vérifie séparément les 300 placements, la réutilisation d’un widget sur une autre diapositive et les identifiants répétés. La production de rapports de réunion est une fonction distincte.
+
+## Écarts entre la recherche affichée et le CSV
+
+Le bouton de la fenêtre GLPI déclenche la lecture de la recherche choisie. Seul un lien CSV visible, unique, de la même installation, sur le rapport natif toutes pages est suivi. La requête est limitée à 1 Mio sans redirection. Sans lien, il faut toutes les lignes à l’écran et un total vérifiable. Les identifiants doivent être uniques, le total doit correspondre et les colonnes doivent être identiques. Une liste modifiée pendant la lecture est refusée.
+
+La sonde `--differences` teste onze appels sur huit écarts synthétiques, avec une paire de substituts, un caractère combiné, des contrôles et la troncature d’un texte long. Les réponses et le document JSON sont comparés après normalisation du chemin choisi. Le test Windows sur site fictif lit un export direct, vérifie les deux phases et l’invalidation à la fermeture de la source. Il ne valide ni une installation GLPI réelle ni le remplacement d’un fichier. Les données détaillées sont chiffrées en mémoire et ne sont pas incluses dans les informations générales du relevé. La conservation entre sessions n’est pas reproduite.
