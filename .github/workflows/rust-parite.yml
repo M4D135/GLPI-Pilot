@@ -10,6 +10,8 @@ on:
       - 'src/GlpiPilot/Desktop/**'
       - 'tests/RuntimeSessionChecks/LocalDesktopChecks.cs'
       - 'tests/RuntimeSessionChecks/RelaisFollowUpChecks.cs'
+      - 'tests/LiveRecoveryReference/**'
+      - 'src/GlpiPilot/Runtime/PilotApplication.RelaisTurn.cs'
       - 'tests/RelaisLiveChecks/Program.cs'
       - 'tests/RuntimeSessionChecks/Program.cs'
       - 'tests/RelaisLiveChecks/live-text-fields.cjs'
@@ -98,6 +100,16 @@ jobs:
         with:
           dotnet-version: '10.0.402'
           architecture: x64
+      - name: Rejouer les treize cas de reprise des citations de la version 6.4
+        shell: pwsh
+        run: |
+          $actual = Join-Path $env:RUNNER_TEMP 'live-recovery.json'
+          ./tests/LiveRecoveryReference/Check.ps1 -OutFile $actual
+          $expected = Get-Content -Raw -Encoding utf8 rust/parity/live-recovery.json
+          $observed = Get-Content -Raw -Encoding utf8 $actual
+          if ($observed.Replace("`r`n","`n").TrimEnd() -cne $expected.Replace("`r`n","`n").TrimEnd()) {
+            throw 'Divergence avec les cas de reprise de la version 6.4'
+          }
       - name: Vérifier les droits et la confirmation sans agir sur la machine
         run: dotnet run --project tests/RuntimeSessionChecks -c Release -p:PlaywrightPlatform=win -- --desktop-only
       - name: Vérifier les descriptions et les suivis dans GLPI simulé

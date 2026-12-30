@@ -226,6 +226,23 @@ pub(super) struct Manager {
     review: Option<store::Review>,
 }
 impl Manager {
+    // Consume a confirmation before any early return, including a failed
+    // replacement plan and a transfer that became busy after preview.
+    fn begin_review(&mut self, op: &str) -> Option<store::Review> {
+        match op {
+            "relais.model.remove" => self.review.take(),
+            "relais.model.removal.plan" => {
+                self.review = None;
+                None
+            }
+            _ => None,
+        }
+    }
+    fn removed(&mut self, id: &str) {
+        if self.last["modelId"] == id {
+            self.last = Value::Null;
+        }
+    }
     fn install(&self) -> Value {
         self.transfer
             .as_ref()
@@ -283,6 +300,7 @@ impl Host {
                 .unwrap()
                 .extend(data.as_object().unwrap().clone());
             v["install"] = self.catalogue.install();
+            self.live_status(&mut v);
         }
         Ok(v)
     }
@@ -297,6 +315,7 @@ impl Host {
         if self.profile.active() == Role::User {
             return Err(PROFILE);
         }
+        let review = self.catalogue.begin_review(op);
         let adopt = op == "relais.agent.adopt";
         let import = op == "relais.agent.import" || adopt;
         match op {
@@ -322,6 +341,14 @@ impl Host {
         }
         if op == "relais.agent.master" {
             return self.catalogue.begin_master(win, web, id, args, owner);
+        }
+        if op == "relais.agent.remove" {
+            if args["modelId"] != RANKING {
+                return Err("Seul le composant de reclassement peut être retiré ici.");
+            }
+            if args["confirmed"] != true {
+                return Err("Confirmez le retrait du composant de reclassement.");
+            }
         }
         let base = crate::ui::model_base()?;
         let role = owner.profile.active();
@@ -408,7 +435,6 @@ impl Host {
                 Ok(json!({"selected":true}))
             }
             "relais.model.removal.plan" => {
-                self.catalogue.review = None;
                 if !m.current {
                     return Err(UNKNOWN);
                 }
@@ -419,26 +445,26 @@ impl Host {
             }
             "relais.model.remove" | "relais.agent.remove" => {
                 let review = if op == "relais.agent.remove" {
-                    if m.id != RANKING {
-                        return Err(UNKNOWN);
-                    }
                     store::Review::plan(&base, m, owner, choice, &inv)?
                 } else {
-                    let p = self.catalogue.review.take().ok_or(CHANGED)?;
-                    if args["confirmation"].as_str() != Some(&p.code) {
-                        return Err(CHANGED);
-                    }
-                    p
+                    review.ok_or(CHANGED)?.authorize(owner, args)?
                 };
-                if args["confirmed"] != true
-                    || !confirm(&format!(
-                        "Supprimer définitivement les fichiers privés de {} ({} octets) ?",
-                        m.name, m.download_bytes
-                    ))
-                {
+                if !confirm(&format!(
+                    "Supprimer définitivement les fichiers privés de {} ({} octets) ?",
+                    m.name, m.download_bytes
+                )) {
                     return Err(CANCELLED);
                 }
+                if owner != self.owner()
+                    || self.catalogue.busy()
+                    || self.component.busy()
+                    || !self.models_free()
+                    || !guard()
+                {
+                    return Err(CHANGED);
+                }
                 review.remove(&base, m, owner, guard)?;
+                self.catalogue.removed(&m.id);
                 Ok(json!({"removed":true,"modelId":m.id}))
             }
             "relais.agent.install" | "relais.agent.import" | "relais.agent.adopt" => {

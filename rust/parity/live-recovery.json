@@ -1,0 +1,131 @@
+{
+  "unchanged": {
+    "preview": 2,
+    "result": {
+      "count": 2,
+      "sources": [
+        {
+          "ticketId": "42",
+          "label": "#42 \u00B7 Imprimante",
+          "text": "Nouvelle bobine"
+        },
+        {
+          "ticketId": "75",
+          "label": "#75 \u00B7 Imprimante",
+          "text": "Nouvelle bobine"
+        }
+      ]
+    },
+    "retry": 0
+  },
+  "body": {
+    "preview": 2,
+    "result": {
+      "count": 0,
+      "sources": []
+    },
+    "retry": 0
+  },
+  "author": {
+    "preview": 2,
+    "result": {
+      "count": 0,
+      "sources": []
+    },
+    "retry": 0
+  },
+  "date": {
+    "preview": 2,
+    "result": {
+      "count": 0,
+      "sources": []
+    },
+    "retry": 0
+  },
+  "confirmation": {
+    "preview": 2,
+    "result": {
+      "count": 0,
+      "sources": []
+    },
+    "retry": 0
+  },
+  "private": {
+    "preview": 2,
+    "result": {
+      "count": 0,
+      "sources": []
+    },
+    "retry": 0
+  },
+  "ambiguous": {
+    "preview": 2,
+    "result": {
+      "count": 0,
+      "sources": []
+    },
+    "retry": 0
+  },
+  "missing": {
+    "preview": 2,
+    "result": {
+      "count": 0,
+      "sources": []
+    },
+    "retry": 0
+  },
+  "mixed": {
+    "preview": 2,
+    "result": {
+      "count": 1,
+      "sources": [
+        {
+          "ticketId": "75",
+          "label": "#75 \u00B7 Imprimante",
+          "text": "Nouvelle bobine"
+        }
+      ]
+    },
+    "retry": 0
+  },
+  "discard": {
+    "preview": 2,
+    "result": {
+      "count": 0
+    },
+    "retry": 0
+  },
+  "other": {
+    "preview": 0,
+    "result": {
+      "count": 2,
+      "sources": [
+        {
+          "ticketId": "42",
+          "label": "#42 \u00B7 Imprimante",
+          "text": "Nouvelle bobine"
+        },
+        {
+          "ticketId": "75",
+          "label": "#75 \u00B7 Imprimante",
+          "text": "Nouvelle bobine"
+        }
+      ]
+    },
+    "retry": 0
+  },
+  "expired": {
+    "preview": 0,
+    "result": {
+      "count": 0
+    },
+    "retry": 0
+  },
+  "user": {
+    "preview": 0,
+    "result": {
+      "count": 0
+    },
+    "retry": 0
+  }
+}

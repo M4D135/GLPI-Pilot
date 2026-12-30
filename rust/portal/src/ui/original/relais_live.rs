@@ -8,6 +8,7 @@
 //! Enforces strict audience boundaries (`USER_OPERATIONS`), explicit confirmation,
 //! public-URL allowlists, and honest errors whenever no live GLPI session is attached.
 use super::*;
+pub(in crate::ui) mod connection;
 use crate::files::Owner;
 use glpi_pilot::copies::public::Question;
 use std::collections::BTreeSet;
@@ -32,7 +33,6 @@ const ERR_NEED_LIVE: &str =
 const ERR_ASK_EMPTY: &str = "Saisissez une demande.";
 const ERR_NO_LIVE_SESSION: &str = "Aucune session GLPI en direct n’est ouverte dans cette fenêtre. Utilisez les outils Rust ou la bibliothèque locale.";
 const ERR_CONVERSATION_EXPIRED: &str = "La conversation a expiré. Relancez la recherche.";
-const ERR_NO_RECOVER: &str = "Aucune conversation interrompue à reprendre.";
 const ERR_SOURCE_MISSING: &str = "Cette source ne fait plus partie de la conversation.";
 const ERR_APPROVED_QUESTION: &str =
     "Confirmez le texte public exact de la recherche (300 caractères maximum).";
@@ -42,12 +42,14 @@ const COPY_FORMATS: &[&str] = &["xlsx", "docx", "pdf", "csv", "tsv", "md", "txt"
 
 #[derive(Default)]
 pub(super) struct State {
+    connection: Option<connection::Connection>,
     last_public_links: Option<(Owner, BTreeSet<String>)>,
 }
 
 impl State {
     pub(super) fn clear(&mut self) {
         self.last_public_links = None;
+        self.connection = None;
     }
 
     pub(super) fn record_public_links(&mut self, owner: Owner, links: BTreeSet<String>) {
@@ -135,58 +137,26 @@ impl Host {
         Ok(json!({ "opened": true, "url": url }))
     }
 
-    pub(super) fn relais_live_action(&mut self, win: &Window, op: &str, a: &Value) -> Local<Value> {
+    pub(super) fn relais_live_action(
+        &mut self,
+        win: &Window,
+        web: &Original,
+        id: &str,
+        op: &str,
+        a: &Value,
+    ) -> Local<Value> {
         let role = self.profile.active();
         if policy::blocked() {
             return Err("Déverrouillez le poste pour utiliser l’assistant.");
         }
 
         match op {
-            "relais.agent.connect" => {
-                if self.demo.is_some() {
-                    return Err("Fermez la démonstration avant de connecter GLPI en direct.");
-                }
-                if archives::site(&self.settings.value).is_err() {
-                    return Err(ERR_NO_SOURCE);
-                }
-                // Honest status: this window has no live authenticated GLPI browser session.
-                Ok(json!({
-                    "available": false,
-                    "connected": false,
-                    "message": ERR_NO_LIVE_SESSION,
-                    "session": self.current()
-                }))
-            }
-            "relais.agent.ask" => {
-                let question = a["question"].as_str().unwrap_or("").trim();
-                if question.is_empty() || question.encode_utf16().count() > 4000 {
-                    return Err(ERR_ASK_EMPTY);
-                }
-                if !role.matches_audience(a["audience"].as_str()) {
-                    return Err(PROFILE);
-                }
-                Err(ERR_NO_LIVE_SESSION)
-            }
-            "relais.agent.recover" => {
-                if role == Role::User {
-                    return Err(PROFILE);
-                }
-                let _conv = a["conversationId"].as_str().unwrap_or("").trim();
-                Err(ERR_NO_RECOVER)
-            }
-            "relais.agent.open" => {
-                if role == Role::User {
-                    return Err(PROFILE);
-                }
-                let (_conv, _key, _dim) = validate_agent_open(a)?;
-                Err(ERR_CONVERSATION_EXPIRED)
-            }
-            "relais.observed.forget" => {
-                if role == Role::User || self.demo.is_some() || a["confirmed"] != true {
-                    return Err(ERR_NEED_LIVE);
-                }
-                Err(ERR_NEED_LIVE)
-            }
+            "relais.agent.connect"
+            | "relais.agent.ask"
+            | "relais.agent.recover"
+            | "relais.agent.open"
+            | "relais.observed.forget"
+            | "library.relais.action.prepare" => self.live_operation(win, web, id, op, a),
             "relais.files.assist" => {
                 if role == Role::User {
                     return Err(PROFILE);

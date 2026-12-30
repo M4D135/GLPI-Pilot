@@ -33,7 +33,7 @@ mod preferences;
 mod records_cache;
 #[cfg(test)]
 mod registration;
-mod relais_live;
+pub(super) mod relais_live;
 mod startup;
 mod updates;
 mod weather_sites;
@@ -356,7 +356,7 @@ impl Host {
         }
     }
     fn switch_exercise(&mut self, enter: bool) -> Local<Value> {
-        if self.admin_backup.preparing() || self.archives.busy() {
+        if self.relais_live.busy() || self.admin_backup.preparing() || self.archives.busy() {
             return Err(PROFILE);
         }
         if self.profile.active() == Role::User || self.pending.is_some() || self.assistant.busy() {
@@ -538,8 +538,12 @@ impl Host {
         if op == "library.relais.ask" {
             return self.ask_library(win, web, id, args);
         }
-        if relais_live::OPS.contains(&op) {
-            return self.relais_live_action(win, op, args);
+        if relais_live::OPS.contains(&op)
+            || (op == "library.relais.action.prepare"
+                && self.demo.is_none()
+                && self.relais_live.connection_active())
+        {
+            return self.relais_live_action(win, web, id, op, args);
         }
         if copies::OPS.contains(&op) {
             return self.copies(win, op, args);
@@ -1581,6 +1585,9 @@ impl Host {
                 json!({"profile":next,"session":session(next,self.revision)})
             }
             "operations.cancel" => {
+                if self.relais_live.busy() {
+                    self.relais_live.clear();
+                }
                 self.admin_backup.stop();
                 self.archives.cancel();
                 self.component.cancel();
@@ -1641,6 +1648,7 @@ impl Host {
             event(web, "app.closeDelayed", json!({"token":token}))?;
         }
         let _ = self.power.poll();
+        self.live_tick(web)?;
         self.model_tick(web)?;
         self.archive_tick(win, web)?;
         self.admin_tick(web)?;
@@ -1658,6 +1666,7 @@ impl Host {
             };
             match request {
                 Request::Cancel { id } => {
+                    self.relais_live.cancel(&id);
                     if self.admin_backup.pending(&id) {
                         self.admin_backup.stop();
                     }
@@ -1678,6 +1687,7 @@ impl Host {
                 }
                 Request::Call { id, op, args } => {
                     if self.reading(&id)
+                        || self.relais_live.pending(&id)
                         || self.admin_backup.pending(&id)
                         || self.archives.pending(&id)
                         || self.catalogue.pending(&id)
@@ -1707,6 +1717,7 @@ impl Host {
                         )?;
                     }
                     if self.reading(&id)
+                        || self.relais_live.pending(&id)
                         || self.admin_backup.pending(&id)
                         || self.archives.pending(&id)
                         || self.catalogue.pending(&id)
@@ -1881,6 +1892,7 @@ impl Host {
         Ok(())
     }
     fn close(&mut self, web: &Original) -> Result<()> {
+        self.relais_live.clear();
         self.admin_backup.stop();
         self.catalogue.cancel_extra();
         self.catalogue.cancel(true);

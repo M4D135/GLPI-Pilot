@@ -1,0 +1,558 @@
+//! A separate native window owns the GLPI controller. The local WebView never
+//! receives credentials, scripts from GLPI, cookies or navigation targets.
+use super::*;
+use crate::{ui::collect::live::original::Reader, workspace::sources};
+const LOST: &str = "Session GLPI fermée ou modifiée. Reconnectez-vous.";
+const CLOSED: &str = "Connexion interrompue.";
+const NAME_LIVE: *const u16 = w!("GlpiPilotOriginalLive64");
+
+unsafe extern "system" fn remote_proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
+    // Do not post WM_QUIT: the main window owns the application message loop.
+    unsafe {
+        if msg == WM_CLOSE {
+            ShowWindow(hwnd, SW_HIDE);
+            return 0;
+        }
+        DefWindowProcW(hwnd, msg, wp, lp)
+    }
+}
+struct Frame(HWND);
+impl Drop for Frame {
+    fn drop(&mut self) {
+        unsafe {
+            DestroyWindow(self.0);
+        }
+    }
+}
+impl Frame {
+    fn new(parent: HWND) -> Local<Self> {
+        // SAFETY: this STA owns the frame and destroys the WebView first.
+        unsafe {
+            let module = GetModuleHandleW(null());
+            let class = WNDCLASSW {
+                lpfnWndProc: Some(remote_proc),
+                hInstance: module,
+                lpszClassName: NAME_LIVE,
+                hCursor: LoadCursorW(null_mut(), IDC_ARROW),
+                hbrBackground: (COLOR_WINDOW + 1) as HBRUSH,
+                ..Default::default()
+            };
+            if RegisterClassW(&class) == 0 && GetLastError() != ERROR_CLASS_ALREADY_EXISTS {
+                return Err(FAILED);
+            }
+            let hwnd = CreateWindowExW(
+                0,
+                NAME_LIVE,
+                w!("GLPI · Connexion"),
+                WS_OVERLAPPEDWINDOW | WS_CLIPCHILDREN,
+                CW_USEDEFAULT,
+                CW_USEDEFAULT,
+                1040,
+                750,
+                parent,
+                null_mut(),
+                module,
+                null(),
+            );
+            if hwnd.is_null() {
+                return Err(FAILED);
+            }
+            ShowWindow(hwnd, SW_SHOWNORMAL);
+            Ok(Self(hwnd))
+        }
+    }
+    fn title(&self, text: &str) {
+        unsafe {
+            SetWindowTextW(self.0, wide(text).as_ptr());
+        }
+    }
+}
+pub(super) struct Connection {
+    browser: Browser,
+    frame: Frame,
+    reader: Reader,
+    revision: u64,
+    request: Option<String>,
+    recovery: bool,
+    viewing: bool,
+    active: Option<u64>,
+    last_title: String,
+    size: (i32, i32),
+    checked: Instant,
+    source_checked: Instant,
+    last_query: Option<String>,
+    idle: Instant,
+}
+impl Connection {
+    fn new(win: &Window, site: Site, revision: u64, id: &str, fixture_only: bool) -> Local<Self> {
+        let limits = if fixture_only {
+            if site.home() != fixture::HOME {
+                return Err(LOST);
+            }
+            None
+        } else {
+            sources::load(&work::local(false)?, policy::profile().active())?.limits(site.home())
+        };
+        let frame = Frame::new(win.hwnd)?;
+        let browser = Browser::new(Parent(frame.0), site, fixture_only).map_err(|_| FAILED)?;
+        let mut c = Self {
+            browser,
+            frame,
+            reader: Reader::new(limits),
+            revision,
+            request: Some(id.into()),
+            recovery: false,
+            viewing: false,
+            active: None,
+            last_title: String::new(),
+            size: (0, 0),
+            checked: Instant::now(),
+            source_checked: Instant::now(),
+            last_query: None,
+            idle: Instant::now(),
+        };
+        c.layout()?;
+        c.browser.visible(true).map_err(|_| FAILED)?;
+        c.browser.go(&c.browser.site.list("")).map_err(|_| LOST)?;
+        Ok(c)
+    }
+    fn layout(&mut self) -> Local<()> {
+        let mut rect = RECT::default();
+        unsafe {
+            if IsWindowVisible(self.frame.0) == 0 || GetClientRect(self.frame.0, &mut rect) == 0 {
+                return Err(CLOSED);
+            }
+            if IsIconic(self.frame.0) != 0 {
+                return Ok(());
+            }
+        }
+        if self.size != (rect.right, rect.bottom) {
+            self.browser
+                .bounds(Bounds {
+                    left: 0,
+                    top: 0,
+                    right: rect.right,
+                    bottom: rect.bottom,
+                })
+                .map_err(|_| FAILED)?;
+            self.size = (rect.right, rect.bottom);
+        }
+        Ok(())
+    }
+    fn advance(&mut self) -> Local<Option<Value>> {
+        self.layout()?;
+        if !self.reader.valid() {
+            return Err(LOST);
+        }
+        if self.request.is_none() {
+            if self.idle.elapsed() > Duration::from_secs(900) {
+                return Err(LOST);
+            }
+            if self.viewing {
+                return Ok(None);
+            }
+            if self.active != self.browser.current() {
+                return Err(LOST);
+            }
+            if self.checked.elapsed() > Duration::from_secs(6) {
+                if !self.reader.ready(&self.browser) {
+                    return Err(LOST);
+                }
+                self.checked = Instant::now();
+            }
+            return Ok(None);
+        }
+        if self.viewing {
+            return self.reader.advance_open(&self.browser);
+        }
+        let title = self.reader.progress();
+        if self.last_title != title {
+            self.frame.title(&format!(
+                "GLPI · {}",
+                title.lines().next().unwrap_or("Lecture")
+            ));
+            self.last_title = title;
+        }
+        if !self.reader.advance(&self.browser)? {
+            return Ok(None);
+        }
+        self.active = self.browser.current();
+        self.checked = Instant::now();
+        self.idle = Instant::now();
+        self.frame
+            .title("GLPI · Relevé vérifié · Fermer pour déconnecter");
+        unsafe {
+            ShowWindow(self.frame.0, SW_SHOWMINNOACTIVE);
+        }
+        if self.recovery {
+            self.recovery = false;
+            return self.reader.recovered().map(Some);
+        }
+        Ok(Some(
+            json!({"connected":true,"available":true,"count":self.reader.count(),"installation":self.browser.site.home()}),
+        ))
+    }
+    fn open(&mut self, id: &str, conversation: &str, key: &str, passage: &str) -> Local<Value> {
+        let ticket = self
+            .reader
+            .open(&self.browser, conversation, key, passage)?;
+        self.viewing = true;
+        self.request = Some(id.into());
+        self.frame.title(&format!("GLPI · Ticket #{ticket}"));
+        unsafe {
+            ShowWindow(self.frame.0, SW_RESTORE);
+            SetForegroundWindow(self.frame.0);
+        }
+        Ok(Value::Null)
+    }
+}
+
+impl State {
+    pub(in crate::ui::original) fn connection_active(&self) -> bool {
+        self.connection.is_some()
+    }
+    pub(in crate::ui::original) fn pending(&self, id: &str) -> bool {
+        self.connection.as_ref().and_then(|c| c.request.as_deref()) == Some(id)
+    }
+    pub(in crate::ui::original) fn busy(&self) -> bool {
+        self.connection
+            .as_ref()
+            .is_some_and(|c| c.request.is_some())
+    }
+    pub(in crate::ui::original) fn cancel(&mut self, id: &str) {
+        if self.pending(id) {
+            self.connection = None;
+        } else if let Some(c) = self.connection.as_mut()
+            && c.last_query.as_deref() == Some(id)
+        {
+            c.reader.interrupt();
+            c.last_query = None;
+        }
+    }
+}
+
+impl Host {
+    fn live_site(&self) -> Local<Site> {
+        if self.profile.active() == Role::User
+            || self.demo.is_some()
+            || self.check
+            || self.change
+            || policy::blocked()
+            || policy::profile() != self.profile
+            || self.archives.source.is_none()
+        {
+            return Err(PROFILE);
+        }
+        if archives::read(&work::local(false)?)? != self.archives.source {
+            return Err(LOST);
+        }
+        Site::parse(&archives::site(&self.settings.value)?).ok_or(ERR_NO_SOURCE)
+    }
+    pub(in crate::ui::original) fn live_status(&self, v: &mut Value) {
+        if let Ok(site) = self.live_site() {
+            v["canConnect"] = json!(true);
+            v["installation"] = json!(site.home());
+            v["available"] =
+                json!(
+                    self.relais_live
+                        .connection
+                        .as_ref()
+                        .is_some_and(|c| c.request.is_none()
+                            && !c.viewing
+                            && c.revision == self.revision
+                            && c.browser.site.home() == site.home()
+                            && c.reader.ready(&c.browser))
+                );
+        }
+    }
+    pub(in crate::ui::original) fn live_tick(&mut self, web: &Original) -> Result<()> {
+        let Some(c) = self.relais_live.connection.as_ref() else {
+            return Ok(());
+        };
+        let verify_source = c.source_checked.elapsed() >= Duration::from_secs(2);
+        let valid = c.revision == self.revision
+            && c.reader.valid()
+            && !self.change
+            && self.demo.is_none()
+            && web.local_source().is_some()
+            && (!verify_source
+                || self
+                    .live_site()
+                    .is_ok_and(|s| s.home() == c.browser.site.home()));
+        let Some(c) = self.relais_live.connection.as_mut() else {
+            return Ok(());
+        };
+        if verify_source {
+            c.source_checked = Instant::now();
+        }
+        match if valid { c.advance() } else { Err(LOST) } {
+            Ok(None) => (),
+            Ok(Some(mut value)) => {
+                let id = c.request.take().ok_or(LOST)?;
+                if value["connected"] == true {
+                    value["session"] = self.current();
+                }
+                reply(web, &id, Ok(value))?;
+            }
+            Err(reason) => {
+                let id = c.request.take();
+                self.relais_live.connection = None;
+                if let Some(id) = id {
+                    reply(web, &id, Err(reason))?;
+                }
+                if valid {
+                    event(web, "relais.agent.changed", json!({"available":false}))?;
+                }
+            }
+        }
+        Ok(())
+    }
+    pub(super) fn live_operation(
+        &mut self,
+        win: &Window,
+        web: &Original,
+        id: &str,
+        op: &str,
+        a: &Value,
+    ) -> Local<Value> {
+        let site = self.live_site()?;
+        if web.local_source().is_none() || self.relais_live.busy() {
+            return Err(LOST);
+        }
+        let epoch = policy::generation();
+        if op == "relais.agent.connect" {
+            if !web.confirming(id,||win.confirm(&format!("Ouvrir {} dans une fenêtre privée ? Après la connexion, ouvrez Tickets. Relais lira les titres et les conversations accessibles pour cette session, sans envoyer de modification. Fermez la fenêtre pour arrêter.",site.home()))){return Err(CLOSED)}
+            if self.live_site()?.home() != site.home()
+                || policy::generation() != epoch
+                || web.local_source().is_none()
+            {
+                return Err(LOST);
+            }
+            self.relais_live.connection = None;
+            let c = Connection::new(win, site, self.revision, id, false)?;
+            if !c.reader.valid() || policy::generation() != epoch {
+                return Err(LOST);
+            }
+            self.relais_live.connection = Some(c);
+            return Ok(Value::Null);
+        }
+        let c = self
+            .relais_live
+            .connection
+            .as_mut()
+            .ok_or(ERR_NO_LIVE_SESSION)?;
+        if c.revision != self.revision
+            || c.viewing
+            || c.browser.site.home() != site.home()
+            || !c.reader.ready(&c.browser)
+        {
+            return Err(LOST);
+        }
+        c.idle = Instant::now();
+        match op {
+            "library.relais.action.prepare" => {
+                let q = a["question"]
+                    .as_str()
+                    .ok_or(ERR_ASK_EMPTY)?
+                    .trim()
+                    .to_lowercase();
+                if q.is_empty() || q.len() > 16000 {
+                    return Err(ERR_ASK_EMPTY);
+                }
+                if [
+                    "ajoute ",
+                    "crée ",
+                    "ferme ",
+                    "supprime ",
+                    "modifie ",
+                    "affecte ",
+                ]
+                .iter()
+                .any(|s| q.starts_with(s))
+                {
+                    return Err(
+                        "La connexion Relais est en lecture seule. Utilisez les commandes de ticket pour les modifications.",
+                    );
+                }
+                Ok(json!({"state":"search"}))
+            }
+            "relais.agent.ask" => {
+                if !self
+                    .profile
+                    .active()
+                    .matches_audience(a["audience"].as_str())
+                {
+                    return Err(PROFILE);
+                }
+                let result = c.reader.ask(&c.browser, a)?;
+                c.last_query = Some(id.into());
+                Ok(result)
+            }
+            "relais.agent.open" => {
+                let (conversation, key, dim) = validate_agent_open(a)?;
+                if !dim.is_empty() {
+                    return Err(ERR_SOURCE_MISSING);
+                }
+                c.open(
+                    id,
+                    conversation,
+                    key,
+                    a["passage"].as_str().unwrap_or("").trim(),
+                )
+            }
+            "relais.agent.recover" => {
+                if let Some(value) = c.reader.recovery(&c.browser, a)? {
+                    return Ok(value);
+                }
+                c.request = Some(id.into());
+                c.recovery = true;
+                Ok(Value::Null)
+            }
+            "relais.observed.forget" => {
+                if a["confirmed"] != true {
+                    return Err(ERR_NEED_LIVE);
+                }
+                let count = c.reader.count();
+                if !web.confirming(id,||win.confirm(&format!("Effacer les {count} fiches de ce relevé en mémoire et fermer la connexion privée ? Les archives du poste et le serveur GLPI restent inchangés."))){return Err(CLOSED)}
+                if !c.reader.ready(&c.browser) || epoch != policy::generation() {
+                    return Err(LOST);
+                }
+                self.relais_live.connection = None;
+                Ok(json!({"count":count}))
+            }
+            _ => Err(UNAVAILABLE),
+        }
+    }
+}
+
+// Only the fixture controller can run this check. Exercise the real STA,
+// two complete scans, navigation and cleanup with all HTTP intercepted.
+pub(in crate::ui) fn check_live(file: &mut std::fs::File) -> Result<()> {
+    fn wait(win: &Window, c: &mut Connection) -> Result<Value> {
+        let start = Instant::now();
+        while start.elapsed() < Duration::from_secs(70) {
+            match win.next() {
+                QUIT | END_LOOP => return Err(CLOSED.into()),
+                TICK => {
+                    if let Some(value) = c.advance()? {
+                        c.request.take();
+                        return Ok(value);
+                    }
+                }
+                _ => (),
+            }
+        }
+        Err(format!("Délai · {}", c.reader.progress()).into())
+    }
+    let win = Window::new(true, true)?;
+    let mut c = Connection::new(
+        &win,
+        Site::parse(fixture::HOME).ok_or(FAILED)?,
+        1,
+        "fixture",
+        true,
+    )?;
+    let start = wait(&win, &mut c)?;
+    if start["count"] != 2 || start["connected"] != true || !c.reader.ready(&c.browser) {
+        return Err("Relevé incomplet".into());
+    }
+    writeln!(file, "LIVE connected · 2 tickets")?;
+    let question = json!({"question":"poste","requestId":"fixture-1"});
+    let answer = c.reader.ask(&c.browser, &question)?;
+    let conv = answer["conversationId"].as_str().ok_or(FAILED)?;
+    if conv.is_empty()
+        || answer["sources"][0]["ticketId"] != "75"
+        || answer["sources"][0]["key"] != "S1"
+        || answer["count"] != 1
+        || answer.to_string().contains("NE_PAS_LIRE")
+        || c.open("invalid", "invalid", "S1", "").is_ok()
+        || c.open("invalid", conv, "S2", "").is_ok()
+    {
+        return Err("Citation incorrecte".into());
+    }
+    writeln!(
+        file,
+        "LIVE search · S1 #75, unknown source & conversation refused"
+    )?;
+    let preview = json!({"dropPreview":true,"requestId":"fixture-1"});
+    if c.reader.recovery(&c.browser, &preview)? != Some(json!({"count":0})) {
+        return Err("Reprise sans interruption".into());
+    }
+    c.reader.interrupt();
+    if c.open("invalid", conv, "S1", "").is_ok()
+        || c.reader
+            .recovery(&c.browser, &json!({"requestId":"other","confirmed":true}))?
+            != Some(json!({"count":0}))
+        || c.reader.recovery(&c.browser, &preview)? != Some(json!({"count":1}))
+        || c.reader
+            .recovery(&c.browser, &json!({"requestId":"fixture-1","discard":true}))?
+            != Some(json!({"count":0}))
+        || c.reader.recovery(&c.browser, &preview)? != Some(json!({"count":0}))
+    {
+        return Err("Abandon incorrect".into());
+    }
+    let fresh = c.reader.ask(
+        &c.browser,
+        &json!({"question":"bobine;2026-12-20;2026-12-20","requestId":"fixture-2"}),
+    )?;
+    c.reader.interrupt();
+    let confirm = json!({"requestId":"fixture-2","confirmed":true});
+    if c.reader.recovery(&c.browser, &confirm)?.is_some() {
+        return Err("Relecture absente".into());
+    }
+    c.recovery = true;
+    c.request = Some("recover".into());
+    let reread = wait(&win, &mut c)?;
+    if reread["count"] != 1
+        || reread["sources"][0]["text"] != fresh["sources"][0]["text"]
+        || !reread.to_string().contains("Bobine")
+        || c.reader.recovery(&c.browser, &confirm)? != Some(json!({"count":0}))
+    {
+        return Err("Relecture incorrecte".into());
+    }
+    writeln!(
+        file,
+        "LIVE recovery · interrupted, discarded, rescanned, replay refused"
+    )?;
+    if c.reader
+        .ask(&c.browser, &json!({"question":"bobine;2026-12-21"}))
+        .is_ok()
+    {
+        return Err("Filtre de date".into());
+    }
+    let last = c.reader.ask(
+        &c.browser,
+        &json!({"question":"bobine","requestId":"fixture-3"}),
+    )?;
+    let conv = last["conversationId"].as_str().ok_or(FAILED)?;
+    if c.open("invalid", conv, "S1", "inconnu").is_ok() {
+        return Err("Passage inconnu".into());
+    }
+    c.open("open", conv, "S1", "Bobine")?;
+    let opened = wait(&win, &mut c)?;
+    writeln!(
+        file,
+        "LIVE result · {opened} · ticket={} · active={} · selected={}",
+        matches!(c.browser.page(), Some((_, Page::Ticket(75)))),
+        c.reader.ready(&c.browser),
+        c.browser
+            .read_objects("String(window.getSelection())".into())
+            == Some(json!("Bobine"))
+    )?;
+    if opened["opened"] != true
+        || opened["matched"] != true
+        || !matches!(c.browser.page(), Some((_, Page::Ticket(75))))
+        || c.browser
+            .read_objects("String(window.getSelection())".into())
+            != Some(json!("Bobine"))
+        || fixture::posts() != 0
+        || c.reader.ready(&c.browser)
+    {
+        return Err("Navigation incorrecte".into());
+    }
+    writeln!(
+        file,
+        "LIVE open · #75, quote selected, stale session refused, 0 POST"
+    )?;
+    Ok(())
+}

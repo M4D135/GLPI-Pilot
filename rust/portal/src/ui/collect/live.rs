@@ -1,6 +1,7 @@
 //! Relais for a completed, scope-bound native collection. The active WebView
 //! stays on its list. Do not copy a transcript into a different connection.
 use super::*;
+pub(in crate::ui) mod original;
 use crate::{
     conversations::Entry,
     team::{self, Result},
@@ -62,6 +63,8 @@ struct Citation {
     id: u64,
     anchor: String,
     excerpt: String,
+    event: String,
+    date: String,
 }
 struct Turn {
     request: String,
@@ -85,11 +88,13 @@ impl Turn {
             if e.limited || e.hidden != 0 {
                 continue;
             }
-            if let Some(excerpt) = query.citation(e) {
+            if let Some((event, date, text)) = query.citation(e) {
                 sources.push(Citation {
                     id: e.id,
                     anchor: anchor(e),
-                    excerpt,
+                    excerpt: text.chars().take(500).collect(),
+                    event: event.to_string(),
+                    date: date.to_string(),
                 });
                 if sources.len() == 12 {
                     break;
@@ -127,8 +132,8 @@ impl Turn {
         for c in &self.sources {
             let e = self.current(entries, seq, c.id)?;
             lines.push(format!(
-                "#{} • {} • {}\r\n{}",
-                e.id, e.title, e.status, c.excerpt
+                "#{} • {} • {}\r\n{} • {} • {}",
+                e.id, e.title, e.status, c.event, c.date, c.excerpt
             ));
         }
         Ok(lines.join("\r\n\r\n"))

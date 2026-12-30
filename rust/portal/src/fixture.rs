@@ -140,6 +140,21 @@ fn response(uri: &str) -> (i32, &'static str) {
         "front/document.send.php?docid=10&tickets_id=42" => (200, "<html>Login</html>"),
         "front/computer.php" => (200, OBJECTS),
         "front/ticket.form.php" => (200, CREATE),
+        "front/ticket.form.php?id=75"
+            if std::env::args_os()
+                .nth(1)
+                .is_some_and(|x| x == "--check-live") =>
+        {
+            (
+                200,
+                r#"<meta charset="utf-8"><input type="hidden" name="active_entity" value="0"><input type="hidden" name="newprofile" value="2">
+            <form id="itil-form" name="form"><input type="hidden" name="id" value="75">
+            <div class="form-field"><label>Titre</label><div class="field-container"><input name="name" value="Installation du poste"></div></div>
+            <div class="timeline_history"><div class="h_item" data-visibility="public"><div class="h_content ITILFollowup">
+            <span class="h_date">20/12/2026 15:10</span><span class="h_user_name">A</span>
+            <div class="rich_text_container">Bobine remplacée</div></div></div></div></form>"#,
+            )
+        }
         "front/ticket.form.php?id=75" => (
             200,
             r#"<input type="hidden" name="active_entity" value="0"><input type="hidden" name="newprofile" value="2"><form id="itil-form" name="form"><input type="hidden" name="id" value="75"><div class="form-field"><label>Titre</label><div class="field-container"><input name="name" value="Poste ouvert"></div></div></form>"#,

@@ -43,6 +43,10 @@ pub struct Passage {
     kind: String,
     date: String,
     text: String,
+    // Bind live citations to the original public author and confirmation
+    // without retaining their clear text in search results.
+    #[cfg(windows)]
+    provenance: String,
     section: usize,
     line: usize,
 }
@@ -204,6 +208,12 @@ impl Entry {
                     kind: kind.into(),
                     date: when.into(),
                     text: text.into(),
+                    #[cfg(windows)]
+                    provenance: if s.kind == "timeline" {
+                        crate::hash(format!("{:?}", (&row[2], &row[4..])))
+                    } else {
+                        String::new()
+                    },
                     section: i + 1,
                     line: j + 1,
                 });
@@ -224,7 +234,12 @@ impl Entry {
             + self
                 .body
                 .iter()
-                .map(|p| p.text.len() + p.date.len() + p.kind.len() + 96)
+                .map(|p| {
+                    let bytes = p.text.len() + p.date.len() + p.kind.len() + 96;
+                    #[cfg(windows)]
+                    let bytes = bytes + p.provenance.len() + std::mem::size_of::<String>();
+                    bytes
+                })
                 .sum::<usize>()
     }
 }
@@ -302,7 +317,7 @@ impl Query {
         false
     }
     #[cfg(windows)]
-    pub(crate) fn citation(&self, e: &Entry) -> Option<String> {
+    pub(crate) fn citation<'a>(&self, e: &'a Entry) -> Option<(&'a str, &'a str, &'a str)> {
         let ok = |s: &str, d: &str| {
             self.words.matches([s])
                 && ((self.from.is_none() && self.to.is_none())
@@ -311,14 +326,9 @@ impl Query {
                     }))
         };
         if let Some(p) = e.body.iter().find(|p| ok(&p.text, &p.date)) {
-            Some(format!(
-                "{} • {} • {}",
-                p.kind,
-                p.date,
-                p.text.chars().take(500).collect::<String>()
-            ))
+            Some((&p.kind, &p.date, &p.text))
         } else if ok(&e.title, &e.opened) {
-            Some(format!("Titre • {}", e.opened))
+            Some(("Titre", &e.opened, &e.title))
         } else {
             None
         }
@@ -331,6 +341,8 @@ impl Query {
             kind: "Titre".into(),
             date: e.opened.clone(),
             text: e.title.clone(),
+            #[cfg(windows)]
+            provenance: String::new(),
             section: 0,
             line: 0,
         };

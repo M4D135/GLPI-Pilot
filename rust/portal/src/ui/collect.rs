@@ -289,6 +289,17 @@ impl Session {
         Ok(())
     }
     fn advance(&mut self, b: &Browser) -> std::result::Result<(), &'static str> {
+        let address = self.address(&b.site);
+        if let Some((phase, scan)) = self.next_scan(b, &address)? {
+            self.accept(phase, scan)?;
+        }
+        Ok(())
+    }
+    fn next_scan(
+        &mut self,
+        b: &Browser,
+        address: &str,
+    ) -> std::result::Result<Option<(&'static str, Scan)>, &'static str> {
         let role = policy::profile().active();
         if role == Role::User || role != self.role {
             return Err(PROFILE);
@@ -297,23 +308,22 @@ impl Session {
         if now > self.deadline {
             return Err(operations::TIMEOUT);
         }
-        let address = self.address(&b.site);
         match b.take() {
             Some(Notice::Clear(
                 "Chargement…" | "Chargement du portail…" | crate::browser::CHANGED,
-            )) if matches!(self.phase, Action::Loading) => return Ok(()),
+            )) if matches!(self.phase, Action::Loading) => return Ok(None),
             Some(Notice::Clear(reason)) => return Err(reason),
-            Some(Notice::Loaded(_)) if matches!(self.phase, Action::Loading) && b.at(&address) => {
+            Some(Notice::Loaded(_)) if matches!(self.phase, Action::Loading) && b.at(address) => {
                 self.phase = Action::Read("landing");
                 self.due = now + Duration::from_millis(400);
                 self.revision = b.current();
             }
-            Some(Notice::Scanned(scan)) if b.at(&address) => {
+            Some(Notice::Scanned(scan)) if b.at(address) => {
                 let Action::Reading(phase) = self.phase else {
                     return Err(INTERRUPT);
                 };
                 self.revision = b.current();
-                self.accept(phase, *scan)?;
+                return Ok(Some((phase, *scan)));
             }
             Some(_) => return Err(INTERRUPT),
             None if now >= self.due => match self.phase {
@@ -321,11 +331,11 @@ impl Session {
                     if self.revision.is_none() || self.revision != b.current() {
                         return Err(INTERRUPT);
                     }
-                    b.go(&address).map_err(|_| INTERRUPT)?;
+                    b.go(address).map_err(|_| INTERRUPT)?;
                     self.phase = Action::Loading
                 }
                 Action::Read(phase) => {
-                    if !b.at(&address) || self.revision != b.current() {
+                    if !b.at(address) || self.revision != b.current() {
                         return Err(INTERRUPT);
                     }
                     b.read_page(phase).map_err(|_| INTERRUPT)?;
@@ -335,7 +345,7 @@ impl Session {
             },
             None => (),
         }
-        Ok(())
+        Ok(None)
     }
 }
 

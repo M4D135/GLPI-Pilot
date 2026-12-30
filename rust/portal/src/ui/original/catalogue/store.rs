@@ -344,7 +344,7 @@ impl Stage {
     }
 }
 pub(super) struct Review {
-    pub(super) code: String,
+    code: String,
     owner: Owner,
     created: Instant,
     id: String,
@@ -361,18 +361,32 @@ impl Review {
         choice: Choice,
         inv: &Installation,
     ) -> Local<Self> {
+        let _lock = lock(base)?;
         let root = model::managed(base).join(&m.id);
         let selected = choice.selected(inv) == Ok(m.id.as_str());
-        Ok(Self {
+        let plan = Self {
             code: team::guid()?,
             owner,
             created: Instant::now(),
             id: m.id.clone(),
-            receipt: model::receipt(&root, &m.id)?,
-            files: fingerprint(&root, m)?,
+            receipt: model::receipt(&root, &m.id).map_err(|_| CHANGED)?,
+            files: fingerprint(&root, m).map_err(|_| CHANGED)?,
             choice,
             selected,
-        })
+        };
+        plan.check(base, m, owner)?;
+        Ok(plan)
+    }
+    pub(super) fn authorize(self, owner: Owner, args: &Value) -> Local<Self> {
+        if self.owner != owner
+            || self.created.elapsed() >= Duration::from_secs(300)
+            || args["modelId"] != self.id
+            || args["confirmed"] != true
+            || args["confirmation"] != self.code
+        {
+            return Err(CHANGED);
+        }
+        Ok(self)
     }
     pub(super) fn view(&self, m: &Model) -> Value {
         json!({"modelId":m.id,"name":m.name,"bytes":m.download_bytes,"fileCount":m.files.len(),
@@ -389,8 +403,11 @@ impl Review {
         {
             return Err(CHANGED);
         }
+        Self::shape(&root, m)
+    }
+    fn shape(root: &Path, m: &Model) -> Local<()> {
         // Do not move unknown neighbouring files, including partial downloads from other clients.
-        for (dir, count) in [(&root, 2), (&root.join("models"), m.files.len())] {
+        for (dir, count) in [(root, 2), (&root.join("models"), m.files.len())] {
             if fs::read_dir(dir)
                 .map_err(|_| team::IO)?
                 .take(count + 1)
@@ -419,6 +436,7 @@ impl Review {
         let tomb = from.with_file_name(format!("withdraw-{}", team::guid()?));
         fs::rename(&from, &tomb).map_err(|_| team::IO)?;
         let commit = || -> Local<()> {
+            Self::shape(&tomb, m)?;
             if !guard()
                 || self.receipt != model::receipt(&tomb, &m.id)?
                 || self.files != fingerprint(&tomb, m)?
@@ -567,6 +585,65 @@ mod tests {
     }
 
     #[test]
+    fn removal_refuses_wrong_id_consent_session_or_replay() {
+        let f = Fixture::new();
+        let base = &f.0;
+        let m = sample(b"abc");
+        let path = base.join("ranking.gguf");
+        fs::write(&path, "abc").unwrap();
+        stage(base, &m, Some(&path), &Progress::default())
+            .unwrap()
+            .publish(&m, &Choice::default(), Role::Tech, || true)
+            .unwrap();
+        let mut manager = Manager::default();
+        for bad in [
+            "modelId",
+            "confirmed",
+            "confirmation",
+            "session",
+            "expiry",
+            "busy",
+            "none",
+        ] {
+            let mut p = Review::plan(
+                base,
+                &m,
+                owner(),
+                Choice::default(),
+                &inventory(base).unwrap(),
+            )
+            .unwrap();
+            let mut args = p.view(&m);
+            args["confirmed"] = json!(true);
+            let mut who = owner();
+            match bad {
+                "session" => who.revision += 1,
+                "expiry" => p.created -= Duration::from_secs(300),
+                "busy" | "none" => (),
+                field => args[field] = Value::Null,
+            }
+            manager.review = Some(p);
+            let op = if bad == "busy" {
+                "relais.model.removal.plan"
+            } else {
+                "relais.model.remove"
+            };
+            let p = manager.begin_review(op);
+            assert!(manager.review.is_none());
+            assert_eq!(
+                p.is_some_and(|p| p.authorize(who, &args).is_ok()),
+                bad == "none"
+            );
+            assert!(manager.begin_review("relais.model.remove").is_none());
+        }
+        manager.last = json!({"modelId":RANKING,"state":"installed"});
+        manager.removed("another");
+        assert_eq!(manager.install()["state"], "installed");
+        manager.removed(RANKING);
+        assert!(manager.install().is_null());
+        assert!(intact(base, &m));
+    }
+    #[test]
     fn guarded_install_review_replay_and_unknown_neighbours() {
         let f = Fixture::new();
         let base = &f.0;
@@ -612,11 +689,35 @@ mod tests {
             Err(CHANGED)
         );
         assert_eq!(plan().remove(base, &m, owner(), || false), Err(CHANGED));
+        let before = plan();
         let other = model::managed(base).join(&m.id).join("models/foreign.txt");
         fs::write(&other, "preserve").unwrap();
-        assert_eq!(plan().remove(base, &m, owner(), || true), Err(CHANGED));
+        assert_eq!(
+            Review::plan(
+                base,
+                &m,
+                owner(),
+                Choice::default(),
+                &inventory(base).unwrap()
+            )
+            .err(),
+            Some(CHANGED)
+        );
+        assert_eq!(before.remove(base, &m, owner(), || true), Err(CHANGED));
         assert_eq!(fs::read(&other).unwrap(), b"preserve");
         fs::remove_file(other).unwrap();
+        let held = lock(base).unwrap();
+        assert!(
+            Review::plan(
+                base,
+                &m,
+                owner(),
+                Choice::default(),
+                &inventory(base).unwrap()
+            )
+            .is_err()
+        );
+        drop(held);
         let stale = plan();
         plan().remove(base, &m, owner(), || true).unwrap();
         assert!(!intact(base, &m));

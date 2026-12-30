@@ -1,8 +1,9 @@
 # Run against a standalone native client, without launching a .NET test host.
 param([Parameter(Mandatory=$true)][string]$Client,
       [Parameter(Mandatory=$true)][string]$Reports,
-      [switch]$InteractiveDesktop,[switch]$WithAssistant,[switch]$Original)
-$flag=if($Original -and $WithAssistant){"--check-gui-ai"}elseif($Original){"--check-gui"}elseif($WithAssistant){"--check-ai"}else{"--check"}
+      [switch]$InteractiveDesktop,[switch]$WithAssistant,[switch]$Original,[switch]$Live)
+if($Live -and ($Original -or $WithAssistant)){throw "Use -Live alone for the synthetic GLPI connection"}
+$flag=if($Live){"--check-live"}elseif($Original -and $WithAssistant){"--check-gui-ai"}elseif($Original){"--check-gui"}elseif($WithAssistant){"--check-ai"}else{"--check"}
 $ErrorActionPreference='Stop'
 $exe=(Resolve-Path -LiteralPath $Client).Path
 $dir=Split-Path -Parent $exe
