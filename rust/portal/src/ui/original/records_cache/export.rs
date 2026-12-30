@@ -11,7 +11,25 @@ struct Export {
     truncated: usize,
 }
 impl LocalFileState {
+    fn prepare_query_export(&self, a: &Value, session: &Value, rev: u64) -> Local<Export> {
+        let state = self
+            .queries
+            .as_ref()
+            .ok_or("Cette prévisualisation est périmée. Relancez la requête.")?;
+        let (name, table) = state.projection(&self.table, a, rev)?;
+        let mut projection = Self::new(name, table, self.test_mode);
+        projection.loaded_at.clone_from(&self.loaded_at);
+        projection.browser.clone_from(&self.browser);
+        let mut options = json!({"revision":rev});
+        if let Some(format) = a.get("format").filter(|f| !f.is_null()) {
+            options["format"] = format.clone();
+        }
+        projection.encode(&options, session, true)
+    }
     fn prepare_export(&self, a: &Value, session: &Value) -> Local<Export> {
+        self.encode(a, session, false)
+    }
+    fn encode(&self, a: &Value, session: &Value, query: bool) -> Local<Export> {
         if !a["revision"].is_u64() || a["revision"] != session["revision"] {
             return Err(grid::REVISION);
         }
@@ -69,14 +87,15 @@ impl LocalFileState {
             ),
             (
                 "Périmètre demandé",
-                if view {
-                    "Vue locale filtrée"
+                if query {
+                    format!("Résultat de requête · {}", self.name)
+                } else if view {
+                    "Vue locale filtrée".into()
                 } else if self.browser.is_some() {
-                    "Tickets tous statuts hors corbeille"
+                    "Tickets tous statuts hors corbeille".into()
                 } else {
-                    "Liste privée"
-                }
-                .into(),
+                    "Liste privée".into()
+                },
             ),
             ("Tri observé", "Non exposé par la page".into()),
             (
@@ -100,7 +119,7 @@ impl LocalFileState {
             ),
             (
                 "Détail",
-                if view {
+                if view || query {
                     String::new()
                 } else {
                     session["status"].as_str().unwrap_or_default().into()
@@ -108,15 +127,18 @@ impl LocalFileState {
             ),
             (
                 "Pages lues",
-                session["pages"]
-                    .as_u64()
-                    .map_or_else(|| "Non renseigné".into(), |n| n.to_string()),
+                if query {
+                    "0".into()
+                } else {
+                    session["pages"].as_u64()
+                        .map_or_else(|| "Non renseigné".into(), |n| n.to_string())
+                },
             ),
             ("Lignes exportées", rows.len().to_string()),
             ("Colonnes exportées", columns.len().to_string()),
             (
                 "Total annoncé",
-                if complete {
+                if complete && !query {
                     rows.len().to_string()
                 } else {
                     "Non renseigné".into()
@@ -124,13 +146,14 @@ impl LocalFileState {
             ),
             (
                 "Type des cellules",
-                "Les identifiants et les zéros initiaux sont conservés sans exécution de formule."
-                    .into(),
+                "Texte : les identifiants, zéros initiaux et valeurs commençant par = sont conservés sans exécution de formule.".into(),
             ),
         ];
         let id = self.mapping.indices(&self.table.headers).get("id").copied();
         let mut kinds = vec!["text"; self.table.headers.len()];
-        if format == "xlsx" {
+        // The original Query export never passes a type converter, even
+        // for hierarchy counts. Grid exports intentionally do.
+        if !query && format == "xlsx" {
             for &k in &columns {
                 if k >= kinds.len() {
                     return Err(UNAVAILABLE);
@@ -185,15 +208,19 @@ impl Host {
         web: &Original,
         id: &str,
         a: &Value,
+        query: bool,
     ) -> Local<Value> {
         if self.profile.active() == Role::User || self.demo.is_some() || self.journal.active() {
             return Err(PROFILE);
         }
-        if a["revision"] != self.revision {
+        let epoch = policy::generation();
+        let verify = json!({"revision":a["revision"],"runId":a["runId"],"limit":1});
+        if query {
+            self.source_query("queries.results", &verify)?;
+        } else if a["revision"] != self.revision {
             return Err(grid::REVISION);
         }
-        let epoch = policy::generation();
-        if a["view"] == true {
+        if !query && a["view"] == true {
             self.prepare_grid("records.list", a)?;
         }
         let source = self
@@ -201,12 +228,16 @@ impl Host {
             .file
             .as_ref()
             .ok_or("Aucun relevé chargé.")?;
-        let filtered = if a["view"] == true {
+        let filtered = if !query && a["view"] == true {
             source.scoped(a, &self.settings.value, self.revision)?
         } else {
             None
         };
-        let export = source.prepare_export(filtered.as_ref().unwrap_or(a), &self.current())?;
+        let export = if query {
+            source.prepare_query_export(a, &self.current(), self.revision)?
+        } else {
+            source.prepare_export(filtered.as_ref().unwrap_or(a), &self.current())?
+        };
         let cancel = || json!({"cancelled":true,"saved":false,"preparedRows":export.rows,"preparedColumns":export.columns,"preparedBytes":export.bytes.len()});
         if self.check {
             return Ok(cancel());
@@ -218,7 +249,9 @@ impl Host {
         };
         let proposed = format!(
             "GLPI-{}.{}",
-            if source.test_mode {
+            if query {
+                "requete"
+            } else if source.test_mode {
                 "simulation"
             } else {
                 "tickets"
@@ -250,8 +283,15 @@ impl Host {
             {
                 return Err(PROFILE);
             }
-            self.check_live_grid(web)
+            self.check_live_grid(web)?;
+            if query {
+                self.source_query("queries.results", &verify)?;
+            }
+            Ok(())
         })?;
+        if query {
+            return Ok(json!({"path":name,"rows":export.rows,"hierarchy":a["hierarchy"]==true}));
+        }
         Ok(
             json!({"cancelled":false,"saved":true,"path":name,"rows":export.rows,"columns":export.columns,"truncatedCells":export.truncated}),
         )
@@ -309,6 +349,71 @@ mod tests {
             })
             .collect();
         assert_eq!(json!(labels), case["labels"]);
+    }
+    #[test]
+    fn original_640_exports_hierarchy_groups_contributions_and_selected_rows() {
+        let c: Value =
+            serde_json::from_str(include_str!("../../../../../parity/packs-session.json")).unwrap();
+        let data = List::from_snapshot(
+            serde_json::from_value(c["headers"].clone()).unwrap(),
+            serde_json::from_value(c["rows"].clone()).unwrap(),
+        )
+        .unwrap();
+        let mut file = LocalFileState::new("Exemple.csv".into(), data, false);
+        let rev = c["revision"].as_u64().unwrap();
+        let session = file.describe(home::session(rev), false);
+        file.mapping = demo::correspondance::State::restored(
+            &json!({"columnMappings":{"assignee":"Technicien"}}),
+        )
+        .unwrap();
+        let mut state = demo::requetes::State::original();
+        let mut operation = |op: &str, a: Value| {
+            state
+                .with_source(Some(&file.table), &file.mapping, &session, op, &a, rev)
+                .unwrap()
+        };
+        let run = operation(
+            "queries.preview",
+            json!({"query":c["query"],"revision":rev}),
+        );
+        let page = operation(
+            "queries.results",
+            json!({"revision":rev,"runId":run["runId"],"hierarchy":true}),
+        );
+        assert_eq!(page["total"], c["groups"]["total"]);
+        for (i, row) in c["groups"]["rows"].as_array().unwrap().iter().enumerate() {
+            let mut item = page["rows"][i].clone();
+            assert_eq!(item["value"].as_f64(), row["value"].as_f64());
+            item["value"] = row["value"].clone();
+            assert_eq!(item, *row);
+        }
+        file.queries = Some(state);
+        for (i, test) in c["outputs"].as_array().unwrap().iter().enumerate() {
+            let mut a = test["a"].clone();
+            a["runId"] = if i % 5 == 3 {
+                json!("périmé")
+            } else {
+                run["runId"].clone()
+            };
+            a["view"] = json!(true);
+            a["search"] = json!("Ne doit pas refiltrer");
+            let result = file.prepare_query_export(&a, &session, rev);
+            if let Some(error) = test["error"].as_str() {
+                assert_eq!(result.err(), Some(error));
+            } else {
+                let export = result.unwrap();
+                if test["cancelled"] == true {
+                    assert!(!export.bytes.is_empty());
+                    continue;
+                }
+                assert_eq!(test["count"], export.rows);
+                if export.format == "csv" {
+                    assert_eq!(test["csv"], std::str::from_utf8(&export.bytes).unwrap());
+                } else {
+                    check_book(&export.bytes, test);
+                }
+            }
+        }
     }
     #[test]
     fn original_640_exports_typed_cells_visible_order_basket_and_empty_views() {

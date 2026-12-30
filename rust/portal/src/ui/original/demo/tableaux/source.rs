@@ -37,7 +37,8 @@ const ROLES: [&str; 22] = [
 
 pub(in crate::ui::original) struct Source<'a> {
     pub table: &'a List,
-    mapping: Option<&'a Mapping>,
+    pub(in crate::ui::original::demo) mapping: Option<&'a Mapping>,
+    pub queries: &'a [Value],
     pub demo: Option<&'a Demo>,
     pub opened: NaiveDateTime,
     pub instance: &'a str,
@@ -55,6 +56,7 @@ impl<'a> Source<'a> {
             table: &d.table,
             mapping: None,
             demo: Some(d),
+            queries: d.query_library(),
             opened: d.opened,
             instance: &d.instance,
             mapped: std::array::from_fn(Some),
@@ -94,6 +96,7 @@ impl<'a> Source<'a> {
         Self {
             table,
             demo: None,
+            queries: &[],
             instance,
             opened,
             mapped,

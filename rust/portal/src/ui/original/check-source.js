@@ -68,7 +68,7 @@ void (async () => {
     if(!template || library.maximum!==128 || columnsForQuery.total!==4 ||
        !columnsForQuery.fields.some(f=>f.key==='column:Titre')) throw Error('query');
     const query={...await call('get',{id:template.id}),id:crypto.randomUUID().replaceAll('-',''),
-        name:'HP lecture temporaire',groupBy:'role:status',groupBySecondary:'',groupByTertiary:'',
+        name:'HP lecture temporaire',category:'Villes',groupBy:'role:status',groupBySecondary:'',groupByTertiary:'',
         baseProbe:'total',aggregate:'count',conditions:[],conditionExpression:'',parameters:[],computedFields:[]};
     const stored=await call('save',{query});
     const afterSave=await api.call('session.get');
@@ -77,10 +77,49 @@ void (async () => {
     const runKey={revision:afterSave.revision,runId:run.runId};
     if(run.rows!==3 || (await call('results',runKey)).total!==3 || (await call('rows',runKey)).rows[2].index!==2 ||
         (await call('explain',{...runKey,rowIndex:2})).decision!=='true') throw Error('queryrun');
+    for(const format of ['csv','xlsx']){
+        const hierarchy=format==='xlsx';
+        const copy=await call('results.export',{...runKey,hierarchy,format});
+        if(!copy.cancelled || copy.preparedRows!==3 || copy.preparedColumns!==(hierarchy?8:4) || !(copy.preparedBytes>0))
+            throw Error('querycopy');
+    }
+    const pack=await call('export',{category:'Villes'});
+    if(!pack.cancelled || pack.preparedRows!==12 || !(pack.preparedBytes>0)) throw Error('querypack');
+    const mainBoard=await api.call('dashboard.get',{});
+    const slideKey={runId:mainBoard.runId,revision:mainBoard.revision};
+    const initialDeck=await api.call('dashboard.presentation.get',slideKey);
+    const firstWidget=mainBoard.widgets.find(w=>w.available);
+    if(!firstWidget) throw Error('deckwidget');
+    const deck={version:1,slides:[{id:'essai',title:'Équipe & priorités',items:[{id:'chiffre',widgetId:firstWidget.id}]}]};
+    const updatedDeck=await api.call('dashboard.presentation.save',{...slideKey,baseFingerprint:initialDeck.fingerprint,deck});
+    const reread=await api.call('dashboard.presentation.get',slideKey);
+    if(reread.fingerprint!==updatedDeck.fingerprint || reread.deck.slides[0].items[0].width!==1000 ||
+        reread.revision!==slideKey.revision) throw Error('deckread');
+    const reverted=await api.call('dashboard.presentation.save',{...slideKey,baseFingerprint:reread.fingerprint,deck:initialDeck.deck});
+    if(reverted.fingerprint!==initialDeck.fingerprint) throw Error('deckreset');
+    const privateBoard=await api.call('dashboard.board.create',{name:'HP test requête',preset:'empty'});
+    const linked=await call('widget.add',{queryId:query.id,boardId:privateBoard.boardId,grouped:true});
+    const view=await api.call('dashboard.get',{boardId:privateBoard.boardId});
+    const indicator=view.widgets[0];
+    if(!linked.added || linked.boardId!==privateBoard.boardId || !indicator?.available ||
+        indicator.rowCount!==3 || indicator.content?.buckets?.length!==3 ||
+        indicator.settings.sourceKey!=='query-group:'+query.id) throw Error('querywidget');
+    const linkedRows=await api.call('dashboard.rows',{revision:view.revision,runId:view.runId,widgetId:indicator.id,kind:'metric',key:'total'});
+    if(linkedRows.total!==3 || linkedRows.rows[2].index!==2) throw Error('querywidgetrows');
+    await api.call('dashboard.layout.undo',{});
+    const resetWidget=await api.call('dashboard.layout.get',{});
+    if(resetWidget.boards.find(b=>b.id===privateBoard.boardId)?.widgets.length!==0) throw Error('queryundo');
+    await api.call('dashboard.layout.undo',{});
     const closed = await api.call('records.file.close', {});
     if ((await call('get',{id:query.id})).name!==query.name ||
         !(await call('delete',{id:query.id})).deleted || (await call('list')).queries.length!==library.queries.length)
         throw Error('queryrestore');
+    const afterDelete=await call('export',{category:'Villes'});
+    if(!afterDelete.cancelled || afterDelete.preparedRows!==11) throw Error('querypackrestore');
+    const prior=(await api.call('session.get')).revision;
+    const pv=await call('import.preview',{builtIn:'Villes'});
+    if(pv.identical!==11 || pv.added!==0 || (await call('import.commit',{previewId:pv.previewId})).added!==0 ||
+        (await api.call('session.get')).revision!==prior) throw Error('queryimport');
     const original=await api.call('mapping.get',{});
     if(original.target!=='CurrentConfiguration' || original.headers.length ||
         original.settings.valueDictionaries?.status?.Nouveau) throw Error('isolation');
@@ -98,4 +137,4 @@ void (async () => {
     if((await api.call('dashboard.layout.get',{personal:true})).activeBoardId!==id.boardId) throw Error('redo');
     await api.call('dashboard.layout.undo',{personal:true});
     document.body.dataset.localSourceTest = 'ok';
-})().catch(err=>{document.body.dataset.localSourceTest=['import','grid','metrics','rows','restore','view','export','mapping','isolation','quality','query','querysave','queryrun','queryrestore','roster','choose','mine','personalexport','clear','board','undo','redo'].includes(err.message)?err.message:'bridge'});
+})().catch(err=>{document.body.dataset.localSourceTest=['import','grid','metrics','rows','restore','view','export','mapping','isolation','quality','query','querysave','queryrun','queryrestore','querycopy','querypack','querypackrestore','queryimport','querywidget','querywidgetrows','queryundo','deckwidget','deckread','deckreset','roster','choose','mine','personalexport','clear','board','undo','redo'].includes(err.message)?err.message:'bridge'});

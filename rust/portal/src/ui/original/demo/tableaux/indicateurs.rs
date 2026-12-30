@@ -50,7 +50,7 @@ const STATUS: [&str; 7] = [
     "Résolu",
     "Clos",
 ];
-pub(super) const UNSUP: &str = "Indicateur indisponible pour ce relevé.";
+pub(in crate::ui::original::demo) const UNSUP: &str = "Indicateur indisponible pour ce relevé.";
 const AGES: [&str; 6] = [
     "Moins de 1 j",
     "1 à 6 j",
@@ -649,8 +649,7 @@ pub(super) fn calculate(
             if let Some((kind, query)) = k.split_once(':')
                 && matches!(kind, "query" | "query-group")
             {
-                let d = d.demo.ok_or(UNSUP)?;
-                if !d.query_library().iter().any(|q| q["id"] == query) {
+                if !d.queries.iter().any(|q| q["id"] == query) {
                     return Err(UNSUP);
                 }
                 return d.query_widget(

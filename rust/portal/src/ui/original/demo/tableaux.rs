@@ -2,8 +2,12 @@
 //! Les modèles de rubriques viennent de la sonde 6.3.1, jamais les résultats des indicateurs.
 pub(in crate::ui::original) mod boards;
 mod indicateurs;
+#[cfg(test)]
+mod layouts;
+pub(super) use indicateurs::UNSUP;
 mod meteo;
 pub(in crate::ui::original) mod saved;
+mod slides;
 mod source;
 use super::{BAD, Demo, Local, team};
 use indicateurs::{Run, calculate, filtered, filters, indices, scope_for};
@@ -170,54 +174,7 @@ fn board<'a>(l: &'a Value, a: &Value) -> Local<&'a Value> {
         .ok_or(MISSING)
 }
 pub(super) fn check_deck(b: &Value, deck: &Value) -> Local<()> {
-    if deck.is_null() {
-        return Ok(());
-    }
-    let hide = list(&b["sections"])?
-        .iter()
-        .filter(|s| s["hidden"] == true)
-        .map(|s| key(&s["key"]))
-        .collect::<Local<BTreeSet<_>>>()?;
-    let visible = array(&b["widgets"])?
-        .iter()
-        .filter(|w| w["hidden"] != true && !hide.contains(w["section"].as_str().unwrap_or("")))
-        .map(|w| key(&w["id"]))
-        .collect::<Local<BTreeSet<_>>>()?;
-    let slides = array(&deck["slides"])?;
-    if deck["version"] != 1 || slides.len() > 40 {
-        return Err(INVALID);
-    }
-    let mut ids = BTreeSet::new();
-    let mut item_ids = BTreeSet::new();
-    for slide in slides {
-        let items = array(&slide["items"])?;
-        if !ids.insert(key(&slide["id"])?)
-            || items.len() > 20
-            || slide["title"]
-                .as_str()
-                .is_some_and(|t| t.encode_utf16().count() > 180)
-        {
-            return Err(INVALID);
-        }
-        let mut used = BTreeSet::new();
-        for item in items {
-            let w = key(&item["widgetId"])?;
-            if !visible.contains(w)
-                || !used.insert(w)
-                || !item_ids.insert(key(&item["id"])?)
-                || item_ids.len() > 300
-            {
-                return Err(INVALID);
-            }
-            for (k, size) in [("x", "width"), ("y", "height")] {
-                let n = num(&item[size], 0, 1000)?;
-                if n < 80 || num(&item[k], 0, 1000)? + n > 1000 {
-                    return Err(INVALID);
-                }
-            }
-        }
-    }
-    Ok(())
+    slides::normalized(b, deck).map(|_| ())
 }
 fn check_selection(a: &Value) -> Local<()> {
     saved::normalized(a).map(|_| ())
@@ -282,46 +239,53 @@ pub(in crate::ui::original) fn validate(l: &Value) -> Local<()> {
     hash(l)?;
     Ok(())
 }
+// Presentation and slide references live inside a board. Only a
+// colliding board ID changes during import, never its widget IDs.
 fn append(mut l: Value, imported: &Value) -> Local<(Value, Value)> {
+    validate(&l)?;
     validate(imported)?;
-    let mut names: BTreeSet<_> = array(&l["boards"])?
+    let current = array(&l["boards"])?;
+    if current.len() + array(&imported["boards"])?.len() > 12 {
+        return Err(
+            "L’ajout dépasserait la limite de 12 tableaux. Libérez une place ou importez moins de tableaux.",
+        );
+    }
+    let mut ids: BTreeSet<_> = current
         .iter()
-        .map(|b| b["name"].as_str().unwrap_or("").to_lowercase())
+        .map(|b| b["id"].as_str().unwrap_or_default().to_owned())
+        .collect();
+    let mut names: BTreeSet<_> = current
+        .iter()
+        .map(|b| b["name"].as_str().unwrap_or_default().to_lowercase())
         .collect();
     let mut additions = vec![];
     for old in array(&imported["boards"])? {
         let mut b = old.clone();
         let original = text(&old["name"], 120)?;
+        let mut id = key(&old["id"])?.to_owned();
+        while !ids.insert(id.clone()) {
+            id = team::guid()?;
+        }
         let mut name = original.to_owned();
-        let mut i = 1;
-        while names.contains(&name.to_lowercase()) {
-            i += 1;
-            name = format!("{} ({i})", original.chars().take(110).collect::<String>());
-        }
-        names.insert(name.to_lowercase());
-        b["name"] = json!(name);
-        let id = team::guid()?;
-        b["id"] = json!(id);
-        let mut remap = BTreeMap::new();
-        for w in b["widgets"].as_array_mut().ok_or(INVALID)? {
-            let new_id = team::guid()?;
-            remap.insert(key(&w["id"])?.to_owned(), new_id.clone());
-            w["id"] = json!(new_id);
-        }
-        if let Some(slides) = b
-            .get_mut("presentation")
-            .and_then(|v| v.get_mut("slides"))
-            .and_then(Value::as_array_mut)
-        {
-            for slide in slides {
-                for it in slide["items"].as_array_mut().ok_or(INVALID)? {
-                    it["widgetId"] = json!(remap.get(key(&it["widgetId"])?).ok_or(INVALID)?);
-                }
+        let mut suffix_number = 1;
+        while !names.insert(name.to_lowercase()) {
+            let suffix = if suffix_number == 1 {
+                " (importé)".to_owned()
+            } else {
+                format!(" (importé {suffix_number})")
+            };
+            suffix_number += 1;
+            name = original.to_owned();
+            while name.encode_utf16().count() + suffix.encode_utf16().count() > 120 {
+                name.pop();
             }
+            name = format!("{}{suffix}", name.trim_end());
         }
-        additions.push(json!({"sourceId":old["id"],"id":id,"originalName":original,"name":name,"widgetCount":remap.len()}));
+        b["name"] = json!(name);
+        b["id"] = json!(id);
+        additions.push(json!({"sourceId":old["id"],"id":id,"originalName":original,"name":name,"widgetCount":array(&old["widgets"])?.len()}));
         if old["id"] == imported["activeBoardId"] {
-            l["activeBoardId"] = json!(id)
+            l["activeBoardId"] = json!(id);
         }
         l["boards"].as_array_mut().ok_or(INVALID)?.push(b);
     }
@@ -399,16 +363,36 @@ impl State {
 }
 pub(in crate::ui::original) fn import(s: &Value, a: &Value, data: &[u8]) -> Local<Value> {
     let g = group(a)?;
-    if g.starts_with("business-") || data.len() > MAX {
-        return Err(INVALID);
+    if g.starts_with("business-") {
+        return Err(
+            "Importez une disposition dans Tableaux personnalisés. Les paramètres du classeur se reprennent depuis Paramètres du pilotage.",
+        );
+    }
+    if data.len() > MAX {
+        return Err("Disposition limitée à 2 Mio.");
     }
     let old = layout(s, &g)?;
     let l: Value = serde_json::from_slice(data.strip_prefix(&[239, 187, 191]).unwrap_or(data))
         .map_err(|_| INVALID)?;
+    if l.is_null() {
+        return Err("Disposition vide.");
+    }
     validate(&l)?;
-    let (ok, added, reason) = match append(old.clone(), &l) {
-        Ok((_, add)) => (true, add, ""),
-        Err(e) => (false, json!([]), e),
+    let existing = array(&old["boards"])?.len();
+    let incoming = array(&l["boards"])?.len();
+    let (ok, added, reason) = if existing + incoming > 12 {
+        (
+            false,
+            json!([]),
+            format!(
+                "L’ajout dépasserait 12 tableaux ({existing} existants + {incoming} importés)."
+            ),
+        )
+    } else {
+        match append(old.clone(), &l) {
+            Ok((_, add)) => (true, add, String::new()),
+            Err(e) => (false, json!([]), e.to_owned()),
+        }
     };
     Ok(
         json!({"preview":true,"layout":l,"baseFingerprint":hash(&old)?,"existingBoards":array(&old["boards"])?.len(),"canAppend":ok,"addedBoards":added,"appendReason":reason}),
@@ -439,28 +423,9 @@ impl Demo {
             .query_library()
             .iter()
             .find(|q| q["id"] == a["queryId"])
-            .ok_or("Requête absente.")?;
-        let grouped = a["grouped"] == true && q["groupBy"].as_str().is_some_and(|x| !x.is_empty());
-        let kind = if grouped { "distribution" } else { "metric" };
-        let prefix = if grouped { "query-group" } else { "query" };
-        let source_key = format!("{}:{}", prefix, key(&q["id"])?);
-        let widget = json!({"id":team::guid()?,"kind":kind,"title":q["name"],"sourceKey":source_key,"topCount":8,"span":4,"filters":[],"hidden":false});
-        let g = group(a)?;
-        if !matches!(g.as_str(), "layout" | "personalLayout") {
-            return Err(INVALID);
-        }
-        let old = layout(s, &g)?;
-        let mut next = old.clone();
-        let id = board(&old, a)?["id"].clone();
-        let b = next["boards"]
-            .as_array_mut()
-            .ok_or(INVALID)?
-            .iter_mut()
-            .find(|b| b["id"] == id)
-            .ok_or(MISSING)?;
-        b["widgets"].as_array_mut().ok_or(INVALID)?.push(widget);
-        self.tableaux.change(s, &g, old, next, "save")?;
-        Ok(json!({"added":true,"boardId":id}))
+            .ok_or("Requête introuvable.")?;
+        let args = boards::widget_args(a, q)?;
+        self.tableaux.arrange("queries.widget.add", &args, s)
     }
     pub(in crate::ui::original) fn tableaux(
         &mut self,
@@ -484,6 +449,13 @@ impl State {
         s: &mut Value,
         rev: u64,
     ) -> Local<Value> {
+        let presentation = matches!(
+            op,
+            "dashboard.presentation.get" | "dashboard.presentation.save"
+        );
+        if presentation && a["revision"] != rev {
+            return Err(slides::REV);
+        }
         if a.get("revision").is_some_and(|r| r != rev) {
             return Err(STALE);
         }
@@ -523,7 +495,7 @@ impl State {
                 .run
                 .as_ref()
                 .filter(|r| r.revision == rev && a["revision"] == rev && r.id == a["runId"])
-                .ok_or(STALE)?;
+                .ok_or(if presentation { slides::NO_RUN } else { STALE })?;
             let g = run.group.clone();
             let mut l = layout(s, &g)?;
             if hash(&l)? != run.digest {
@@ -555,24 +527,24 @@ impl State {
                     json!({"runId":run.id,"revision":rev,"widgets":visible.map(|w|json!({"id":w["id"],"history":null,"comparison":null})).collect::<Vec<_>>()}),
                 );
             }
-            if op == "dashboard.presentation.get" {
-                return Ok(
-                    json!({"revision":rev,"deck":b["presentation"],"fingerprint":hash(&b["presentation"])?}),
-                );
-            }
-            if op == "dashboard.presentation.save" {
-                if a["baseFingerprint"] != hash(&b["presentation"])? {
-                    return Err(STALE);
+            if presentation {
+                let current = slides::normalized(b, &b["presentation"])?;
+                let expected = slides::fingerprint(&current)?;
+                if op == "dashboard.presentation.get" {
+                    return Ok(json!({"revision":rev,"deck":current,"fingerprint":expected}));
                 }
-                let deck = a.get("deck").ok_or(INVALID)?;
-                check_deck(b, deck)?;
+                if a["baseFingerprint"] != expected {
+                    return Err(slides::CHANGED);
+                }
+                let deck = slides::normalized(b, a.get("deck").ok_or(slides::MISSING_DECK)?)?;
+                let fingerprint = slides::fingerprint(&deck)?;
                 b["presentation"] = deck.clone();
                 let digest = hash(&l)?;
                 store(s, &g, &l)?;
                 self.journals.remove(&g);
                 self.run.as_mut().ok_or(STALE)?.digest = digest;
                 return Ok(
-                    json!({"revision":rev,"deck":deck,"fingerprint":hash(deck)?,"settings":s}),
+                    json!({"revision":rev,"deck":deck,"fingerprint":fingerprint,"settings":s}),
                 );
             }
             let rows = run.scope(a)?;
@@ -621,7 +593,7 @@ impl State {
                     rows,
                 );
                 let mut result = calculate(data, &mut run, b, a, &common, &focus)?;
-                self.report = json!({"name":b["name"],"board":b,"widgets":result["widgets"],"catalog":result["catalog"],"queries":hash(&json!(data.demo.map_or(&[][..],|d|d.query_library())))?});
+                self.report = json!({"name":b["name"],"board":b,"widgets":result["widgets"],"catalog":result["catalog"],"queries":hash(&json!(data.queries))?});
                 result["baseFingerprint"] = json!(hash(&old)?);
                 result["layout"] = old;
                 result["layoutHistory"] = history;

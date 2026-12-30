@@ -11,7 +11,7 @@ static DEFINITIONS: LazyLock<Value> = LazyLock::new(|| {
 pub(super) fn catalog() -> &'static Value {
     &DEFINITIONS["catalog"]
 }
-fn defaults() -> Vec<Value> {
+pub(super) fn defaults() -> Vec<Value> {
     DEFINITIONS["templates"]
         .as_array()
         .expect("modèles")
@@ -90,6 +90,7 @@ impl View<'_> {
 impl State {
     pub(in crate::ui::original) fn original() -> Self {
         Self {
+            preview: None,
             queries: defaults(),
             run: None,
         }
@@ -115,6 +116,7 @@ impl State {
                 return Err(BAD);
             }
         }
+        self.preview = None;
         self.queries = loaded;
         self.run = None;
         Ok(())

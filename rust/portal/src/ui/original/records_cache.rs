@@ -130,6 +130,7 @@ impl LocalFileState {
         if !matches!(
             op,
             "dashboard.selection.remember"
+                | "queries.widget.add"
                 | "dashboard.layout.save"
                 | "dashboard.layout.undo"
                 | "dashboard.layout.redo"
@@ -178,7 +179,11 @@ impl LocalFileState {
             self.instance = Some((key, demo::now()?));
         }
         let (key, opened) = self.instance.as_ref().ok_or(ERR_NO_FILE)?;
-        let data = demo::tableaux::Source::local(&self.table, session, key, *opened, &self.mapping);
+        let mut data =
+            demo::tableaux::Source::local(&self.table, session, key, *opened, &self.mapping);
+        if let Some(queries) = &self.queries {
+            data.queries = queries.library();
+        }
         let s = self.settings.get_or_insert_with(|| settings.clone());
         self.boards.dispatch(&data, op, a, s, rev)
     }
@@ -289,6 +294,7 @@ impl LocalFileState {
 pub(super) struct State {
     pub(super) cache_error: String,
     pub(super) file: Option<LocalFileState>,
+    empty_queries: Option<demo::requetes::State>,
     previous: Vec<LocalFileState>,
     draft: Option<import::Draft>,
     last_divergence: Option<(u64, Value)>,

@@ -1,4 +1,5 @@
 mod groups;
+mod packs;
 mod source;
 use super::super::quality::EMPTY;
 use super::{BAD, Demo, Local, Value, json};
@@ -20,7 +21,9 @@ pub(in crate::ui::original) const OPS: &[&str] = &[
 
 pub(in crate::ui::original) fn changes(op: &str) -> &'static [&'static str] {
     match op {
-        "queries.save" | "queries.delete" => &["session.changed", "settings.changed"],
+        "queries.save" | "queries.delete" | "queries.import.commit" => {
+            &["session.changed", "settings.changed"]
+        }
         _ => &[],
     }
 }
@@ -1942,12 +1945,14 @@ fn seed_value(id: &str, name: &str, category: &str, base: &str, group: &str) -> 
     })
 }
 pub(in crate::ui::original) struct State {
+    preview: Option<packs::Preview>,
     queries: Vec<Value>,
     run: Option<Run>,
 }
 impl Default for State {
     fn default() -> Self {
         Self {
+            preview: None,
             queries: vec![
                 seed_value(
                     "11111111111111111111111111111111",
@@ -2010,6 +2015,67 @@ fn metric_json(def: &QueryDef, result: &ResultData) -> Value {
     })
 }
 
+impl State {
+    pub(in crate::ui::original) fn projection(
+        &self,
+        table: &super::List,
+        a: &Value,
+        rev: u64,
+    ) -> Local<(String, super::List)> {
+        if a["revision"] != rev {
+            return Err("Le relevé a changé. Rechargez la vue avant de poursuivre.");
+        }
+        let run = require_run(self, a, rev)?;
+        if !run.result.available {
+            return Err(
+                "Une requête indisponible ne peut pas être exportée comme un résultat vide.",
+            );
+        }
+        let name = run.definition["name"].as_str().ok_or(BAD)?.to_owned();
+        if !flag(a, "hierarchy")? {
+            let rows = run
+                .result
+                .rows
+                .iter()
+                .map(|&i| table.rows().get(i).cloned().ok_or(STALE_RUN))
+                .collect::<Local<Vec<_>>>()?;
+            return Ok((
+                name,
+                super::List::from_snapshot(table.headers.clone(), rows)?,
+            ));
+        }
+        let headers = [
+            "Niveau",
+            "Groupe",
+            "Lignes uniques",
+            "Valeur",
+            "Unité",
+            "Échantillon",
+            "Dénominateur",
+            "Contributeurs",
+        ]
+        .map(String::from)
+        .to_vec();
+        let rows = run
+            .result
+            .hierarchy
+            .iter()
+            .map(|g| {
+                vec![
+                    g.path.len().to_string(),
+                    g.path.join(" › "),
+                    g.count.to_string(),
+                    g.value.map(|v| v.to_string()).unwrap_or_default(),
+                    g.unit.to_string(),
+                    g.sample.to_string(),
+                    g.denominator.to_string(),
+                    g.contribution_rows.len().to_string(),
+                ]
+            })
+            .collect();
+        Ok((name, super::List::from_snapshot(headers, rows)?))
+    }
+}
 impl Demo {
     pub(in crate::ui::original) fn requetes(
         &mut self,
@@ -2050,46 +2116,7 @@ impl Demo {
         Ok((bytes, library.len()))
     }
     pub(super) fn query_export(&self, a: &Value, rev: u64) -> Local<super::List> {
-        let run = require_run(&self.requetes, a, rev)?;
-        if !flag(a, "hierarchy")? {
-            let rows = run
-                .result
-                .rows
-                .iter()
-                .map(|&i| self.table.rows().get(i).cloned().ok_or(STALE_RUN))
-                .collect::<Local<Vec<_>>>()?;
-            return super::List::from_snapshot(self.table.headers.clone(), rows);
-        }
-        let headers = [
-            "Niveau",
-            "Groupe",
-            "Lignes uniques",
-            "Valeur",
-            "Unité",
-            "Échantillon",
-            "Dénominateur",
-            "Contributeurs",
-        ]
-        .map(String::from)
-        .to_vec();
-        let rows = run
-            .result
-            .hierarchy
-            .iter()
-            .map(|g| {
-                vec![
-                    g.path.len().to_string(),
-                    g.path.join(" › "),
-                    g.count.to_string(),
-                    g.value.map(|v| v.to_string()).unwrap_or_default(),
-                    g.unit.to_string(),
-                    g.sample.to_string(),
-                    g.denominator.to_string(),
-                    g.contribution_rows.len().to_string(),
-                ]
-            })
-            .collect();
-        super::List::from_snapshot(headers, rows)
+        Ok(self.requetes.projection(&self.table, a, rev)?.1)
     }
     pub(in crate::ui::original) fn query_templates(&self, name: &str) -> Local<Vec<u8>> {
         let queries = State::default()
@@ -2103,6 +2130,9 @@ impl Demo {
         }
         serde_json::to_vec(&json!({"Name":name,"Version":1,"Description":"Modèles de la simulation.","Queries":queries})).map_err(|_|BAD)
     }
+}
+
+impl super::tableaux::Source<'_> {
     pub(super) fn query_widget(
         &self,
         id: &str,
@@ -2111,12 +2141,27 @@ impl Demo {
         top: usize,
     ) -> Local<(Value, Vec<usize>)> {
         let q = self
-            .query_library()
+            .queries
             .iter()
             .find(|q| q["id"] == id)
             .ok_or("Requête absente.")?;
-        let def = parse_query(q)?;
+        let mut def = parse_query(q)?;
         validate_query(&def)?;
+        if let Some(mapping) = self.mapping {
+            if !self.supports(&def.base_probe) {
+                return Err(super::tableaux::UNSUP);
+            }
+            let mut cohort = vec![];
+            for (relative, &i) in indices.iter().enumerate() {
+                if self.local_metric(i, &def.base_probe)? {
+                    cohort.push(relative);
+                }
+            }
+            def.grain = self.grain();
+            def.mapping = Some(mapping.clone());
+            def.bindings = Some(mapping.indices(&self.table.headers));
+            def.cohort = Some(cohort);
+        }
         let rows = indices
             .iter()
             .map(|&i| self.table.rows().get(i).cloned().ok_or(BAD))
@@ -2144,6 +2189,8 @@ impl Demo {
         };
         Ok((result, data.rows.into_iter().map(|i| indices[i]).collect()))
     }
+}
+impl Demo {
     pub(super) fn query_library(&self) -> &[Value] {
         &self.requetes.queries
     }
@@ -2152,57 +2199,7 @@ impl Demo {
         self.requetes.run = None;
     }
     pub(super) fn merge_pack(&self, pack: &Value) -> Local<(Vec<Value>, Value)> {
-        let name = pack["Name"].as_str().ok_or(BAD)?;
-        let description = q_str(pack, "Description", "")?;
-        let source = pack["Queries"].as_array().ok_or(BAD)?;
-        if pack["Version"] != 1
-            || !valid_text(name, 120, false, false)
-            || !valid_text(&description, 2000, true, true)
-            || source.is_empty()
-            || source.len() > MAX_QUERIES
-        {
-            return Err(
-                "Pack métier au format 1, nommé et contenant au moins une requête attendu.",
-            );
-        }
-        let mut next = self.requetes.queries.clone();
-        let mut seen = HashSet::new();
-        let mut names = vec![];
-        let (mut identical, mut conflicts) = (0, 0);
-        for raw in source {
-            let mut def = parse_query(&super::config::convert(raw, false))?;
-            validate_query(&def)?;
-            if !seen.insert(def.id.to_ascii_lowercase()) {
-                return Err("Identifiant de requête en double.");
-            }
-            if let Some(old) = next.iter().find(|q| {
-                q["id"]
-                    .as_str()
-                    .is_some_and(|id| id.eq_ignore_ascii_case(&def.id))
-            }) {
-                if parse_query(old)?.to_value() == def.to_value() {
-                    identical += 1;
-                    continue;
-                }
-                conflicts += 1;
-                def.id = super::team::guid()?;
-                def.name.push_str(" · import");
-                while def.name.encode_utf16().count() > 120 {
-                    def.name.pop();
-                }
-                def.name = def.name.trim_end().to_owned();
-            }
-            if next.len() >= MAX_QUERIES {
-                return Err("L’import dépasserait 128 requêtes. Aucun ajout n’a été appliqué.");
-            }
-            validate_query(&def)?;
-            names.push(def.name.clone());
-            next.push(def.to_value());
-        }
-        Ok((
-            next,
-            json!({"name":name,"description":description,"added":names.len(),"identical":identical,"conflicts":conflicts,"names":names}),
-        ))
+        packs::merge_pack(&self.requetes.queries, pack)
     }
 }
 struct View<'a> {

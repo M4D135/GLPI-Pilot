@@ -994,6 +994,7 @@ impl Host {
             return Ok(value);
         }
         if demo::tableaux::OPS.contains(&op)
+            || (op == "queries.widget.add" && self.demo.is_none())
             || (matches!(
                 op,
                 "dashboard.selection.get" | "dashboard.business.bootstrap"
@@ -1001,6 +1002,18 @@ impl Host {
         {
             if role == Role::User || policy::blocked() {
                 return Err(PROFILE);
+            }
+            let prepared;
+            let args = if op == "queries.widget.add" {
+                let definition =
+                    self.source_query("queries.get", &json!({"id":args["queryId"]}))?;
+                prepared = demo::tableaux::boards::widget_args(args, &definition)?;
+                &prepared
+            } else {
+                args
+            };
+            if self.demo.is_none() && self.records_cache.file.is_some() && op == "dashboard.get" {
+                self.reload_dashboard_queries()?;
             }
             if self.demo.is_none()
                 && self.records_cache.file.is_none()
@@ -1072,7 +1085,7 @@ impl Host {
                         Ok(())
                     }
                 })?;
-                return Ok(json!({"path":name,"saved":true}));
+                return Ok(json!({"path":name}));
             }
             let mut answer = if let Some(d) = self.demo.as_mut() {
                 d.tableaux(op, args, &mut self.settings.value, self.revision)?
@@ -1252,8 +1265,16 @@ impl Host {
             }
             return Ok(result);
         }
-        if op == "records.export" && self.demo.is_none() {
-            return self.export_grid(win, web, id, args);
+        if self.demo.is_none()
+            && matches!(
+                op,
+                "queries.import.preview" | "queries.import.commit" | "queries.export"
+            )
+        {
+            return self.query_files(win, web, id, op, args);
+        }
+        if matches!(op, "records.export" | "queries.results.export") && self.demo.is_none() {
+            return self.export_grid(win, web, id, args, op == "queries.results.export");
         }
         if demo::documents::OPS.contains(&op) {
             if role == Role::User {
@@ -1806,9 +1827,11 @@ impl Host {
                     }
                     let recording = self.journal.active();
                     let turn = self.journal.capture(&op, &args);
-                    let previous_layout = (demo::tableaux::boards::handles(&op)
+                    let previous_layout = ((demo::tableaux::boards::handles(&op)
                         && op != "dashboard.layout.get")
+                        || op == "dashboard.presentation.save")
                         .then(|| self.settings.value["dashboard"].clone());
+                    let prior_revision = self.revision;
                     let mut answer = self.call(win, web, &id, &op, &args);
                     web.sync_tiles(self.revision, self.profile.active(), self.demo.is_some());
                     if let Some(f) = log {
@@ -1845,6 +1868,10 @@ impl Host {
                                 && !demo::requetes::changes(name).is_empty() =>
                             {
                                 for &topic in demo::requetes::changes(name) {
+                                    if topic == "session.changed" && self.revision == prior_revision
+                                    {
+                                        continue;
+                                    }
                                     let payload = if topic == "session.changed" {
                                         self.current()
                                     } else {

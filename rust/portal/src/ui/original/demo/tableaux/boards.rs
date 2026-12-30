@@ -28,10 +28,29 @@ fn create(name: &str, preset: &str) -> Local<Value> {
     }
     Ok(board)
 }
+// Only accept the trusted definition read from the active profile. The page
+// supplies the saved query ID and the target, never the source of the widget.
+pub(in crate::ui::original) fn widget_args(a: &Value, q: &Value) -> Local<Value> {
+    let grouped = a["grouped"] == true && q["groupBy"].as_str().is_some_and(|x| !x.is_empty());
+    let prefix = if grouped { "query-group" } else { "query" };
+    let kind = if grouped { "distribution" } else { "metric" };
+    let source = format!("{prefix}:{}", key(&q["id"])?);
+    let widget = overlay(
+        &TEMPLATES["widget"],
+        &json!({"id":team::guid()?,"kind":kind,
+        "title":q["name"],"sourceKey":source,"span":4,"height":320,"autoHeight":true}),
+    )?;
+    let mut args = json!({"personal":a["personal"]==true,"widget":widget});
+    if let Some(id) = a.get("boardId") {
+        args["boardId"] = id.clone();
+    }
+    Ok(args)
+}
 pub(in crate::ui::original) fn handles(op: &str) -> bool {
     matches!(
         op,
-        "dashboard.layout.get"
+        "queries.widget.add"
+            | "dashboard.layout.get"
             | "dashboard.layout.save"
             | "dashboard.layout.append"
             | "dashboard.layout.undo"
@@ -48,6 +67,22 @@ impl State {
         let old = layout(s, &g)?;
         match op {
             "dashboard.layout.get" => Ok(old),
+            "queries.widget.add" if !business => {
+                let mut next = old.clone();
+                let id = a.get("boardId").unwrap_or(&old["activeBoardId"]).clone();
+                let target = next["boards"]
+                    .as_array_mut()
+                    .ok_or(INVALID)?
+                    .iter_mut()
+                    .find(|b| b["id"] == id)
+                    .ok_or("Dashboard absent.")?;
+                target["widgets"]
+                    .as_array_mut()
+                    .ok_or(INVALID)?
+                    .push(a["widget"].clone());
+                self.change(s, &g, old, next, "save")?;
+                Ok(json!({"added":true,"boardId":id}))
+            }
             "dashboard.business.reset" if business => {
                 s["dashboard"]["business"]["boardOverrides"]
                     .as_array_mut()
@@ -88,10 +123,10 @@ impl State {
                         return Err(INVALID);
                     }
                     let (merged, added) = append(old.clone(), &a["layout"])?;
-                    let mut result = self.change(s, &g, old, merged, "save")?;
-                    result["added"] = json!(array(&added)?.len());
-                    result["addedBoards"] = added;
-                    Ok(result)
+                    let result = self.change(s, &g, old, merged, "save")?;
+                    Ok(
+                        json!({"saved":true,"boardId":result["boardId"],"added":array(&added)?.len(),"addedBoards":added}),
+                    )
                 } else {
                     self.change(s, &g, old, a["layout"].clone(), "save")?;
                     Ok(json!({"saved":true}))
