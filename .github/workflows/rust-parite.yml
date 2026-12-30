@@ -77,6 +77,9 @@ jobs:
       - name: Tester le portail et les contrats de la version 6.3.1
         shell: pwsh
         run: |
+          # Read the pinned blob directly. A Windows checkout may have converted LF to CRLF.
+          cmd.exe /d /c "git -C reference631 cat-file blob HEAD:src/GlpiPilot/Runtime/PilotApplication.OperatorProfile.cs > reference631\src\GlpiPilot\Runtime\PilotApplication.OperatorProfile.cs"
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
           $env:GLPI_REFERENCE_631 = (Resolve-Path reference631/src/GlpiPilot/Resources).Path
           cargo test --manifest-path rust/Cargo.toml --locked -p pilot-portal -- --include-ignored --skip hp_pinned_cpu_bge_vectors_and_ranking
           if ($LASTEXITCODE) { exit $LASTEXITCODE }

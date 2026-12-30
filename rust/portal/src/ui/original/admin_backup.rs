@@ -9,6 +9,10 @@ use super::*;
 use crate::{site::Site, workspace};
 use std::{
     fs,
+    sync::{
+        Arc,
+        atomic::{AtomicBool, Ordering},
+    },
     time::{Duration, Instant},
 };
 
@@ -53,9 +57,84 @@ struct ResetDraft {
 #[derive(Default)]
 pub(super) struct State {
     reset_draft: Option<ResetDraft>,
+    setup: Option<Setup>,
 }
 
+struct Setup {
+    id: String,
+    epoch: i64,
+    cancel: Arc<AtomicBool>,
+    worker: std::thread::JoinHandle<Local<Value>>,
+}
+impl Drop for State {
+    fn drop(&mut self) {
+        self.stop();
+    }
+}
 impl State {
+    pub(super) fn preparing(&self) -> bool {
+        self.setup.is_some()
+    }
+    pub(super) fn pending(&self, id: &str) -> bool {
+        self.setup.as_ref().is_some_and(|job| job.id == id)
+    }
+    pub(super) fn stop(&self) {
+        if let Some(job) = &self.setup {
+            job.cancel.store(true, Ordering::Release);
+        }
+    }
+    pub(super) fn poll(&mut self, web: &Original, profile: Profile) -> Result<()> {
+        let Some(job) = &self.setup else {
+            return Ok(());
+        };
+        let valid = job.epoch == policy::generation()
+            && !policy::blocked()
+            && policy::profile() == profile
+            && profile.active() == Role::Admin
+            && web.local_source().is_some();
+        if !valid {
+            self.stop();
+        }
+        if !job.worker.is_finished() {
+            return Ok(());
+        }
+        let Some(job) = self.setup.take() else {
+            return Ok(());
+        };
+        let result = job.worker.join().unwrap_or(Err(ERR_PG_MODE));
+        reply(web, &job.id, if valid { result } else { Err(PROFILE) })
+    }
+    fn begin(
+        &mut self,
+        id: &str,
+        epoch: i64,
+        request: crate::central::provision::Request,
+    ) -> Local<Value> {
+        if self.preparing() {
+            return Err("Une préparation PostgreSQL est déjà en cours.");
+        }
+        let cancel = Arc::new(AtomicBool::new(false));
+        let stop = cancel.clone();
+        let worker = std::thread::Builder::new()
+            .name("preparation-base".into())
+            .spawn(move || {
+                request.run(|| {
+                    if stop.load(Ordering::Acquire) || policy::cap() != Role::Admin {
+                        return Err(PROFILE);
+                    }
+                    Ok(())
+                })
+            })
+            .map_err(|_| team::IO)?;
+        self.setup = Some(Setup {
+            id: id.to_owned(),
+            epoch,
+            cancel,
+            worker,
+        });
+        Ok(Value::Null)
+    }
+
     pub(super) fn create_reset_draft(&mut self, include_team: bool, revision: u64) -> Local<Value> {
         let token = team::guid()?;
         self.reset_draft = Some(ResetDraft {
@@ -215,13 +294,29 @@ impl Host {
                 Err(UNAVAILABLE)
             }
             "admin.postgres.prepare" => {
-                if self.demo.is_some() {
+                if self.demo.is_some() || self.check {
                     return Err(ERR_DEMO_PG);
                 }
+                if self.admin_backup.preparing() || self.archives.busy() {
+                    return Err("Une opération sur la bibliothèque est en cours.");
+                }
+                let epoch = policy::generation();
+                if policy::profile() != self.profile || web.local_source().is_none() {
+                    return Err(PROFILE);
+                }
                 validate_postgres_prepare(a)?;
-                Err(
-                    "La préparation du serveur PostgreSQL distant s’exécute depuis les outils Rust après vérification TLS. Aucun mot de passe administrateur n’a été enregistré.",
-                )
+                let request = crate::central::provision::Request::parse(a)?;
+                if !web.confirming(id, || win.confirm(&request.prompt())) {
+                    return Err("Choix annulé.");
+                }
+                if policy::generation() != epoch
+                    || policy::blocked()
+                    || policy::profile() != self.profile
+                    || web.local_source().is_none()
+                {
+                    return Err(PROFILE);
+                }
+                self.admin_backup.begin(id, epoch, request)
             }
             "admin.sites.export" => self.site_patch_action(win, web, id, op, a),
             "backup.list" | "backup.create" | "backup.preview" | "backup.restore"

@@ -1,5 +1,6 @@
 //! PostgreSQL v1 central store, sharing the reference transaction lock.
 //! Server errors stay here. No server message or SQL parameter reaches the UI.
+pub(crate) mod provision;
 use crate::{
     document::{self, BAD, Doc, Merge, hash},
     team::{self, Result},
@@ -626,6 +627,7 @@ mod tests {
         .unwrap();
         assert!(b.sync(&mut pg, None, tech).is_err());
         assert!(b.show("75", true).unwrap().contains("Changement"));
+        provision::check_existing_cluster(&mut pg);
         drop((a, b, pg));
         fs::remove_dir_all(&temp).unwrap();
         println!(

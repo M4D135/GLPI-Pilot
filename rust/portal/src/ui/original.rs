@@ -356,6 +356,9 @@ impl Host {
         }
     }
     fn switch_exercise(&mut self, enter: bool) -> Local<Value> {
+        if self.admin_backup.preparing() {
+            return Err(PROFILE);
+        }
         if self.profile.active() == Role::User || self.pending.is_some() || self.assistant.busy() {
             return Err(PROFILE);
         }
@@ -1552,6 +1555,7 @@ impl Host {
                     self.check
                         || self.demo.is_some()
                         || self.pending.is_some()
+                        || self.admin_backup.preparing()
                         || self.assistant.busy(),
                     || {
                         let audience = policy::label(target);
@@ -1567,6 +1571,7 @@ impl Host {
                 json!({"profile":next,"session":session(next,self.revision)})
             }
             "operations.cancel" => {
+                self.admin_backup.stop();
                 self.archives.cancel();
                 self.component.cancel();
                 self.catalogue.cancel_extra();
@@ -1628,6 +1633,7 @@ impl Host {
         let _ = self.power.poll();
         self.model_tick(web)?;
         self.archive_tick(win, web)?;
+        self.admin_backup.poll(web, self.profile)?;
         self.component_tick(web)?;
         for _ in 0..bridge::MAX_PENDING {
             let Some(msg) = web.receive() else { break };
@@ -1642,6 +1648,9 @@ impl Host {
             };
             match request {
                 Request::Cancel { id } => {
+                    if self.admin_backup.pending(&id) {
+                        self.admin_backup.stop();
+                    }
                     if self.reading(&id) {
                         self.picture = None;
                     }
@@ -1659,6 +1668,7 @@ impl Host {
                 }
                 Request::Call { id, op, args } => {
                     if self.reading(&id)
+                        || self.admin_backup.pending(&id)
                         || self.archives.pending(&id)
                         || self.catalogue.pending(&id)
                         || self.pending.as_deref() == Some(&id)
@@ -1687,6 +1697,7 @@ impl Host {
                         )?;
                     }
                     if self.reading(&id)
+                        || self.admin_backup.pending(&id)
                         || self.archives.pending(&id)
                         || self.catalogue.pending(&id)
                         || self.pending.as_deref() == Some(&id)
@@ -1858,6 +1869,7 @@ impl Host {
         Ok(())
     }
     fn close(&mut self, web: &Original) -> Result<()> {
+        self.admin_backup.stop();
         self.catalogue.cancel_extra();
         self.catalogue.cancel(true);
         self.catalogue.cancel(false);
