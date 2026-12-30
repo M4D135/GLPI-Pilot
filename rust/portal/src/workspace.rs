@@ -332,6 +332,25 @@ impl Store {
             .map(crate::central::Endpoint::label)
             .unwrap_or_else(|| self.folder().display().to_string())
     }
+    pub(crate) fn sync_server(
+        &mut self,
+        client: &mut postgres::Client,
+        endpoint: crate::central::Endpoint,
+        send: bool,
+        role: impl Fn() -> Role,
+    ) -> Result<String> {
+        require(role(), false)?;
+        if !self.data.folder.as_os_str().is_empty()
+            || self.data.server.as_ref().is_some_and(|e| e != &endpoint)
+            || (self.data.server.is_none() && (send || !self.data.cache.identity.is_empty()))
+        {
+            return Err(INVALID);
+        }
+        let result = self.data.cache.server(client, false, send, &role)?;
+        self.data.server = Some(endpoint);
+        self.save(role(), false)?;
+        Ok(result)
+    }
     pub fn exchange_server(
         &mut self,
         endpoint: crate::central::Endpoint,

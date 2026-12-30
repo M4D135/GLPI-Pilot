@@ -12,6 +12,7 @@ pub mod paper;
 mod relais;
 pub(crate) mod reset;
 pub mod resolution;
+pub(crate) mod sharing;
 pub mod study;
 use crate::{
     central::{self, Endpoint, Proposal},
@@ -44,6 +45,7 @@ struct State {
     conflicts: u64,
 }
 pub struct Library {
+    directory: std::path::PathBuf,
     db: Database,
     state: State,
 }
@@ -68,7 +70,7 @@ fn get<T: DeserializeOwned>(db: &Database, key: &str) -> Result<Option<T>> {
 impl Library {
     pub fn open(base: &Path, site: &str, role: Role) -> Result<Self> {
         require(role, false)?;
-        let dir = base.join(hash(site));
+        let dir = sharing::Settings::load(base, site, role)?.directory(base, site)?;
         team::make_local(&dir)?;
         let path = dir.join("tickets.redb");
         if let Ok(meta) = path.symlink_metadata()
@@ -89,7 +91,11 @@ impl Library {
         if state.site != site || state.cursor < 0 {
             return Err(IO);
         }
-        Ok(Self { db, state })
+        Ok(Self {
+            directory: dir,
+            db,
+            state,
+        })
     }
     fn commit(
         &self,

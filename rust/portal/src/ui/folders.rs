@@ -22,7 +22,7 @@ use windows_sys::Win32::Storage::FileSystem::GetDriveTypeW;
 const BAD: &str = "Choisissez un dossier Windows absolu, sans liaison ni chemin de périphérique.";
 const LOCAL: &str = "Choisissez un dossier existant sur un disque local.";
 const FAILED: &str = "Sélecteur de dossiers Windows indisponible.";
-pub(super) fn checked(raw: &str, shared: bool) -> Result<PathBuf> {
+pub(crate) fn checked(raw: &str, shared: bool) -> Result<PathBuf> {
     let p = Path::new(raw);
     if raw.trim().is_empty()
         || raw.encode_utf16().count() > 3000

@@ -544,6 +544,16 @@ struct Replica {
 fn json<T: serde::de::DeserializeOwned>(path: &Path, maximum: usize) -> Result<T> {
     serde_json::from_slice(&read(path, maximum)?).map_err(|_| INVALID)
 }
+/// Probe the identity without obtaining a writer lease or initializing folders.
+pub(crate) fn inspect_folder(folder: &Path) -> Result<String> {
+    let data = folder.join(ROOT);
+    directory(&data)?;
+    let identity: Identity = json(&data.join("workspace.json"), 4096)?;
+    if identity.format != 1 || identity.application != ROOT || !identifier(&identity.id) {
+        return Err(INVALID);
+    }
+    Ok(identity.id)
+}
 impl Replica {
     fn open(folder: &Path, create: bool, cache: &Cache) -> Result<Self> {
         directory(folder)?;

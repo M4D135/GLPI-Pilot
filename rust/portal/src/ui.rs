@@ -1414,7 +1414,7 @@ mod clipboard;
 mod collect;
 mod configuration;
 mod files;
-mod folders;
+pub(crate) mod folders;
 mod guides;
 mod lists;
 mod metrics;

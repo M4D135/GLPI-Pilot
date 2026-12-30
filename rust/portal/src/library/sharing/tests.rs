@@ -1,0 +1,117 @@
+use super::*;
+use std::fs;
+const SITE: &str = "https://fixture.example/glpi";
+const HOME: &str = "https://fixture.example/glpi/";
+const TECH: Role = Role::Tech;
+fn root() -> PathBuf {
+    std::env::temp_dir().join(format!("glpi-sharing-{}", team::guid().unwrap()))
+}
+fn save(s: &Settings, base: &Path) -> Result<()> {
+    s.save(base, SITE, TECH, &Settings::default(), || Ok(()))
+}
+fn shared(dir: &Path) -> Settings {
+    team::make_local(dir).unwrap();
+    team::Cache::default()
+        .exchange(dir, true, false, || Role::Admin)
+        .unwrap();
+    Settings::parse(
+        &json!({"syncMode":"folder","sharedFolder":dir,"intervalMinutes":10,"autoSync":true}),
+    )
+    .unwrap()
+}
+
+#[test]
+fn encrypted_settings_are_scoped_validated_and_skip_unknown_secrets() {
+    let base = root();
+    let local = base.join("selected");
+    team::make_local(&local).unwrap();
+    let args = json!({"syncMode":"postgres","localFolder":local,"host":"server.invalid","database":"test","username":"tech","sourceTimeZone":"Europe/Paris","sourceDateOrder":"dmy","password":"ignored-field","rememberPassword":true});
+    for (field, bad) in [
+        ("port", json!(0)),
+        ("port", json!(65536)),
+        ("intervalMinutes", json!(1441)),
+        ("displayName", json!("a\nb")),
+        ("syncMode", json!("unknown")),
+        ("tlsMode", json!("Disable")),
+        ("host", json!("not;a;host")),
+        ("sourceTimeZone", json!("Unknown/Zone")),
+        ("sourceDateOrder", json!("abc")),
+    ] {
+        let mut v = args.clone();
+        v[field] = bad;
+        assert!(Settings::parse(&v).is_err(), "{field}");
+    }
+    let s = Settings::parse(&args).unwrap();
+    assert!(
+        s.save(&base, SITE, Role::User, &Settings::default(), || Ok(()))
+            .is_err()
+    );
+    assert!(
+        s.save(&base, SITE, TECH, &Settings::default(), || Err("cancel"))
+            .is_err()
+    );
+    assert!(!path(&base, SITE).exists());
+    save(&s, &base).unwrap();
+    assert_eq!(save(&s, &base), Err(CHANGED));
+    assert!(Settings::load(&base, SITE, Role::User).is_err());
+    let saved = Settings::load(&base, SITE, TECH).unwrap();
+    assert!(saved == s);
+    let public = saved.public(true).unwrap();
+    assert_eq!(public["hasPassword"], true);
+    assert!(public.get("password").is_none());
+    assert!(public.get("rememberPassword").is_none());
+    assert!(saved.test(None, || TECH).is_err());
+    let raw = team::read(&path(&base, SITE), 65536).unwrap();
+    assert!(!String::from_utf8_lossy(&raw).contains("server.invalid"));
+    let plain: Value = workspace::unseal(&raw).unwrap();
+    assert!(!plain.to_string().contains("ignored-field"));
+    let other = path(&base, "https://other.invalid");
+    team::make_local(other.parent().unwrap()).unwrap();
+    team::write(&other, &raw, false).unwrap();
+    assert!(Settings::load(&base, "https://other.invalid", TECH).is_err());
+    let lib = Library::open(&base, SITE, TECH).unwrap();
+    assert!(lib.directory.starts_with(local));
+    assert!(lib.directory.join("tickets.redb").is_file());
+    drop(lib);
+    fs::remove_dir_all(base).unwrap();
+}
+
+#[test]
+fn sync_exchanges_tickets_and_meetings_without_replay_or_silent_rebinding() {
+    let base = root();
+    let folder = base.join("shared");
+    let prefs = shared(&folder);
+    assert_eq!(prefs.test(None, || TECH).unwrap()["success"], true);
+    let a = base.join("A");
+    let b = base.join("B");
+    let sync = |p: &Path| prefs.sync(p, SITE, TECH, None, || TECH);
+    for home in [&a, &b] {
+        save(&prefs, home).unwrap();
+        sync(home).unwrap();
+    }
+    let doc = crate::document::sample();
+    {
+        let lib = Library::open(&a, SITE, TECH).unwrap();
+        lib.stage(&doc, || TECH).unwrap();
+        let mut store = workspace::Store::open(&a, HOME, TECH).unwrap();
+        store.cache().unwrap().meeting(16,"Visite réseau\n2027-01-05T09:00;2027-01-05T10:00;Europe/Paris;tech;;;planned;weekly;1;3;2;\nNote publique").unwrap();
+        store.save(TECH, false).unwrap();
+    }
+    assert!(prefs.sync(&a, SITE, TECH, None, || Role::User).is_err());
+    assert_eq!(sync(&a).unwrap()["sent"], 1);
+    assert_eq!(sync(&a).unwrap()["sent"], 0);
+    sync(&b).unwrap();
+    {
+        let lib = Library::open(&b, SITE, TECH).unwrap();
+        assert_eq!(
+            lib.latest(&doc.seed.ticket.id).unwrap().content_hash,
+            doc.content_hash
+        );
+        let mut store = workspace::Store::open(&b, HOME, TECH).unwrap();
+        assert_eq!(store.cache().unwrap().items.len(), 1);
+    }
+    fs::rename(&folder, base.join("previous")).unwrap();
+    shared(&folder);
+    assert_eq!(sync(&a), Err(OTHER));
+    fs::remove_dir_all(base).unwrap();
+}

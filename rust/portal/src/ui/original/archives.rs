@@ -1,5 +1,6 @@
 //! Library actions from the original Data and Library screens. Portal addresses
-//! establish an offline scope only. No acquisition, background sync or browser.
+//! establish the local scope. Exchanges require a separately approved destination.
+pub(super) mod sharing;
 use super::*;
 use crate::{
     library::{Library, bootstrap::Review},
@@ -108,6 +109,7 @@ pub(super) fn read(base: &Path) -> Local<Option<Vec<u8>>> {
 }
 type Outcome = Local<(Value, Option<Review>)>;
 struct Job {
+    synchronizing: bool,
     query: Option<super::memory::Query>,
     maintenance: bool,
     history: bool,
@@ -143,6 +145,7 @@ struct NextPage {
 }
 #[derive(Default)]
 pub(super) struct Archives {
+    session: Option<sharing::Session>,
     page: Option<NextPage>,
     queue: std::collections::VecDeque<Waiting>,
     due: Option<std::time::Instant>,
@@ -177,6 +180,7 @@ impl Archives {
         self.queue.retain(|q| q.id != id)
     }
     pub(super) fn after_reset(&mut self) {
+        self.session = None;
         self.cancel();
         self.due = None;
     }
@@ -189,6 +193,7 @@ impl Archives {
     }
 }
 enum Action {
+    Share(Box<sharing::Request>),
     Offline(updates::offline::Component),
     Verify(updates::Selection, Value),
     Shared(Box<updates::shared::Shared>),
@@ -343,6 +348,7 @@ impl Host {
                 },
             )?;
             self.archives.due = None;
+            self.archives.session = None;
             self.update = None;
             self.settings.value = updated;
             self.archives.source = Some(bytes);
@@ -376,7 +382,18 @@ impl Host {
             return self.update_settings(win, web, id, op, args, &root);
         }
         if op=="library.index.embed" && (!scoped || !web.confirming(id,||win.confirm("Préparer les titres et catégories de l’index de cette bibliothèque avec BGE sur ce poste ?")) || !valid()){return Err(CANCELLED)}
+        let remembered = self
+            .archives
+            .session
+            .as_ref()
+            .is_some_and(|s| s.has_password(&root, role));
         let action = match op {
+            op if sharing::OPS.contains(&op) => {
+                match self.sharing_request(win, web, id, op, args)? {
+                    Ok(r) => Action::Share(Box::new(r)),
+                    Err(value) => return Ok(value),
+                }
+            }
             "components.install" => {
                 if role != Role::Admin {
                     return Err(PROFILE);
@@ -485,6 +502,9 @@ impl Host {
                 publish()?;
                 let run = || Library::open(&base, &root, role);
                 match action {
+                    Action::Share(request) => {
+                        Ok((request.execute(&base, &root, role, publish)?, None))
+                    }
                     Action::Offline(component) => Ok((
                         component.install(&base, || {
                             publish()?;
@@ -605,13 +625,28 @@ impl Host {
                     }
                     Action::Read(name, args) => {
                         let db = run()?;
-                        let result = db.original_read(&name, &args, role, &publish)?;
+                        let mut result = db.original_read(&name, &args, role, &publish)?;
+                        if name == "library.get" {
+                            let prefs =
+                                crate::library::sharing::Settings::load(&base, &root, role)?;
+                            result["settings"] = prefs.public(remembered)?;
+                            let mut store = workspace::Store::open(
+                                &base,
+                                Site::parse(&root).ok_or(INVALID)?.home(),
+                                role,
+                            )?;
+                            let pending =
+                                store.cache().map(|c| c.pending.len()).unwrap_or_default();
+                            result["team"]["pending"] = json!(pending);
+                            publish()?;
+                        }
                         Ok((result, None))
                     }
                 }
             })
             .map_err(|_| team::IO)?;
         self.archives.job = Some(Job {
+            synchronizing: matches!(op, "library.sync" | "library.tick"),
             query: (op == "library.relais.ask")
                 .then(|| super::memory::Query::new(role, self.revision, args)),
             history: op.starts_with("library.history."),
@@ -711,6 +746,12 @@ impl Host {
                 return Ok(());
             }
             return reply(web, &job.id, Err(CANCELLED));
+        }
+        if job.synchronizing && result.is_ok() {
+            self.feedback = None;
+            self.proposed = None;
+            event(web, "library.changed", json!({"simulated":false}))?;
+            event(web, "calendar.changed", json!({}))?;
         }
         if job.history || job.maintenance {
             let running = result.as_ref().is_ok_and(|(v, _)| v["running"] == true);

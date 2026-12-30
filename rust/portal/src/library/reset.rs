@@ -20,6 +20,7 @@ type Check<'a> = &'a dyn Fn() -> Result<()>;
 #[derive(Debug, PartialEq, Eq)]
 #[cfg_attr(test, derive(Default))]
 pub(crate) struct Preview {
+    directory: std::path::PathBuf,
     records: [u8; 32],
     workspace: [u8; 32],
     tickets: usize,
@@ -97,6 +98,7 @@ impl Preview {
         let records = digest(&lib.db, &lib.state.site, check, |_, _| Ok(()))?;
         let (workspace, team_items, pending_team) = store.reset_snapshot()?;
         Ok(Self {
+            directory: lib.directory.clone(),
             records,
             workspace,
             tickets: lib.local_ids()?.len(),
@@ -152,7 +154,7 @@ impl Preview {
         if self != Self::snapshot(&lib, &store, self.include_team, check)? {
             return Err(STALE);
         }
-        let root = base.join(hash(site)).join("Backups");
+        let root = lib.directory.join("Backups");
         team::make_local(&root)?;
         let dir = root.join(team::guid()?);
         fs::create_dir(&dir).map_err(|_| IO)?;

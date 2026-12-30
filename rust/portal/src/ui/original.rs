@@ -593,7 +593,11 @@ impl Host {
             }
             return d.collection_model(op, args, self.revision);
         }
+        if self.demo.is_none() && op == "library.tick" && !self.due_sync() {
+            return Ok(json!({"skipped":true,"simulated":false}));
+        }
         if updates::OPS.contains(&op)
+            || (self.demo.is_none() && archives::sharing::OPS.contains(&op))
             || archives::OPS.contains(&op)
             || (self.demo.is_none() && archives::READ.contains(&op))
         {
@@ -1711,9 +1715,11 @@ impl Host {
                     }
                     if answer.is_ok() {
                         match op.as_str() {
-                            "library.settings.save" | "library.sync" => {
-                                event(web, "library.changed", json!({"simulated":true}))?
-                            }
+                            "library.settings.save" | "library.sync" => event(
+                                web,
+                                "library.changed",
+                                json!({"simulated":self.demo.is_some()}),
+                            )?,
                             "library.tick"
                                 if answer.as_ref().is_ok_and(|v| v["skipped"] != true) =>
                             {
