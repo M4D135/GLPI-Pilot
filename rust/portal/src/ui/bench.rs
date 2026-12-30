@@ -266,7 +266,13 @@ impl Bench {
     fn note(&self) -> &'static str {
         if self.paper.is_some() { PRIVATE } else { LOCAL }
     }
-    fn generate(&mut self, site: &str, role: Role, paper: Paper) -> Local<String> {
+    pub(super) fn paper(&self) -> Option<&Paper> {
+        self.paper.as_ref()
+    }
+    pub(super) fn last_mark(&self) -> Option<&Value> {
+        self.marks.last()
+    }
+    pub(super) fn generate(&mut self, site: &str, role: Role, paper: Paper) -> Local<String> {
         crate::workspace::require(role, false)?;
         if self.running {
             return Err(RUNNING);
@@ -321,7 +327,7 @@ impl Bench {
             None => LOCAL.into(),
         }
     }
-    fn next_paper(&mut self, db: &Library, current: impl Fn() -> Role) -> Local<String> {
+    pub(super) fn next_paper(&mut self, db: &Library, current: impl Fn() -> Role) -> Local<String> {
         let active = current();
         if !self.running || self.role != Some(active) {
             return Err(FIRST);

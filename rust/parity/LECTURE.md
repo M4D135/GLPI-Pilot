@@ -6,13 +6,13 @@ La matrice `operations.tsv` reprend dans l’ordre les 537 entrées de `operatio
 
 | État du portage | Nombre | Critère |
 | --- | ---: | --- |
-| Portée | 68 | Le client autonome réalise la fonction ciblée dans son interface. |
-| Partielle | 469 | Le code indiqué couvre une partie du besoin ou un périmètre plus étroit. |
+| Portée | 74 | Le client autonome réalise la fonction ciblée dans son interface. |
+| Partielle | 463 | Le code indiqué couvre une partie du besoin ou un périmètre plus étroit. |
 | Non portée | 0 | Aucun équivalent opérationnel du client autonome n’a été identifié dans cette revue. |
 
 La correspondance est une revue fonctionnelle conservatrice. Les 537 noms de commandes du pont JavaScript sont présents dans le dépôt. Leur présence, les tests de routage ou les ressources de la fenêtre d’origine ne démontrent pas que le gestionnaire Windows a été réécrit. Un calcul réutilisable dans la DLL hybride peut être disponible sans que son écran soit raccordé. Les fonctions de l’application historique, les ressources graphiques, les permissions, l’apprentissage manuel et OpenCode restent à leur emplacement d’origine.
 
-La colonne de comparaison est indépendante de celle du portage. 297 opérations ont des comparaisons partielles avec les sorties de référence. Trois ont une preuve d’interopérabilité ciblée issue du rapport Windows de la révision `1d937b9`. Les 237 autres ne disposent pas ici de preuve croisée attribuable à l’opération. Aucune ligne ne certifie toute la parité, y compris les erreurs, les profils et le rendu de l’écran.
+La colonne de comparaison est indépendante de celle du portage. 301 opérations ont des comparaisons partielles avec les sorties de référence. Trois ont une preuve d’interopérabilité ciblée issue du rapport Windows de la révision `1d937b9`. Les 233 autres ne disposent pas ici de preuve croisée attribuable à l’opération. Aucune ligne ne certifie toute la parité, y compris les erreurs, les profils et le rendu de l’écran.
 
 - [Administration et partage dans la fenêtre d’origine](ADMINISTRATION-GUI.md) explique les copies de sécurité, le contrôle du partage et les comparaisons de réinitialisation.
 - [Assistant dans la fenêtre d’origine](ASSISTANT-GUI.md) décrit le collage, les solutions citées et les limites des tests sur données fictives.
@@ -38,6 +38,7 @@ La colonne de comparaison est indépendante de celle du portage. 297 opérations
 - [Chat technique et vocabulaire](CONVERSATION.md) décrit les profils locaux, les confirmations et les comparaisons de saisie.
 - [Répartition et disponibilités](REPARTITION.md) détaille les comparaisons des scénarios et les créneaux calculés à partir des ressources locales.
 - [Journée et dossiers privés](JOURNEE.md) décrit les passations, les modèles, les brouillons et les regroupements de signalements.
+- [Journal et banc dans le GUI d’origine](JOURNAL.md) décrit les essais volontaires, la reprise privée et la recherche sur les tickets résolus.
 - [Essais Relais](ESSAIS.md) précise les limites du journal manuel, le modèle et les vérifications du banc hors ligne.
 - [Apprentissage manuel](RETOURS.md) décrit les avis locaux sur les solutions et les propositions de vocabulaire.
 - [Référentiel et détection](TERRAIN.md) précise les scénarios d’import, les localisations et les protections du brouillon.

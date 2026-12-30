@@ -1,0 +1,200 @@
+{
+  "initial": {
+    "recording": false,
+    "questions": 0,
+    "judged": 0,
+    "last": false
+  },
+  "started": {
+    "recording": true,
+    "questions": 0,
+    "judged": 0,
+    "last": false
+  },
+  "received": {
+    "recording": true,
+    "questions": 2,
+    "judged": 0,
+    "last": false
+  },
+  "first": {
+    "journal": 1,
+    "essai": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+  },
+  "second": {
+    "journal": 2,
+    "essai": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+  },
+  "marks": [
+    {
+      "request": {
+        "essai": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "number": 1,
+        "verdict": "inconnu"
+      },
+      "result": "Avis inconnu.",
+      "status": {
+        "recording": true,
+        "questions": 2,
+        "judged": 0,
+        "last": false
+      }
+    },
+    {
+      "request": {
+        "essai": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "number": 0,
+        "verdict": "bonne"
+      },
+      "result": "Cette r\u00E9ponse n\u2019appartient pas \u00E0 l\u2019essai en cours.",
+      "status": {
+        "recording": true,
+        "questions": 2,
+        "judged": 0,
+        "last": false
+      }
+    },
+    {
+      "request": {
+        "essai": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "number": 3,
+        "verdict": "fausse"
+      },
+      "result": "Cette r\u00E9ponse n\u2019appartient pas \u00E0 l\u2019essai en cours.",
+      "status": {
+        "recording": true,
+        "questions": 2,
+        "judged": 0,
+        "last": false
+      }
+    },
+    {
+      "request": {
+        "essai": "previous",
+        "number": 1,
+        "verdict": "bonne"
+      },
+      "result": "Cette r\u00E9ponse appartient \u00E0 un essai termin\u00E9.",
+      "status": {
+        "recording": true,
+        "questions": 2,
+        "judged": 0,
+        "last": false
+      }
+    },
+    {
+      "request": {
+        "essai": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "number": 1,
+        "verdict": "bonne",
+        "expected": "XYZ"
+      },
+      "result": "Le ticket attendu s\u2019\u00E9crit avec son num\u00E9ro seul, par exemple 12345.",
+      "status": {
+        "recording": true,
+        "questions": 2,
+        "judged": 0,
+        "last": false
+      }
+    },
+    {
+      "request": {
+        "essai": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "number": 1,
+        "verdict": "bonne",
+        "expected": "#1234567890"
+      },
+      "result": "Le ticket attendu s\u2019\u00E9crit avec son num\u00E9ro seul, par exemple 12345.",
+      "status": {
+        "recording": true,
+        "questions": 2,
+        "judged": 0,
+        "last": false
+      }
+    },
+    {
+      "request": {
+        "essai": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "number": 1,
+        "verdict": "incomplete",
+        "expected": "#42"
+      },
+      "result": {
+        "number": 1,
+        "verdict": "incomplete",
+        "known": true
+      },
+      "status": {
+        "recording": true,
+        "questions": 2,
+        "judged": 1,
+        "last": false
+      }
+    },
+    {
+      "request": {
+        "essai": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "number": 1,
+        "verdict": "bonne"
+      },
+      "result": {
+        "number": 1,
+        "verdict": "bonne",
+        "known": null
+      },
+      "status": {
+        "recording": true,
+        "questions": 2,
+        "judged": 1,
+        "last": false
+      }
+    },
+    {
+      "request": {
+        "essai": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "number": 2,
+        "verdict": "fausse",
+        "expected": "42002"
+      },
+      "result": {
+        "number": 2,
+        "verdict": "fausse",
+        "known": false
+      },
+      "status": {
+        "recording": true,
+        "questions": 2,
+        "judged": 2,
+        "last": false
+      }
+    }
+  ],
+  "protectedDelete": "Arr\u00EAtez d\u2019abord l\u2019enregistrement en cours.",
+  "closed": {
+    "recording": false,
+    "questions": 0,
+    "judged": 0,
+    "last": true
+  },
+  "repeatedStop": "Aucun essai n\u2019est en cours d\u2019enregistrement.",
+  "wrongId": "Aucun journal d\u2019essai ne correspond \u00E0 cette demande.",
+  "missingId": "Aucun journal d\u2019essai ne correspond \u00E0 cette demande.",
+  "locked": {
+    "recording": false,
+    "unavailable": true
+  },
+  "demo": {
+    "recording": false,
+    "unavailable": true
+  },
+  "requester": {
+    "recording": false,
+    "unavailable": true
+  },
+  "deleted": {
+    "recording": false,
+    "questions": 0,
+    "judged": 0,
+    "last": false
+  }
+}

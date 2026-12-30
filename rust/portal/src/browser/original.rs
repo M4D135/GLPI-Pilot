@@ -24,12 +24,38 @@ impl Drop for Original {
     }
 }
 
+// Settings rebuilds the panel after the journal page has gone away. The
+// embedded 6.4 module has no public setter. Restore its private "ready" state
+// only in the native renderer, using the existing authenticated bridge.
+const BENCH: &str = "js/pages/relais-bench.js";
+const LOCAL_ONLY: &str = "    if(questions?.localOnly){source.value='cache';source.disabled=true;texts.checked=false;texts.disabled=true;}\n";
+const RESUME: &str = r#"  void call('relais.journal.status',{bench:true}).then(view=>{
+    if(!signal.aborted && !questions && !running && view?.benchSet) {
+      ready(view.benchSet);
+    }
+  }).catch(()=>{});
+"#;
 fn resource(uri: &str, method: &str) -> Option<(&'static [u8], &'static str)> {
     let key = uri.strip_prefix("https://glpi-pilot.local/")?;
     if method != "GET" {
         return None;
     }
-    let body = bundle::asset(key)?;
+    let mut body = bundle::asset(key)?;
+    if key == BENCH {
+        static MODULE: std::sync::OnceLock<Vec<u8>> = std::sync::OnceLock::new();
+        let script = std::str::from_utf8(body).ok()?;
+        body = MODULE.get_or_init(|| {
+            let Some(pos) = script.rfind("  return panel;") else {
+                return body.to_vec();
+            };
+            let mut adapted = script.to_owned();
+            adapted.insert_str(pos, RESUME);
+            if let Some(draw) = adapted.rfind("    shortProcess.disabled = !!running;") {
+                adapted.insert_str(draw, LOCAL_ONLY);
+            }
+            adapted.into_bytes()
+        });
+    }
     let mime = match key.rsplit_once('.')?.1 {
         "html" => "text/html; charset=utf-8",
         "js" => "text/javascript; charset=utf-8",
@@ -44,6 +70,15 @@ fn resource(uri: &str, method: &str) -> Option<(&'static [u8], &'static str)> {
     Some((body, mime))
 }
 impl Original {
+    #[cfg(test)]
+    pub(crate) fn bench_module() -> &'static str {
+        std::str::from_utf8(
+            resource(&format!("https://glpi-pilot.local/{BENCH}"), "GET")
+                .unwrap()
+                .0,
+        )
+        .unwrap()
+    }
     pub(crate) fn new(parent: HWND, ops: &'static [&'static str]) -> Result<Self> {
         let (folder, env, controller, web) = private_view(parent)?;
         let mut version = PWSTR::null();
@@ -251,10 +286,22 @@ mod tests {
     fn original_bundle_only() {
         for name in bundle::resources() {
             let uri = format!("https://glpi-pilot.local/{name}");
-            assert_eq!(
-                resource(&uri, "GET").unwrap().0,
-                bundle::asset(name).unwrap()
-            );
+            let actual = resource(&uri, "GET").unwrap().0;
+            let original = bundle::asset(name).unwrap();
+            if name == BENCH {
+                let script = std::str::from_utf8(actual).unwrap();
+                assert_eq!(script.matches(RESUME).count(), 1);
+                assert_eq!(script.matches(LOCAL_ONLY).count(), 1);
+                assert_eq!(
+                    script
+                        .replace(RESUME, "")
+                        .replace(LOCAL_ONLY, "")
+                        .as_bytes(),
+                    original
+                );
+            } else {
+                assert_eq!(actual, original);
+            }
             assert!(resource(&uri, "POST").is_none());
         }
         for uri in [

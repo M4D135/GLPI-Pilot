@@ -242,6 +242,15 @@ impl Library {
         require(role(), false)?;
         Ok(query.report())
     }
+    pub(crate) fn has_ticket(&self, id: &str) -> Result<bool> {
+        if id.is_empty() || id.len() > 9 || !id.bytes().all(|c| c.is_ascii_digit()) {
+            return Err(IO);
+        }
+        if get::<i64>(&self.db, &format!("ticket/{id}"))?.is_none() {
+            return Ok(false);
+        }
+        self.latest(id).map(|_| true)
+    }
     pub fn latest(&self, id: &str) -> Result<Doc> {
         let rev = get::<i64>(&self.db, &format!("ticket/{id}"))?
             .ok_or("Ticket absent de la bibliothèque.")?;

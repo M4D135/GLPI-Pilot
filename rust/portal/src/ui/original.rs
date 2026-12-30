@@ -362,7 +362,7 @@ impl Host {
         if self.profile.active() == Role::User || self.pending.is_some() || self.assistant.busy() {
             return Err(PROFILE);
         }
-        if enter && self.journal.view()["recording"] == true {
+        if enter && self.journal.active() {
             return Err("Arrêtez l’essai avant de passer en simulation.");
         }
         if enter {
@@ -1314,6 +1314,9 @@ impl Host {
             if role == Role::User {
                 return Err(PROFILE);
             }
+            if self.demo.is_none() {
+                return self.local_bench(win, op, args);
+            }
             let demo = self.demo.as_mut().ok_or("Aucun relevé chargé.")?;
             if matches!(op, "relais.bench.save" | "relais.bench.template") {
                 let (name, data) = if op == "relais.bench.save" {
@@ -1656,6 +1659,7 @@ impl Host {
             event(web, "app.closeDelayed", json!({"token":token}))?;
         }
         let _ = self.power.poll();
+        self.journal_tick(web)?;
         self.live_tick(web)?;
         self.guide_tick(web)?;
         self.model_tick(web)?;
@@ -1716,7 +1720,8 @@ impl Host {
                         self.assistant.cancel();
                         reply(web, &previous, Err(glpi_pilot::models::local::CANCELLED))?;
                     }
-                    let answer = self.call(win, web, &id, &op, &args);
+                    let turn = self.journal.capture(&op, &args);
+                    let mut answer = self.call(win, web, &id, &op, &args);
                     web.sync_tiles(self.revision, self.profile.active(), self.demo.is_some());
                     if let Some(f) = log {
                         writeln!(
@@ -1733,6 +1738,9 @@ impl Host {
                         || self.pending.as_deref() == Some(&id)
                     {
                         continue;
+                    }
+                    if let Ok(v) = &mut answer {
+                        self.journal_answer(web, turn, v)?;
                     }
                     if answer.is_ok() {
                         match op.as_str() {
@@ -1849,7 +1857,8 @@ impl Host {
                             }
                             "relais.journal.start"
                             | "relais.journal.mark"
-                            | "relais.journal.stop" => {
+                            | "relais.journal.stop"
+                            | "relais.journal.delete" => {
                                 event(web, "relais.journal.changed", self.journal.view())?;
                             }
                             "admin.local.reset" => {

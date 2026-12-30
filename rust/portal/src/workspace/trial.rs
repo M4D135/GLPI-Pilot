@@ -1,6 +1,7 @@
-//! Explicit, technical-only evaluation. No capture of the conversation, replies,
-//! file paths, attachments or clipboard. Only the operator's form is persisted.
+//! The manual tool stores only its form. The original interface uses a separate
+//! opt-in journal (recording), never the assistant reply, attachments or clipboard.
 use super::*;
+pub(crate) mod recording;
 use serde_json::{Value, json};
 use std::fmt::Write as _;
 const BAD: &str = "Vérifiez la saisie de l’essai, la révision et les numéros.";
@@ -62,6 +63,12 @@ struct Rating {
 struct Entry {
     question: String,
     rating: Option<Rating>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    elapsed_ms: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    known: Option<bool>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    shown: Vec<String>,
 }
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(deny_unknown_fields)]
@@ -129,6 +136,13 @@ impl Trial {
             return Err(BAD);
         }
         for e in &self.entries {
+            if e.shown.len() > 20
+                || e.shown.iter().any(|id| {
+                    id.is_empty() || id.len() > 9 || !id.bytes().all(|c| c.is_ascii_digit())
+                })
+            {
+                return Err(BAD);
+            }
             if e.question.is_empty()
                 || e.question.chars().any(char::is_control)
                 || checked(&e.question, 2000)? != e.question
@@ -170,10 +184,14 @@ impl Trial {
         let mut rows = Vec::new();
         for (i, e) in self.entries.iter().take(200).enumerate() {
             let mut item = json!({"id":format!("j{:03}",i+1),"question":e.question,"categorie":"journal","confidentiel":true});
-            if let Some(r) = &e.rating
-                && !r.ticket.is_empty()
-            {
-                item["attendu"] = json!({"ticketsCites":[r.ticket]});
+            if let Some(r) = &e.rating {
+                if !r.ticket.is_empty() {
+                    if e.known != Some(false) || r.verdict == "bonne" {
+                        item["attendu"] = json!({"ticketsCites":[r.ticket]});
+                    }
+                } else if r.verdict == "bonne" && !e.shown.is_empty() {
+                    item["attendu"] = json!({"ticketsCites":e.shown});
+                }
             }
             rows.push(item)
         }
@@ -311,6 +329,9 @@ impl Journal {
                 t.entries.push(Entry {
                     question: q,
                     rating: None,
+                    elapsed_ms: None,
+                    known: None,
+                    shown: Vec::new(),
                 });
                 if t.entries.len() == 300 {
                     t.end = Some(now)
@@ -533,7 +554,10 @@ mod tests {
         b.trials[0].entries = vec![
             Entry {
                 question: "Exemple".into(),
-                rating: None
+                rating: None,
+                elapsed_ms: None,
+                known: None,
+                shown: Vec::new(),
             };
             299
         ];

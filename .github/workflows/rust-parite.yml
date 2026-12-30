@@ -122,6 +122,16 @@ jobs:
           if ($observed.Replace("`r`n","`n").TrimEnd() -cne $expected.Replace("`r`n","`n").TrimEnd()) {
             throw 'Divergence avec la file de guides de la version 6.4'
           }
+      - name: Comparer le journal d’essai à la version 6.4
+        shell: pwsh
+        run: |
+          $actual = Join-Path $env:RUNNER_TEMP 'journal-64.json'
+          ./tests/LiveRecoveryReference/Check.ps1 -Journal -OutFile $actual
+          $expected = Get-Content -Raw -Encoding utf8 rust/parity/journal-64.json
+          $observed = Get-Content -Raw -Encoding utf8 $actual
+          if ($observed.Replace("`r`n","`n").TrimEnd() -cne $expected.Replace("`r`n","`n").TrimEnd()) {
+            throw 'Divergence avec le journal d’essai de la version 6.4'
+          }
       - name: Vérifier les droits et la confirmation sans agir sur la machine
         run: dotnet run --project tests/RuntimeSessionChecks -c Release -p:PlaywrightPlatform=win -- --desktop-only
       - name: Vérifier les descriptions et les suivis dans GLPI simulé

@@ -111,6 +111,7 @@ type Outcome = Local<(Value, Option<Review>)>;
 struct Job {
     synchronizing: bool,
     query: Option<super::memory::Query>,
+    trial: Option<super::journal::Capture>,
     maintenance: bool,
     history: bool,
     index_page: bool,
@@ -647,6 +648,7 @@ impl Host {
             .map_err(|_| team::IO)?;
         self.archives.job = Some(Job {
             synchronizing: matches!(op, "library.sync" | "library.tick"),
+            trial: self.journal.capture(op, args),
             query: (op == "library.relais.ask")
                 .then(|| super::memory::Query::new(role, self.revision, args)),
             history: op.starts_with("library.history."),
@@ -790,7 +792,7 @@ impl Host {
                 return Ok(());
             }
         }
-        let answer = result.map(|(mut v, review)| {
+        let mut answer = result.map(|(mut v, review)| {
             self.guides_state.status(&mut v);
             if v.get("meaningAvailable").is_some()
                 && self.archives.page.as_ref().is_some_and(|p| {
@@ -807,6 +809,9 @@ impl Host {
             }
             v
         });
+        if let Ok(v) = &mut answer {
+            self.journal_answer(web, job.trial.take(), v)?;
+        }
         if let Some(q) = job.query.take()
             && let Ok(v) = &answer
         {
