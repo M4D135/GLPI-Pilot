@@ -1,18 +1,37 @@
-param([Parameter(Mandatory=$true)][string]$OutFile)
+param([Parameter(Mandatory=$true)][string]$OutFile,[switch]$Guides)
 $ErrorActionPreference='Stop'
 if(Test-Path -LiteralPath $OutFile){throw 'Choose a new file'}
 $out=[IO.Path]::GetFullPath($OutFile)
 $source=Join-Path $PSScriptRoot '..\..\src\GlpiPilot\Runtime\PilotApplication.RelaisTurn.cs'
+$expected='95cc9e03c756f62fb0bddd77571b68282aae8be53df531bf31909f7d2800fa14'
+if($Guides){
+    $source=Join-Path $PSScriptRoot '..\..\src\GlpiPilot\Runtime\PilotApplication.RelaisDocuments.cs'
+    $expected='babd33f4a6b95663aad4e426e0d322b33f65e7187f8732a6b20b8eb9af126cb8'
+}
 $methods=[IO.File]::ReadAllText($source).Replace("`r`n","`n")
 $sha=[Security.Cryptography.SHA256]::Create()
 try{$digest=[BitConverter]::ToString($sha.ComputeHash([Text.Encoding]::UTF8.GetBytes($methods))).Replace('-','')}finally{$sha.Dispose()}
-if($digest -ne '95cc9e03c756f62fb0bddd77571b68282aae8be53df531bf31909f7d2800fa14'){throw 'Expected GLPI-Pilot 06d3832 (LF)'}
+if($digest -ne $expected){throw 'Expected GLPI-Pilot 06d3832 (LF)'}
 $temp=Join-Path $env:TEMP ('glpi-live-'+[guid]::NewGuid().ToString('N'))
 $null=New-Item $temp -ItemType Directory
 try{
-    $start=$methods.IndexOf('    private sealed record InterruptedRelaisRead(')
-    if($start -lt 0){throw 'Missing methods'}
-    $probe=[IO.File]::ReadAllText("$PSScriptRoot\Probe.cs")+[Environment]::NewLine+$methods.Substring($start)
+    if($Guides){
+        function Get-SourceBlock([string]$From,[string]$Until){
+            $i=$methods.IndexOf($From,[StringComparison]::Ordinal)
+            $j=$methods.IndexOf($Until,$i,[StringComparison]::Ordinal)
+            if($i -lt 0 -or $j -le $i){throw 'Missing guide methods'}
+            return $methods.Substring($i,$j-$i)
+        }
+        $registrations=Get-SourceBlock 'Register("relais.documents.priority"' 'Register("relais.documents.describe"'
+        $registrations+=Get-SourceBlock 'Register("relais.documents.process"' 'Register("relais.documents.enable"'
+        $definitions=Get-SourceBlock 'private void EnsureNoDocumentJob()' 'private void StartDocumentJob('
+        $definitions+=Get-SourceBlock 'private async Task StopDocumentJobAsync()' 'private async Task MarkDocumentInterruptedAsync('
+        $probe=[IO.File]::ReadAllText("$PSScriptRoot\GuideProbe.cs").Replace('// REGISTRATIONS',$registrations).Replace('// METHODS',$definitions)
+    }else{
+        $start=$methods.IndexOf('    private sealed record InterruptedRelaisRead(')
+        if($start -lt 0){throw 'Missing methods'}
+        $probe=[IO.File]::ReadAllText("$PSScriptRoot\Probe.cs")+[Environment]::NewLine+$methods.Substring($start)
+    }
     [IO.File]::WriteAllText("$temp\Program.cs",$probe)
     '<configuration><packageSources><clear/></packageSources></configuration>'|Set-Content "$temp\NuGet.Config" -Encoding ASCII
     '<Project Sdk="Microsoft.NET.Sdk"><PropertyGroup><TargetFramework>net10.0</TargetFramework><ImplicitUsings>enable</ImplicitUsings><Nullable>enable</Nullable><OutputType>Exe</OutputType><UseSharedCompilation>false</UseSharedCompilation></PropertyGroup></Project>'|Set-Content "$temp\probe.csproj" -Encoding ASCII

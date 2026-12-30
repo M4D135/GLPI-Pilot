@@ -467,6 +467,8 @@ pub struct Selection {
     bind: (String, u64, Role),
     created: Instant,
     files: Vec<Candidate>,
+    rejected: Vec<String>,
+    usage: (usize, usize, usize),
     pub code: String,
     pub report: String,
 }
@@ -474,6 +476,7 @@ impl Selection {
     pub fn preview(hub: &Hub, paths: &str) -> Result<Self> {
         let mut next = hub.catalog.clone();
         let mut files = vec![];
+        let mut rejected = vec![];
         let mut lines = vec![];
         let mut seen = BTreeSet::new();
         for s in paths.lines().map(str::trim).filter(|s| !s.is_empty()) {
@@ -516,7 +519,10 @@ impl Selection {
                         guide,
                     });
                 }
-                Err(e) => lines.push(format!("Refus • {name} • {e}")),
+                Err(e) => {
+                    rejected.push(format!("{name} · {e}"));
+                    lines.push(format!("Refus • {name} • {e}"))
+                }
             }
         }
         if lines.is_empty() {
@@ -532,6 +538,8 @@ impl Selection {
         Ok(Self {
             bind: hub.bound(),
             created: Instant::now(),
+            rejected,
+            usage: next.usage(),
             files,
             code,
             report,

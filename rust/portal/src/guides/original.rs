@@ -1,17 +1,36 @@
 //! Bounded projection of the site's native guide catalogue. Never expose
 //! source paths or redirect a document request to a different installation.
 use super::*;
+pub(crate) mod queue;
 use serde_json::{Value, json};
 fn card(g: &Guide) -> Value {
     json!({"id":g.id,"name":g.name,"format":g.format,"enabled":g.enabled,"bytes":g.size,
  "importedAt":g.imported,"passages":g.count,"authority":g.authority,"owner":g.owner,
- "edition":g.edition,"reviewedAt":g.reviewed,"supersededBy":g.successor,"state":"idle",
- "indexState":"disabled","indexed":0,"indexDetail":"Recherche lexicale sur ce poste.",
+ "edition":g.edition,"reviewed":g.reviewed,"reviewedAt":g.reviewed,"supersededBy":g.successor,"state":if g.index.is_some(){"done"}else{"idle"},
+ "indexState":"disabled","indexed":0,"analysisState":"disabled","analyzed":0,"lexicalReady":g.index.is_some(),
+ "indexDetail":if g.index.is_some(){"Index lexical prêt sur ce poste."}else{"Recherche lexicale disponible sans index préparé."},
  "warnings":if g.legacy{vec!["Document en ancien encodage."]}else{vec![]}})
 }
 pub(crate) fn inactive(message: &str) -> Value {
     json!({"formats":["md","txt","docx"],"documents":[],"job":{"state":"idle","message":message},
  "meaningAvailable":false,"modelAvailable":false,"available":false,"message":message})
+}
+impl Selection {
+    pub(crate) fn original_preview(&self) -> Value {
+        let (slots, bytes, passages) = self.usage;
+        let batches:Vec<_>=self.files.chunks(40).enumerate().map(|(i,b)|json!({
+            "number":i+1,"bytes":b.iter().map(|f|f.guide.size).sum::<usize>(),
+            "passages":b.iter().map(|f|f.guide.count).sum::<usize>(),
+            "files":b.iter().map(|f|json!({"name":f.guide.name,"bytes":f.guide.size,"passages":f.guide.count})).collect::<Vec<_>>()
+        })).collect();
+        json!({"started":false,"cancelled":false,"selection":self.code,"eligible":self.count(),
+            "remaining":(1024_usize*1024*1024).saturating_sub(bytes),"slots":400usize.saturating_sub(slots),
+            "passages":32768usize.saturating_sub(passages),"rejected":self.rejected,
+            "refused":self.rejected.len(),"batches":batches,"report":self.report})
+    }
+    pub(crate) fn selected_ids(&self) -> Vec<String> {
+        self.files.iter().map(|f| f.guide.id.clone()).collect()
+    }
 }
 impl Hub {
     pub(crate) fn original(
@@ -22,9 +41,7 @@ impl Hub {
     ) -> Result<Value> {
         check_scope(role(), self.role)?;
         if op == "relais.documents.status" {
-            let mut state = inactive(
-                "Les guides du poste sont consultables dans cette fenêtre. Les imports utilisent les outils Rust.",
-            );
+            let mut state = inactive("Guides privés de ce site. Recherche lexicale sur ce poste.");
             state["documents"] = json!(
                 self.catalog
                     .items
@@ -43,7 +60,7 @@ impl Hub {
             if guide.enabled != enabled {
                 self.change(Change::Enable(id, enabled), role)?
             }
-            return Ok(json!({"enabled":enabled}));
+            return Ok(json!({"enabled":enabled,"document":card(self.guide(id)?)}));
         }
         if op != "relais.documents.read" {
             return Err(BAD);
@@ -132,33 +149,15 @@ impl Hub {
                     "preview": preview
                 }))
             }
-            "relais.documents.process" => {
-                let id = args["id"].as_str().unwrap_or("").trim();
-                let ids: Vec<String> = if id.is_empty() {
-                    self.catalog
-                        .items
-                        .iter()
-                        .filter(|g| g.enabled)
-                        .map(|g| g.id.clone())
-                        .collect()
-                } else {
-                    let g = self.guide(id)?;
-                    if g.enabled {
-                        vec![g.id.clone()]
-                    } else {
-                        vec![]
-                    }
-                };
-                if ids.is_empty() {
-                    return Err("Activez au moins un document à préparer.");
-                }
-                for item_id in &ids {
-                    self.prepare(item_id, &role)?;
-                }
-                Ok(json!({ "started": true, "processed": ids.len() }))
-            }
             "relais.documents.remove" => {
+                check_scope(role(), self.role)?;
                 let id = args["id"].as_str().ok_or(BAD)?;
+                if !team::identifier(id) {
+                    return Err("Identifiant de document invalide.");
+                }
+                if self.guide(id).is_err() {
+                    return Ok(json!({"removed":false}));
+                }
                 self.change(Change::Remove(id), role)?;
                 Ok(json!({ "removed": true }))
             }

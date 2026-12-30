@@ -160,6 +160,46 @@ pub(super) fn dialog(
     suggested: &str,
     filter: &str,
 ) -> Local<PathBuf> {
+    let name = choose(win, extension, suggested, filter, false)?;
+    let end = name.iter().position(|c| *c == 0).ok_or(team::IO)?;
+    Ok(PathBuf::from(
+        String::from_utf16(&name[..end]).map_err(|_| team::IO)?,
+    ))
+}
+pub(super) fn documents(win: &Window, filter: &str) -> Local<String> {
+    document_paths(&choose(win, None, "", filter, true)?)
+}
+fn document_paths(buffer: &[u16]) -> Local<String> {
+    let mut parts = buffer
+        .split(|c| *c == 0)
+        .take_while(|v| !v.is_empty())
+        .map(|v| String::from_utf16(v).map_err(|_| team::IO));
+    let dir = parts.next().ok_or(team::IO)??;
+    if dir.contains(['\n', '\r']) || !Path::new(&dir).is_absolute() {
+        return Err(team::IO);
+    }
+    let mut paths = Vec::new();
+    for file in parts {
+        let file = file?;
+        if file.contains(['\n', '\r', ':', '/', '\\']) || matches!(file.as_str(), "." | "..") {
+            return Err(team::IO);
+        }
+        let path = Path::new(&dir).join(file);
+        paths.push(path.to_str().ok_or(team::IO)?.to_owned());
+    }
+    Ok(if paths.is_empty() {
+        dir
+    } else {
+        paths.join("\n")
+    })
+}
+fn choose(
+    win: &Window,
+    extension: Option<&str>,
+    suggested: &str,
+    filter: &str,
+    multi: bool,
+) -> Local<Vec<u16>> {
     let mut name = wide(suggested);
     name.resize(32768, 0);
     let ext = wide(extension.unwrap_or_default());
@@ -171,7 +211,9 @@ pub(super) fn dialog(
         hwndOwner: win.hwnd,
         lpstrFile: name.as_mut_ptr(),
         nMaxFile: name.len() as u32,
-        lpstrTitle: if extension.is_some() {
+        lpstrTitle: if multi {
+            w!("Sélectionner des guides du poste")
+        } else if extension.is_some() {
             w!("Enregistrer une nouvelle copie")
         } else {
             w!("Sélectionner un fichier du poste")
@@ -182,6 +224,11 @@ pub(super) fn dialog(
             | OFN_NOCHANGEDIR
             | OFN_NODEREFERENCELINKS
             | OFN_DONTADDTORECENT
+            | if multi {
+                OFN_EXPLORER | OFN_ALLOWMULTISELECT
+            } else {
+                0
+            }
             | if extension.is_some() {
                 OFN_NOTESTFILECREATE
             } else {
@@ -197,12 +244,24 @@ pub(super) fn dialog(
         }
     };
     if ok == 0 {
+        if multi && unsafe { CommDlgExtendedError() } != 0 {
+            return Err("Sélection impossible. Choisissez moins de fichiers à la fois.");
+        }
         return Err("Choix annulé.");
     }
-    let end = name.iter().position(|c| *c == 0).ok_or(team::IO)?;
-    Ok(PathBuf::from(
-        String::from_utf16(&name[..end]).map_err(|_| team::IO)?,
-    ))
+    Ok(name)
+}
+#[test]
+fn guide_selection_keeps_only_children_of_the_chosen_folder() {
+    let decode = |s: &str| document_paths(&wide(s));
+    assert_eq!(decode("C:\\Guides\\A.txt\0").unwrap(), "C:\\Guides\\A.txt");
+    assert_eq!(
+        decode("C:\\Guides\0A.txt\0École.md\0").unwrap(),
+        "C:\\Guides\\A.txt\nC:\\Guides\\École.md"
+    );
+    for name in ["..", "..\\a", "D:\\a", "f\nC:\\a", "f:a"] {
+        assert!(decode(&format!("C:\\Guides\0{name}\0")).is_err());
+    }
 }
 fn open_folder(win: &Window, path: &Path) -> Local<()> {
     use windows_sys::Win32::UI::Shell::ShellExecuteW;

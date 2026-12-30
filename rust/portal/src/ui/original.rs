@@ -385,6 +385,7 @@ impl Host {
         self.archives.after_reset();
         self.picture = None;
         self.relais_live.clear();
+        self.guides_state.clear();
         self.feedback = None;
         self.proposed = None;
         self.records_cache = Default::default();
@@ -528,6 +529,12 @@ impl Host {
         }
         if admin_backup::OPS.contains(&op) {
             return self.admin_backup_action(win, web, id, op, args);
+        }
+        if op.starts_with("relais.documents.")
+            && self.guides_state.working()
+            && let Some(value) = self.guide_request(web, op, args)?
+        {
+            return Ok(value);
         }
         if documents::OPS.contains(&op) {
             return self.documents_action(win, web, id, op, args);
@@ -1588,6 +1595,7 @@ impl Host {
                 if self.relais_live.busy() {
                     self.relais_live.clear();
                 }
+                self.guides_state.clear();
                 self.admin_backup.stop();
                 self.archives.cancel();
                 self.component.cancel();
@@ -1649,6 +1657,7 @@ impl Host {
         }
         let _ = self.power.poll();
         self.live_tick(web)?;
+        self.guide_tick(web)?;
         self.model_tick(web)?;
         self.archive_tick(win, web)?;
         self.admin_tick(web)?;
@@ -1893,6 +1902,7 @@ impl Host {
     }
     fn close(&mut self, web: &Original) -> Result<()> {
         self.relais_live.clear();
+        self.guides_state.clear();
         self.admin_backup.stop();
         self.catalogue.cancel_extra();
         self.catalogue.cancel(true);

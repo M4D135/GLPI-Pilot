@@ -12,6 +12,24 @@ Depuis le volet **Relais • guides du poste**, un technicien ou un administrate
 4. Préparer l’index lexical d’un guide actif ou de tous. La mise en priorité s’applique à la file de préparation. Elle n’augmente pas la pertinence d’un résultat. L’arrêt entre deux guides conserve le travail déjà validé. La lecture directe est disponible avant préparation.
 5. Pour l’OCR, choisir un PDF sur disque fixe et une page scannée. Corriger le résultat avant import. L’option par défaut masque les nombres. Le second choix exige de confirmer leur vérification manuelle. Le client relit l’empreinte du PDF, contrôle la révision et limite la sélection à vingt minutes. Les images intermédiaires restent en mémoire.
 
+## File dans la fenêtre d’origine
+
+Le sélecteur Windows accepte plusieurs guides dans un même dossier. L’aperçu indique les noms, octets et passages par lot de quarante, les refus et les limites restantes. Les chemins complets restent dans le client natif. Après validation, le traitement démarre sur les seuls nouveaux guides. Le travail de création des index lexicaux utilise un fil séparé. La page reçoit l’état, le nombre traité, le guide actif, les guides en attente, la priorité et les problèmes rencontrés.
+
+Trois commandes sont portées sur ce périmètre.
+
+- **Préparer en priorité** choisit le prochain guide. Un deuxième choix remplace le premier avant le départ. Une fiche absente ou déjà en cours est refusée.
+- **Arrêter** attend la fin de la transaction active. Les lots déjà validés restent disponibles. Un nouvel arrêt est sans effet. Une sélection d’import en attente et un aperçu OCR sont indépendants de la file.
+- **Retirer** attend l’arrêt de la file puis supprime les blocs du guide et son index dans la base du site. Un deuxième retrait du même identifiant valide renvoie `removed=false`. Les fichiers d’origine sont conservés.
+
+Le [banc de référence](../../tests/LiveRecoveryReference/Check.ps1) vérifie l’empreinte de `PilotApplication.RelaisDocuments.cs` de la version `06d3832`. Il reprend les gestionnaires C# de démarrage, priorité et annulation avec un catalogue fictif et un travail contrôlé en mémoire. Les [résultats de référence](guides-queue.json) couvrent les refus, la taille initiale, les choix successifs et les deux arrêts. Le retrait utilise les cinq états de la base de référence 6.3.1. Ces comparaisons sont partielles.
+
+```powershell
+$ref = Join-Path $env:TEMP ("guides-" + [guid]::NewGuid().ToString('N') + ".json")
+./tests/LiveRecoveryReference/Check.ps1 -Guides -OutFile $ref
+cargo test --manifest-path rust/Cargo.toml --locked --offline -p pilot-portal -- guides::tests guide_selection concurrent_guide_job
+```
+
 ## Ce qui a été vérifié
 
 La référence C# 6.3.1 produit dix entrées de texte et cinq états successifs d’une véritable base SQLite fictive. Les tests comparent les passages et leur emplacement, le décodage, les refus, le doublon, l’origine, les empreintes, les liens entre versions, les noms retrouvés par quatre recherches et le comportement après retrait. Le test de seconde suppression compare l’absence d’élément supprimé. Les codes et textes d’erreur ne sont pas déclarés identiques.
@@ -20,7 +38,7 @@ Les tests Windows Rust exercent séparément les chemins et verrous exclusifs, l
 
 ## Limites
 
-L’extraction directe des textes de PDF et des XLSX, la détection des pages dépourvues de texte natif, l’affichage de la page image, l’analyse complète, l’index vectoriel BGE et le classement historique restent à qualifier ou à porter. Le moteur lexical réutilise les mots significatifs de Relais. Le classement peut différer de SQLite FTS5. Les tests de droits portent sur les profils Windows et le site sélectionné. Les commandes de modification sont exercées en tests Rust sur des dossiers fictifs. L’interface d’origine et la migration d’un ancien fonds SQLite restent hors de la preuve. Les écritures et les recherches volumineuses peuvent occuper la fenêtre pendant le traitement d’un guide. Un OCR Windows déjà lancé peut terminer en arrière-plan après annulation, sans publication de son résultat.
+L’extraction directe des textes de PDF et des XLSX, la détection des pages dépourvues de texte natif, l’affichage de la page image, l’analyse complète, l’index vectoriel BGE et le classement historique restent à qualifier ou à porter. Le moteur lexical réutilise les mots significatifs de Relais. Le classement peut différer de SQLite FTS5. Les tests de droits portent sur les profils Windows et le site sélectionné. Les commandes de modification sont exercées en tests Rust sur des dossiers fictifs. Le banc de bureau ne clique pas sur le sélecteur de fichiers de l’opérateur. La migration d’un ancien fonds SQLite reste hors de la preuve. L’aperçu et les recherches volumineuses peuvent encore occuper la fenêtre. La file n’incrémente pas le compteur BGE. Le bouton de préparation manuelle du GUI reste désactivé sans moteur neuronal disponible. Un OCR Windows déjà lancé peut terminer en arrière-plan après annulation, sans publication de son résultat.
 
 ## Reproduire sur Windows avec des données fictives
 

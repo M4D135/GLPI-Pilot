@@ -1,0 +1,24 @@
+{
+  "missing": "Document introuvable.",
+  "disabled": "Activez au moins un document \u00E0 pr\u00E9parer.",
+  "start": {
+    "started": true
+  },
+  "busy": "Une pr\u00E9paration de documents est d\u00E9j\u00E0 en cours. Attendez sa fin ou arr\u00EAtez-la.",
+  "size": 3,
+  "first": {
+    "queued": true
+  },
+  "second": {
+    "queued": true
+  },
+  "choice": "cccccccccccccccccccccccccccccccc",
+  "invalid": "Ce guide n\u2019est plus dans la file.",
+  "cancel": {
+    "cancelled": true
+  },
+  "stopped": true,
+  "repeated": {
+    "cancelled": true
+  }
+}

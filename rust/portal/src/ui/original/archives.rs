@@ -791,6 +791,7 @@ impl Host {
             }
         }
         let answer = result.map(|(mut v, review)| {
+            self.guides_state.status(&mut v);
             if v.get("meaningAvailable").is_some()
                 && self.archives.page.as_ref().is_some_and(|p| {
                     v["state"]["runId"] == p.run

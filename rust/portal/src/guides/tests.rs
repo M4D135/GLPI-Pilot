@@ -356,3 +356,171 @@ fn office_word_coordinates_survive_encrypted_reopen() {
     assert_eq!(hub.search("Seul", tech).unwrap().len(), 1);
     assert!(hub.search("Seul", || Role::User).is_err());
 }
+
+#[test]
+fn original_batch_groups_forty_and_never_discloses_paths() {
+    let dir = Dir::new();
+    let hub = dir.hub();
+    let mut paths = (1..=41)
+        .map(|i| {
+            dir.file(
+                &format!("Guide {i}.txt"),
+                &format!("Consigne sur le poste {i}"),
+            )
+        })
+        .collect::<Vec<_>>();
+    paths.push(dir.file("Autre.txt", "Consigne sur le poste 1"));
+    let batch = Selection::preview(&hub, &paths.join("\n")).unwrap();
+    let receipt = batch.original_preview();
+    assert_eq!(receipt["eligible"], 41);
+    assert_eq!(receipt["refused"], 1);
+    assert_eq!(receipt["slots"], 359);
+    assert_eq!(receipt["passages"], 32768 - 41);
+    assert_eq!(receipt["batches"][0]["files"].as_array().unwrap().len(), 40);
+    assert_eq!(receipt["batches"][1]["files"][0]["name"], "Guide 41.txt");
+    assert_eq!(receipt["batches"][1]["passages"], 1);
+    let bytes: usize = batch.files.iter().map(|f| f.guide.size).sum();
+    assert_eq!(receipt["remaining"], 1024 * 1024 * 1024 - bytes);
+    assert!(!receipt.to_string().contains("Fonds Équipe"));
+}
+#[test]
+fn original_priority_can_be_replaced_before_dispatch() {
+    use original::queue::Progress;
+    let dir = Dir::new();
+    let mut hub = dir.hub();
+    let files = ["alpha", "bravo", "charlie"].map(|txt| {
+        dir.file(
+            &format!("{txt}.txt"),
+            &format!("Dépannage imprimante {txt}"),
+        )
+    });
+    add(&mut hub, &files.join("\n")).unwrap();
+    let ids = hub
+        .catalog
+        .items
+        .iter()
+        .map(|g| g.id.clone())
+        .collect::<Vec<_>>();
+    let expected: Value =
+        serde_json::from_str(include_str!("../../../parity/guides-queue.json")).unwrap();
+    let mut progress = Progress::new(&hub, &[]).unwrap();
+    assert_eq!(progress.view()["total"], expected["size"]);
+    assert_eq!(
+        Progress::new(&hub, &["e".repeat(32)]).err().unwrap(),
+        expected["missing"]
+    );
+    assert_eq!(progress.priority(&ids[1]).unwrap(), expected["first"]);
+    assert_eq!(progress.priority(&ids[2]).unwrap(), expected["second"]);
+    let selected = ids
+        .iter()
+        .position(|id| progress.view()["priority"] == *id)
+        .unwrap();
+    assert_eq!(["a", "b", "c"][selected].repeat(32), expected["choice"]);
+    assert_eq!(progress.view()["priority"], ids[2]);
+    assert_eq!(progress.claim().unwrap(), ids[2]);
+    assert_eq!(progress.view()["waiting"], json!(&ids[..2]));
+    assert_eq!(progress.view()["priority"], "");
+    for id in [&ids[2][..], "", "unknown"] {
+        assert_eq!(progress.priority(id).unwrap_err(), expected["invalid"]);
+    }
+    hub.change(Change::Enable(&ids[1], false), tech).unwrap();
+    assert_eq!(
+        Progress::new(&hub, &ids[1..2]).err().unwrap(),
+        expected["disabled"]
+    );
+    assert_eq!(Progress::new(&hub, &[]).unwrap().view()["total"], 2);
+}
+#[test]
+fn original_worker_indexes_only_selected_then_removal_is_idempotent() {
+    use original::queue::Job;
+    let dir = Dir::new();
+    let mut hub = dir.hub();
+    let files = [
+        dir.file("Premier.txt", "Vérifier la bobine"),
+        dir.file("Second.txt", "Vérifier le toner"),
+    ];
+    add(&mut hub, &files.join("\n")).unwrap();
+    let ids = hub
+        .catalog
+        .items
+        .iter()
+        .map(|g| g.id.clone())
+        .collect::<Vec<_>>();
+    let mut job = Job::start(hub, &ids[1..], tech).unwrap();
+    let start = Instant::now();
+    while job.busy() {
+        assert!(start.elapsed() < Duration::from_secs(30));
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    job.stop();
+    let done = job.view();
+    assert_eq!(done["state"], "done");
+    assert_eq!(done["completed"], 1);
+    assert_eq!(done["issues"], json!([]));
+    let mut hub = dir.hub();
+    assert!(hub.guide(&ids[0]).unwrap().index.is_none());
+    assert!(hub.guide(&ids[1]).unwrap().index.is_some());
+    let status = hub
+        .original("relais.documents.status", &Value::Null, tech)
+        .unwrap();
+    assert_eq!(status["documents"][0]["lexicalReady"], true);
+    assert_eq!(status["documents"][0]["indexed"], 0);
+    let op = "relais.documents.remove";
+    let args = json!({"id":ids[1]});
+    assert!(hub.original_ext(op, &args, || Role::User).is_err());
+    assert!(hub.original_ext(op, &json!({"id":"wrong"}), tech).is_err());
+    assert_eq!(
+        hub.original_ext(op, &args, tech),
+        Ok(json!({"removed":true}))
+    );
+    assert_eq!(
+        hub.original_ext(op, &args, tech),
+        Ok(json!({"removed":false}))
+    );
+    assert!(hub.guide(&ids[0]).is_ok());
+    assert!(hub.search("toner", tech).unwrap().is_empty());
+    assert!(Path::new(&files[1]).exists());
+}
+#[test]
+fn original_worker_stops_at_loss_of_rights_and_can_be_cancelled_twice() {
+    use original::queue::Job;
+    for revoked in [true, false] {
+        let dir = Dir::new();
+        let mut hub = dir.hub();
+        add(
+            &mut hub,
+            &dir.file("Accès.txt", "Contrôler la session du poste"),
+        )
+        .unwrap();
+        let parent = std::thread::current().id();
+        let mut job = Job::start(hub, &[], move || {
+            if revoked && std::thread::current().id() != parent {
+                Role::User
+            } else {
+                tech()
+            }
+        })
+        .unwrap();
+        if revoked {
+            let start = Instant::now();
+            while job.busy() {
+                assert!(start.elapsed() < Duration::from_secs(30));
+                std::thread::sleep(Duration::from_millis(10));
+            }
+        }
+        let expected: Value =
+            serde_json::from_str(include_str!("../../../parity/guides-queue.json")).unwrap();
+        assert_eq!(job.cancel(), expected["cancel"]);
+        assert_eq!(!job.busy(), expected["stopped"]);
+        assert_eq!(job.cancel(), expected["repeated"]);
+        let state = job.view();
+        assert_eq!(state["waiting"], json!([]));
+        assert!(job.priority("no").is_err());
+        let again = dir.hub();
+        assert_eq!(again.catalog.items.len(), 1);
+        if revoked {
+            assert_eq!(state["state"], "cancelled");
+            assert!(again.catalog.items[0].index.is_none());
+        }
+    }
+}
