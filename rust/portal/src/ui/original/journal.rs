@@ -62,7 +62,9 @@ impl State {
         self.recorder.active_id().is_some()
     }
     pub(super) fn view(&self) -> Value {
-        if self.status.is_null() {
+        // An expired or externally replaced recording may still have a cached
+        // active view. Never publish that view after consent has been lost.
+        if self.status.is_null() || (self.status["recording"] == true && !self.active()) {
             json!({"recording":false,"unavailable":true})
         } else {
             self.status.clone()
@@ -146,6 +148,13 @@ impl Host {
             base: work::local(false)?,
         })
     }
+    fn invalidate_journal(&mut self, web: &Original) -> Result<()> {
+        self.journal = State::default();
+        if web.local_source().is_some() {
+            event(web, "relais.journal.changed", self.journal.view())?;
+        }
+        Ok(())
+    }
     pub(super) fn journal_tick(&mut self, web: &Original) -> Result<()> {
         let Some(scope) = self.journal.scope.as_ref() else {
             return Ok(());
@@ -158,7 +167,7 @@ impl Host {
             || self.archives.source.as_ref() != Some(&scope.source)
             || web.local_source().is_none()
         {
-            self.journal = State::default();
+            return self.invalidate_journal(web);
         } else if self.journal.recorder.expire(now()) {
             if self
                 .journal_update("relais.journal.status", &Value::Null)
@@ -183,8 +192,7 @@ impl Host {
         if web.local_source().is_none()
             || self.journal_scope().ok().as_ref() != self.journal.scope.as_ref()
         {
-            self.journal = State::default();
-            return Ok(());
+            return self.invalidate_journal(web);
         }
         if self.journal.save(turn, v).is_err() {
             self.journal = State {

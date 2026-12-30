@@ -2,6 +2,8 @@
 //! runtime, retain prompts automatically or infer consent from opening a view.
 use super::*;
 mod cited;
+#[cfg(test)]
+mod preview;
 use crate::{document::hash, site::Site, vocabulary::Vocabulary, workspace};
 pub(super) use cited::{Citations, Proposal, Query};
 use std::collections::BTreeSet;
@@ -18,7 +20,10 @@ pub(super) const OPS: &[&str] = &[
     "relais.memory.forget",
     "relais.memory.export",
 ];
+const PREVIEW_SECONDS: u64 = 600;
+const PREVIEW_EXPIRED: &str = "L’aperçu n’est plus valable. Relancez la demande.";
 pub(super) struct Review {
+    total: usize,
     token: String,
     revision: u64,
     epoch: i64,
@@ -50,20 +55,40 @@ impl Review {
             }
         }
         let mut terms = Vec::new();
+        crate::workspace::require(owner, false)?;
         let mut items = Vec::new();
+        let mut total = 0usize;
         for row in list["items"].as_array().ok_or(STALE)? {
             if choice.is_none() || ids.remove(row["id"].as_str().ok_or(STALE)?) {
                 terms.push(row["term"].as_str().ok_or(STALE)?.to_owned());
-                items.push(row);
+                // One definition is removed together with its entire local history.
+                // Keep the advertised count complete even when the GUI caps the list.
+                let versions = row["versions"].as_array().ok_or(STALE)?;
+                total += 1 + versions.len();
+                let remaining = 30 - items.len();
+                for (n, item) in std::iter::once(row)
+                    .chain(versions)
+                    .take(remaining)
+                    .enumerate()
+                {
+                    items.push(json!({"id":if n==0{row["id"].clone()}else{Value::Null},
+                        "label":"Vocabulaire","text":item["text"],"date":item["date"],
+                        "current":n==0,"pending":false}));
+                }
             }
         }
         if !ids.is_empty() || terms.is_empty() {
             return Err(STALE);
         }
         let token = team::guid()?;
-        let view = json!({"all":choice.is_none(),"total":terms.len(),"token":token,"items":items,"unreadable":0});
+        let expires = chrono::DateTime::<chrono::Utc>::from(
+            std::time::SystemTime::now() + Duration::from_secs(PREVIEW_SECONDS),
+        )
+        .to_rfc3339();
+        let view = json!({"all":choice.is_none(),"total":total,"token":token,"items":items,"unreadable":0,"expiresAt":expires});
         Ok((
             Self {
+                total,
                 token,
                 owner,
                 at: Instant::now(),
@@ -75,11 +100,26 @@ impl Review {
             view,
         ))
     }
+    fn take(pending: &mut Option<Self>, args: &Value) -> Local<Self> {
+        if args["confirmed"] != true {
+            return Err(
+                "Confirmez d’abord : la mémoire n’enregistre et n’oublie rien sans un clic.",
+            );
+        }
+        if !pending.as_ref().is_some_and(|p| args["token"] == p.token) {
+            return Err(PREVIEW_EXPIRED);
+        }
+        let plan = pending.take().ok_or(PREVIEW_EXPIRED)?;
+        if plan.at.elapsed() > Duration::from_secs(PREVIEW_SECONDS) {
+            return Err(PREVIEW_EXPIRED);
+        }
+        Ok(plan)
+    }
     fn apply(self, args: &Value, owner: Role, rev: u64, words: &mut Vocabulary) -> Local<usize> {
         if self.owner != owner
             || self.revision != rev
             || self.epoch != policy::generation()
-            || self.at.elapsed() > Duration::from_secs(300)
+            || self.at.elapsed() > Duration::from_secs(PREVIEW_SECONDS)
             || args["token"] != self.token
             || args["confirmed"] != true
             || self.digest != revision(&words.original_list(owner)?)
@@ -89,7 +129,7 @@ impl Review {
         for term in &self.terms {
             words.edit(term, true)?;
         }
-        Ok(self.terms.len())
+        Ok(self.total)
     }
 }
 fn local_recall(list: &Value, a: &Value) -> Local<Value> {
@@ -233,10 +273,14 @@ impl Host {
         } else {
             a
         };
+        let mut reviewed_at = None;
         let (question, response) = match op {
             "relais.kbza.operation" => return local_recall(&list, a),
             "relais.memory.clear.preview" | "relais.memory.forget.preview" => {
                 self.memory_review = None;
+                if op == "relais.memory.clear.preview" && list["total"] == 0 {
+                    return Ok(json!({"token":"","all":true,"total":0,"unreadable":0,"items":[]}));
+                }
                 let (r, view) = Review::new(
                     &list,
                     (op == "relais.memory.forget.preview").then_some(&a["ids"]),
@@ -247,15 +291,13 @@ impl Host {
                 return Ok(view);
             }
             "relais.memory.forget" => {
-                let n = self.memory_review.take().ok_or(STALE)?.apply(
-                    a,
-                    role,
-                    self.revision,
-                    &mut words,
-                )?;
+                let plan = Review::take(&mut self.memory_review, a)?;
+                reviewed_at = Some(plan.at);
+                let definitions = plan.terms.len();
+                let n = plan.apply(a, role, self.revision, &mut words)?;
                 (
                     format!(
-                        "Oublier définitivement {n} définition(s) et leurs anciennes versions pour {name} ?"
+                        "Oublier définitivement {definitions} définition(s) pour {name} ? Avec les anciennes versions, {n} élément(s) seront effacés."
                     ),
                     json!({"forgotten":n}),
                 )
@@ -286,7 +328,14 @@ impl Host {
             return Err("Choix annulé.");
         }
         guard()?;
-        store.keep_vocabulary(role, &words)?;
+        store.keep_vocabulary_checked(role, &words, || {
+            if reviewed_at
+                .is_some_and(|start| start.elapsed() > Duration::from_secs(PREVIEW_SECONDS))
+            {
+                return Err(PREVIEW_EXPIRED);
+            }
+            guard()
+        })?;
         if has_proposal {
             self.proposed = None;
         }
@@ -297,6 +346,101 @@ impl Host {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn memory_preview_matches_64_counts_history_and_requires_fresh_consent() {
+        fn fields(v: &Value) -> Value {
+            let shown = v["items"].as_array().unwrap();
+            json!({"all":v["all"],"total":v["total"],"unreadable":v["unreadable"],"shown":shown.len(),
+            "current":shown.iter().filter(|x|x["current"]==true).count(),
+            "pending":shown.iter().filter(|x|x["pending"]==true).count(),
+            "vocabulary":shown.iter().all(|x|x["label"]=="Vocabulaire")})
+        }
+        let fixture: Value =
+            serde_json::from_str(include_str!("../../../../parity/memory-preview.json")).unwrap();
+        assert_eq!(fixture["seconds"], PREVIEW_SECONDS);
+        let role = Role::Tech;
+        let mut words = Vocabulary::new("one");
+        for i in 0..32u8 {
+            words
+                .edit(
+                    &format!(
+                        "Poste{}{};Ordinateur de test",
+                        char::from(b'a' + i / 26),
+                        char::from(b'a' + i % 26)
+                    ),
+                    false,
+                )
+                .unwrap();
+        }
+        words.edit("RPV;réseau privé", false).unwrap();
+        words.correct("RPV;réseau privé virtuel").unwrap();
+        let list = words.original_list(role).unwrap();
+        let ids = json!([list["items"][0]["id"]]);
+        let (mut outdated, all) = Review::new(&list, None, role, 7).unwrap();
+        assert_eq!(fields(&all), fixture["all"]);
+        assert!(all["items"][0].get("versions").is_none());
+        assert_eq!(all["items"][1]["current"], false);
+        assert!(chrono::DateTime::parse_from_rfc3339(all["expiresAt"].as_str().unwrap()).is_ok());
+        outdated.at -= Duration::from_secs(PREVIEW_SECONDS + 1);
+        let expired = Review::take(
+            &mut Some(outdated),
+            &json!({"confirmed":true,"token":all["token"]}),
+        )
+        .err()
+        .unwrap();
+        assert_eq!(expired, fixture["expired"]);
+        let (plan, view) = Review::new(&list, Some(&ids), role, 7).unwrap();
+        assert_eq!(fields(&view), fixture["selected"]);
+        assert_eq!(
+            view["items"][1]["text"],
+            list["items"][0]["versions"][0]["text"]
+        );
+        let mut pending = Some(plan);
+        let mut args = json!({"confirmed":false,"token":view["token"]});
+        assert_eq!(
+            Review::take(&mut pending, &args).err().unwrap(),
+            fixture["refused"]
+        );
+        assert!(Review::take(&mut pending, &json!({"confirmed":true,"token":"other"})).is_err());
+        assert_eq!(list, words.original_list(role).unwrap());
+        args["confirmed"] = json!(true);
+        let n = Review::take(&mut pending, &args)
+            .unwrap()
+            .apply(&args, role, 7, &mut words)
+            .unwrap();
+        assert_eq!(json!({"forgotten":n}), fixture["accepted"]);
+        assert_eq!(
+            Review::take(&mut pending, &args).err().unwrap(),
+            fixture["repeated"]
+        );
+        let remaining = words.original_list(role).unwrap();
+        assert_eq!(remaining["total"], 32);
+        assert!(!remaining.to_string().contains("privé"));
+        assert!(Review::new(&remaining, None, Role::User, 7).is_err());
+    }
+    #[test]
+    fn revocation_at_the_file_swap_preserves_prior_definitions() {
+        let root = std::env::temp_dir().join(team::guid().unwrap());
+        let role = Role::Tech;
+        let store = workspace::Store::open(&root, "https://glpi.invalid/", role).unwrap();
+        let mut words = store.vocabulary(role).unwrap();
+        words.edit("RPV;réseau privé", false).unwrap();
+        store.keep_vocabulary(role, &words).unwrap();
+        let prior = words.original_list(role).unwrap();
+        words.edit("RPV", true).unwrap();
+        assert_eq!(
+            store
+                .keep_vocabulary_checked(role, &words, || Err(STALE))
+                .unwrap_err(),
+            STALE
+        );
+        assert_eq!(
+            prior,
+            store.vocabulary(role).unwrap().original_list(role).unwrap()
+        );
+        drop(store);
+        std::fs::remove_dir_all(root).unwrap()
+    }
     #[test]
     fn manual_recall_change_and_single_scope_forget() {
         let mut w = Vocabulary::new("one");

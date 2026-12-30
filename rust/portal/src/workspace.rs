@@ -241,13 +241,21 @@ impl Store {
         Ok(v)
     }
     pub fn keep_vocabulary(&self, role: Role, words: &crate::vocabulary::Vocabulary) -> Result<()> {
+        self.keep_vocabulary_checked(role, words, || Ok(()))
+    }
+    pub(crate) fn keep_vocabulary_checked(
+        &self,
+        role: Role,
+        words: &crate::vocabulary::Vocabulary,
+        guard: impl FnOnce() -> Result<()>,
+    ) -> Result<()> {
         require(role, false)?;
         words.check(role, &self.data.site)?;
         let bytes = sealed(words)?;
         if bytes.len() > 1024 * 1024 {
             return Err("La mémoire chiffrée dépasse la capacité de lecture.");
         }
-        team::write(&self.root.join("vocabulary.v1"), &bytes, true)
+        team::write_checked(&self.root.join("vocabulary.v1"), &bytes, true, guard)
     }
     // Separate from the shared journal, its backups, and the original updater.
     pub fn distribution(&self, role: Role) -> Result<PathBuf> {

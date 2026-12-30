@@ -24,6 +24,30 @@ fn unavailable_journal_has_the_original_status_and_cannot_capture() {
 }
 
 #[test]
+fn revoked_trial_never_republishes_cached_private_status() {
+    let root = std::env::temp_dir().join(team::guid().unwrap());
+    let store = workspace::Store::open(&root, "https://glpi.invalid/support/", Role::Tech).unwrap();
+    let mut state = State::default();
+    state.status = store
+        .recording(
+            &mut state.recorder,
+            || Ok(()),
+            |r, j| r.start(j, &json!({"name":"Essai privé"}), 1),
+        )
+        .unwrap();
+    assert_eq!(state.view()["recording"], true);
+    assert!(state.recorder.expire(43201));
+    assert_eq!(state.view(), json!({"recording":false,"unavailable":true}));
+    assert!(
+        state
+            .capture("library.relais.ask", &json!({"question":"test"}))
+            .is_none()
+    );
+    drop(store);
+    fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
 fn original_panel_resumes_only_the_same_private_trial_and_runs_it_locally() {
     let root = std::env::temp_dir().join(team::guid().unwrap());
     let site = "https://fixture.example/glpi/";

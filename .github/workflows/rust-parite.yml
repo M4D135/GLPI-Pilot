@@ -132,6 +132,16 @@ jobs:
           if ($observed.Replace("`r`n","`n").TrimEnd() -cne $expected.Replace("`r`n","`n").TrimEnd()) {
             throw "Divergence avec le journal d’essai de la version 6.4"
           }
+      - name: Comparer les aperçus d’oubli à la version 6.4
+        shell: pwsh
+        run: |
+          $actual = Join-Path $env:RUNNER_TEMP 'memory-preview.json'
+          ./tests/LiveRecoveryReference/Check-Memory.ps1 -OutFile $actual
+          $expected = Get-Content -Raw -Encoding utf8 rust/parity/memory-preview.json
+          $observed = Get-Content -Raw -Encoding utf8 $actual
+          if ($observed.Replace("`r`n","`n").TrimEnd() -cne $expected.Replace("`r`n","`n").TrimEnd()) {
+            throw "Divergence avec les aperçus d’oubli de la version 6.4"
+          }
       - name: Vérifier les droits et la confirmation sans agir sur la machine
         run: dotnet run --project tests/RuntimeSessionChecks -c Release -p:PlaywrightPlatform=win -- --desktop-only
       - name: Vérifier les descriptions et les suivis dans GLPI simulé

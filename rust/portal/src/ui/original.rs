@@ -1720,6 +1720,7 @@ impl Host {
                         self.assistant.cancel();
                         reply(web, &previous, Err(glpi_pilot::models::local::CANCELLED))?;
                     }
+                    let recording = self.journal.active();
                     let turn = self.journal.capture(&op, &args);
                     let mut answer = self.call(win, web, &id, &op, &args);
                     web.sync_tiles(self.revision, self.profile.active(), self.demo.is_some());
@@ -1741,6 +1742,8 @@ impl Host {
                     }
                     if let Ok(v) = &mut answer {
                         self.journal_answer(web, turn, v)?;
+                    } else if recording && !self.journal.active() && web.local_source().is_some() {
+                        event(web, "relais.journal.changed", self.journal.view())?;
                     }
                     if answer.is_ok() {
                         match op.as_str() {

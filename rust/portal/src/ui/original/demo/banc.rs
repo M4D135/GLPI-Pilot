@@ -104,7 +104,7 @@ impl Demo {
                     _ => {
                         let items=self.table.rows().iter().enumerate()
                             .filter(|(_,r)|matches!(r[2].as_str(),"Résolu"|"Clos") && !r[22].trim().is_empty())
-                            .take(60).map(|(i,r)|json!({"id":format!("fiche-{}",i+1),"question":format!("Comment résoudre {} ?",r[1]),"categorie":"Historique","lectureGlpi":"interdite"})).collect::<Vec<_>>();
+                            .take(200).map(|(i,r)|json!({"id":format!("fiche-{}",i+1),"confidentiel":true,"question":format!("Comment résoudre {} ?",r[1]),"categorie":"Historique","lectureGlpi":"interdite"})).collect::<Vec<_>>();
                         if items.is_empty() {
                             return Err("Aucune solution locale disponible.");
                         }
@@ -500,6 +500,48 @@ mod tests {
         );
     }
 
+    #[test]
+    fn generated_demo_titles_are_private_and_reloading_cannot_replace_a_running_trial() {
+        let mut d = Demo::open(Value::Null).unwrap();
+        let data = d
+            .banc("relais.bench.generate", &json!({}), 7, Role::Tech, &[])
+            .unwrap();
+        let rows = data["questions"].as_array().unwrap();
+        assert!(!rows.is_empty());
+        assert!(rows.iter().all(|q| q["confidentielle"] == true
+            && q["question"].is_null()
+            && q["categorie"].is_null()));
+        let pass = d
+            .banc(
+                "relais.bench.start",
+                &json!({"source":"cache","caseIndex":0}),
+                7,
+                Role::Tech,
+                &[],
+            )
+            .unwrap();
+        for op in [
+            "relais.bench.generate",
+            "relais.bench.exam",
+            "relais.bench.starter",
+            "relais.bench.start",
+        ] {
+            assert!(d.banc(op, &json!({}), 7, Role::Tech, &[]).is_err());
+        }
+        let next = d
+            .banc("relais.bench.next", &pass, 7, Role::Tech, &[])
+            .unwrap();
+        assert_eq!(next["row"]["id"], rows[0]["id"]);
+        assert_eq!(next["done"], true);
+        d.banc("relais.bench.finish", &pass, 7, Role::Tech, &[])
+            .unwrap();
+        d.banc("relais.bench.starter", &json!({}), 7, Role::Tech, &[])
+            .unwrap();
+        assert!(
+            d.banc("relais.bench.next", &pass, 7, Role::Tech, &[])
+                .is_err()
+        );
+    }
     #[test]
     fn bench_exam_validates_bounds_and_keeps_questions_confidential() {
         let mut d = Demo::open(Value::Null).unwrap();
