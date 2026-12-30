@@ -65,3 +65,9 @@ La référence `people-session.json` provient de 54 appels dans trois sessions, 
 ## Modèles et historique des tableaux
 
 Les 58 appels de `boards-session.json` sont reproduits par le mode `--boards`, avec et sans relevé. La sonde contrôle l’unicité des identifiants de tableaux et de widgets avant normalisation des valeurs aléatoires. Le fichier embarqué `boards.json` contient uniquement les définitions de tableaux et les écarts de présentation par rapport aux valeurs communes. Les dix modèles sont comparés champ par champ aux modèles originaux. Les essais comparent aussi le tableau actif, le nom, les erreurs, les changements et le nombre d’étapes d’annulation. Le GUI Windows crée un modèle service sans relevé, l’annule, le rétablit et retrouve son état initial. Le moteur conserve un maximum de 20 changements par disposition. La recette ne démontre ni l’équivalence de tous les calculs des 163 widgets, ni une identité visuelle sur les écrans non exercés.
+
+## Rapport de qualité du relevé
+
+La sonde `--quality` rejoue huit états du moteur 6.4, dont un relevé vide et l’absence de source. L’analyse suit le relevé intégral aux dates de l’extraction. Ni le filtre affiché ni le dictionnaire d’affichage des statuts ne changent les valeurs de départ. Le test vérifie les libellés, les rôles absents, la couverture, les exemples et l’ordre des anomalies. Pour 10 011 erreurs, la comparaison porte sur les totaux, la première colonne, la dernière anomalie retenue et le résumé. La référence fixe la culture d’affichage française. Le test Windows sur fichier ouvre aussi la commande après une modification de correspondance et vérifie que le total et la couverture sont cohérents.
+
+Le compteur de réception indique « non confirmée » pour un fichier local. Lire toutes les lignes d’un classeur ne démontre pas la complétude de la collecte GLPI. Le diagnostic détaillé des cellules divergentes et son export constituent deux autres commandes.
