@@ -670,6 +670,23 @@ impl Host {
             }
             return self.weather_sites_action(op, args);
         }
+        if self.demo.is_none() && op == "calendar.tickets" {
+            if self.journal.active() {
+                return Err(PROFILE);
+            }
+            return self.active_calendar_tickets(web, args);
+        }
+        if self.demo.is_none()
+            && matches!(
+                op,
+                "calendar.forTicket" | "calendar.get" | "calendar.summary"
+            )
+        {
+            if self.journal.active() {
+                return Err(PROFILE);
+            }
+            return self.read_agenda(web, op, args);
+        }
         if self.demo.is_none() && op == "calendar.item" {
             if self.journal.active() {
                 return Err(PROFILE);

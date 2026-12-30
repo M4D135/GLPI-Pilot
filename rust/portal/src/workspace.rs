@@ -386,6 +386,16 @@ impl Store {
     pub fn folder(&self) -> &Path {
         &self.data.folder
     }
+    pub(crate) fn calendar_cache(&self) -> (&Cache, &'static str) {
+        let mode = if self.data.server.is_some() {
+            "postgresql"
+        } else if !self.data.folder.as_os_str().is_empty() {
+            "folder"
+        } else {
+            "local"
+        };
+        (&self.data.cache, mode)
+    }
     pub fn cache(&mut self) -> Result<&mut Cache> {
         if self.data.cache.identity.is_empty() {
             Err("Associez un dossier d’équipe.")

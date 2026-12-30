@@ -1,0 +1,1558 @@
+[
+  {
+    "source": "none",
+    "home": "https://calendar.invalid/glpi/",
+    "fingerprint": "scope-fictif",
+    "run": "55555555555555555555555555555555",
+    "headers": [
+      "ID",
+      "Titre",
+      "Statut",
+      "Attribution",
+      "\u00C9quipes",
+      "Type",
+      "Lieu",
+      "\u00C9ch\u00E9ance",
+      "Note"
+    ],
+    "rows": [
+      [
+        "41",
+        "\u00C9cole \uD83D\uDCC5",
+        "Nouveau",
+        "\u00C9lo\u00EFse Martin;Luc Brun",
+        "Nord",
+        "Incident",
+        "Salle A",
+        "2026-10-25",
+        "INTERNE"
+      ],
+      [
+        "42",
+        "R\u00E9seau",
+        "R\u00E9solu",
+        "Ana Test",
+        "Sud",
+        "Demande",
+        "Salle B",
+        "",
+        ""
+      ],
+      [
+        "43",
+        "Courriel",
+        "En attente",
+        "Luc Brun;Luc Brun",
+        "Nord;Sud",
+        "",
+        "",
+        "",
+        ""
+      ],
+      [
+        "44",
+        "Poste mobile",
+        "Inconnu",
+        "",
+        "",
+        "Demande",
+        "B\u00E2timent C",
+        "",
+        ""
+      ],
+      [
+        "45",
+        "Doublon A",
+        "Nouveau",
+        "Ana Test",
+        "Est",
+        "",
+        "",
+        "",
+        ""
+      ],
+      [
+        "45",
+        "Doublon B",
+        "Nouveau",
+        "Ana Test",
+        "Est",
+        "",
+        "",
+        "",
+        ""
+      ],
+      [
+        "46",
+        "Archivage",
+        "Clos",
+        "",
+        "",
+        "",
+        "",
+        "",
+        ""
+      ],
+      [
+        "",
+        "Sans identifiant",
+        "Nouveau",
+        "",
+        "",
+        "",
+        "",
+        "",
+        ""
+      ]
+    ],
+    "columns": {
+      "id": "ID",
+      "title": "Titre",
+      "status": "Statut",
+      "assignee": "Attribution",
+      "group": "\u00C9quipes",
+      "type": "Type",
+      "location": "Lieu",
+      "due": "\u00C9ch\u00E9ance"
+    },
+    "revision": 0,
+    "catalog": [],
+    "calls": [
+      {
+        "input": {},
+        "page": {
+          "indices": [],
+          "total": 0,
+          "offset": 0,
+          "limit": 50,
+          "revision": 0,
+          "sourceRevision": 0
+        },
+        "error": null,
+        "events": [],
+        "delta": 0
+      },
+      {
+        "input": {
+          "revision": -1
+        },
+        "page": null,
+        "error": "Le relev\u00E9 a chang\u00E9. Actualisez cet \u00E9cran avant de poursuivre.",
+        "events": [],
+        "delta": 0
+      },
+      {
+        "input": {
+          "indices": []
+        },
+        "page": {
+          "indices": [],
+          "total": 0,
+          "offset": 0,
+          "limit": 50,
+          "revision": 0,
+          "sourceRevision": 0
+        },
+        "error": null,
+        "events": [],
+        "delta": 0
+      },
+      {
+        "input": {
+          "indices": [
+            99
+          ]
+        },
+        "page": null,
+        "error": "Une ligne s\u00E9lectionn\u00E9e n\u2019existe plus dans le relev\u00E9.",
+        "events": [],
+        "delta": 0
+      },
+      {
+        "input": {
+          "ticketSearch": {
+            "revision": 0,
+            "search": "R\u00E9seau"
+          }
+        },
+        "page": null,
+        "error": "Chargez un relev\u00E9 ou la d\u00E9monstration pour ouvrir cet espace.",
+        "events": [],
+        "delta": 0
+      },
+      {
+        "input": {
+          "unplanned": true,
+          "from": "2026-10-19",
+          "to": "2026-10-27",
+          "timeZoneId": "Europe/Paris"
+        },
+        "page": {
+          "indices": [],
+          "total": 0,
+          "offset": 0,
+          "limit": 50,
+          "revision": 0,
+          "sourceRevision": 0
+        },
+        "error": null,
+        "events": [],
+        "delta": 0
+      }
+    ]
+  },
+  {
+    "source": "browser",
+    "home": "https://calendar.invalid/glpi/",
+    "fingerprint": "scope-fictif",
+    "run": "55555555555555555555555555555555",
+    "headers": [
+      "ID",
+      "Titre",
+      "Statut",
+      "Attribution",
+      "\u00C9quipes",
+      "Type",
+      "Lieu",
+      "\u00C9ch\u00E9ance",
+      "Note"
+    ],
+    "rows": [
+      [
+        "41",
+        "\u00C9cole \uD83D\uDCC5",
+        "Nouveau",
+        "\u00C9lo\u00EFse Martin;Luc Brun",
+        "Nord",
+        "Incident",
+        "Salle A",
+        "2026-10-25",
+        "INTERNE"
+      ],
+      [
+        "42",
+        "R\u00E9seau",
+        "R\u00E9solu",
+        "Ana Test",
+        "Sud",
+        "Demande",
+        "Salle B",
+        "",
+        ""
+      ],
+      [
+        "43",
+        "Courriel",
+        "En attente",
+        "Luc Brun;Luc Brun",
+        "Nord;Sud",
+        "",
+        "",
+        "",
+        ""
+      ],
+      [
+        "44",
+        "Poste mobile",
+        "Inconnu",
+        "",
+        "",
+        "Demande",
+        "B\u00E2timent C",
+        "",
+        ""
+      ],
+      [
+        "45",
+        "Doublon A",
+        "Nouveau",
+        "Ana Test",
+        "Est",
+        "",
+        "",
+        "",
+        ""
+      ],
+      [
+        "45",
+        "Doublon B",
+        "Nouveau",
+        "Ana Test",
+        "Est",
+        "",
+        "",
+        "",
+        ""
+      ],
+      [
+        "46",
+        "Archivage",
+        "Clos",
+        "",
+        "",
+        "",
+        "",
+        "",
+        ""
+      ],
+      [
+        "",
+        "Sans identifiant",
+        "Nouveau",
+        "",
+        "",
+        "",
+        "",
+        "",
+        ""
+      ]
+    ],
+    "columns": {
+      "id": "ID",
+      "title": "Titre",
+      "status": "Statut",
+      "assignee": "Attribution",
+      "group": "\u00C9quipes",
+      "type": "Type",
+      "location": "Lieu",
+      "due": "\u00C9ch\u00E9ance"
+    },
+    "revision": 1,
+    "catalog": [
+      {
+        "key": "20ca04ef9dbb6e7d66e7ec2b1392fc1e7b5f49e4a964845e1091d53938694137",
+        "installation": "https://calendar.invalid/glpi",
+        "id": "41",
+        "url": "https://calendar.invalid/glpi/front/ticket.form.php?id=41",
+        "title": "\u00C9cole \uD83D\uDCC5",
+        "rowIndex": 0,
+        "status": "Nouveau",
+        "type": "Incident",
+        "active": true,
+        "siteId": "",
+        "location": "Salle A",
+        "address": "",
+        "participantKeys": [
+          "\u00C9LO\u00CFSE MARTIN",
+          "LUC BRUN"
+        ],
+        "teamKeys": [
+          "team:team-85fb49e051915a77ef6d"
+        ],
+        "due": "2026-10-25"
+      },
+      {
+        "key": "1e44f2a72971413e703062e3bf6243dca1490b612ef075450c313b0818d3a491",
+        "installation": "https://calendar.invalid/glpi",
+        "id": "42",
+        "url": "https://calendar.invalid/glpi/front/ticket.form.php?id=42",
+        "title": "R\u00E9seau",
+        "rowIndex": 1,
+        "status": "R\u00E9solu",
+        "type": "Demande",
+        "active": false,
+        "siteId": "",
+        "location": "Salle B",
+        "address": "",
+        "participantKeys": [
+          "ANA TEST"
+        ],
+        "teamKeys": [
+          "team:team-213966193b991c23fad2"
+        ],
+        "due": ""
+      },
+      {
+        "key": "2cd0a8655f8577a3e446f4c69a1ad7be0aabe9b1f6feb1c7f50fdb46b2d7acff",
+        "installation": "https://calendar.invalid/glpi",
+        "id": "43",
+        "url": "https://calendar.invalid/glpi/front/ticket.form.php?id=43",
+        "title": "Courriel",
+        "rowIndex": 2,
+        "status": "En attente",
+        "type": "",
+        "active": true,
+        "siteId": "",
+        "location": "",
+        "address": "",
+        "participantKeys": [
+          "LUC BRUN"
+        ],
+        "teamKeys": [
+          "team:team-85fb49e051915a77ef6d",
+          "team:team-213966193b991c23fad2"
+        ],
+        "due": ""
+      },
+      {
+        "key": "65d33a30a0e65cbe6e7319cf306abb7c1108d69729bfab257f6b66b4be94bdb9",
+        "installation": "https://calendar.invalid/glpi",
+        "id": "44",
+        "url": "https://calendar.invalid/glpi/front/ticket.form.php?id=44",
+        "title": "Poste mobile",
+        "rowIndex": 3,
+        "status": "Inconnu",
+        "type": "Demande",
+        "active": true,
+        "siteId": "",
+        "location": "B\u00E2timent C",
+        "address": "",
+        "participantKeys": [],
+        "teamKeys": [],
+        "due": ""
+      },
+      {
+        "key": "ef3a277f8c139b0cb7029f1b65439bcd2b8d3619fbd95edd65df4bf6c9bdd3e5",
+        "installation": "https://calendar.invalid/glpi",
+        "id": "46",
+        "url": "https://calendar.invalid/glpi/front/ticket.form.php?id=46",
+        "title": "Archivage",
+        "rowIndex": 6,
+        "status": "Clos",
+        "type": "",
+        "active": false,
+        "siteId": "",
+        "location": "",
+        "address": "",
+        "participantKeys": [],
+        "teamKeys": [],
+        "due": ""
+      }
+    ],
+    "calls": [
+      {
+        "input": {},
+        "page": {
+          "indices": [
+            0,
+            1,
+            2,
+            3,
+            6
+          ],
+          "total": 5,
+          "offset": 0,
+          "limit": 50,
+          "revision": 1,
+          "sourceRevision": 1
+        },
+        "error": null,
+        "events": [],
+        "delta": 0
+      },
+      {
+        "input": {
+          "revision": 0
+        },
+        "page": null,
+        "error": "Le relev\u00E9 a chang\u00E9. Actualisez cet \u00E9cran avant de poursuivre.",
+        "events": [],
+        "delta": 0
+      },
+      {
+        "input": {
+          "indices": []
+        },
+        "page": {
+          "indices": [],
+          "total": 0,
+          "offset": 0,
+          "limit": 50,
+          "revision": 1,
+          "sourceRevision": 1
+        },
+        "error": null,
+        "events": [],
+        "delta": 0
+      },
+      {
+        "input": {
+          "indices": [
+            99
+          ]
+        },
+        "page": null,
+        "error": "Une ligne s\u00E9lectionn\u00E9e n\u2019existe plus dans le relev\u00E9.",
+        "events": [],
+        "delta": 0
+      },
+      {
+        "input": {
+          "ticketSearch": {
+            "revision": 1,
+            "search": "R\u00E9seau"
+          }
+        },
+        "page": {
+          "indices": [
+            1
+          ],
+          "total": 1,
+          "offset": 0,
+          "limit": 50,
+          "revision": 1,
+          "sourceRevision": 1
+        },
+        "error": null,
+        "events": [],
+        "delta": 0
+      },
+      {
+        "input": {
+          "unplanned": true,
+          "from": "2026-10-19",
+          "to": "2026-10-27",
+          "timeZoneId": "Europe/Paris"
+        },
+        "page": {
+          "indices": [
+            0,
+            2,
+            3
+          ],
+          "total": 3,
+          "offset": 0,
+          "limit": 50,
+          "revision": 1,
+          "sourceRevision": 1
+        },
+        "error": null,
+        "events": [],
+        "delta": 0
+      },
+      {
+        "input": {
+          "ticketKey": "20ca04ef9dbb6e7d66e7ec2b1392fc1e7b5f49e4a964845e1091d53938694137"
+        },
+        "page": {
+          "indices": [
+            0
+          ],
+          "total": 1,
+          "offset": 0,
+          "limit": 50,
+          "revision": 1,
+          "sourceRevision": 1
+        },
+        "error": null,
+        "events": [],
+        "delta": 0
+      },
+      {
+        "input": {
+          "ticketKey": "absent"
+        },
+        "page": {
+          "indices": [],
+          "total": 0,
+          "offset": 0,
+          "limit": 50,
+          "revision": 1,
+          "sourceRevision": 1
+        },
+        "error": null,
+        "events": [],
+        "delta": 0
+      },
+      {
+        "input": {
+          "revision": 1,
+          "indices": [
+            3,
+            0,
+            3
+          ],
+          "rowIndex": 2
+        },
+        "page": {
+          "indices": [
+            0,
+            2,
+            3
+          ],
+          "total": 3,
+          "offset": 0,
+          "limit": 3,
+          "revision": 1,
+          "sourceRevision": 1
+        },
+        "error": null,
+        "events": [],
+        "delta": 0
+      },
+      {
+        "input": {
+          "rowIndex": 4
+        },
+        "page": {
+          "indices": [],
+          "total": 0,
+          "offset": 0,
+          "limit": 1,
+          "revision": 1,
+          "sourceRevision": 1
+        },
+        "error": null,
+        "events": [],
+        "delta": 0
+      },
+      {
+        "input": {
+          "rowIndex": 9
+        },
+        "page": null,
+        "error": "Valeur num\u00E9rique hors limites : rowIndex",
+        "events": [],
+        "delta": 0
+      },
+      {
+        "input": {
+          "scope": "mine"
+        },
+        "page": {
+          "indices": [],
+          "total": 0,
+          "offset": 0,
+          "limit": 50,
+          "revision": 1,
+          "sourceRevision": 1
+        },
+        "error": null,
+        "events": [],
+        "delta": 0
+      },
+      {
+        "input": {
+          "technicians": [
+            "@unassigned"
+          ]
+        },
+        "page": {
+          "indices": [
+            3,
+            6
+          ],
+          "total": 2,
+          "offset": 0,
+          "limit": 50,
+          "revision": 1,
+          "sourceRevision": 1
+        },
+        "error": null,
+        "events": [],
+        "delta": 0
+      },
+      {
+        "input": {
+          "technicians": [
+            "LUC BRUN"
+          ]
+        },
+        "page": {
+          "indices": [
+            0,
+            2
+          ],
+          "total": 2,
+          "offset": 0,
+          "limit": 50,
+          "revision": 1,
+          "sourceRevision": 1
+        },
+        "error": null,
+        "events": [],
+        "delta": 0
+      },
+      {
+        "input": {
+          "search": "ecole"
+        },
+        "page": {
+          "indices": [
+            0
+          ],
+          "total": 1,
+          "offset": 0,
+          "limit": 50,
+          "revision": 1,
+          "sourceRevision": 1
+        },
+        "error": null,
+        "events": [],
+        "delta": 0
+      },
+      {
+        "input": {
+          "search": "b\u00E2timent"
+        },
+        "page": {
+          "indices": [
+            3
+          ],
+          "total": 1,
+          "offset": 0,
+          "limit": 50,
+          "revision": 1,
+          "sourceRevision": 1
+        },
+        "error": null,
+        "events": [],
+        "delta": 0
+      },
+      {
+        "input": {
+          "search": "45"
+        },
+        "page": {
+          "indices": [],
+          "total": 0,
+          "offset": 0,
+          "limit": 50,
+          "revision": 1,
+          "sourceRevision": 1
+        },
+        "error": null,
+        "events": [],
+        "delta": 0
+      },
+      {
+        "input": {
+          "limit": 2,
+          "offset": 1
+        },
+        "page": {
+          "indices": [
+            1,
+            2
+          ],
+          "total": 5,
+          "offset": 1,
+          "limit": 2,
+          "revision": 1,
+          "sourceRevision": 1
+        },
+        "error": null,
+        "events": [],
+        "delta": 0
+      },
+      {
+        "input": {
+          "limit": 1,
+          "offset": 999
+        },
+        "page": {
+          "indices": [],
+          "total": 5,
+          "offset": 999,
+          "limit": 1,
+          "revision": 1,
+          "sourceRevision": 1
+        },
+        "error": null,
+        "events": [],
+        "delta": 0
+      },
+      {
+        "input": {
+          "teams": [
+            "team:team-85fb49e051915a77ef6d"
+          ]
+        },
+        "page": {
+          "indices": [
+            0,
+            2
+          ],
+          "total": 2,
+          "offset": 0,
+          "limit": 50,
+          "revision": 1,
+          "sourceRevision": 1
+        },
+        "error": null,
+        "events": [],
+        "delta": 0
+      },
+      {
+        "input": {
+          "teams": [
+            "group:Absent"
+          ]
+        },
+        "page": {
+          "indices": [],
+          "total": 0,
+          "offset": 0,
+          "limit": 50,
+          "revision": 1,
+          "sourceRevision": 1
+        },
+        "error": null,
+        "events": [],
+        "delta": 0
+      },
+      {
+        "input": {
+          "teams": [
+            "team:team-85fb49e051915a77ef6d"
+          ],
+          "technicians": [
+            "\u00C9LO\u00CFSE MARTIN"
+          ]
+        },
+        "page": {
+          "indices": [
+            0
+          ],
+          "total": 1,
+          "offset": 0,
+          "limit": 50,
+          "revision": 1,
+          "sourceRevision": 1
+        },
+        "error": null,
+        "events": [],
+        "delta": 0
+      },
+      {
+        "input": {
+          "teams": [
+            ""
+          ]
+        },
+        "page": null,
+        "error": "Une s\u00E9lection de la carte est invalide. Rechargez les choix.",
+        "events": [],
+        "delta": 0
+      },
+      {
+        "input": {
+          "technicians": false
+        },
+        "page": null,
+        "error": "La s\u00E9lection technicians accepte au maximum 200 \u00E9l\u00E9ments.",
+        "events": [],
+        "delta": 0
+      },
+      {
+        "input": {
+          "indices": false
+        },
+        "page": null,
+        "error": "Choisissez au maximum 2 000 tickets \u00E0 planifier.",
+        "events": [],
+        "delta": 0
+      },
+      {
+        "input": {
+          "offset": -1
+        },
+        "page": null,
+        "error": "Valeur num\u00E9rique hors limites : offset",
+        "events": [],
+        "delta": 0
+      },
+      {
+        "input": {
+          "limit": 2001
+        },
+        "page": null,
+        "error": "Valeur num\u00E9rique hors limites : limit",
+        "events": [],
+        "delta": 0
+      },
+      {
+        "input": {
+          "unplanned": "true"
+        },
+        "page": null,
+        "error": "Choix invalide : unplanned",
+        "events": [],
+        "delta": 0
+      },
+      {
+        "input": {
+          "search": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\uD83D\uDCC5"
+        },
+        "page": null,
+        "error": "Champ texte invalide : search",
+        "events": [],
+        "delta": 0
+      },
+      {
+        "input": {
+          "ticketSearch": false
+        },
+        "page": null,
+        "error": "Recherche de tickets invalide.",
+        "events": [],
+        "delta": 0
+      },
+      {
+        "input": {
+          "ticketSearch": {
+            "revision": 0
+          }
+        },
+        "page": null,
+        "error": "Le relev\u00E9 a chang\u00E9. Actualisez cet \u00E9cran avant de poursuivre.",
+        "events": [],
+        "delta": 0
+      },
+      {
+        "input": {
+          "ticketSearch": {
+            "revision": 1,
+            "indices": [
+              800
+            ]
+          }
+        },
+        "page": null,
+        "error": "La s\u00E9lection de recherche n\u2019existe plus. Revenez \u00E0 la recherche.",
+        "events": [],
+        "delta": 0
+      },
+      {
+        "input": {
+          "ticketSearch": {
+            "revision": 1,
+            "search": "INTERNE",
+            "selectedRows": [
+              1
+            ]
+          }
+        },
+        "page": null,
+        "error": "La s\u00E9lection ne correspond plus \u00E0 la recherche. Revenez \u00E0 la liste.",
+        "events": [],
+        "delta": 0
+      },
+      {
+        "input": {
+          "ticketSearch": {
+            "revision": 1,
+            "indices": [
+              3,
+              0,
+              2
+            ],
+            "selectedRows": [
+              2,
+              0
+            ]
+          }
+        },
+        "page": {
+          "indices": [
+            0,
+            2
+          ],
+          "total": 2,
+          "offset": 0,
+          "limit": 50,
+          "revision": 1,
+          "sourceRevision": 1
+        },
+        "error": null,
+        "events": [],
+        "delta": 0
+      },
+      {
+        "input": {
+          "ticketSearch": {
+            "revision": 1,
+            "search": "INTERNE",
+            "offset": 1,
+            "limit": 1
+          }
+        },
+        "page": {
+          "indices": [
+            0
+          ],
+          "total": 1,
+          "offset": 0,
+          "limit": 50,
+          "revision": 1,
+          "sourceRevision": 1
+        },
+        "error": null,
+        "events": [],
+        "delta": 0
+      },
+      {
+        "input": {
+          "ticketSearch": {
+            "revision": 1,
+            "basketOnly": true
+          }
+        },
+        "page": {
+          "indices": [],
+          "total": 0,
+          "offset": 0,
+          "limit": 50,
+          "revision": 1,
+          "sourceRevision": 1
+        },
+        "error": null,
+        "events": [],
+        "delta": 0
+      }
+    ]
+  },
+  {
+    "source": "file",
+    "home": "https://calendar.invalid/glpi/",
+    "fingerprint": "file:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+    "run": "55555555555555555555555555555555",
+    "headers": [
+      "ID",
+      "Titre",
+      "Statut",
+      "Attribution",
+      "\u00C9quipes",
+      "Type",
+      "Lieu",
+      "\u00C9ch\u00E9ance",
+      "Note"
+    ],
+    "rows": [
+      [
+        "41",
+        "\u00C9cole \uD83D\uDCC5",
+        "Nouveau",
+        "\u00C9lo\u00EFse Martin;Luc Brun",
+        "Nord",
+        "Incident",
+        "Salle A",
+        "2026-10-25",
+        "INTERNE"
+      ],
+      [
+        "42",
+        "R\u00E9seau",
+        "R\u00E9solu",
+        "Ana Test",
+        "Sud",
+        "Demande",
+        "Salle B",
+        "",
+        ""
+      ],
+      [
+        "43",
+        "Courriel",
+        "En attente",
+        "Luc Brun;Luc Brun",
+        "Nord;Sud",
+        "",
+        "",
+        "",
+        ""
+      ],
+      [
+        "44",
+        "Poste mobile",
+        "Inconnu",
+        "",
+        "",
+        "Demande",
+        "B\u00E2timent C",
+        "",
+        ""
+      ],
+      [
+        "45",
+        "Doublon A",
+        "Nouveau",
+        "Ana Test",
+        "Est",
+        "",
+        "",
+        "",
+        ""
+      ],
+      [
+        "45",
+        "Doublon B",
+        "Nouveau",
+        "Ana Test",
+        "Est",
+        "",
+        "",
+        "",
+        ""
+      ],
+      [
+        "46",
+        "Archivage",
+        "Clos",
+        "",
+        "",
+        "",
+        "",
+        "",
+        ""
+      ],
+      [
+        "",
+        "Sans identifiant",
+        "Nouveau",
+        "",
+        "",
+        "",
+        "",
+        "",
+        ""
+      ]
+    ],
+    "columns": {
+      "id": "ID",
+      "title": "Titre",
+      "status": "Statut",
+      "assignee": "Attribution",
+      "group": "\u00C9quipes",
+      "type": "Type",
+      "location": "Lieu",
+      "due": "\u00C9ch\u00E9ance"
+    },
+    "revision": 1,
+    "catalog": [
+      {
+        "key": "25509b90e7a1c2a6a98bc489ea9f85b50012ebd4d065b51b8cf585b3c72fd218",
+        "installation": "file:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "id": "41",
+        "url": "",
+        "title": "\u00C9cole \uD83D\uDCC5",
+        "rowIndex": 0,
+        "status": "Nouveau",
+        "type": "Incident",
+        "active": true,
+        "siteId": "",
+        "location": "Salle A",
+        "address": "",
+        "participantKeys": [
+          "\u00C9LO\u00CFSE MARTIN",
+          "LUC BRUN"
+        ],
+        "teamKeys": [
+          "team:team-85fb49e051915a77ef6d"
+        ],
+        "due": "2026-10-25"
+      },
+      {
+        "key": "c2f43d7a7f5b0a984d26236fdb3b06fbf33472248680b02732fd0b3a843adfc0",
+        "installation": "file:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "id": "42",
+        "url": "",
+        "title": "R\u00E9seau",
+        "rowIndex": 1,
+        "status": "R\u00E9solu",
+        "type": "Demande",
+        "active": false,
+        "siteId": "",
+        "location": "Salle B",
+        "address": "",
+        "participantKeys": [
+          "ANA TEST"
+        ],
+        "teamKeys": [
+          "team:team-213966193b991c23fad2"
+        ],
+        "due": ""
+      },
+      {
+        "key": "15d40b86f3f94042cc5c32b89924c1a9e49f8fcfbc62b0837c4d8258ddbac085",
+        "installation": "file:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "id": "43",
+        "url": "",
+        "title": "Courriel",
+        "rowIndex": 2,
+        "status": "En attente",
+        "type": "",
+        "active": true,
+        "siteId": "",
+        "location": "",
+        "address": "",
+        "participantKeys": [
+          "LUC BRUN"
+        ],
+        "teamKeys": [
+          "team:team-85fb49e051915a77ef6d",
+          "team:team-213966193b991c23fad2"
+        ],
+        "due": ""
+      },
+      {
+        "key": "ec0ec1cad9e8cc742cdcf0235a3567ae4ea7b6fe85820b9b1dea07c2246c7e2d",
+        "installation": "file:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "id": "44",
+        "url": "",
+        "title": "Poste mobile",
+        "rowIndex": 3,
+        "status": "Inconnu",
+        "type": "Demande",
+        "active": true,
+        "siteId": "",
+        "location": "B\u00E2timent C",
+        "address": "",
+        "participantKeys": [],
+        "teamKeys": [],
+        "due": ""
+      },
+      {
+        "key": "246539083c15d49550518015e21cd64fd3706bd77b3a7d1ab277121ea07990ba",
+        "installation": "file:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "id": "46",
+        "url": "",
+        "title": "Archivage",
+        "rowIndex": 6,
+        "status": "Clos",
+        "type": "",
+        "active": false,
+        "siteId": "",
+        "location": "",
+        "address": "",
+        "participantKeys": [],
+        "teamKeys": [],
+        "due": ""
+      }
+    ],
+    "calls": [
+      {
+        "input": {},
+        "page": {
+          "indices": [
+            0,
+            1,
+            2,
+            3,
+            6
+          ],
+          "total": 5,
+          "offset": 0,
+          "limit": 50,
+          "revision": 1,
+          "sourceRevision": 1
+        },
+        "error": null,
+        "events": [],
+        "delta": 0
+      },
+      {
+        "input": {
+          "revision": 0
+        },
+        "page": null,
+        "error": "Le relev\u00E9 a chang\u00E9. Actualisez cet \u00E9cran avant de poursuivre.",
+        "events": [],
+        "delta": 0
+      },
+      {
+        "input": {
+          "indices": []
+        },
+        "page": {
+          "indices": [],
+          "total": 0,
+          "offset": 0,
+          "limit": 50,
+          "revision": 1,
+          "sourceRevision": 1
+        },
+        "error": null,
+        "events": [],
+        "delta": 0
+      },
+      {
+        "input": {
+          "indices": [
+            99
+          ]
+        },
+        "page": null,
+        "error": "Une ligne s\u00E9lectionn\u00E9e n\u2019existe plus dans le relev\u00E9.",
+        "events": [],
+        "delta": 0
+      },
+      {
+        "input": {
+          "ticketSearch": {
+            "revision": 1,
+            "search": "R\u00E9seau"
+          }
+        },
+        "page": {
+          "indices": [
+            1
+          ],
+          "total": 1,
+          "offset": 0,
+          "limit": 50,
+          "revision": 1,
+          "sourceRevision": 1
+        },
+        "error": null,
+        "events": [],
+        "delta": 0
+      },
+      {
+        "input": {
+          "unplanned": true,
+          "from": "2026-10-19",
+          "to": "2026-10-27",
+          "timeZoneId": "Europe/Paris"
+        },
+        "page": {
+          "indices": [
+            0,
+            2,
+            3
+          ],
+          "total": 3,
+          "offset": 0,
+          "limit": 50,
+          "revision": 1,
+          "sourceRevision": 1
+        },
+        "error": null,
+        "events": [],
+        "delta": 0
+      },
+      {
+        "input": {
+          "ticketKey": "25509b90e7a1c2a6a98bc489ea9f85b50012ebd4d065b51b8cf585b3c72fd218"
+        },
+        "page": {
+          "indices": [
+            0
+          ],
+          "total": 1,
+          "offset": 0,
+          "limit": 50,
+          "revision": 1,
+          "sourceRevision": 1
+        },
+        "error": null,
+        "events": [],
+        "delta": 0
+      },
+      {
+        "input": {
+          "ticketKey": "absent"
+        },
+        "page": {
+          "indices": [],
+          "total": 0,
+          "offset": 0,
+          "limit": 50,
+          "revision": 1,
+          "sourceRevision": 1
+        },
+        "error": null,
+        "events": [],
+        "delta": 0
+      },
+      {
+        "input": {
+          "revision": 1,
+          "indices": [
+            3,
+            0,
+            3
+          ],
+          "rowIndex": 2
+        },
+        "page": {
+          "indices": [
+            0,
+            2,
+            3
+          ],
+          "total": 3,
+          "offset": 0,
+          "limit": 3,
+          "revision": 1,
+          "sourceRevision": 1
+        },
+        "error": null,
+        "events": [],
+        "delta": 0
+      },
+      {
+        "input": {
+          "rowIndex": 4
+        },
+        "page": {
+          "indices": [],
+          "total": 0,
+          "offset": 0,
+          "limit": 1,
+          "revision": 1,
+          "sourceRevision": 1
+        },
+        "error": null,
+        "events": [],
+        "delta": 0
+      },
+      {
+        "input": {
+          "rowIndex": 9
+        },
+        "page": null,
+        "error": "Valeur num\u00E9rique hors limites : rowIndex",
+        "events": [],
+        "delta": 0
+      },
+      {
+        "input": {
+          "scope": "mine"
+        },
+        "page": {
+          "indices": [],
+          "total": 0,
+          "offset": 0,
+          "limit": 50,
+          "revision": 1,
+          "sourceRevision": 1
+        },
+        "error": null,
+        "events": [],
+        "delta": 0
+      },
+      {
+        "input": {
+          "technicians": [
+            "@unassigned"
+          ]
+        },
+        "page": {
+          "indices": [
+            3,
+            6
+          ],
+          "total": 2,
+          "offset": 0,
+          "limit": 50,
+          "revision": 1,
+          "sourceRevision": 1
+        },
+        "error": null,
+        "events": [],
+        "delta": 0
+      },
+      {
+        "input": {
+          "technicians": [
+            "LUC BRUN"
+          ]
+        },
+        "page": {
+          "indices": [
+            0,
+            2
+          ],
+          "total": 2,
+          "offset": 0,
+          "limit": 50,
+          "revision": 1,
+          "sourceRevision": 1
+        },
+        "error": null,
+        "events": [],
+        "delta": 0
+      },
+      {
+        "input": {
+          "search": "ecole"
+        },
+        "page": {
+          "indices": [
+            0
+          ],
+          "total": 1,
+          "offset": 0,
+          "limit": 50,
+          "revision": 1,
+          "sourceRevision": 1
+        },
+        "error": null,
+        "events": [],
+        "delta": 0
+      },
+      {
+        "input": {
+          "search": "b\u00E2timent"
+        },
+        "page": {
+          "indices": [
+            3
+          ],
+          "total": 1,
+          "offset": 0,
+          "limit": 50,
+          "revision": 1,
+          "sourceRevision": 1
+        },
+        "error": null,
+        "events": [],
+        "delta": 0
+      },
+      {
+        "input": {
+          "search": "45"
+        },
+        "page": {
+          "indices": [],
+          "total": 0,
+          "offset": 0,
+          "limit": 50,
+          "revision": 1,
+          "sourceRevision": 1
+        },
+        "error": null,
+        "events": [],
+        "delta": 0
+      },
+      {
+        "input": {
+          "limit": 2,
+          "offset": 1
+        },
+        "page": {
+          "indices": [
+            1,
+            2
+          ],
+          "total": 5,
+          "offset": 1,
+          "limit": 2,
+          "revision": 1,
+          "sourceRevision": 1
+        },
+        "error": null,
+        "events": [],
+        "delta": 0
+      },
+      {
+        "input": {
+          "limit": 1,
+          "offset": 999
+        },
+        "page": {
+          "indices": [],
+          "total": 5,
+          "offset": 999,
+          "limit": 1,
+          "revision": 1,
+          "sourceRevision": 1
+        },
+        "error": null,
+        "events": [],
+        "delta": 0
+      }
+    ]
+  }
+]

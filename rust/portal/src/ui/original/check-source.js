@@ -16,6 +16,18 @@ void (async () => {
     const rows = await api.call('dashboard.rows', selection);
     if (rows.total !== 2 || rows.rows[1].index !== 2 || rows.rows[1].values[3] !== '20') throw Error('rows');
     const revision=source.revision;
+    const period={from:'2040-01-01',to:'2040-01-08',timeZoneId:'Europe/Paris'};
+    const available=await api.call('calendar.tickets',{...period,revision,unplanned:true});
+    const selectedTicket=available.rows.find(t=>t.id==='20');
+    if(available.total!==2 || !selectedTicket || selectedTicket.rowIndex!==2 || selectedTicket.url ||
+       !selectedTicket.active || selectedTicket.title!=='Rappel') throw Error('ticketagenda');
+    const agendaView=await api.call('calendar.get',{...period,ticketSearch:{revision,search:'Rappel'}});
+    if(!agendaView.sourceLoaded || agendaView.sourceRevision!==revision || agendaView.backlogTotal!==1 ||
+       agendaView.backlog[0].key!==selectedTicket.key || agendaView.occurrences.length) throw Error('agenda');
+    const linkedVisits=await api.call('calendar.forTicket',{...period,ticketKey:selectedTicket.key});
+    const free=await api.call('calendar.summary',period);
+    if(linkedVisits.total!==0 || free.summary.interventions!==0 || free.upcoming.length ||
+       free.timeZoneId!==period.timeZoneId) throw Error('linkedagenda');
     const diagnostic=await api.call('records.divergences',{revision});
     if (diagnostic.available!==false || !diagnostic.reason.startsWith('Aucun diagnostic') || diagnostic.document) throw Error('diagnostic');
     const profile=await api.call('dashboard.business.bootstrap',{});
@@ -144,4 +156,4 @@ void (async () => {
     if((await api.call('dashboard.layout.get',{personal:true})).activeBoardId!==id.boardId) throw Error('redo');
     await api.call('dashboard.layout.undo',{personal:true});
     document.body.dataset.localSourceTest = 'ok';
-})().catch(err=>{document.body.dataset.localSourceTest=['diagnostic','weatherprofile','import','grid','metrics','rows','restore','view','export','mapping','isolation','quality','query','querysave','queryrun','queryrestore','querycopy','querypack','querypackrestore','queryimport','querywidget','querywidgetrows','queryundo','deckwidget','deckread','deckreset','roster','choose','mine','personalexport','clear','board','undo','redo'].includes(err.message)?err.message:'bridge'});
+})().catch(err=>{document.body.dataset.localSourceTest=['ticketagenda','agenda','linkedagenda','diagnostic','weatherprofile','import','grid','metrics','rows','restore','view','export','mapping','isolation','quality','query','querysave','queryrun','queryrestore','querycopy','querypack','querypackrestore','queryimport','querywidget','querywidgetrows','queryundo','deckwidget','deckread','deckreset','roster','choose','mine','personalexport','clear','board','undo','redo'].includes(err.message)?err.message:'bridge'});

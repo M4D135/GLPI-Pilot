@@ -150,6 +150,18 @@ pub struct Book {
     order: Vec<String>,
 }
 impl Book {
+    pub(crate) fn calendar_ids(&self, from: &str, to: &str, ahead: &str) -> BTreeSet<u64> {
+        self.saved
+            .iter()
+            .filter(|tour| tour.state != State::Done)
+            .flat_map(|tour| tour.stops.iter())
+            .filter(|s| {
+                let date = s.date.as_str();
+                date >= ahead || date >= from && date < to
+            })
+            .flat_map(|s| s.ids.iter().copied())
+            .collect()
+    }
     pub(crate) fn scheduled_people(&self) -> impl Iterator<Item = String> + '_ {
         self.saved
             .iter()

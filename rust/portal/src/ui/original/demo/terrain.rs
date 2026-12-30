@@ -18,7 +18,7 @@ const SELECTION: &str = "Choisissez de 1 à 2 000 tickets distincts du relevé."
 const MOTIVE: &str = "Indiquez un motif lisible pour la correction (1 000 caractères au maximum).";
 const LABELS: [&str; 4] = ["A", "B", "C", "D"];
 #[derive(Clone, Copy, PartialEq, Eq)]
-struct Location {
+pub(in crate::ui::original) struct Location {
     index: usize,
     city_only: bool,
 }

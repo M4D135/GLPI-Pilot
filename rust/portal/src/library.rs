@@ -6,6 +6,10 @@ mod folder;
 mod history;
 pub mod index;
 mod original;
+#[cfg(windows)]
+pub(crate) fn local_zone_id() -> String {
+    original::local_id()
+}
 pub(crate) use original::{apply as apply_collection_settings, lookup};
 pub(crate) mod package;
 pub mod paper;

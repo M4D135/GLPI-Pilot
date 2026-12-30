@@ -417,6 +417,11 @@ pub(crate) fn personal_text(
 }
 
 pub struct Row<'a>(u64, &'a Copy);
+impl Row<'_> {
+    pub(crate) fn calendar_reference(&self) -> (u64, &str) {
+        (self.0, &self.1.title)
+    }
+}
 pub fn display(rows: &[Row], today: bool, id: Option<u64>) -> String {
     let mut lines = vec![
         if today {

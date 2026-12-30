@@ -1,0 +1,639 @@
+//! Calendar reads share the same per-installation store as calendar.item.
+//! Window boundaries are wall times; ordering, clipping and durations use UTC.
+use super::super::{ERR_DATE, ERR_RANGE_93, ERR_RANGE_732, parse_date};
+use super::*;
+use crate::harvest::tours::Book;
+use crate::ui::original::records_cache::LocalFileState;
+use chrono::{NaiveDate, SecondsFormat, Utc};
+use chrono_tz::Tz;
+mod issues;
+mod view;
+
+type Instant = DateTime<Utc>;
+const ZONE: &str = "Ce fuseau horaire n’est pas disponible sur ce poste.";
+const LIMIT: &str = "Plus de 25 000 occurrences : réduisez la période du calendrier.";
+const SCOPE: &str = "Périmètre du calendrier inconnu.";
+const NO_KEY: &str = "Référence du ticket absente.";
+const RESERVED: &str = "Des interventions en conflit empêchent de confirmer les disponibilités.";
+const SEARCH: &str = "Filtres du calendrier invalides.";
+
+fn zone(name: &str) -> Local<Tz> {
+    match name {
+        "Romance Standard Time" => Ok(chrono_tz::Europe::Paris),
+        "W. Europe Standard Time" => Ok(chrono_tz::Europe::Berlin),
+        "GMT Standard Time" => Ok(chrono_tz::Europe::London),
+        "Central Europe Standard Time" => Ok(chrono_tz::Europe::Budapest),
+        "Eastern Standard Time" => Ok(chrono_tz::America::New_York),
+        "Central Standard Time" => Ok(chrono_tz::America::Chicago),
+        "Pacific Standard Time" => Ok(chrono_tz::America::Los_Angeles),
+        "Mountain Standard Time" => Ok(chrono_tz::America::Denver),
+        "SA Western Standard Time" => Ok(chrono_tz::America::La_Paz),
+        "SA Eastern Standard Time" => Ok(chrono_tz::America::Cayenne),
+        "Mauritius Standard Time" => Ok(chrono_tz::Indian::Mauritius),
+        "Tokyo Standard Time" => Ok(chrono_tz::Asia::Tokyo),
+        _ => name.parse().map_err(|_| ZONE),
+    }
+}
+fn param<'a>(a: &'a Value, k: &str, n: usize, default: &'a str) -> Local<&'a str> {
+    match a.get(k) {
+        None | Some(Value::Null) => Ok(default),
+        Some(Value::String(s)) if s.encode_utf16().count() <= n => Ok(s.trim()),
+        _ => Err(SEARCH),
+    }
+}
+fn choices(a: &Value, k: &str, n: usize, max: usize) -> Local<BTreeSet<String>> {
+    let Some(values) = a.get(k) else {
+        return Ok(BTreeSet::new());
+    };
+    values
+        .as_array()
+        .filter(|v| v.len() <= n)
+        .ok_or(SEARCH)?
+        .iter()
+        .map(|v| {
+            v.as_str()
+                .filter(|s| s.encode_utf16().count() <= max && !s.trim().is_empty())
+                .map(str::to_owned)
+                .ok_or(SEARCH)
+        })
+        .collect()
+}
+struct Range {
+    from: NaiveDate,
+    to: NaiveDate,
+    start: Instant,
+    end: Instant,
+    tz: Tz,
+    name: String,
+}
+impl Range {
+    fn new(from: NaiveDate, to: NaiveDate, tz: Tz) -> Local<Self> {
+        let midnight =
+            |d: NaiveDate| calendar::resolve_local(d.and_time(NaiveTime::MIN), &tz, None);
+        Ok(Self {
+            from,
+            to,
+            start: midnight(from)?,
+            end: midnight(to)?,
+            tz,
+            name: tz.name().to_owned(),
+        })
+    }
+    fn parse(a: &Value, now: Instant, linked: bool, default: &str) -> Local<Self> {
+        let name = if linked {
+            default
+        } else {
+            param(a, "timeZoneId", 150, default)?
+        };
+        let tz = zone(name)?;
+        let today = now.with_timezone(&tz).date_naive();
+        let from = match a.get("from") {
+            Some(v) => parse_date(v)?,
+            None if linked => today - TimeDelta::days(365),
+            None => today,
+        };
+        let to = match a.get("to") {
+            Some(v) => parse_date(v)?,
+            None if linked => today + TimeDelta::days(366),
+            None => from + TimeDelta::days(7),
+        };
+        if !(1..=if linked { 732 } else { 93 }).contains(&(to - from).num_days()) {
+            return Err(if linked { ERR_RANGE_732 } else { ERR_RANGE_93 });
+        }
+        let mut range = Self::new(from, to, tz)?;
+        range.name = name.to_owned();
+        Ok(range)
+    }
+    fn future(&self, now: Instant) -> Local<Self> {
+        let date = now.date_naive() - TimeDelta::days(1);
+        Self::new(date, date + TimeDelta::days(367), self.tz)
+    }
+}
+fn stamp(t: Instant) -> String {
+    t.to_rfc3339_opts(SecondsFormat::Secs, false)
+}
+struct Event {
+    key: String,
+    start: Instant,
+    end: Instant,
+    record: Value,
+}
+impl Event {
+    fn contains(&self, k: &str, needle: &str) -> bool {
+        self.record[k].as_array().is_some_and(|values| {
+            values
+                .iter()
+                .any(|v| v == needle || v.get("key").is_some_and(|s| s == needle))
+        })
+    }
+    fn open(&self) -> bool {
+        !matches!(self.record["state"].as_str(), Some("done" | "cancelled"))
+    }
+}
+struct Plan {
+    visits: Vec<Intervention>,
+    resources: Vec<Value>,
+    pending: usize,
+    conflicts: usize,
+    mode: &'static str,
+}
+impl Plan {
+    fn collect(cache: &Cache, mode: &'static str) -> Local<Self> {
+        let mut visits = Vec::new();
+        let mut resources = Vec::new();
+        for row in cache
+            .items
+            .values()
+            .filter(|i| !cache.pending.contains_key(&i.id))
+            .chain(cache.pending.values().map(|p| &p.item))
+        {
+            if row.deleted {
+                continue;
+            }
+            match row.kind.as_str() {
+                "calendar-intervention" => {
+                    if visits.len() >= 10000 {
+                        return Err("Le calendrier est limité à 10 000 séries par calcul.");
+                    }
+                    let doc = lookup(cache, &row.id)?;
+                    visits.push(
+                        serde_json::from_value(doc["intervention"].clone()).map_err(|_| INVALID)?,
+                    );
+                }
+                "calendar-resource" => {
+                    row.validate()?;
+                    let raw = serde_json::to_value(row).map_err(|_| INVALID)?;
+                    let doc = &raw["payload"];
+                    let key = doc["key"].as_str().ok_or(INVALID)?;
+                    if !label(key, 400) || view::resource_id(key) != row.id {
+                        return Err(INVALID);
+                    }
+                    let mut r = json!({});
+                    for k in [
+                        "key",
+                        "label",
+                        "teamKeys",
+                        "timeZoneId",
+                        "active",
+                        "workPeriods",
+                        "capacityDays",
+                    ] {
+                        r[k] = doc[k].clone()
+                    }
+                    r["revision"] = json!(
+                        raw["revision"].as_u64().unwrap_or_default().max(
+                            row.central_revision
+                                .checked_add(u64::from(cache.pending.contains_key(&row.id)))
+                                .ok_or(INVALID)?
+                        )
+                    );
+                    resources.push(r);
+                }
+                _ => (),
+            }
+        }
+        let pending = cache
+            .pending
+            .values()
+            .filter(|v| v.item.kind.starts_with("calendar-"))
+            .count();
+        let conflicts = cache
+            .conflicts
+            .values()
+            .filter(|v| v.kind.starts_with("calendar-"))
+            .count();
+        Ok(Self {
+            visits,
+            resources,
+            pending,
+            conflicts,
+            mode,
+        })
+    }
+    fn expand(&self, w: &Range) -> Local<Vec<Event>> {
+        let mut result = Vec::new();
+        let mut unique = BTreeSet::new();
+        let mut size = 0usize;
+        for v in &self.visits {
+            let start = calendar::parse_local(&v.start_local)?;
+            let span = calendar::parse_local(&v.end_local)? - start;
+            let mut through =
+                w.end.with_timezone(&zone(&v.time_zone_id)?).naive_local() + TimeDelta::days(1);
+            let mut changes = BTreeMap::new();
+            for exception in &v.exceptions {
+                let date = calendar::parse_local(&exception.original_start_local)?;
+                through = through.max(date);
+                changes.insert(date, exception);
+            }
+            for (index, anchor) in
+                calendar::starts(&v.start_local, v.recurrence.as_ref(), through)?.enumerate()
+            {
+                let change = changes.get(&anchor);
+                let replacement = change.and_then(|e| e.replacement.as_deref());
+                let (item, from, to) = match replacement {
+                    Some(m) => (
+                        m,
+                        calendar::parse_local(&m.start_local)?,
+                        calendar::parse_local(&m.end_local)?,
+                    ),
+                    None => (v, anchor, anchor.checked_add_signed(span).ok_or(ERR_DATE)?),
+                };
+                if from >= w.end.naive_utc() + TimeDelta::days(2)
+                    || to <= w.start.naive_utc() - TimeDelta::days(2)
+                {
+                    continue;
+                }
+                let tz = zone(&item.time_zone_id)?;
+                let start = calendar::resolve_local(from, &tz, item.start_offset_minutes)?;
+                let end = calendar::resolve_local(to, &tz, item.end_offset_minutes)?;
+                if start >= w.end || end <= w.start {
+                    continue;
+                }
+                if start >= end {
+                    return Err(INVALID);
+                }
+                if result.len() >= 25000 {
+                    return Err(LIMIT);
+                }
+                let series = if v.series_id.is_empty() {
+                    &v.id
+                } else {
+                    &v.series_id
+                };
+                let key = format!("{series}:{}", v.occurrence_offset as usize + index);
+                if !unique.insert(key.clone()) {
+                    return Err(
+                        "Deux fragments de série réservent la même occurrence ; réconciliez leurs versions avant de planifier.",
+                    );
+                }
+                let state = if change.is_some_and(|e| e.cancelled) {
+                    "cancelled"
+                } else {
+                    item.state.as_str()
+                };
+                let record = json!({
+                    "key":key,"interventionId":v.id,"revision":v.revision,"originalStartLocal":calendar::format_local(anchor),
+                    "startLocal":calendar::format_local(from),"endLocal":calendar::format_local(to),
+                    "startUtc":stamp(start),"endUtc":stamp(end),"timeZoneId":item.time_zone_id,
+                    "title":item.title,"kind":item.kind,"state":state,"allDay":item.all_day,
+                    "participantKeys":item.participant_keys,"tickets":item.tickets,"siteId":item.site_id,
+                    "location":item.location,"address":item.address,"remote":item.remote,"notes":item.notes,
+                    "contact":item.contact,"equipment":item.equipment,"requiredSkills":item.required_skills,
+                    "travelBeforeMinutes":item.travel_before_minutes,"travelAfterMinutes":item.travel_after_minutes,
+                    "reminderMinutes":item.reminder_minutes,"source":"calendar","cityId":"","tourId":"","stopId":"",
+                    "readOnly":false,"recurring":v.recurrence.is_some(),"exception":change.is_some(),"warnings":[],
+                    "durationMinutes":(end-start).num_minutes()
+                });
+                size = size.saturating_add(record.to_string().len());
+                if size > 16 * 1024 * 1024 {
+                    return Err(LIMIT);
+                }
+                result.push(Event {
+                    key,
+                    start,
+                    end,
+                    record,
+                });
+            }
+        }
+        result.sort_by(|a, b| (a.start, &a.key).cmp(&(b.start, &b.key)));
+        Ok(result)
+    }
+}
+
+// The backlog also excludes future appointments outside the current page.
+// A tour number is meaningful only in the installation that created the tour.
+fn booked(
+    plan: &Plan,
+    range: &Range,
+    all: &[Event],
+    tours: Option<&Book>,
+    catalog: &[Value],
+    now: Instant,
+) -> Local<BTreeSet<String>> {
+    if plan.conflicts > 0 {
+        return Err(RESERVED);
+    }
+    let ahead = range.future(now)?;
+    let next = plan.expand(&ahead)?;
+    let mut keys = all
+        .iter()
+        .chain(&next)
+        .filter(|v| v.open())
+        .flat_map(|v| v.record["tickets"].as_array().into_iter().flatten())
+        .filter_map(|t| t["key"].as_str().map(str::to_owned))
+        .collect::<BTreeSet<_>>();
+    if let Some(tours) = tours {
+        let ids = tours.calendar_ids(
+            &range.from.to_string(),
+            &range.to.to_string(),
+            &ahead.from.to_string(),
+        );
+        for t in catalog {
+            if t["id"]
+                .as_str()
+                .and_then(|s| s.parse::<u64>().ok())
+                .is_some_and(|id| ids.contains(&id))
+            {
+                keys.insert(t["key"].as_str().ok_or(INVALID)?.to_owned());
+            }
+        }
+    }
+    Ok(keys)
+}
+
+impl Host {
+    fn with_agenda<T>(
+        &self,
+        web: &Original,
+        read: impl FnOnce(view::Context<'_>) -> Local<T>,
+    ) -> Local<T> {
+        let epoch = policy::generation();
+        let profile = self.profile;
+        let role = profile.active();
+        let valid = || {
+            if role == Role::User
+                || self.demo.is_some()
+                || policy::generation() != epoch
+                || policy::blocked()
+                || policy::profile() != profile
+                || web.local_source().is_none()
+            {
+                return Err(PROFILE);
+            }
+            Ok(())
+        };
+        valid()?;
+        let file = self.records_cache.file.as_ref();
+        let settings = &self.settings.value;
+        let catalog = file
+            .map(|f| f.calendar_catalog(settings))
+            .transpose()?
+            .unwrap_or_default();
+        let teams=match file{
+            Some(file)=>file.calendar_teams(settings)?,
+            None=>settings["dashboard"]["business"]["weatherRules"].as_array().into_iter().flatten().filter(|r|r["kind"]=="team").map(|r|json!({"key":format!("team:{}",r["id"].as_str().unwrap_or_default()),"label":r["label"],"groups":r["values"]})).collect(),
+        };
+        let personal = file.map_or_else(
+            || {
+                settings["dashboard"]["personalTechnician"]
+                    .as_str()
+                    .unwrap_or_default()
+            },
+            |f| f.calendar_person(settings),
+        );
+        let due = file
+            .map(|f| issues::deadlines(f, &catalog))
+            .transpose()?
+            .unwrap_or_default();
+        let (plan, tours) = if self.records_cache.testing() {
+            (Plan::collect(&Cache::default(), "local")?, None)
+        } else {
+            let base = work::local(self.check)?;
+            let _guard = team::exclusive(&base.join("source-bibliotheque.lock"))?;
+            if archives::read(&base)? != self.archives.source {
+                return Err(CHANGED);
+            }
+            let store = active_store(settings, self.check, role)?;
+            let (cache, mode) = store.calendar_cache();
+            let tours = file
+                .and_then(LocalFileState::calendar_scope)
+                .map(|key| store.tours(role, key))
+                .transpose()?;
+            (Plan::collect(cache, mode)?, tours)
+        };
+        valid()?;
+        let result = read(view::Context {
+            plan: &plan,
+            tours: tours.as_ref(),
+            settings,
+            catalog: &catalog,
+            teams: &teams,
+            due: &due,
+            personal,
+            loaded: file.is_some(),
+            revision: self.revision,
+            now: Instant::from(std::time::SystemTime::now()),
+            zone: &crate::library::local_zone_id(),
+            simulated: self.records_cache.testing(),
+        });
+        valid()?;
+        result
+    }
+
+    pub(in crate::ui::original) fn read_agenda(
+        &mut self,
+        web: &Original,
+        op: &str,
+        a: &Value,
+    ) -> Local<Value> {
+        let search = if op == "calendar.forTicket" {
+            None
+        } else {
+            self.calendar_search_rows(a)?
+        };
+        self.with_agenda(web, |context| context.render(op, a, search.as_ref()))
+    }
+
+    pub(in crate::ui::original) fn calendar_booked(
+        &self,
+        web: &Original,
+        a: &Value,
+    ) -> Local<BTreeSet<String>> {
+        self.with_agenda(web, |c| {
+            let range = Range::parse(a, c.now, false, c.zone)?;
+            booked(
+                c.plan,
+                &range,
+                &c.plan.expand(&range)?,
+                c.tours,
+                c.catalog,
+                c.now,
+            )
+        })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    fn fixture() -> Value {
+        serde_json::from_str(
+            include_str!("../../../../../../../parity/agenda-session.json")
+                .trim_start_matches('\u{feff}'),
+        )
+        .unwrap()
+    }
+    fn plan(f: &Value, count: usize) -> Plan {
+        let visits = f["documents"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .take(count)
+            .map(|d| {
+                let visit: Intervention = serde_json::from_value(d.clone()).unwrap();
+                assert!(visit.valid(false));
+                visit
+            })
+            .collect::<Vec<_>>();
+        assert_eq!(visits.len(), count);
+        Plan {
+            visits,
+            resources: vec![],
+            pending: count,
+            conflicts: 0,
+            mode: "local",
+        }
+    }
+    fn now() -> Instant {
+        "2030-01-01T10:00:00Z".parse().unwrap()
+    }
+    fn ticket() -> Value {
+        // The offline C# fixture uses HTTP. Build the v6.4 reference key
+        // from the form path without admitting that URL into a live Site.
+        let installation = "http://session-glpi.test/glpi";
+        json!({"key":crate::hash(format!("{installation}/front/ticket.form.php\n42")),"installation":installation,"id":"42",
+            "url":format!("{installation}/front/ticket.form.php?id=42"),"title":"Observation A","rowIndex":0,"status":"Nouveau","type":"",
+            "active":true,"siteId":"","location":"","address":"","participantKeys":[],"teamKeys":[],"due":""})
+    }
+    fn compare(path: &str, actual: &Value, expected: &Value) {
+        if actual == expected {
+            return;
+        }
+        if let (Some(a), Some(b)) = (actual.as_object(), expected.as_object()) {
+            assert_eq!(
+                a.len(),
+                b.len(),
+                "{path}: keys {:?} vs {:?}",
+                a.keys(),
+                b.keys()
+            );
+            for (key, value) in b {
+                compare(&format!("{path}/{key}"), &a[key], value)
+            }
+        } else if let (Some(a), Some(b)) = (actual.as_array(), expected.as_array()) {
+            assert_eq!(a.len(), b.len(), "{path}");
+            for (i, (x, y)) in a.iter().zip(b).enumerate() {
+                compare(&format!("{path}/{i}"), x, y)
+            }
+        } else {
+            assert_eq!(actual, expected, "{path}")
+        }
+    }
+    #[test]
+    fn agenda_640_replays_twenty_one_sqlite_calls() {
+        let f = fixture();
+        let calls = f["calls"].as_array().unwrap();
+        assert_eq!(calls.len(), 21);
+        for (i, c) in calls.iter().enumerate() {
+            let loaded = c["loaded"] == true;
+            let plan = plan(&f, c["count"].as_u64().unwrap() as usize);
+            let catalog = if loaded { vec![ticket()] } else { vec![] };
+            let context = view::Context {
+                plan: &plan,
+                tours: None,
+                settings: &Value::Null,
+                catalog: &catalog,
+                teams: &[],
+                due: &[],
+                personal: "",
+                loaded,
+                revision: u64::from(loaded),
+                now: now(),
+                zone: "Romance Standard Time",
+                simulated: false,
+            };
+            let result = context.render(
+                &format!("calendar.{}", c["op"].as_str().unwrap()),
+                &c["args"],
+                None,
+            );
+            match result {
+                Ok(answer) => {
+                    assert_eq!(c["error"], "", "case {i}");
+                    compare(&format!("case {i}"), &answer, &c["answer"])
+                }
+                Err(ZONE) => {
+                    let expected = c["error"].as_str().unwrap();
+                    assert!(
+                        expected.starts_with("Le fuseau horaire « ")
+                            && expected.ends_with(" » n’est pas disponible sur ce poste.")
+                    )
+                }
+                Err(reason) => assert_eq!(reason, c["error"], "case {i}"),
+            }
+            assert_eq!(c["delta"], 0);
+        }
+    }
+    #[test]
+    fn agenda_open_appointments_are_excluded_beyond_the_visible_window() {
+        let mut p = plan(&fixture(), 1);
+        let at = "2039-12-01T18:00:00Z".parse().unwrap();
+        let range = Range::parse(
+            &json!({"from":"2039-12-01","to":"2039-12-08"}),
+            at,
+            false,
+            "Europe/Paris",
+        )
+        .unwrap();
+        let events = p.expand(&range).unwrap();
+        assert!(events.is_empty());
+        assert_eq!(
+            booked(&p, &range, &events, None, &[], at).unwrap(),
+            BTreeSet::from(["fictif:écran".to_owned()])
+        );
+        p.visits[0].exceptions.clear();
+        p.visits[0].state = "done".into();
+        assert!(
+            booked(&p, &range, &events, None, &[], at)
+                .unwrap()
+                .is_empty()
+        );
+        p.conflicts = 1;
+        assert_eq!(booked(&p, &range, &events, None, &[], at), Err(RESERVED))
+    }
+    #[test]
+    fn agenda_filters_preserve_unlinked_visits_and_do_not_erase_ticket_references() {
+        let mut p = plan(&fixture(), 1);
+        p.visits[0].exceptions.clear();
+        p.visits[0].recurrence = None;
+        let mut free: Intervention =
+            serde_json::from_value(serde_json::to_value(&p.visits[0]).unwrap()).unwrap();
+        free.tickets.clear();
+        free.id = "66666666666666666666666666666666".into();
+        p.visits.push(free);
+        let mut row = ticket();
+        row["key"] = json!("fictif:écran");
+        let ctx = view::Context {
+            plan: &p,
+            tours: None,
+            settings: &Value::Null,
+            catalog: &[row],
+            teams: &[],
+            due: &[],
+            personal: "A TEST",
+            loaded: true,
+            revision: 7,
+            now: now(),
+            zone: "Europe/Paris",
+            simulated: false,
+        };
+        let args = json!({"from":"2040-01-01","scope":"mine"});
+        let view = ctx
+            .render("calendar.get", &args, Some(&BTreeSet::new()))
+            .unwrap();
+        assert_eq!(view["outsideSearch"], 1);
+        assert_eq!(view["occurrences"].as_array().unwrap().len(), 1);
+        assert_eq!(view["occurrences"][0]["tickets"], json!([]));
+        assert_eq!(view["backlogTotal"], 0);
+        let all = ctx.render("calendar.get", &args, None).unwrap();
+        assert_eq!(all["occurrences"].as_array().unwrap().len(), 2);
+        assert_eq!(all["occurrences"][0]["warnings"], json!([]));
+        assert_eq!(all["backlogTotal"], 0);
+        assert!(all["issues"].as_array().unwrap().iter().any(|issue| {
+            issue["occurrenceKeys"]
+                .as_array()
+                .is_some_and(|ks| ks.len() == 2)
+        }));
+    }
+}

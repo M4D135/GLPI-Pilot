@@ -43,7 +43,7 @@ impl Pattern<'_> {
         self.rule.and_then(|r| r["priority"].as_u64()).unwrap_or(0)
     }
 }
-pub(super) struct Matcher<'a> {
+pub(in crate::ui::original) struct Matcher<'a> {
     data: &'a Value,
     patterns: Vec<Pattern<'a>>,
     index: BTreeMap<String, Vec<usize>>,
@@ -66,7 +66,7 @@ pub(super) fn explain(data: &Value, title: &str, ctx: &Value) -> Local<Value> {
 }
 
 impl<'a> Matcher<'a> {
-    pub(super) fn new(data: &'a Value) -> Local<Self> {
+    pub(in crate::ui::original) fn new(data: &'a Value) -> Local<Self> {
         let mut m = Self {
             data,
             patterns: vec![],

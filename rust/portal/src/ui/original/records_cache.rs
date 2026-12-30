@@ -37,6 +37,7 @@ const LIVE_DETAIL: &str =
     "Utilisez Relais pour interroger les conversations du relevé en lecture seule.";
 const FILE_DETAIL: &str = "Cette source CSV / Excel contient la liste des tickets, sans leurs fiches détaillées. Utilisez la collecte GLPI par navigateur pour lire les suivis, tâches, solutions et documents.";
 const OFFLINE: &str = "Ce relevé conservé est consulté hors connexion. Lancez explicitement une nouvelle collecte GLPI pour retrouver les lectures et actions en ligne.";
+mod calendar_tickets;
 mod diagnostic;
 pub(super) mod divergences;
 mod export;
@@ -61,10 +62,10 @@ pub(super) struct LocalFileState {
     table: List,
     views: demo::vues::State,
     boards: demo::tableaux::State,
-    mapping: demo::correspondance::State,
+    pub(super) mapping: demo::correspondance::State,
     settings: Option<Value>,
     instance: Option<(String, chrono::NaiveDateTime)>,
-    loaded_at: String,
+    pub(super) loaded_at: String,
     saved: Option<String>,
     cached: bool,
     recovered: bool,
@@ -72,6 +73,19 @@ pub(super) struct LocalFileState {
     hidden: bool,
 }
 impl LocalFileState {
+    pub(super) fn calendar_person<'a>(&'a self, settings: &'a Value) -> &'a str {
+        if self.test_mode {
+            self.simulated_roster.personal().unwrap_or_default()
+        } else {
+            settings["dashboard"]["personalTechnician"]
+                .as_str()
+                .unwrap_or_default()
+        }
+    }
+    pub(super) fn calendar_scope(&self) -> Option<&str> {
+        self.browser.as_ref()?;
+        self.fingerprint.as_deref()
+    }
     fn new(name: String, table: List, test_mode: bool) -> Self {
         Self {
             name,

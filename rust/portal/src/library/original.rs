@@ -19,7 +19,7 @@ fn name(z: &DYNAMIC_TIME_ZONE_INFORMATION) -> String {
             .unwrap_or(z.TimeZoneKeyName.len())],
     )
 }
-fn local_id() -> String {
+pub(super) fn local_id() -> String {
     let mut z = DYNAMIC_TIME_ZONE_INFORMATION::default();
     // SAFETY: Windows initializes a writable structure.
     if unsafe { GetDynamicTimeZoneInformation(&mut z) } == u32::MAX || name(&z).is_empty() {

@@ -2,7 +2,7 @@
 //! versioned, explicitly confirmed preview has been applied.
 use super::*;
 use tours::page;
-mod detect;
+pub(in crate::ui::original) mod detect;
 mod merge;
 pub(in crate::ui::original) const OPS: &[&str] = &[
     "terrain.review.list",
@@ -381,7 +381,7 @@ fn table(draft: &Value) -> Local<Vec<Vec<String>>> {
 /// CityDetectionService.Enrich for one line. An explicit local correction is
 /// kept whatever the configured order; then the first source that recognises
 /// a place, or hesitates between several, stops the search.
-fn decision(
+pub(in crate::ui::original) fn decision(
     data: &Value,
     matcher: &detect::Matcher<'_>,
     title: &str,
