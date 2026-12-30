@@ -37,6 +37,19 @@ fn label(v: Option<bool>) -> &'static str {
     }
 }
 impl Ratings {
+    pub(crate) fn reference(&self, e: &Evidence, question: &str) -> Result<String> {
+        Ok(format!("avis-{}", identity(&self.site, e, question)?))
+    }
+    pub(crate) fn value(&self, reference: &str) -> Option<bool> {
+        self.values.get(reference.strip_prefix("avis-")?).copied()
+    }
+    pub(crate) fn withdraw(&mut self, reference: &str) -> Result<()> {
+        let id = reference.strip_prefix("avis-").ok_or(INVALID_RATING)?;
+        let version = self.version.checked_add(1).ok_or(INVALID)?;
+        self.values.remove(id).ok_or(INVALID_RATING)?;
+        self.version = version;
+        Ok(())
+    }
     fn check(&self, site: &str) -> Result<()> {
         if self.site != site
             || self.values.len() > 500
@@ -109,6 +122,26 @@ mod tests {
             title: "Imprimante privée".into(),
             solution: "Solution fictive".into(),
         }
+    }
+    #[test]
+    fn only_a_current_solution_rating_can_be_withdrawn() {
+        let mut r = Ratings {
+            site: "fixture".into(),
+            version: 0,
+            values: BTreeMap::new(),
+        };
+        let e = source(7);
+        let id = r.reference(&e, "Imprimante").unwrap();
+        assert!(r.rate(&e, "Imprimante", Some(true)).unwrap());
+        assert_eq!(r.value(&id), Some(true));
+        assert!(!r.rate(&e, "Imprimante", Some(true)).unwrap());
+        assert!(r.rate(&e, "Imprimante", Some(false)).unwrap());
+        assert_eq!(r.value(&id), Some(false));
+        assert!(r.withdraw("avis-inconnu").is_err());
+        r.withdraw(&id).unwrap();
+        assert_eq!(r.value(&id), None);
+        assert!(r.withdraw(&id).is_err());
+        assert_eq!(r.version, 3);
     }
     #[test]
     fn reference_631_unicode_keys_and_manual_reversals() {

@@ -185,6 +185,21 @@ impl Log {
         }
         Ok(())
     }
+    pub(crate) fn entries(&self) -> Vec<serde_json::Value> {
+        let stamp =
+            |t| chrono::DateTime::<chrono::Utc>::from_timestamp(t, 0).map(|d| d.to_rfc3339());
+        self.book.sorted().into_iter().map(|row|{
+            let (state,code)=row.state.label();
+            let detail=match (row.state,row.count) {
+                (State::Interrupted,_)=>"La session précédente s’est arrêtée avant la fin de cette opération.".to_owned(),
+                (_,Some(n))=>format!("{n} titres"),
+                _=>String::new(),
+            };
+            serde_json::json!({"id":row.id,"startedAt":stamp(row.start),"finishedAt":row.end.and_then(stamp),
+                "title":TITLE,"state":state,"code":code,"detail":detail,"source":"Collecte locale",
+                "acknowledged":row.read,"snoozedUntil":null,"duration":row.duration()})
+        }).collect()
+    }
     pub fn report(&self, page: usize) -> Result<String> {
         const SIZE: usize = 25;
         let pages = self.book.rows.len().div_ceil(SIZE).max(1);
@@ -311,9 +326,17 @@ mod tests {
         let mut replay = open().unwrap();
         assert!(replay.report(1).unwrap().contains("INTERRUPTED"));
         assert!(replay.report(0).is_err() && replay.report(2).is_err());
+        let view = replay.entries();
+        assert_eq!(view[0]["id"], id);
+        assert_eq!(view[0]["acknowledged"], false);
+        assert_eq!(view[0]["code"], "INTERRUPTED");
+        assert!(view[0]["startedAt"].is_string() && view[0]["finishedAt"].is_string());
+        assert!(!view[0].to_string().contains(HOME));
+        assert!(replay.acknowledge("unknown").is_err());
         replay.acknowledge(&id).unwrap();
         drop(replay);
         let replay = open().unwrap();
+        assert_eq!(replay.entries()[0]["acknowledged"], true);
         assert!(replay.report(1).unwrap().contains("0 non lues"));
         assert!(replay.report(1).unwrap().contains("INTERRUPTED"));
         let other = Log::open(&base, "https://other.invalid/", Role::Admin).unwrap();

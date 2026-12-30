@@ -247,6 +247,29 @@ void (async () => {
         const full=await call('library.capture',{mode:'all'});
         check(full.read===60 && (await call('library.tickets.total')).total===null,'inventaire');
         const details=await call('workplace.ticket.open',{revision,rowIndex:3});
+        const fiche=await call('library.ticket',{key:details.personal.key});
+        const query=question=>call('library.relais.ask',{conversationId:'controle',question,installation:fiche.installation});
+        const cited=await query(fiche.title);
+        check(cited.simulated && !cited.usedModel && cited.points.length>0 && cited.points.length===cited.sources.length,'réponse avec sources');
+        for (const point of cited.points) {
+            const source=cited.sources.find(s=>s.key===point.sourceKey);
+            const opened=await call('library.ticket',{key:point.sourceKey});
+            check(source.verifiedSolution && source.ticket.id===opened.ticket.id &&
+              opened.detail.sections.some(s=>s.data.rows.some(row=>row[0]==='Solution' && row[3]===point.quote)),'preuve de solution');
+        }
+        check((await query('bonjour problème')).mode==='empty','pas de citation sans correspondance');
+        const proposed=await query('Retiens que RPV signifie réseau privé');
+        check(proposed.mode==='memory' && proposed.memoryCard.meaning==='réseau privé','proposition');
+        const token=proposed.memoryCard.token;
+        check((await call('relais.memory.dismiss',{token})).dismissed &&
+              !(await call('relais.memory.dismiss',{token})).dismissed,'refus unique');
+        const diagnostic=await call('app.diagnostic');
+        const operations=await call('operations.list');
+        check(diagnostic.demo && diagnostic.text.includes('WebView2') && !diagnostic.text.includes('://')
+            && diagnostic.operations.length===0 && operations.entries.length===0,'journal de simulation isolé');
+        const chat=await call('relais.chat.status');
+        check(!chat.canConfigure && chat.active.audience==='technical' && chat.limits.main===4000,'chat isolé');
+        check((await call('relais.journal.status')).unavailable,'journal privé fermé');
         const similar=await call('library.resolution',{key:details.personal.key});
         check(similar.matches.some(r=>r.citations.some(c=>c.isSolution)),'solutions');
     }
@@ -285,6 +308,8 @@ void (async () => {
     }
     {
         const run=(op,args)=>call('relais.bench.'+op,args);
+        const exam=await run('exam',{numero:2,questions:5});
+        check(exam.count>0 && exam.count<=5 && exam.questions.every(q=>q.confidentielle && !q.question),'examen confidentiel');
         check((await run('template')).preparedBytes>0,'modèle');
         check((await run('load')).count===15 && (await run('starter')).count===15,'démarrage');
         check((await run('generate')).count>0,'titres des fiches');

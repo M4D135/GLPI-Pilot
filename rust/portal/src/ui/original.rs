@@ -9,16 +9,20 @@ use glpi_pilot::{
 use serde_json::{Value, json};
 use std::sync::LazyLock;
 pub(super) mod acceleration;
+mod admin_backup;
 mod archives;
 mod assist;
 mod catalogue;
 pub(crate) use catalogue::{bge, cuda};
+mod chat;
 mod check;
 mod copies;
 mod demo;
 mod distribution;
+mod documents;
 mod grid;
 mod home;
+mod journal;
 mod kbza;
 mod memory;
 mod navigation;
@@ -26,10 +30,13 @@ mod opencode;
 mod pack;
 mod pilot;
 mod preferences;
+mod records_cache;
 #[cfg(test)]
 mod registration;
+mod relais_live;
 mod startup;
 mod updates;
+mod weather_sites;
 type Local<T> = std::result::Result<T, &'static str>;
 pub(super) const TOOLS: usize = 0x1ae0;
 const UNAVAILABLE: &str = "Cette fonction n’est pas encore raccordée. Ouvrez les outils Rust dans le menu de la fenêtre (Alt + Espace).";
@@ -63,8 +70,11 @@ static OPS: LazyLock<Vec<&str>> = LazyLock::new(|| {
     ];
     list.extend_from_slice(&acceleration::OPS);
     list.extend_from_slice(catalogue::OPS);
+    list.extend_from_slice(admin_backup::OPS);
     list.extend_from_slice(archives::OPS);
+    list.extend_from_slice(documents::OPS);
     list.extend_from_slice(memory::OPS);
+    list.extend_from_slice(chat::OPS);
     list.extend_from_slice(&[
         "maps.preview",
         "maps.tiles",
@@ -99,8 +109,11 @@ static OPS: LazyLock<Vec<&str>> = LazyLock::new(|| {
     list.extend_from_slice(demo::imports::OPS);
     list.extend_from_slice(demo::demandes::OPS);
     list.extend_from_slice(demo::banc::OPS);
+    list.extend_from_slice(journal::OPS);
     list.extend_from_slice(demo::rapports::OPS);
     list.extend_from_slice(copies::OPS);
+    list.extend_from_slice(records_cache::OPS);
+    list.extend_from_slice(relais_live::OPS);
     list.extend_from_slice(demo::synthese::OPS);
     list.extend_from_slice(demo::PEOPLE_OPS);
     list.extend_from_slice(opencode::OPS);
@@ -122,6 +135,7 @@ static OPS: LazyLock<Vec<&str>> = LazyLock::new(|| {
         "sharing.dataset.load",
     ]);
     list.extend_from_slice(pilot::OPS);
+    list.extend_from_slice(weather_sites::OPS);
     list.sort_unstable();
     list.dedup();
     list
@@ -135,6 +149,7 @@ struct Host {
     desktop: glpi_pilot::desktop::Desktop,
     settings: preferences::Settings,
     pilot: pilot::Pilot,
+    weather_sites: weather_sites::State,
     profile: Profile,
     revision: u64,
     demo: Option<demo::Demo>,
@@ -150,11 +165,19 @@ struct Host {
     assistant: Assistant,
     power: power::Power,
     fichier: Option<copies::Work>,
+    records_cache: records_cache::State,
+    relais_live: relais_live::State,
     conversation: Option<(String, Role)>,
     pending: Option<String>,
+    picture: Option<chat::Picture>,
     catalogue: catalogue::Manager,
+    admin_backup: admin_backup::State,
     archives: archives::Archives,
+    guides_state: documents::State,
     memory_review: Option<memory::Review>,
+    feedback: Option<memory::Citations>,
+    proposed: Option<memory::Proposal>,
+    journal: journal::State,
     update: Option<updates::Selection>,
     shared: Option<Box<updates::shared::Shared>>,
     component: opencode::Install,
@@ -215,6 +238,7 @@ impl Host {
             settings,
             profile,
             pilot,
+            weather_sites: Default::default(),
             revision: 1,
             demo: None,
             check,
@@ -225,11 +249,19 @@ impl Host {
             assistant: Default::default(),
             power: Default::default(),
             fichier: None,
+            records_cache: Default::default(),
+            relais_live: Default::default(),
             conversation: None,
             pending: None,
+            picture: None,
             catalogue: catalogue::Manager::default(),
+            admin_backup: Default::default(),
             archives,
+            guides_state: Default::default(),
             memory_review: None,
+            feedback: None,
+            proposed: None,
+            journal: Default::default(),
             update: None,
             shared: None,
             component: Default::default(),
@@ -266,7 +298,18 @@ impl Host {
         )
     }
     fn ask(&mut self, id: &str, args: &Value) -> Local<Value> {
-        let text = args["question"].as_str().ok_or("Question requise.")?;
+        let text = args["question"]
+            .as_str()
+            .map(str::trim)
+            .filter(|s| !s.is_empty() && s.encode_utf16().count() <= 4000)
+            .ok_or("Saisissez une demande.")?;
+        if !self
+            .profile
+            .active()
+            .matches_audience(args["audience"].as_str())
+        {
+            return Err(PROFILE);
+        }
         if args.get("ticket").is_some() || args["search"] == true || args.get("draft").is_some() {
             return Err(UNAVAILABLE);
         }
@@ -316,6 +359,9 @@ impl Host {
         if self.profile.active() == Role::User || self.pending.is_some() || self.assistant.busy() {
             return Err(PROFILE);
         }
+        if enter && self.journal.view()["recording"] == true {
+            return Err("Arrêtez l’essai avant de passer en simulation.");
+        }
         if enter {
             let previous = self
                 .demo
@@ -333,6 +379,11 @@ impl Host {
                 .ok_or("Aucune simulation ouverte.")?
                 .previous;
         }
+        self.picture = None;
+        self.relais_live.clear();
+        self.feedback = None;
+        self.proposed = None;
+        self.records_cache = Default::default();
         self.revision += 1;
         self.conversation = None;
         self.assistant = Assistant::default();
@@ -410,6 +461,9 @@ impl Host {
         {
             return Err(PROFILE);
         }
+        if op.starts_with("admin.") && role != Role::Admin {
+            return Err("Cette action nécessite le profil Administrateur.");
+        }
         if !OPS.contains(&op) {
             return Err(UNAVAILABLE);
         }
@@ -463,8 +517,26 @@ impl Host {
             }
             return web.tiles(token, on);
         }
+        if admin_backup::OPS.contains(&op) {
+            return self.admin_backup_action(win, web, id, op, args);
+        }
+        if documents::OPS.contains(&op) {
+            return self.documents_action(win, web, id, op, args);
+        }
+        if records_cache::OPS.contains(&op) {
+            return self.records_cache_action(win, op, args);
+        }
+        if op == "library.relais.ask" {
+            return self.ask_library(win, web, id, args);
+        }
+        if relais_live::OPS.contains(&op) {
+            return self.relais_live_action(win, op, args);
+        }
         if copies::OPS.contains(&op) {
             return self.copies(win, op, args);
+        }
+        if chat::OPS.contains(&op) {
+            return self.chat_action(win, web, id, op, args);
         }
         if memory::OPS.contains(&op) {
             return self.memory_action(win, web, id, op, args);
@@ -532,6 +604,9 @@ impl Host {
                 self.revision += 1;
             }
             return Ok(result);
+        }
+        if weather_sites::OPS.contains(&op) {
+            return self.weather_sites_action(win, op, args);
         }
         if pilot::OPS.contains(&op) {
             return self.business(win, op, args);
@@ -1205,6 +1280,9 @@ impl Host {
                 self.revision,
             );
         }
+        if journal::OPS.contains(&op) {
+            return self.journal_action(win, op, args);
+        }
         if demo::banc::OPS.contains(&op) {
             if role == Role::User {
                 return Err(PROFILE);
@@ -1442,7 +1520,7 @@ impl Host {
             }
             "session.get" => self.current(),
             "settings.get" => self.settings.value.clone(),
-            "operations.list" => json!({"entries":[],"log":[],"health":[]}),
+            "operations.list" => return self.operations(false),
             "components.list" => {
                 let base = if self.check || self.demo.is_some() || role == Role::User {
                     None
@@ -1513,7 +1591,21 @@ impl Host {
                 Value::Null
             }
             "relais.agent.status" => return self.model_status(win, web),
-            "library.relais.status" => json!({"installations":[]}),
+            "library.relais.status" => {
+                let mut installations = Vec::new();
+                if self.demo.is_none()
+                    && let Ok(site) = archives::site(&self.settings.value)
+                {
+                    installations.push(site);
+                }
+                let installed = self.demo.is_none() && crate::assistant::pack().is_ok();
+                json!({
+                    "installations": installations,
+                    "documentsAvailable": !self.check && self.demo.is_none() && role != Role::User && !installations.is_empty(),
+                    "installed": installed,
+                    "model": if installed { "Modèle local installé" } else { "" }
+                })
+            }
             "assistant.ask" => return self.ask(id, args),
             _ => return home::read(op, args, &self.settings.value, self.revision),
         })
@@ -1547,6 +1639,9 @@ impl Host {
             };
             match request {
                 Request::Cancel { id } => {
+                    if self.reading(&id) {
+                        self.picture = None;
+                    }
                     if self.catalogue.pending(&id) {
                         self.catalogue.cancel_extra();
                         self.catalogue.cancel(true)
@@ -1560,7 +1655,8 @@ impl Host {
                     }
                 }
                 Request::Call { id, op, args } => {
-                    if self.archives.pending(&id)
+                    if self.reading(&id)
+                        || self.archives.pending(&id)
                         || self.catalogue.pending(&id)
                         || self.pending.as_deref() == Some(&id)
                     {
@@ -1587,7 +1683,8 @@ impl Host {
                             answer.as_ref().err().copied().unwrap_or("ok")
                         )?;
                     }
-                    if self.archives.pending(&id)
+                    if self.reading(&id)
+                        || self.archives.pending(&id)
                         || self.catalogue.pending(&id)
                         || self.pending.as_deref() == Some(&id)
                     {
@@ -1610,6 +1707,15 @@ impl Host {
                             )?,
                             "populations.import.commit" => {
                                 event(web, "populations.changed", Value::Null)?
+                            }
+                            "cache.clear" => {
+                                event(web, "cache.changed", json!({"cleared":true}))?;
+                            }
+                            "cache.restore"
+                            | "records.import"
+                            | "records.file.close"
+                            | "records.test.import" => {
+                                event(web, "session.changed", self.current())?;
                             }
                             "history.open"
                             | "collect.campaign"
@@ -1648,6 +1754,13 @@ impl Host {
                             {
                                 event(web, "session.changed", self.current())?
                             }
+                            "update.sites.apply" => {
+                                event(
+                                    web,
+                                    "terrain.reference.changed",
+                                    json!({"revision":self.revision}),
+                                )?;
+                            }
                             "terrain.reference.apply" | "workplace.actions.confirm" => {
                                 event(web, "session.changed", self.current())?;
                             }
@@ -1675,12 +1788,45 @@ impl Host {
                                 "settings.changed",
                                 json!({"settings":self.settings.value,"revision":self.revision}),
                             )?,
+                            "relais.chat.save" => {
+                                if let Ok(v) = answer.as_ref() {
+                                    event(
+                                        web,
+                                        "relais.chat.changed",
+                                        json!({
+                                            "revision": v["configuration"]["revision"],
+                                            "audience": v["active"]["audience"],
+                                            "name": v["active"]["name"]
+                                        }),
+                                    )?;
+                                }
+                            }
+                            "relais.journal.start"
+                            | "relais.journal.mark"
+                            | "relais.journal.stop" => {
+                                event(web, "relais.journal.changed", self.journal.view())?;
+                            }
+                            "admin.local.reset" => {
+                                event(web, "library.changed", json!({"reset":true}))?;
+                                if answer.as_ref().is_ok_and(|v| v["includeTeam"] == true) {
+                                    event(web, "calendar.changed", json!({"reset":true}))?;
+                                }
+                            }
+                            "backup.restore" => {
+                                event(web, "library.changed", json!({"restored":true}))?;
+                                event(web, "calendar.changed", json!({"restored":true}))?;
+                            }
                             "relais.agent.unload" | "relais.agent.resume" => event(
                                 web,
                                 "relais.power",
                                 json!({"sleeping":self.power.sleeping()}),
                             )?,
                             _ => (),
+                        }
+                        if op == "operations.cancel"
+                            && let Some(picture) = self.picture.take()
+                        {
+                            reply(web, &picture.id, Err(glpi_pilot::models::local::CANCELLED))?;
                         }
                         if matches!(op.as_str(), "operations.cancel" | "relais.agent.unload")
                             && let Some(pending) = self.pending.take()
@@ -1695,6 +1841,7 @@ impl Host {
                 }
             }
         }
+        self.picture_tick(web)?;
         if let Some(response) = self.assistant.poll()
             && let Some(id) = self.pending.take()
         {
@@ -1713,6 +1860,7 @@ impl Host {
         self.catalogue.cancel(false);
         self.archives.cancel();
         self.component.cancel();
+        self.picture = None;
         if let Some(token) = self
             .close
             .request(u128::from_str_radix(&team::guid()?, 16)?.to_be_bytes())
@@ -1807,6 +1955,16 @@ mod tests {
             let root = bootstrap(p, 1, &settings);
             let caps = root["capabilities"].as_array().unwrap();
             assert!(caps.contains(&json!("assistant.ask")));
+            assert!(caps.contains(&json!("assistant.picture.read")));
+            assert!(caps.contains(&json!("relais.chat.status")));
+            assert!(caps.contains(&json!("relais.memory.dismiss")));
+            assert!(caps.contains(&json!("relais.memory.feedback")));
+            assert!(caps.contains(&json!("relais.agent.connect")));
+            assert!(caps.contains(&json!("relais.agent.ask")));
+            assert_eq!(
+                caps.contains(&json!("relais.chat.save")),
+                role != Role::User
+            );
             assert!(!caps.contains(&json!("app.ready")));
             assert_eq!(root["session"]["administration"], role == Role::Admin);
             assert_eq!(
@@ -1852,11 +2010,17 @@ mod tests {
                 .chain(demo::imports::OPS)
                 .chain(&demo::demandes::OPS[..2])
                 .chain(demo::banc::OPS)
+                .chain(journal::OPS)
                 .chain(demo::rapports::OPS)
+                .chain(admin_backup::OPS)
+                .chain(documents::OPS)
+                .chain(records_cache::OPS)
+                .chain(&relais_live::OPS[2..])
                 .chain(copies::OPS)
                 .chain(demo::synthese::OPS)
                 .chain(demo::PEOPLE_OPS)
                 .chain(pilot::OPS)
+                .chain(weather_sites::OPS)
                 .chain(&[
                     "sharing.datasets",
                     "sharing.dataset.load",

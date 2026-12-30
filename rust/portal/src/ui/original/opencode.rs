@@ -35,6 +35,9 @@ impl Host {
             }
             Ok(())
         };
+        if policy::blocked() || self.profile.active() == Role::User {
+            return Err(PROFILE);
+        }
         let c = Component::system()?;
         if op == "relais.harness.status" {
             let mut s = c.status(self.check || self.demo.is_some())?;

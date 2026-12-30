@@ -1,5 +1,6 @@
 //! Windows OCR, strictly local. The worker only yields editable question
 //! text. No automatic generation, submission, capture or clipboard polling.
+pub mod picture;
 use std::{
     os::windows::fs::MetadataExt,
     path::{Component, Path, Prefix},

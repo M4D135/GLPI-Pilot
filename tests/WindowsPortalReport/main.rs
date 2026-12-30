@@ -231,6 +231,14 @@ const DOSSIERS_GUI: &[&str] = &[
     "library.collection.scope",
     "library.collection.status",
     "library.relais.action.prepare",
+    "app.diagnostic",
+    "operations.list",
+    "library.relais.ask",
+    "assistant.picture.read",
+    "relais.chat.status",
+    "relais.memory.dismiss",
+    "relais.journal.status",
+    "relais.bench.exam",
     "library.resolution",
     "library.tickets.total",
     "mapping.get",
@@ -319,7 +327,10 @@ fn dossiers(rows: &Table, index: usize) -> Check<()> {
         let r = rows.get(op).ok_or("missing command")?;
         let requester = matches!(
             op,
-            "relais.ticket.create.prepare"
+            "assistant.picture.read"
+                | "relais.memory.dismiss"
+                | "relais.chat.status"
+                | "relais.ticket.create.prepare"
                 | "relais.ticket.create.cancel"
                 | "relais.ticket.create.confirm"
         );
@@ -399,6 +410,8 @@ const BUSINESS_GUI: [&str; 63] = [
 ];
 fn gui(log: &str, rows: &mut Table, ai: bool) -> Check<()> {
     for marker in [
+        "original clipboard PNG through composer Windows OCR, editable 4257 ok",
+        "original assistant source opens same solution, manual dismissal, chat scope and confidential exam ok",
         "original home navigation counters icon CSS ready ok",
         "original model catalogue 13 cards ok",
         "original requester single instruction ok",
@@ -606,7 +619,11 @@ mod tests {
     fn dossier_checks_require_both_results_and_the_expected_profile() {
         let mut rows = Table::new();
         for &name in DOSSIERS_GUI {
-            let requester = name.starts_with("relais.ticket.create.");
+            let requester = name.starts_with("relais.ticket.create.")
+                || matches!(
+                    name,
+                    "assistant.picture.read" | "relais.memory.dismiss" | "relais.chat.status"
+                );
             assert!(
                 rows.insert(
                     name.to_owned(),

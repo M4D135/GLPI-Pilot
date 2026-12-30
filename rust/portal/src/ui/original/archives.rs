@@ -108,6 +108,7 @@ pub(super) fn read(base: &Path) -> Local<Option<Vec<u8>>> {
 }
 type Outcome = Local<(Value, Option<Review>)>;
 struct Job {
+    query: Option<super::memory::Query>,
     maintenance: bool,
     history: bool,
     index_page: bool,
@@ -570,6 +571,17 @@ impl Host {
                         publish()?;
                         Ok((v, None))
                     }
+                    Action::Read(name, args) if name == "library.relais.ask" => {
+                        let db = run()?;
+                        Ok((
+                            db.local_answer(
+                                args["question"].as_str().ok_or(INVALID)?,
+                                role,
+                                publish,
+                            )?,
+                            None,
+                        ))
+                    }
                     Action::Read(name, _) if name == "relais.memory.list" => {
                         let site = Site::parse(&root).ok_or(INVALID)?;
                         let items = workspace::Store::open(&base, site.home(), role)?
@@ -596,6 +608,8 @@ impl Host {
             })
             .map_err(|_| team::IO)?;
         self.archives.job = Some(Job {
+            query: (op == "library.relais.ask")
+                .then(|| super::memory::Query::new(role, self.revision, args)),
             history: op.starts_with("library.history."),
             index_page: matches!(
                 op,
@@ -739,6 +753,11 @@ impl Host {
             }
             v
         });
+        if let Some(q) = job.query.take()
+            && let Ok(v) = &answer
+        {
+            self.feedback = Some(q.cited(v));
+        }
         if job.open
             && let Ok(v) = &answer
         {

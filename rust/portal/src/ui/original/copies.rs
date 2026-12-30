@@ -14,7 +14,7 @@ pub(super) struct Work {
     data: Session,
 }
 impl Host {
-    fn copy_owner(&self) -> Local<Owner> {
+    pub(super) fn copy_owner(&self) -> Local<Owner> {
         if self.demo.is_some() || self.power.sleeping() || policy::profile() != self.profile {
             return Err(PROFILE);
         }

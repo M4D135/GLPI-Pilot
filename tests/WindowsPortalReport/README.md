@@ -4,7 +4,7 @@ Un dernier mot « PASS » peut coexister avec des commandes sans gestionnaire. C
 
 Le contrôle s’applique aux journaux de [la recette du client Windows](../../rust/parity/RELAIS.md). Il exige les 537 noms de la révision testée, les indicateurs du registre, le retour au bureau en fin de parcours, les marqueurs de nettoyage et la présence de neuf captures de la fenêtre, dont la carte des tickets, l’aperçu, le pilotage des tickets et le planning. Il vérifie les processus observés par le banc. Cette observation ne recense pas toutes les dépendances possibles et ne certifie pas la parité visuelle.
 
-Depuis la racine du dépôt, sur un poste Windows avec Rust, définir `$reports` comme chemin absolu du dossier des rapports. Dans l’archive de ce lot, ce dossier contient `dossiers11-all.log`, `window-dossiers11`, `window-dossiers11-ai`, `window-dossiers11-gui` et `window-dossiers11-gui-ai`.
+Depuis la racine du dépôt, sur un poste Windows avec Rust, définir `$reports` comme chemin absolu du dossier des rapports. Dans l’archive de ce lot, ce dossier contient `lot640b-routes.log`, `window-lot640b`, `window-lot640b-ai`, `window-lot640b-gui` et `window-lot640b-gui-ai`.
 
 ```powershell
 $check = 'tests\WindowsPortalReport\main.rs'
@@ -20,7 +20,7 @@ try {
     if ($LASTEXITCODE) { throw 'Autocontrôles' }
     rustc @flags $check -o $exe
     if ($LASTEXITCODE) { throw 'Compilation du vérificateur' }
-    & $exe $reports dossiers11 (Join-Path $reports 'dossiers11-all.log')
+    & $exe $reports lot640b (Join-Path $reports 'lot640b-routes.log')
     if ($LASTEXITCODE) { throw 'Recette incomplète' }
 } finally {
     if (Test-Path -LiteralPath $exe) { Remove-Item -LiteralPath $exe }
@@ -37,4 +37,4 @@ Le [parcours de pilotage](../../rust/parity/PILOTAGE-GUI.md) exige la visibilit�
 
 L’ancien contrôle négatif utilisait les quatre relevés intermédiaires du lot précédent avec le nom de passage `models`. Ils se terminaient tous par « PASS » et le vérificateur signalait bien l’absence de réponse pour les réglages de génération. Les vérifications opèrent sur des documents de test. Aucune connexion au portail ni lecture de fichiers de compte.
 
-Le [parcours des dossiers](../../rust/parity/DOSSIERS-GUI.md) vérifie les vues mémorisées, la collecte et l’assistant de simulation. Il exige un succès sans erreur pour chacune des 115 commandes du lot dans les deux exercices graphiques. Seules les trois opérations `relais.ticket.create.*` de ce lot sont également visibles pour le demandeur. Les tests isolés altèrent les résultats et les droits attendus pour vérifier la détection des écarts.
+Le [parcours des dossiers](../../rust/parity/DOSSIERS-GUI.md) vérifie les vues mémorisées, la collecte et l’assistant de simulation. Le parcours de [l’assistant](../../rust/parity/ASSISTANT-GUI.md) ajoute huit contrôles à la liste obligatoire. Chaque commande de cette liste doit réussir sans erreur dans les deux exercices graphiques. Les trois opérations `relais.ticket.create.*`, le collage `assistant.picture.read`, l’état `relais.chat.status` et le refus `relais.memory.dismiss` sont également visibles pour le demandeur. Les tests isolés altèrent les résultats et les droits attendus pour vérifier la détection des écarts. Les anciens journaux sans ces marqueurs doivent être évalués avec le vérificateur de leur révision.

@@ -9,7 +9,7 @@ pub mod model;
 pub mod objects;
 pub mod operations;
 pub mod providers;
-mod ratings;
+pub(crate) mod ratings;
 pub mod reading;
 pub mod recovery;
 mod roster;

@@ -247,6 +247,13 @@ impl Cache {
     }
 }
 
+pub(super) fn restore_raw(base: &Path, role: Role) -> Local<super::RestoredList> {
+    let stored = Cache::open(base, role)?.load()?;
+    let recovered = stored.recovered;
+    let d = stored.data;
+    Ok((d.name, d.headers, d.rows, recovered))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

@@ -15,6 +15,16 @@ pub(super) fn display_columns(
 mod quality;
 pub(super) use quality::exercise_quality;
 mod retained;
+pub(crate) fn clear_retained(base: &Path, role: Role) -> Local<()> {
+    let epoch = policy::generation();
+    retained::Cache::open(base, role)?.clear(|| {
+        !policy::blocked() && policy::profile().active() == role && epoch == policy::generation()
+    })
+}
+pub(crate) type RestoredList = (String, Vec<String>, Vec<Vec<String>>, bool);
+pub(crate) fn restore_retained(base: &Path, role: Role) -> Local<RestoredList> {
+    retained::restore_raw(base, role)
+}
 mod synthesis;
 pub(super) fn column_family(name: &str) -> &'static str {
     layout::family(name)
@@ -191,7 +201,7 @@ fn number(s: &str) -> Local<usize> {
         .and_then(|n| n.checked_sub(1))
         .ok_or("Numéro invalide. Commencez à 1.")
 }
-fn decode(bytes: &[u8]) -> Local<(List, bool)> {
+pub(super) fn decode(bytes: &[u8]) -> Local<(List, bool)> {
     if bytes.starts_with(&[255, 254, 0, 0])
         || bytes.starts_with(&[0, 0, 254, 255])
         || [

@@ -180,6 +180,9 @@ pub(crate) struct Offer {
     titles: BTreeMap<u64, String>,
 }
 impl Offer {
+    pub(crate) fn titles(&self) -> &BTreeMap<u64, String> {
+        &self.titles
+    }
     pub(crate) fn read(
         dir: &Path,
         installation: &str,

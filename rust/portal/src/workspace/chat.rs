@@ -96,20 +96,23 @@ impl Snapshot {
         Ok(())
     }
 }
+pub(crate) fn defaults(site: &str) -> Chat {
+    Chat {
+        site: site.to_owned(),
+        revision: 1,
+        name: "Chat technique".into(),
+        context: String::new(),
+        rules: TECH_RULES.into(),
+        main_context: String::new(),
+        user: ProfileText::default(),
+    }
+}
 fn load_chat(root: &Path, site: &str) -> Result<Chat> {
     let p = root.join("chat-tech.v1");
     let value: Chat = if p.try_exists().map_err(|_| IO)? {
         decode(&p)?
     } else {
-        Chat {
-            site: site.to_owned(),
-            revision: 1,
-            name: "Chat technique".into(),
-            context: String::new(),
-            rules: TECH_RULES.into(),
-            main_context: String::new(),
-            user: ProfileText::default(),
-        }
+        defaults(site)
     };
     if value.site != site || value.normalized()? != value {
         return Err(INVALID_CHAT);
@@ -241,7 +244,7 @@ impl Chat {
             user: self.user.clone(),
         }
     }
-    fn snapshot(&self, role: Role) -> Result<Snapshot> {
+    pub(crate) fn snapshot(&self, role: Role) -> Result<Snapshot> {
         let (audience, profile) = if role == Role::User {
             ("user", self.user.clone())
         } else {

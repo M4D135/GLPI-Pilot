@@ -81,6 +81,31 @@ impl Check {
                 {
                     return Ok(());
                 }
+                if web.probe(r#"(() => {
+                    const box=document.querySelector('.as-composer textarea');
+                    if(!box.dataset.testPicture) {
+                        box.dataset.testPicture='sent';
+                        const canvas=document.createElement('canvas');
+                        canvas.width=880; canvas.height=150;
+                        const ctx=canvas.getContext('2d');
+                        ctx.fillStyle='white';ctx.fillRect(0,0,880,150);
+                        ctx.fillStyle='black';ctx.font='64px Arial';ctx.fillText('Ticket 4257',40,100);
+                        canvas.toBlob(blob=>{
+                            const data=new DataTransfer();
+                            data.items.add(new File([blob],'test.png',{type:'image/png'}));
+                            box.dispatchEvent(new ClipboardEvent('paste',{bubbles:true,cancelable:true,clipboardData:data}));
+                        });
+                        return false;
+                    }
+                    return box.value.includes('4257');
+                })()"#)!=Some(json!(true)){
+                    if self.last.elapsed()>Duration::from_secs(30){
+                        let _=web.capture("interface-error.png");
+                        return Err("La capture de test n’a pas rempli la question.".into())
+                    }
+                    return Ok(())
+                }
+                writeln!(f,"original clipboard PNG through composer Windows OCR, editable 4257 ok")?;
                 web.capture("assistant.png")?;
                 web.probe("(()=>{const t=document.querySelector('.as-composer textarea');t.value='Mon clavier est en QWERTY.';t.dispatchEvent(new Event('input',{bubbles:true}));t.form.requestSubmit()})()");
             }
@@ -930,6 +955,7 @@ impl Check {
                     }
                     return Ok(())
                 }
+                writeln!(f,"original assistant source opens same solution, manual dismissal, chat scope and confidential exam ok")?;
                 writeln!(f,"original queue ticket list links relation document handover recurrence and 59 comparisons ok")?;
                 writeln!(f,"original protected snapshots compare ticket history analysis and population edits ok")?;
                 writeln!(f,"original field partial kit catalogue versions and safe printed report ok")?;

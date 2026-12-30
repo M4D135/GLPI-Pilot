@@ -6,6 +6,7 @@ pub(in crate::ui::original) const OPS: &[&str] = &[
     "relais.bench.load",
     "relais.bench.starter",
     "relais.bench.generate",
+    "relais.bench.exam",
     "relais.bench.start",
     "relais.bench.next",
     "relais.bench.finish",
@@ -45,11 +46,65 @@ impl Demo {
     ) -> Local<Value> {
         let b = &mut self.banc;
         match op {
-            "relais.bench.load" | "relais.bench.starter" | "relais.bench.generate" => {
+            "relais.bench.load"
+            | "relais.bench.starter"
+            | "relais.bench.generate"
+            | "relais.bench.exam" => {
                 let (name, raw) = match op {
-                    "relais.bench.load" => ("Questions JSON", bytes.to_owned()),
-                    "relais.bench.starter" => {
-                        ("Questions de démarrage", bench::template().into_bytes())
+                    "relais.bench.load" => ("Questions JSON".to_owned(), bytes.to_owned()),
+                    "relais.bench.starter" => (
+                        "Questions de démarrage".to_owned(),
+                        bench::template().into_bytes(),
+                    ),
+                    "relais.bench.exam" => {
+                        let numero = match a.get("numero") {
+                            None | Some(Value::Null) => 1u64,
+                            Some(v) => v
+                                .as_u64()
+                                .filter(|n| (1..=9999).contains(n))
+                                .ok_or("Réglage de l’examen illisible.")?,
+                        };
+                        let count = match a.get("questions") {
+                            None | Some(Value::Null) => 20usize,
+                            Some(v) => v
+                                .as_u64()
+                                .filter(|n| (1..=60).contains(n))
+                                .ok_or("Réglage de l’examen illisible.")?
+                                as usize,
+                        };
+                        let items = self
+                            .table
+                            .rows()
+                            .iter()
+                            .enumerate()
+                            .filter(|(_, r)| {
+                                matches!(r[2].as_str(), "Résolu" | "Clos")
+                                    && !r[22].trim().is_empty()
+                            })
+                            .take(count)
+                            .map(|(i, r)| {
+                                json!({
+                                    "id": format!("exam-{numero}-{:02}", i + 1),
+                                    "question": format!("Résolution demandée pour : {}", r[1]),
+                                    "categorie": "Examen",
+                                    "confidentiel": true,
+                                    "lectureGlpi": "interdite"
+                                })
+                            })
+                            .collect::<Vec<_>>();
+                        if items.is_empty() {
+                            return Err(
+                                "La bibliothèque locale ne contient pas encore de ticket résolu avec une solution assez détaillée pour préparer un examen.",
+                            );
+                        }
+                        (
+                            format!("Examen {numero} sur des tickets résolus"),
+                            serde_json::to_vec(&json!({
+                                "format": "glpi-aipilot-banc-questions/1",
+                                "questions": items
+                            }))
+                            .map_err(|_| BAD)?,
+                        )
                     }
                     _ => {
                         let items=self.table.rows().iter().enumerate()
@@ -58,7 +113,7 @@ impl Demo {
                         if items.is_empty() {
                             return Err("Aucune solution locale disponible.");
                         }
-                        ("Titres des solutions de la simulation",serde_json::to_vec(&json!({"format":"glpi-aipilot-banc-questions/1","questions":items})).map_err(|_|BAD)?)
+                        ("Titres des solutions de la simulation".to_owned(),serde_json::to_vec(&json!({"format":"glpi-aipilot-banc-questions/1","questions":items})).map_err(|_|BAD)?)
                     }
                 };
                 if b.run.is_some() && b.revision != rev {
@@ -170,19 +225,79 @@ mod tests {
     fn only_a_current_run_may_advance_and_no_answers_leave_the_bench() {
         let mut d = Demo::open(Value::Null).unwrap();
         let data=br#"{"format":"glpi-aipilot-banc-questions/1","questions":[{"id":"cas","question":"privetexte","confidentiel":true,"lectureGlpi":"requise"}]}"#;
-        let view = d.banc(OPS[0], &json!({}), 7, Role::Tech, data).unwrap();
+        let view = d
+            .banc("relais.bench.load", &json!({}), 7, Role::Tech, data)
+            .unwrap();
         assert!(view["questions"][0]["question"].is_null());
         let run = d
-            .banc(OPS[3], &json!({"caseIndex":0}), 7, Role::Tech, &[])
+            .banc(
+                "relais.bench.start",
+                &json!({"caseIndex":0}),
+                7,
+                Role::Tech,
+                &[],
+            )
             .unwrap();
-        assert!(d.banc(OPS[4], &run, 8, Role::Tech, &[]).is_err());
-        assert!(d.banc(OPS[4], &run, 7, Role::User, &[]).is_err());
-        let step = d.banc(OPS[4], &run, 7, Role::Tech, &[]).unwrap();
+        assert!(
+            d.banc("relais.bench.next", &run, 8, Role::Tech, &[])
+                .is_err()
+        );
+        assert!(
+            d.banc("relais.bench.next", &run, 7, Role::User, &[])
+                .is_err()
+        );
+        let step = d
+            .banc("relais.bench.next", &run, 7, Role::Tech, &[])
+            .unwrap();
         assert_eq!(step["row"]["verdict"], "ignoree");
         assert_eq!(step["done"], true);
-        d.banc(OPS[5], &run, 7, Role::Tech, &[]).unwrap();
+        d.banc("relais.bench.finish", &run, 7, Role::Tech, &[])
+            .unwrap();
         let out = String::from_utf8(d.bench_report(7, Role::Tech).unwrap()).unwrap();
         assert!(!out.contains("privetexte"));
-        assert!(d.banc(OPS[4], &run, 7, Role::Tech, &[]).is_err());
+        assert!(
+            d.banc("relais.bench.next", &run, 7, Role::Tech, &[])
+                .is_err()
+        );
+    }
+
+    #[test]
+    fn bench_exam_validates_bounds_and_keeps_questions_confidential() {
+        let mut d = Demo::open(Value::Null).unwrap();
+        assert_eq!(
+            d.banc(
+                "relais.bench.exam",
+                &json!({"numero": 0}),
+                3,
+                Role::Tech,
+                &[]
+            )
+            .unwrap_err(),
+            "Réglage de l’examen illisible."
+        );
+        assert_eq!(
+            d.banc(
+                "relais.bench.exam",
+                &json!({"questions": 999}),
+                3,
+                Role::Tech,
+                &[]
+            )
+            .unwrap_err(),
+            "Réglage de l’examen illisible."
+        );
+        let exam = d
+            .banc(
+                "relais.bench.exam",
+                &json!({"numero": 2, "questions": 5}),
+                3,
+                Role::Tech,
+                &[],
+            )
+            .unwrap();
+        assert_eq!(exam["name"], "Examen 2 sur des tickets résolus");
+        assert!(exam["count"].as_u64().unwrap() >= 1);
+        assert!(exam["questions"][0]["question"].is_null());
+        assert_eq!(exam["questions"][0]["confidentielle"], true);
     }
 }

@@ -1,13 +1,17 @@
 //! Manual, site-scoped definitions. Never import conversations from another
 //! runtime, retain prompts automatically or infer consent from opening a view.
 use super::*;
+mod cited;
 use crate::{document::hash, site::Site, vocabulary::Vocabulary, workspace};
+pub(super) use cited::{Citations, Proposal, Query};
 use std::collections::BTreeSet;
 const STALE: &str = "La mémoire ou la source a changé. Relisez la liste.";
 const UNSUPPORTED: &str = "Seules les définitions manuelles de ce site sont disponibles.";
 pub(super) const OPS: &[&str] = &[
     "relais.kbza.operation",
     "relais.memory.save",
+    "relais.memory.dismiss",
+    "relais.memory.feedback",
     "relais.memory.correct",
     "relais.memory.forget.preview",
     "relais.memory.clear.preview",
@@ -159,6 +163,26 @@ impl Host {
         a: &Value,
     ) -> Local<Value> {
         let role = self.profile.active();
+        if policy::blocked() {
+            return Err("La session est verrouillée.");
+        }
+        if op == "relais.memory.dismiss" {
+            return self.dismiss(a);
+        }
+        if op == "relais.memory.feedback"
+            || (op == "relais.memory.forget.preview"
+                && a["ids"].as_array().is_some_and(|ids| {
+                    ids.iter()
+                        .any(|v| v.as_str().is_some_and(|s| s.starts_with("avis-")))
+                }))
+            || (op == "relais.memory.forget"
+                && self.feedback.as_ref().is_some_and(|c| c.preview_token(a)))
+        {
+            if op == "relais.memory.forget.preview" {
+                self.memory_review = None;
+            }
+            return self.rate_citation(win, web, id, op, a);
+        }
         if self.check
             || self.demo.is_some()
             || role == Role::User
@@ -193,6 +217,22 @@ impl Host {
         let store = workspace::Store::open(&base, site.home(), role)?;
         let mut words = store.vocabulary(role)?;
         let list = words.original_list(role)?;
+        let mut edited;
+        let has_proposal = op == "relais.memory.save" && a.get("token").is_some();
+        let a = if has_proposal {
+            if !self
+                .proposed
+                .as_ref()
+                .is_some_and(|p| p.matches(a, role, self.revision, name))
+            {
+                return Err(STALE);
+            }
+            edited = a.clone();
+            edited.as_object_mut().ok_or(STALE)?.remove("token");
+            &edited
+        } else {
+            a
+        };
         let (question, response) = match op {
             "relais.kbza.operation" => return local_recall(&list, a),
             "relais.memory.clear.preview" | "relais.memory.forget.preview" => {
@@ -247,6 +287,9 @@ impl Host {
         }
         guard()?;
         store.keep_vocabulary(role, &words)?;
+        if has_proposal {
+            self.proposed = None;
+        }
         self.memory_review = None;
         Ok(response)
     }

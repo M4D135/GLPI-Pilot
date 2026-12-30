@@ -1,5 +1,6 @@
 //! Evidence only, from the latest complete, confirmed public revision.
 //! No application prompt or remote request is constructed here.
+pub(crate) mod assistant;
 use super::*;
 use glpi_pilot::{connector, context::plain};
 use std::{cmp::Reverse, collections::HashSet, fmt::Write, sync::LazyLock};
@@ -278,6 +279,32 @@ mod tests {
             .unwrap();
         assert!(db.evidence(n, Role::User).is_err());
         let source = db.evidence(n, Role::Tech).unwrap();
+        let reply = db
+            .local_answer(&source.title, Role::Tech, || Ok(()))
+            .unwrap();
+        let entries = reply["sources"].as_array().unwrap();
+        let expected = n.to_string();
+        let citation = entries
+            .iter()
+            .find(|r| r["ticket"]["id"] == expected)
+            .expect("confirmed answer");
+        let key = citation["key"].as_str().unwrap();
+        assert_eq!(citation["excerpt"], source.solution);
+        assert!(db.cited_solution(Role::Tech, key, n).unwrap() == source);
+        assert!(db.cited_solution(Role::Tech, "wrong", n).is_err());
+        assert!(
+            db.local_answer(&source.title, Role::User, || Ok(()))
+                .is_err()
+        );
+        assert!(
+            db.local_answer(&source.title, Role::Tech, || Err("stop"))
+                .is_err()
+        );
+        assert_eq!(
+            db.local_answer("bonjour problème", Role::Tech, || Ok(()))
+                .unwrap()["mode"],
+            "empty"
+        );
         assert!(source.preview("Exemple").contains("Intervention effectuée"));
         {
             let store =

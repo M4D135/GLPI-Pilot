@@ -51,6 +51,52 @@ fn flag(args: &Value, k: &str) -> Local<bool> {
     args.get(k).map_or(Ok(false), |v| v.as_bool().ok_or(BAD))
 }
 impl Demo {
+    pub(in crate::ui::original) fn local_answer(
+        &mut self,
+        q: &str,
+        installation: &str,
+    ) -> Local<Value> {
+        if !matches!(installation, "" | SITE) {
+            return Err(MISSING);
+        }
+        let mut search = crate::library::resolution::assistant::Search::new(q)?;
+        if self.library.rows.is_empty() {
+            self.library = self.snapshot()?;
+        }
+        for row in &self.library.rows {
+            let doc = &row.doc;
+            if !matches!(doc["status"].as_str(), Some("Résolu" | "Clos")) {
+                continue;
+            }
+            let history = doc["detail"]["sections"][1]["data"]["rows"]
+                .as_array()
+                .ok_or(BAD)?;
+            let Some(solution) = history
+                .iter()
+                .find(|r| r[0] == "Solution")
+                .and_then(|r| r[3].as_str())
+            else {
+                continue;
+            };
+            let source = crate::library::resolution::Evidence {
+                number: doc["ticket"]["id"]
+                    .as_str()
+                    .ok_or(BAD)?
+                    .parse()
+                    .map_err(|_| BAD)?,
+                title: doc["title"].as_str().ok_or(BAD)?.to_owned(),
+                solution: solution.into(),
+                revision: 1,
+            };
+            search.offer(
+                doc["key"].as_str().ok_or(BAD)?,
+                doc["ticket"].clone(),
+                &source,
+                history.iter().filter_map(|r| r[3].as_str()),
+            );
+        }
+        Ok(search.answer(true))
+    }
     fn snapshot(&self) -> Local<Snapshot> {
         self.snapshot_rows(&(0..self.table.rows().len()).collect::<Vec<_>>())
     }
@@ -261,6 +307,42 @@ impl Snapshot {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn answer_points_open_the_same_retained_ticket_and_exclude_personal_notes() {
+        let mut d = Demo::open(Value::Null).unwrap();
+        d.reader
+            .personal
+            .insert(3, json!({"notes":"note-invisible"}));
+        let q = d.table.rows()[3][1].clone();
+        let reply = d.local_answer(&q, SITE).unwrap();
+        assert_eq!(reply["simulated"], true);
+        assert!(reply["total"].as_u64().unwrap() > 0);
+        for (src, point) in reply["sources"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .zip(reply["points"].as_array().unwrap())
+        {
+            let opened = d
+                .library("library.ticket", &json!({"key":point["sourceKey"]}))
+                .unwrap();
+            assert_eq!(src["ticket"]["id"], opened["ticket"]["id"]);
+            assert_eq!(src["excerpt"], point["quote"]);
+            assert!(
+                opened["detail"]["sections"][1]["data"]["rows"]
+                    .as_array()
+                    .unwrap()
+                    .iter()
+                    .any(|r| r[0] == "Solution" && r[3] == point["quote"])
+            );
+        }
+        assert!(!reply.to_string().contains("note-invisible"));
+        assert!(d.local_answer(&q, "autre").is_err());
+        assert_eq!(
+            d.local_answer("bonjour problème", SITE).unwrap()["total"],
+            0
+        );
+    }
     #[test]
     fn capture_is_scoped_keeps_history_and_omits_personal_data() {
         let mut d = Demo::open(Value::Null).unwrap();

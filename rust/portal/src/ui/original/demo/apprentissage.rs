@@ -19,6 +19,7 @@ pub(in crate::ui::original) const OPS: &[&str] = &[
     "trial.finish",
     "trial.resume",
     "trial.item",
+    "trial.grade",
     "trial.report",
     "trial.copy",
     "trial.save",
@@ -265,6 +266,22 @@ impl Demo {
                 }
                 run.running = true;
                 Ok(self.trial_view())
+            }
+            "trial.grade" => {
+                let verdict = opt_text(a, "verdict", 16)?;
+                if !matches!(verdict, "" | "bonne" | "incomplete" | "fausse") {
+                    return Err("Note inconnue.");
+                }
+                let item_id = opt_text(a, "id", 40)?;
+                let run = self
+                    .apprentissage
+                    .trial
+                    .as_ref()
+                    .ok_or("Question inconnue dans cette épreuve.")?;
+                if !run.items.iter().any(|it| it.id == item_id) {
+                    return Err("Question inconnue dans cette épreuve.");
+                }
+                Err("Cette question n’a pas encore été posée.")
             }
             "trial.item" => {
                 let item = self
@@ -1037,5 +1054,30 @@ mod tests {
         assert_eq!(finished["state"], "over");
         assert_eq!(finished["done"], 0);
         assert_eq!(finished["note"], "");
+    }
+
+    #[test]
+    fn trial_grade_enforces_verdict_validation_and_never_fabricates_unasked_grade() {
+        let mut d = demo();
+        assert_eq!(
+            d.apprentissage(
+                "trial.grade",
+                &json!({"id": "E01", "verdict": "parfaite"}),
+                1
+            )
+            .unwrap_err(),
+            "Note inconnue."
+        );
+        assert!(
+            d.apprentissage("trial.grade", &json!({"id": "E01", "verdict": "bonne"}), 1)
+                .is_err()
+        );
+        d.apprentissage("trial.start", &json!({"length": "courte"}), 1)
+            .unwrap();
+        assert_eq!(
+            d.apprentissage("trial.grade", &json!({"id": "E01", "verdict": "bonne"}), 1)
+                .unwrap_err(),
+            "Cette question n’a pas encore été posée."
+        );
     }
 }
