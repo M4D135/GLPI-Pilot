@@ -27,3 +27,9 @@ Le flux [rust-parite.yml](../../.github/workflows/rust-parite.yml) vérifie les 
 | RecordReference, Check-Cells | cells-640.json | Coordonnées, rôles de colonnes, valeurs et états de cache |
 
 Exécuter les tests du paquet `pilot-portal` puis `rust/portal/Check.ps1` avec `-Original` et ensuite avec `-Original -WithAssistant`, dans deux répertoires de rapports distincts. Le vérificateur de `tests/WindowsPortalReport` exige les marqueurs de réouverture et les résultats des contrôles. Ces scénarios ciblés ne certifient pas les autres parcours ni une identité visuelle sur chaque écran.
+
+## Colonnes et vues nommées
+
+Le mode `--views` de SourceSessionReference produit `views-session.json`. Les 33 appels de la version 6.4 couvrent la lecture, les colonnes manquantes ou en double, le classement, le remplacement, les limites des filtres et tris, les identifiants invalides et le retrait. Le stockage Rust conserve séparément les préférences et la présentation calculée. L’écriture est verrouillée et recontrôle le profil avant le remplacement. Une erreur de déchiffrement ne déclenche pas la réinitialisation du fichier.
+
+Les deux parcours du GUI enregistrent une vue et une largeur de 444 sur une liste, vérifient l’isolement d’un fichier de test, rouvrent cette vue à partir du cache, appliquent ses filtres puis la retirent. Les fichiers chiffrés appartiennent à ce client Rust. La reprise automatique d’anciens fichiers de préférences C# et la comparaison pixel par pixel avec le client C# restent à qualifier.
