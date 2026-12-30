@@ -41,6 +41,10 @@ void (async () => {
     const applied=await api.call('mapping.save',{revision,settings});
     if(applied.revision!==revision+1 || applied.target!=='LocalResult' ||
         (await api.call('records.cell',{revision:applied.revision})).interpreted!=='Ouvert') throw Error('mapping');
+    const q=await api.call('records.quality',{});
+    if (q.issueCount!==0 || q.issues.length || !q.completeness.startsWith('Réception non confirmée') ||
+        q.columns[2].role!=='title' || !q.coverage.startsWith('Couverture : 5 / 33') || q.columns[2].present!==3 || q.columns[1].coverage!=='66,7 %' ||
+        q.summary!==[q.completeness,q.coverage,q.interpretation].join('\n')) throw Error('quality');
     const roster=await api.call('identity.get',{limit:50,search:'Rappel'});
     if (roster.total!==1 || roster.people[0].key!=='RAPPEL' || roster.people[0].ticketCount!==1 ||
         roster.people[0].fromCalendar || !roster.people[0].fromSource) throw Error('roster');
@@ -75,4 +79,4 @@ void (async () => {
     if((await api.call('dashboard.layout.get',{personal:true})).activeBoardId!==id.boardId) throw Error('redo');
     await api.call('dashboard.layout.undo',{personal:true});
     document.body.dataset.localSourceTest = 'ok';
-})().catch(err=>{document.body.dataset.localSourceTest=['import','grid','metrics','rows','restore','view','export','mapping','isolation','roster','choose','mine','personalexport','clear','board','undo','redo'].includes(err.message)?err.message:'bridge'});
+})().catch(err=>{document.body.dataset.localSourceTest=['import','grid','metrics','rows','restore','view','export','mapping','isolation','quality','roster','choose','mine','personalexport','clear','board','undo','redo'].includes(err.message)?err.message:'bridge'});

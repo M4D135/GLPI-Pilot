@@ -226,11 +226,29 @@ impl State {
     pub(in crate::ui::original) fn interpretation(&self) -> Value {
         settings_json(&self.settings)
     }
+    pub(in crate::ui::original) fn bindings(&self, headers: &[String]) -> Vec<mapping::Binding> {
+        resolve_columns(headers, &self.settings)
+    }
+    pub(in crate::ui::original) fn quality_dates(&self) -> Self {
+        // DataQualityService.TryDate takes the extraction offset and culture only.
+        let mut settings = MappingSettings::default();
+        settings
+            .date_culture
+            .clone_from(&self.settings.date_culture);
+        Self { settings }
+    }
+    pub(in crate::ui::original) fn date_at(
+        &self,
+        raw: &str,
+        offset: chrono::FixedOffset,
+    ) -> Option<NaiveDateTime> {
+        values::date(raw, &self.settings, offset)
+    }
     pub(in crate::ui::original) fn indices(
         &self,
         headers: &[String],
     ) -> BTreeMap<&'static str, usize> {
-        resolve_columns(headers, &self.settings)
+        self.bindings(headers)
             .into_iter()
             .filter_map(|r| Some((r.key, r.index?)))
             .collect()
@@ -268,7 +286,7 @@ impl State {
             .filter(|v| v.abs() <= 7.922816251426434e28)
     }
     pub(in crate::ui::original) fn date(&self, raw: &str) -> Option<NaiveDateTime> {
-        values::date(raw, &self.settings, chrono::Offset::fix(&chrono::Utc))
+        self.date_at(raw, chrono::Offset::fix(&chrono::Utc))
     }
     pub(in crate::ui::original) fn days(&self, old: bool) -> i64 {
         i64::from(if old {
@@ -347,16 +365,7 @@ impl State {
             rev
         };
         let roles: Vec<Value> = columns.iter().map(|c| {
-            let label = match c.state {
-                "auto" => "Reconnue automatiquement",
-                "configured" => "Définie manuellement",
-                "configured-normalized" => "Libellé configuré normalisé",
-                "configured-alias" => "Libellé GLPI équivalent reconnu",
-                "ambiguous" => "Plusieurs colonnes possibles",
-                "missing-override" => "Colonne configurée absente",
-                "missing" => "Aucune colonne reconnue",
-                _ => "Correspondance non déterminée",
-            };
+            let label = state_label(c.state);
             json!({"role":c.key,"label":c.label,"index":c.index,"header":c.header,"state":c.state,"stateLabel":label})
         }).collect();
         Ok(json!({
@@ -381,6 +390,19 @@ impl Target {
             Self::Archive => "ArchiveReadOnly",
             Self::Unavailable => "Unavailable",
         }
+    }
+}
+
+pub(in crate::ui::original) fn state_label(state: &str) -> &'static str {
+    match state {
+        "auto" => "Reconnue automatiquement",
+        "configured" => "Définie manuellement",
+        "configured-normalized" => "Libellé configuré normalisé",
+        "configured-alias" => "Libellé GLPI équivalent reconnu",
+        "ambiguous" => "Plusieurs colonnes possibles",
+        "missing-override" => "Colonne configurée absente",
+        "missing" => "Aucune colonne reconnue",
+        _ => "Correspondance non déterminée",
     }
 }
 

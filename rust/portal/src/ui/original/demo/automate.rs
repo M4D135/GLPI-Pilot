@@ -705,7 +705,7 @@ impl Demo {
                     }));
                 }
                 "quality" => {
-                    let q = super::super::super::lists::exercise_quality(&self.table, self.opened)?;
+                    let q = self.quality_report();
                     outputs.push(q);
                 }
                 "enrich" => {

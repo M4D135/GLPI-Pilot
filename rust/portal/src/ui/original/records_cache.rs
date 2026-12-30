@@ -224,6 +224,7 @@ impl LocalFileState {
         let meta = json!({
             "loaded":true,"title":self.name,"sourceKind":origin,"rows":rows,"columns":columns,
             "date":self.loaded_at,"loadedAt":self.loaded_at,"complete":false,"expectedTotal":null,
+            "quality":{"sourceRows":rows,"expectedRows":null,"rowCountVerified":read,"allPagesRequested":false},
             "historical":self.cached,"demo":false,"demoSimulation":false,"simulation":test,
             "testMode":test,"testFileName":if test{self.name.as_str()}else{""},"testCanRestore":test&&restore,
             "testFileReadComplete":test&&read,"testSourceRows":test.then_some(rows),"testMissingFormulaValues":if test{self.missing}else{0},
@@ -244,7 +245,8 @@ impl LocalFileState {
     fn grid_request(&mut self, op: &str, a: &Value, session: &Value, rev: u64) -> Local<Value> {
         if !matches!(
             op,
-            "records.views"
+            "records.quality"
+                | "records.views"
                 | "records.saveView"
                 | "records.removeView"
                 | "records.columns"
@@ -259,15 +261,16 @@ impl LocalFileState {
             }
             "records.schema" => Ok(json!({"available":false})),
             "records.columns" => self.views.columns(&mut self.table, a, session, rev),
-            "records.quality" => crate::ui::lists::analyze_source(
-                &self.table,
-                demo::now()?,
-                if self.browser.is_some() {
-                    "de l’historique GLPI"
-                } else {
-                    "du fichier local"
-                },
-            ),
+            "records.quality" => {
+                let stamp = chrono::DateTime::parse_from_rfc3339(&self.loaded_at)
+                    .map_err(|_| ERR_NO_FILE)?;
+                Ok(super::quality::report(
+                    &self.table,
+                    &self.mapping,
+                    stamp,
+                    session,
+                ))
+            }
             _ => {
                 let mut v = grid::mapped(&mut self.table, session, op, a, &self.mapping)?;
                 if op == "records.list" && self.views.has_columns(&self.table.headers) {

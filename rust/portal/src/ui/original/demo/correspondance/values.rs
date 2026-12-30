@@ -102,6 +102,12 @@ pub(super) fn date(raw: &str, s: &MappingSettings, offset: FixedOffset) -> Optio
         return None;
     }
     let text = raw.replace(['\u{a0}', '\u{202f}'], " ");
+    // GLPI also emits UTC dates without seconds. The %z parser expects
+    // a signed offset, while RFC 3339 requires a seconds component.
+    let text = match text.strip_suffix(['Z', 'z']) {
+        Some(utc) if utc.as_bytes().get(4) == Some(&b'-') => format!("{utc}+00:00"),
+        _ => text,
+    };
     let allowed = |d: &NaiveDateTime| (1900..2200).contains(&d.year());
     if let Some(t) = DateTime::parse_from_rfc3339(&text).ok().or_else(|| {
         [

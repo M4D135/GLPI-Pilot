@@ -402,7 +402,7 @@ impl Demo {
             "workplace.overview.rows" => self.rows(args, revision),
             "records.views" => self.vues(op, args, revision),
             "records.columns" => self.columns(args, session, revision),
-            "records.quality" => super::super::lists::exercise_quality(&self.table, self.opened),
+            "records.quality" => Ok(self.quality_report()),
             "records.list" => {
                 let mut input = args.clone();
                 let allowed = scope(&self.table, args, &self.people.identity)?;
@@ -525,6 +525,17 @@ impl Demo {
         Ok(result)
     }
 }
+impl Demo {
+    fn quality_report(&self) -> Value {
+        super::quality::report(
+            &self.table,
+            &self.correspondance,
+            self.opened.and_utc().fixed_offset(),
+            &json!({"complete":true}),
+        )
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

@@ -30,6 +30,7 @@ mod opencode;
 mod pack;
 mod pilot;
 mod preferences;
+mod quality;
 mod records_cache;
 #[cfg(test)]
 mod registration;
@@ -561,11 +562,15 @@ impl Host {
             return self.documents_action(win, web, id, op, args);
         }
         if self.demo.is_none()
-            && (self.records_cache.file.is_some() || op == "records.removeView")
+            && (self.records_cache.file.is_some()
+                || matches!(op, "records.removeView" | "records.quality"))
             && records_cache::reads_grid(op)
         {
             if role == Role::User {
                 return Err(PROFILE);
+            }
+            if op == "records.quality" && self.records_cache.file.is_none() {
+                return Err(quality::EMPTY);
             }
             return self.live_grid(op, args);
         }

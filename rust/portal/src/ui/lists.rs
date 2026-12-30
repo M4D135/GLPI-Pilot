@@ -14,7 +14,6 @@ pub(super) fn display_columns(
     layout::from_screen(input, count)
 }
 mod quality;
-pub(super) use quality::{analyze_source, exercise_quality};
 pub(super) mod retained;
 mod synthesis;
 pub(super) fn column_family(name: &str) -> &'static str {
