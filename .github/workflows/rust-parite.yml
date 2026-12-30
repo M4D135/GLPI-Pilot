@@ -176,29 +176,15 @@ jobs:
           if (($observed -replace [char]13,'').TrimEnd() -cne ($expected -replace [char]13,'').TrimEnd()) {
             throw 'Divergence avec les notifications ou les révisions de la version 6.4'
           }
-          $actual = Join-Path $env:RUNNER_TEMP 'views-session.json'
-          dotnet run --no-build --project tests/SourceSessionReference -c Release -p:PlaywrightPlatform=win -- --views $actual
-          if ($LASTEXITCODE) { throw 'Échec de la session de référence' }
-          $expected = Get-Content -Raw -Encoding utf8 rust/parity/views-session.json
-          $observed = Get-Content -Raw -Encoding utf8 $actual
-          if (($observed -replace [char]13,'').TrimEnd() -cne ($expected -replace [char]13,'').TrimEnd()) {
-            throw 'Divergence avec les vues ou les colonnes de la version 6.4'
-          }
-          $actual = Join-Path $env:RUNNER_TEMP 'history-session.json'
-          dotnet run --no-build --project tests/SourceSessionReference -c Release -p:PlaywrightPlatform=win -- --history $actual
-          if ($LASTEXITCODE) { throw 'Échec de la session de référence' }
-          $expected = Get-Content -Raw -Encoding utf8 rust/parity/history-session.json
-          $observed = Get-Content -Raw -Encoding utf8 $actual
-          if (($observed -replace [char]13,'').TrimEnd() -cne ($expected -replace [char]13,'').TrimEnd()) {
-            throw 'Divergence avec la sélection ou le schéma des tickets de la version 6.4'
-          }
-          $actual = Join-Path $env:RUNNER_TEMP 'exports-session.json'
-          dotnet run --no-build --project tests/SourceSessionReference -c Release -p:PlaywrightPlatform=win -- --exports $actual
-          if ($LASTEXITCODE) { throw 'Échec de la session de référence' }
-          $expected = Get-Content -Raw -Encoding utf8 rust/parity/exports-session.json
-          $observed = Get-Content -Raw -Encoding utf8 $actual
-          if (($observed -replace [char]13,'').TrimEnd() -cne ($expected -replace [char]13,'').TrimEnd()) {
-            throw 'Divergence avec les exports de la version 6.4'
+          foreach ($case in @('views','history','exports','mapping','people','boards')) {
+            $actual = Join-Path $env:RUNNER_TEMP "$case-session.json"
+            dotnet run --no-build --project tests/SourceSessionReference -c Release -p:PlaywrightPlatform=win -- "--$case" $actual
+            if ($LASTEXITCODE) { throw "Échec de la session de référence pour $case" }
+            $expected = Get-Content -Raw -Encoding utf8 "rust/parity/$case-session.json"
+            $observed = Get-Content -Raw -Encoding utf8 $actual
+            if (($observed -replace [char]13,'').TrimEnd() -cne ($expected -replace [char]13,'').TrimEnd()) {
+              throw "Divergence avec la 6.4 pour $case"
+            }
           }
       - name: Comparer les sélections mémorisées à la version 6.4
         shell: pwsh

@@ -119,7 +119,7 @@ impl Host {
         self.memory_review = None;
         Ok(())
     }
-    pub(super) fn remember_import(&mut self, epoch: i64) -> Local<()> {
+    pub(in crate::ui::original) fn remember_import(&mut self, epoch: i64) -> Local<()> {
         let p = self.profile;
         let current = self.records_cache.file.as_ref().ok_or(ERR_NO_FILE)?;
         if current.test_mode || current.cached || current.browser.is_some() {

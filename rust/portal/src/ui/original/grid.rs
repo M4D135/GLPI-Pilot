@@ -269,7 +269,11 @@ fn transform_mapped(
     Ok(())
 }
 
-fn scope(table: &List, args: &Value, basket_only: bool) -> Result<Vec<usize>, &'static str> {
+pub(super) fn scope(
+    table: &List,
+    args: &Value,
+    basket_only: bool,
+) -> Result<Vec<usize>, &'static str> {
     let mut out: Vec<usize> = match parse_indices(args, "indices")? {
         Some(values) => {
             if values.iter().any(|i| *i >= table.rows().len()) {
@@ -679,7 +683,15 @@ mod tests {
             };
             let mut state = Mapping::restored(&json!({"columnMappings":map})).unwrap();
             let resolved = state.request(&table, "mapping.get", &json!({}), 7).unwrap();
-            assert_eq!(resolved["roles"], case["roles"], "{case}");
+            // The core-only Cells.cs projection contains the five fields of
+            // DashboardColumn's constructor. The application session fixture
+            // separately compares the computed StateLabel on all 33 roles.
+            let mut columns = resolved["roles"].clone();
+            for role in columns.as_array_mut().unwrap() {
+                let label = role.as_object_mut().unwrap().remove("stateLabel").unwrap();
+                assert!(label.as_str().is_some_and(|s| !s.is_empty()));
+            }
+            assert_eq!(columns, case["roles"], "{case}");
         }
         let rows = [
             [

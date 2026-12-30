@@ -41,11 +41,14 @@ const OFFLINE: &str = "Ce relevé conservé est consulté hors connexion. Lancez
 mod export;
 pub(super) mod history;
 mod import;
+pub(super) mod interpretation;
 mod offline;
+pub(super) mod people;
 
 pub(super) struct LocalFileState {
     name: String,
     test_mode: bool,
+    simulated_roster: crate::workspace::Roster,
     // Only the private reader can install an online table. It must not be
     // serialized, suspended or presented as a local workbook.
     browser: Option<String>,
@@ -69,6 +72,7 @@ impl LocalFileState {
         Self {
             name,
             test_mode,
+            simulated_roster: Default::default(),
             browser: None,
             workbook_profile: false,
             fingerprint: None,
@@ -86,12 +90,19 @@ impl LocalFileState {
             hidden: false,
         }
     }
+    #[cfg(test)]
     pub(super) fn mapping(&mut self, op: &str, a: &Value, rev: u64) -> Local<Value> {
-        let mut result = self.mapping.request(&self.table, op, a, rev)?;
+        let result = self.mapping.answer(
+            Some(&self.table),
+            Some(&self.loaded_at),
+            demo::correspondance::Target::Local,
+            op,
+            a,
+            rev,
+        )?;
         if op == "mapping.save" {
             self.boards = Default::default();
             self.instance = None;
-            result["revision"] = json!(rev + 1);
         }
         Ok(result)
     }
@@ -540,7 +551,21 @@ impl Host {
         if let Some(value) = self.prepare_grid(op, args)? {
             return Ok(value);
         }
-        self.records_cache.grid(op, args, &session, self.revision)
+        let filtered = if op == "records.list" {
+            self.records_cache
+                .file
+                .as_ref()
+                .ok_or(UNAVAILABLE)?
+                .scoped(args, &self.settings.value, self.revision)?
+        } else {
+            None
+        };
+        self.records_cache.grid(
+            op,
+            filtered.as_ref().unwrap_or(args),
+            &session,
+            self.revision,
+        )
     }
     fn prepare_grid(&mut self, op: &str, args: &Value) -> Local<Option<Value>> {
         let session = self.current();

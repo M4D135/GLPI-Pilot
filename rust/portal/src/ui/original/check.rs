@@ -1031,7 +1031,7 @@ impl Check {
                     Some(stage)=>{writeln!(f,"source failure {stage}")?;return Err("Échec du relevé local.".into())},
                     None=>return Ok(())
                 }
-                writeln!(f,"original CSV import reordered columns filtered grid active rows, CSV and XLSX projection and source restoration ok")?;
+                writeln!(f,"original CSV import reordered columns filtered grid active rows, personal identity, CSV and XLSX projection, source restoration and board undo without data ok")?;
                 web.probe(include_str!("check-selections.js"));
             }
             131=>{
@@ -1071,7 +1071,7 @@ impl Check {
                     Some(stage)=>{writeln!(f,"offline failure {stage}")?;return Err("Échec du relevé conservé.".into())},
                     None=>return Ok(())
                 }
-                writeln!(f,"original offline cache restored without input file, private views reopened and removed, clear kept rows and basket ok")?;
+                writeln!(f,"original offline cache restored without input file, mapping and private views reopened, view removed, clear kept rows and basket ok")?;
                 host.close(web)?;
             }
             _ => return Ok(()),

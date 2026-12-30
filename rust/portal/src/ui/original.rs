@@ -149,6 +149,7 @@ struct Host {
     desktop: glpi_pilot::desktop::Desktop,
     settings: preferences::Settings,
     pilot: pilot::Pilot,
+    boards: demo::tableaux::State,
     weather_sites: weather_sites::State,
     profile: Profile,
     revision: u64,
@@ -225,6 +226,8 @@ impl Host {
         let mut settings = preferences::Settings::load(check)?;
         let profile = policy::profile();
         let archives = archives::Archives::load(&mut settings.value, check, profile.active())?;
+        records_cache::interpretation::load_active(&mut settings.value, check, profile.active())?;
+        records_cache::people::hydrate(&mut settings.value, check, profile.active())?;
         let pilot =
             pilot::Pilot::load(&mut settings.value, check, profile.active()).unwrap_or_default();
         Ok(Self {
@@ -239,6 +242,7 @@ impl Host {
             settings,
             profile,
             pilot,
+            boards: Default::default(),
             weather_sites: Default::default(),
             revision: 1,
             demo: None,
@@ -993,7 +997,19 @@ impl Host {
             if role == Role::User || policy::blocked() {
                 return Err(PROFILE);
             }
-            if self.demo.is_none() && self.records_cache.file.is_none() {
+            if self.demo.is_none()
+                && self.records_cache.file.is_none()
+                && !matches!(op, "dashboard.layout.export" | "dashboard.layout.import")
+            {
+                if demo::tableaux::boards::handles(op) {
+                    return self.boards.standalone(
+                        op,
+                        args,
+                        &mut self.settings.value,
+                        self.revision,
+                        |value| self.pilot.save(value, role),
+                    );
+                }
                 if op == "dashboard.selection.remember" {
                     let mut next = self.settings.value.clone();
                     let answer = demo::tableaux::saved::remember(args, &mut next, self.revision)?;
@@ -1187,22 +1203,7 @@ impl Host {
             );
         }
         if demo::correspondance::OPS.contains(&op) {
-            if role == Role::User {
-                return Err(PROFILE);
-            }
-            if let Some(f) = &mut self.records_cache.file {
-                let result = f.mapping(op, args, self.revision)?;
-                if op == "mapping.save" {
-                    self.revision += 1;
-                    self.remap_grid();
-                }
-                return Ok(result);
-            }
-            return self
-                .demo
-                .as_mut()
-                .ok_or("Aucun relevé chargé.")?
-                .correspondance(op, args, self.revision);
+            return self.mapping_request(web, op, args);
         }
         if demo::echanges::OPS.contains(&op) {
             if role == Role::User {
@@ -1439,7 +1440,13 @@ impl Host {
                 self.revision,
             );
         }
+        if self.demo.is_none() && op == "workplace.scope" {
+            return self.workplace_scope();
+        }
         if demo::identity::OPS.contains(&op) {
+            if self.demo.is_none() {
+                return self.active_identity(web, op, args);
+            }
             if role == Role::User {
                 return Err(PROFILE);
             }
@@ -1795,6 +1802,9 @@ impl Host {
                     }
                     let recording = self.journal.active();
                     let turn = self.journal.capture(&op, &args);
+                    let previous_layout = (demo::tableaux::boards::handles(&op)
+                        && op != "dashboard.layout.get")
+                        .then(|| self.settings.value["dashboard"].clone());
                     let mut answer = self.call(win, web, &id, &op, &args);
                     web.sync_tiles(self.revision, self.profile.active(), self.demo.is_some());
                     if let Some(f) = log {
@@ -1819,7 +1829,37 @@ impl Host {
                         event(web, "relais.journal.changed", self.journal.view())?;
                     }
                     if answer.is_ok() {
+                        if previous_layout.is_some_and(|p| p != self.settings.value["dashboard"]) {
+                            event(
+                                web,
+                                "settings.changed",
+                                json!({"settings":self.settings.value,"revision":self.revision}),
+                            )?;
+                        }
                         match op.as_str() {
+                            "identity.set" | "identity.create" | "identity.clear"
+                            | "calendar.identity"
+                                if self.demo.is_none() =>
+                            {
+                                let key = answer
+                                    .as_ref()
+                                    .ok()
+                                    .and_then(|v| {
+                                        v.get("key").or_else(|| v.get("personalTechnician"))
+                                    })
+                                    .and_then(Value::as_str)
+                                    .unwrap_or_default();
+                                event(web, "session.changed", self.current())?;
+                                let mut settings = self.settings.value.clone();
+                                settings["dashboard"]["personalTechnician"] = json!(key);
+                                event(
+                                    web,
+                                    "settings.changed",
+                                    json!({"settings":settings,"revision":self.revision}),
+                                )?;
+                                event(web, "workplace.changed", json!({"revision":self.revision}))?;
+                                event(web, "calendar.changed", json!({"identity":key}))?;
+                            }
                             "library.settings.save" | "library.sync" => event(
                                 web,
                                 "library.changed",
@@ -1861,8 +1901,18 @@ impl Host {
                                         || v["readyToImport"] == true
                                         || v["selectionRequired"] == true
                                 }) => {}
-                            "mapping.save" if self.records_cache.file.is_some() => {
-                                event(web, "session.changed", self.current())?
+                            "mapping.save" => {
+                                event(web, "session.changed", self.current())?;
+                                if answer
+                                    .as_ref()
+                                    .is_ok_and(|v| v["target"] == "CurrentConfiguration")
+                                {
+                                    event(
+                                        web,
+                                        "settings.changed",
+                                        json!({"settings":self.settings.value,"revision":self.revision}),
+                                    )?;
+                                }
                             }
                             "records.import" => {
                                 let error = &self.records_cache.cache_error;

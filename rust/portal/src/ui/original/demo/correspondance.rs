@@ -18,13 +18,13 @@ const MAX_DUE_SOON_HOURS: u32 = 720;
 const STALE_REV: &str = "Le relevé a changé. Actualisez cet écran avant de poursuivre.";
 const ERR_THRESHOLDS: &str = "Tableau de bord : seuils de 1 à 3 650 jours, âge ancien ≥ inactivité, échéance de 1 à 720 heures.";
 const ERR_DATE_CULTURE: &str = "Tableau de bord : format de dates non reconnu.";
-const ERR_NUM_CULTURE: &str = "Tableau de bord : format de nombres non reconnu.";
-const ERR_TIMEZONE: &str = "Tableau de bord : fuseau horaire de la source non reconnu.";
+const ERR_NUM_CULTURE: &str = "Le format numérique de la source n’est pas reconnu.";
+const ERR_TIMEZONE: &str = "Le fuseau horaire de la source n’est pas reconnu.";
 const ERR_MAPPINGS: &str = "Tableau de bord : correspondances de colonnes invalides.";
 const ERR_DUPLICATE_COL: &str = "Une même colonne ne peut pas être affectée à plusieurs rôles.";
 const ERR_DICTIONARY: &str = "Tableau de bord : dictionnaire de valeurs invalide.";
 
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub(in crate::ui::original) struct State {
     settings: MappingSettings,
 }
@@ -208,7 +208,13 @@ impl Demo {
         a: &Value,
         rev: u64,
     ) -> Local<Value> {
-        self.correspondance.request(&self.table, op, a, rev)
+        let dest = if self.archive_id.is_some() {
+            Target::Archive
+        } else {
+            Target::Local
+        };
+        self.correspondance
+            .answer(Some(&self.table), None, dest, op, a, rev)
     }
 }
 impl State {
@@ -271,9 +277,13 @@ impl State {
             self.settings.stale_days
         })
     }
+    pub(in crate::ui::original) fn names(&self, role: &str, raw: &str) -> Vec<String> {
+        values::members(self.normalize(role, raw), self.separators())
+    }
     pub(in crate::ui::original) fn separators(&self) -> &str {
         &self.settings.multi_value_separators
     }
+    #[cfg(test)]
     pub(in crate::ui::original) fn request(
         &mut self,
         table: &super::List,
@@ -281,73 +291,96 @@ impl State {
         a: &Value,
         rev: u64,
     ) -> Local<Value> {
-        match op {
-            "mapping.get" => Ok(self.mapping_state(table, rev)),
-            "mapping.preview" => self.mapping_preview_op(table, a, rev),
-            "mapping.save" => self.mapping_save_op(table, a, rev),
-            _ => Err(BAD),
-        }
+        self.answer(Some(table), None, Target::Local, op, a, rev)
     }
-
-    fn build_preview(&self, table: &super::List, settings: &MappingSettings) -> Vec<Value> {
-        let cols = resolve_columns(&table.headers, settings);
-        let mut out = Vec::new();
-        for col in cols.into_iter().filter(|c| c.index.is_some()) {
-            let idx = col.index.unwrap_or(0);
-            for (row_idx, row) in table.rows().iter().take(6).enumerate() {
-                let raw = row.get(idx).map_or("", String::as_str);
-                out.push(json!({
-                    "row": row_idx,
-                    "role": col.key,
-                    "label": col.label,
-                    "header": col.header,
-                    "raw": raw,
-                    "interpreted": values::interpret(raw, col.key, settings,chrono::Offset::fix(&chrono::Utc))
-                }));
+    pub(in crate::ui::original) fn answer(
+        &mut self,
+        table: Option<&super::List>,
+        stamp: Option<&str>,
+        target: Target,
+        op: &str,
+        a: &Value,
+        rev: u64,
+    ) -> Local<Value> {
+        let offset = stamp
+            .and_then(|v| chrono::DateTime::parse_from_rfc3339(v).ok())
+            .map(|dt| *dt.offset())
+            .unwrap_or_else(|| chrono::Offset::fix(&chrono::Utc));
+        let headers = table.map_or(&[][..], |v| v.headers.as_slice());
+        let next = match op {
+            "mapping.get" => None,
+            "mapping.preview" | "mapping.save" => {
+                check_revision(a, rev)?;
+                Some(parse_and_validate_settings(
+                    a.get("settings").ok_or(BAD)?,
+                    &MappingSettings::default(),
+                )?)
+            }
+            _ => return Err(BAD),
+        };
+        let settings = next.as_ref().unwrap_or(&self.settings);
+        let columns = resolve_columns(headers, settings);
+        let mut preview = Vec::new();
+        if let Some(table) = table {
+            for c in &columns {
+                let Some(i) = c.index else { continue };
+                for (n, row) in table.rows().iter().take(6).enumerate() {
+                    let raw = row.get(i).map_or("", String::as_str);
+                    preview.push(
+                        json!({"row":n,"role":c.key,"label":c.label,"header":c.header,
+                        "raw":raw,"interpreted":values::interpret(raw,c.key,settings,offset)}),
+                    );
+                }
             }
         }
-        out
+        if op == "mapping.preview" {
+            return Ok(Value::Array(preview));
+        }
+        let revision = if let Some(settings) = next {
+            if matches!(target, Target::Unavailable | Target::Archive) {
+                return Err("Ces correspondances ne peuvent pas modifier la source actuelle.");
+            }
+            let revision = rev.checked_add(1).ok_or(STALE_REV)?;
+            self.settings = settings;
+            revision
+        } else {
+            rev
+        };
+        let roles: Vec<Value> = columns.iter().map(|c| {
+            let label = match c.state {
+                "auto" => "Reconnue automatiquement",
+                "configured" => "Définie manuellement",
+                "configured-normalized" => "Libellé configuré normalisé",
+                "configured-alias" => "Libellé GLPI équivalent reconnu",
+                "ambiguous" => "Plusieurs colonnes possibles",
+                "missing-override" => "Colonne configurée absente",
+                "missing" => "Aucune colonne reconnue",
+                _ => "Correspondance non déterminée",
+            };
+            json!({"role":c.key,"label":c.label,"index":c.index,"header":c.header,"state":c.state,"stateLabel":label})
+        }).collect();
+        Ok(json!({
+            "revision":revision, "dateCultures":DATE_CULTURES, "maximumDueSoonHours":MAX_DUE_SOON_HOURS,
+            "target":target.name(), "settings":self.interpretation(), "headers":headers, "roles":roles,"preview":preview
+        }))
     }
+}
 
-    fn mapping_state(&self, table: &super::List, rev: u64) -> Value {
-        let settings = &self.settings;
-        let roles: Vec<Value> = resolve_columns(&table.headers, settings)
-            .into_iter()
-            .map(|c| {
-                json!({
-                    "role": c.key,
-                    "label": c.label,
-                    "index": c.index,
-                    "header": c.header,
-                    "state": c.state
-                })
-            })
-            .collect();
-        json!({
-            "revision": rev,
-            "dateCultures": DATE_CULTURES,
-            "maximumDueSoonHours": MAX_DUE_SOON_HOURS,
-            "target": "LocalResult",
-            "settings": settings_json(settings),
-            "headers": table.headers,
-            "roles": roles,
-            "preview": self.build_preview(table,settings)
-        })
-    }
-
-    fn mapping_preview_op(&self, table: &super::List, a: &Value, rev: u64) -> Local<Value> {
-        check_revision(a, rev)?;
-        let raw_settings = a.get("settings").ok_or(BAD)?;
-        let candidate = parse_and_validate_settings(raw_settings, &self.settings)?;
-        Ok(Value::Array(self.build_preview(table, &candidate)))
-    }
-
-    fn mapping_save_op(&mut self, table: &super::List, a: &Value, rev: u64) -> Local<Value> {
-        check_revision(a, rev)?;
-        let raw_settings = a.get("settings").ok_or(BAD)?;
-        let next = parse_and_validate_settings(raw_settings, &self.settings)?;
-        self.settings = next;
-        Ok(self.mapping_state(table, rev))
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(in crate::ui::original) enum Target {
+    Current,
+    Local,
+    Archive,
+    Unavailable,
+}
+impl Target {
+    fn name(self) -> &'static str {
+        match self {
+            Self::Current => "CurrentConfiguration",
+            Self::Local => "LocalResult",
+            Self::Archive => "ArchiveReadOnly",
+            Self::Unavailable => "Unavailable",
+        }
     }
 }
 
@@ -360,6 +393,20 @@ mod tests {
         Demo::at(Value::Null, time("01/03/2024 08:00").unwrap()).unwrap()
     }
 
+    #[test]
+    fn missing_fields_on_save_use_fresh_640_defaults() {
+        let mut d = demo();
+        d.correspondance(
+            "mapping.save",
+            &json!({"revision":1,"settings":{"staleDays":14,"oldDays":40,"dueSoonHours":72}}),
+            1,
+        )
+        .unwrap();
+        let cleared = d
+            .correspondance("mapping.save", &json!({"revision":2,"settings":{}}), 2)
+            .unwrap();
+        assert_eq!(cleared["settings"], State::default().interpretation());
+    }
     #[test]
     fn mapping_get_detects_demo_columns_and_interprets_preview() {
         let mut d = demo();

@@ -49,21 +49,20 @@ fn validated(a: &Value, key: &str, count: usize) -> Local<Value> {
 }
 
 fn by_name(left: &Value, right: &Value) -> std::cmp::Ordering {
+    by_text(
+        left["name"].as_str().unwrap_or_default(),
+        right["name"].as_str().unwrap_or_default(),
+    )
+}
+pub(in crate::ui::original) fn by_text(left: &str, right: &str) -> std::cmp::Ordering {
     use windows_sys::Win32::Globalization::{
         CSTR_EQUAL, CSTR_GREATER_THAN, CSTR_LESS_THAN, CompareStringW, LOCALE_USER_DEFAULT,
         NORM_IGNORECASE,
     };
-    fn text(v: &Value) -> Vec<u16> {
-        v["name"]
-            .as_str()
-            .unwrap_or_default()
-            .encode_utf16()
-            .collect()
-    }
-    let a = text(left);
-    let b = text(right);
+    let a = left.encode_utf16().collect::<Vec<_>>();
+    let b = right.encode_utf16().collect::<Vec<_>>();
     // SAFETY: the two UTF-16 buffers live for this call, with explicit counts
-    // validated to be at most 120 code units by validated().
+    // bounded by the validated view or identity length.
     match unsafe {
         CompareStringW(
             LOCALE_USER_DEFAULT,

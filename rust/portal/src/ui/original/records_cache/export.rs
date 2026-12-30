@@ -201,7 +201,12 @@ impl Host {
             .file
             .as_ref()
             .ok_or("Aucun relevé chargé.")?;
-        let export = source.prepare_export(a, &self.current())?;
+        let filtered = if a["view"] == true {
+            source.scoped(a, &self.settings.value, self.revision)?
+        } else {
+            None
+        };
+        let export = source.prepare_export(filtered.as_ref().unwrap_or(a), &self.current())?;
         let cancel = || json!({"cancelled":true,"saved":false,"preparedRows":export.rows,"preparedColumns":export.columns,"preparedBytes":export.bytes.len()});
         if self.check {
             return Ok(cancel());
@@ -341,6 +346,42 @@ mod tests {
                 assert_eq!(case["csv"].as_str().unwrap().as_bytes(), out.bytes)
             } else {
                 check_book(&out.bytes, case);
+            }
+        }
+    }
+    #[test]
+    fn team_and_personal_projection_restrict_both_export_formats() {
+        let v: Value =
+            serde_json::from_str(include_str!("../../../../../parity/people-session.json"))
+                .unwrap();
+        let data = &v[2];
+        let table = List::from_snapshot(
+            serde_json::from_value(data["headers"].clone()).unwrap(),
+            serde_json::from_value(data["rows"].clone()).unwrap(),
+        )
+        .unwrap();
+        let mut file = LocalFileState::new("Exemple.csv".into(), table, false);
+        file.mapping = demo::correspondance::State::restored(
+            &json!({"columnMappings":{"assignee":"Attribution","group":"Équipes"}}),
+        )
+        .unwrap();
+        let session = file.describe(home::session(7), false);
+        let settings = json!({"dashboard":{"business":{"weatherRules":[{"kind":"team","id":"local","values":["Nord","Sud"]}]},"personalTechnician":"Luc Brun"}});
+        file.table.add(&[1, 2, 4, 5]).unwrap();
+        for format in ["csv", "xlsx"] {
+            let a = json!({"revision":7,"format":format,"basketOnly":true,"focusKeys":["group:Sud","team:local"],"mine":true,"view":true});
+            let args = file.scoped(&a, &settings, 7).unwrap().unwrap();
+            let out = file.prepare_export(&args, &session).unwrap();
+            assert_eq!(out.rows, 1);
+            let text = if format == "csv" {
+                String::from_utf8(out.bytes).unwrap()
+            } else {
+                let mut zip = zip::ZipArchive::new(Cursor::new(out.bytes.as_slice())).unwrap();
+                part(&mut zip, "xl/worksheets/sheet1.xml")
+            };
+            assert!(text.contains("Gamma"));
+            for forbidden in ["Alpha", "Bêta", "Delta", "Epsilon", "Zêta"] {
+                assert!(!text.contains(forbidden));
             }
         }
     }

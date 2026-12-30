@@ -177,6 +177,19 @@ impl Roster {
         }
         Ok(all)
     }
+    pub(crate) fn identity_rows(&self) -> impl Iterator<Item = (&str, &str, bool)> {
+        self.people
+            .iter()
+            .map(|(key, r)| (key.as_str(), r.label.as_str(), r.active))
+    }
+    pub(crate) fn select_identity(&mut self, choice: Option<(&str, &str)>) -> Result<()> {
+        let Some((id, label)) = choice else {
+            self.update(39, &format!("{};", self.revision))?;
+            return Ok(());
+        };
+        self.select_known(id.to_owned(), label.to_owned())
+            .map(|_| ())
+    }
     pub(crate) fn identity(&mut self, op: usize, raw: &str, all: &People) -> Result<String> {
         if op == 41 {
             return Ok(self.current());
@@ -231,6 +244,9 @@ impl Roster {
             }
             _ => return Err(PICK),
         };
+        self.select_known(k, label)
+    }
+    fn select_known(&mut self, k: String, label: String) -> Result<String> {
         if !accepted(&label) || !text(&k, 400) {
             return Err(SINGLE);
         }
@@ -283,6 +299,14 @@ impl Store {
         Self::read_roster(scope, path)
     }
     pub(crate) fn save_identity(&self, role: Role, r: &Roster) -> Result<()> {
+        self.save_identity_checked(role, r, || Ok(()))
+    }
+    pub(crate) fn save_identity_checked(
+        &self,
+        role: Role,
+        r: &Roster,
+        guard: impl Fn() -> Result<()>,
+    ) -> Result<()> {
         let (scope, path) = self.identity_path(role)?;
         let old = self.identity_roster(role)?;
         if old.scope != scope || r.scope != scope || old.revision.checked_add(1) != Some(r.revision)
@@ -296,7 +320,7 @@ impl Store {
         if data.len() > 16 * 1024 * 1024 {
             return Err(BAD);
         }
-        team::write(&path, &data, true)
+        team::write_checked(&path, &data, true, guard)
     }
 }
 #[cfg(test)]

@@ -29,7 +29,50 @@ void (async () => {
         if (!exported.cancelled || exported.saved || exported.preparedRows!==1 || exported.preparedColumns!==4 ||
             exported.preparedBytes<(format==='xlsx'?900:20)) throw Error('export');
     }
+    const editor=await api.call('mapping.get',{});
+    if (editor.target!=='LocalResult' || editor.revision!==revision || editor.roles.length!==33 ||
+        !editor.roles.every(r=>r.stateLabel)) throw Error('mapping');
+    const settings=structuredClone(editor.settings);
+    settings.valueDictionaries={status:{Nouveau:'Ouvert'}};
+    settings.columnMappings.assignee='Titre';
+    const proposed=await api.call('mapping.preview',{revision,settings});
+    if(!proposed.some(c=>c.role==='status' && c.row===0 && c.interpreted==='Ouvert') ||
+        (await api.call('records.cell',{revision})).interpreted!=='Nouveau') throw Error('mapping');
+    const applied=await api.call('mapping.save',{revision,settings});
+    if(applied.revision!==revision+1 || applied.target!=='LocalResult' ||
+        (await api.call('records.cell',{revision:applied.revision})).interpreted!=='Ouvert') throw Error('mapping');
+    const roster=await api.call('identity.get',{limit:50,search:'Rappel'});
+    if (roster.total!==1 || roster.people[0].key!=='RAPPEL' || roster.people[0].ticketCount!==1 ||
+        roster.people[0].fromCalendar || !roster.people[0].fromSource) throw Error('roster');
+    const chosen=await api.call('identity.set',{key:'RAPPEL',revision:applied.revision});
+    if (chosen.revision!==applied.revision+1 ||
+        (await api.call('identity.get',{currentOnly:true})).current?.key!=='RAPPEL') throw Error('choose');
+    const mine=await api.call('records.list',{mine:true});
+    if (mine.total!==1 || mine.rows[0].index!==2) throw Error('mine');
+    for (const format of ['csv','xlsx']) {
+        const scope=await api.call('records.export',{revision:chosen.revision,view:true,mine:true,format});
+        if(!scope.cancelled || scope.saved || scope.preparedRows!==1 || scope.preparedColumns!==4)
+            throw Error('personalexport');
+    }
+    const cleared=await api.call('identity.clear',{revision:chosen.revision});
+    if(cleared.revision!==chosen.revision+1 || (await api.call('identity.get',{currentOnly:true})).current)
+        throw Error('clear');
     const closed = await api.call('records.file.close', {});
+    const original=await api.call('mapping.get',{});
+    if(original.target!=='CurrentConfiguration' || original.headers.length ||
+        original.settings.valueDictionaries?.status?.Nouveau) throw Error('isolation');
     if (closed.loaded || closed.fileSource || closed.revision <= source.revision) throw Error('restore');
+    const before=await api.call('dashboard.layout.get',{personal:true});
+    const id=await api.call('dashboard.board.create',{personal:true,name:'HP essai',preset:'service'});
+    const after=await api.call('dashboard.layout.get',{personal:true});
+    const board=after.boards.find(b=>b.id===id.boardId);
+    if(!board || board.widgets.length!==14 || board.sections.length!==5 || after.activeBoardId!==id.boardId ||
+        after.boards.length!==before.boards.length+1) throw Error('board');
+    await api.call('dashboard.layout.undo',{personal:true});
+    const restored=await api.call('dashboard.layout.get',{personal:true});
+    if (JSON.stringify(restored)!==JSON.stringify(before)) throw Error('undo');
+    await api.call('dashboard.layout.redo',{personal:true});
+    if((await api.call('dashboard.layout.get',{personal:true})).activeBoardId!==id.boardId) throw Error('redo');
+    await api.call('dashboard.layout.undo',{personal:true});
     document.body.dataset.localSourceTest = 'ok';
-})().catch(err=>{document.body.dataset.localSourceTest=['import','grid','metrics','rows','restore','view','export'].includes(err.message)?err.message:'bridge'});
+})().catch(err=>{document.body.dataset.localSourceTest=['import','grid','metrics','rows','restore','view','export','mapping','isolation','roster','choose','mine','personalexport','clear','board','undo','redo'].includes(err.message)?err.message:'bridge'});

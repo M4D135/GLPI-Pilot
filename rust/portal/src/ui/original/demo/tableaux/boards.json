@@ -1,0 +1,1158 @@
+{
+  "board": {
+    "id": "board",
+    "name": "empty",
+    "description": "",
+    "density": "compact",
+    "hideUnavailableWidgets": true,
+    "unavailableWidgetsPreferenceSet": false,
+    "freshnessWarningHours": null,
+    "sections": [
+      {
+        "key": "",
+        "title": "Vue d’ensemble",
+        "description": "",
+        "accent": "blue",
+        "hidden": false
+      }
+    ],
+    "widgets": [],
+    "filters": [],
+    "savedSelection": null,
+    "presentation": null,
+    "crossFilterOnClick": false,
+    "comparisonEnabled": false,
+    "comparisonFilters": [],
+    "collapsedSections": []
+  },
+  "widget": {
+    "id": "widget-1",
+    "kind": "weather",
+    "sourceKey": "",
+    "title": "",
+    "span": 12,
+    "height": 280,
+    "gridX": null,
+    "gridY": null,
+    "autoHeight": false,
+    "startNewRow": false,
+    "stackedMode": "percent",
+    "paretoThresholdPercent": 80,
+    "showMiniHistory": true,
+    "historyPeriodDays": 7,
+    "style": "surface",
+    "accent": "blue",
+    "presentation": "bars",
+    "topCount": 8,
+    "showDescription": true,
+    "hidden": false,
+    "locked": false,
+    "note": "",
+    "targetValue": null,
+    "warningValue": null,
+    "criticalValue": null,
+    "lowerIsBetter": true,
+    "section": "",
+    "filters": [],
+    "participationRoster": [],
+    "selectionThresholds": [],
+    "weatherThresholdPolicy": null,
+    "histogramBreaks": [
+      1,
+      7,
+      14,
+      30,
+      90
+    ]
+  },
+  "presets": {
+    "empty": {
+      "widgets": []
+    },
+    "overview": {
+      "widgets": [
+        {},
+        {
+          "kind": "metric",
+          "sourceKey": "total",
+          "span": 4,
+          "height": 320
+        },
+        {
+          "kind": "metric",
+          "sourceKey": "active",
+          "span": 4,
+          "height": 320
+        },
+        {
+          "kind": "metric",
+          "sourceKey": "pending",
+          "span": 4,
+          "height": 320
+        },
+        {
+          "kind": "metric",
+          "sourceKey": "high",
+          "span": 4,
+          "height": 320,
+          "accent": "orange"
+        },
+        {
+          "kind": "metric",
+          "sourceKey": "overdue",
+          "span": 4,
+          "height": 320,
+          "accent": "orange"
+        },
+        {
+          "kind": "metric",
+          "sourceKey": "unassigned",
+          "span": 4,
+          "height": 320
+        },
+        {
+          "kind": "metric",
+          "sourceKey": "stale",
+          "span": 4,
+          "height": 320
+        },
+        {
+          "kind": "metric",
+          "sourceKey": "old",
+          "span": 4,
+          "height": 320
+        },
+        {
+          "kind": "attention",
+          "height": 400
+        },
+        {
+          "kind": "distribution",
+          "sourceKey": "status",
+          "span": 4,
+          "height": 380
+        },
+        {
+          "kind": "distribution",
+          "sourceKey": "active-priority",
+          "span": 4,
+          "height": 380
+        },
+        {
+          "kind": "distribution",
+          "sourceKey": "age",
+          "span": 4,
+          "height": 380
+        },
+        {
+          "kind": "distribution",
+          "sourceKey": "active-group",
+          "span": 4,
+          "height": 380
+        },
+        {
+          "kind": "distribution",
+          "sourceKey": "active-assignee",
+          "span": 4,
+          "height": 380
+        },
+        {
+          "kind": "distribution",
+          "sourceKey": "active-category",
+          "span": 4,
+          "height": 380
+        },
+        {
+          "kind": "timeline",
+          "height": 340
+        },
+        {
+          "kind": "quality",
+          "height": 360,
+          "accent": "slate"
+        }
+      ]
+    },
+    "personal": {
+      "widgets": [
+        {},
+        {
+          "kind": "metric",
+          "sourceKey": "active",
+          "span": 4,
+          "height": 320
+        },
+        {
+          "kind": "metric",
+          "sourceKey": "new",
+          "span": 4,
+          "height": 320
+        },
+        {
+          "kind": "metric",
+          "sourceKey": "pending",
+          "span": 4,
+          "height": 320
+        },
+        {
+          "kind": "metric",
+          "sourceKey": "high",
+          "span": 4,
+          "height": 320,
+          "accent": "orange"
+        },
+        {
+          "kind": "metric",
+          "sourceKey": "overdue",
+          "span": 4,
+          "height": 320,
+          "accent": "red"
+        },
+        {
+          "kind": "metric",
+          "sourceKey": "due-today",
+          "span": 4,
+          "height": 320
+        },
+        {
+          "kind": "metric",
+          "sourceKey": "stale",
+          "span": 4,
+          "height": 320,
+          "accent": "orange"
+        },
+        {
+          "kind": "metric",
+          "sourceKey": "old",
+          "span": 4,
+          "height": 320,
+          "accent": "orange"
+        },
+        {
+          "kind": "attention",
+          "height": 440
+        },
+        {
+          "kind": "distribution",
+          "sourceKey": "active-priority",
+          "span": 6,
+          "height": 400,
+          "presentation": "donut",
+          "topCount": 10
+        },
+        {
+          "kind": "distribution",
+          "sourceKey": "due-horizon",
+          "span": 6,
+          "height": 400,
+          "topCount": 10
+        },
+        {
+          "kind": "distribution",
+          "sourceKey": "age",
+          "span": 6,
+          "height": 400,
+          "topCount": 10
+        },
+        {
+          "kind": "distribution",
+          "sourceKey": "inactivity",
+          "span": 6,
+          "height": 400,
+          "topCount": 10
+        },
+        {
+          "kind": "distribution",
+          "sourceKey": "active-type",
+          "span": 6,
+          "height": 400,
+          "presentation": "donut",
+          "topCount": 10
+        },
+        {
+          "kind": "distribution",
+          "sourceKey": "active-category",
+          "span": 6,
+          "height": 400,
+          "topCount": 10
+        },
+        {
+          "kind": "timeline",
+          "height": 340
+        },
+        {
+          "kind": "quality",
+          "height": 360,
+          "accent": "slate"
+        }
+      ]
+    },
+    "team": {
+      "widgets": [
+        {},
+        {
+          "kind": "metric",
+          "sourceKey": "total",
+          "span": 4,
+          "height": 320
+        },
+        {
+          "kind": "metric",
+          "sourceKey": "active",
+          "span": 4,
+          "height": 320
+        },
+        {
+          "kind": "metric",
+          "sourceKey": "unassigned",
+          "span": 4,
+          "height": 320
+        },
+        {
+          "kind": "metric",
+          "sourceKey": "without-technician",
+          "span": 4,
+          "height": 320
+        },
+        {
+          "kind": "metric",
+          "sourceKey": "multi-technician",
+          "span": 4,
+          "height": 320
+        },
+        {
+          "kind": "metric",
+          "sourceKey": "high",
+          "span": 4,
+          "height": 320,
+          "accent": "orange"
+        },
+        {
+          "kind": "metric",
+          "sourceKey": "overdue",
+          "span": 4,
+          "height": 320,
+          "accent": "red"
+        },
+        {
+          "kind": "metric",
+          "sourceKey": "stale",
+          "span": 4,
+          "height": 320,
+          "accent": "orange"
+        },
+        {
+          "kind": "distribution",
+          "sourceKey": "active-assignee",
+          "height": 440,
+          "topCount": 15
+        },
+        {
+          "kind": "distribution",
+          "sourceKey": "active-group",
+          "span": 6,
+          "height": 400,
+          "topCount": 10
+        },
+        {
+          "kind": "distribution",
+          "sourceKey": "assignment-coverage",
+          "span": 6,
+          "height": 400,
+          "presentation": "donut",
+          "topCount": 10
+        },
+        {
+          "kind": "distribution",
+          "sourceKey": "active-category",
+          "span": 6,
+          "height": 400,
+          "topCount": 10
+        },
+        {
+          "kind": "distribution",
+          "sourceKey": "active-priority",
+          "span": 6,
+          "height": 400,
+          "presentation": "donut",
+          "topCount": 10
+        },
+        {
+          "kind": "distribution",
+          "sourceKey": "active-entity",
+          "span": 6,
+          "height": 400,
+          "topCount": 10
+        },
+        {
+          "kind": "distribution",
+          "sourceKey": "active-location",
+          "span": 6,
+          "height": 400,
+          "topCount": 10
+        },
+        {
+          "kind": "attention",
+          "height": 420
+        },
+        {
+          "kind": "quality",
+          "height": 360,
+          "accent": "slate"
+        }
+      ]
+    },
+    "deadlines": {
+      "widgets": [
+        {
+          "kind": "metric",
+          "sourceKey": "overdue",
+          "span": 4,
+          "height": 320,
+          "accent": "red"
+        },
+        {
+          "kind": "metric",
+          "sourceKey": "soon",
+          "span": 4,
+          "height": 320
+        },
+        {
+          "kind": "metric",
+          "sourceKey": "due-today",
+          "span": 4,
+          "height": 320
+        },
+        {
+          "kind": "metric",
+          "sourceKey": "due-week",
+          "span": 4,
+          "height": 320
+        },
+        {
+          "kind": "metric",
+          "sourceKey": "high-overdue",
+          "span": 4,
+          "height": 320,
+          "accent": "red"
+        },
+        {
+          "kind": "metric",
+          "sourceKey": "active-no-due",
+          "span": 4,
+          "height": 320
+        },
+        {
+          "kind": "metric",
+          "sourceKey": "age-median",
+          "span": 4,
+          "height": 320
+        },
+        {
+          "kind": "metric",
+          "sourceKey": "inactivity-p90",
+          "span": 4,
+          "height": 320
+        },
+        {
+          "kind": "metric",
+          "sourceKey": "resolution-median",
+          "span": 4,
+          "height": 320
+        },
+        {
+          "kind": "metric",
+          "sourceKey": "closure-median",
+          "span": 4,
+          "height": 320
+        },
+        {
+          "kind": "metric",
+          "sourceKey": "resolution-closure-median",
+          "span": 4,
+          "height": 320
+        },
+        {
+          "kind": "metric",
+          "sourceKey": "due-tomorrow",
+          "span": 4,
+          "height": 320
+        },
+        {
+          "kind": "distribution",
+          "sourceKey": "due-horizon",
+          "span": 6,
+          "height": 400,
+          "topCount": 10
+        },
+        {
+          "kind": "distribution",
+          "sourceKey": "overdue-delay",
+          "span": 6,
+          "height": 400,
+          "topCount": 10
+        },
+        {
+          "kind": "attention",
+          "height": 440
+        },
+        {
+          "kind": "timeline",
+          "height": 340
+        },
+        {
+          "kind": "quality",
+          "height": 360,
+          "accent": "slate"
+        }
+      ]
+    },
+    "quality": {
+      "widgets": [
+        {
+          "kind": "quality",
+          "height": 420,
+          "accent": "slate"
+        },
+        {
+          "kind": "metric",
+          "sourceKey": "total",
+          "span": 4,
+          "height": 320
+        },
+        {
+          "kind": "metric",
+          "sourceKey": "unique",
+          "span": 4,
+          "height": 320
+        },
+        {
+          "kind": "metric",
+          "sourceKey": "duplicate",
+          "span": 4,
+          "height": 320
+        },
+        {
+          "kind": "metric",
+          "sourceKey": "missing-id",
+          "span": 4,
+          "height": 320
+        },
+        {
+          "kind": "metric",
+          "sourceKey": "unknown-status",
+          "span": 4,
+          "height": 320
+        },
+        {
+          "kind": "metric",
+          "sourceKey": "invalid-dates",
+          "span": 4,
+          "height": 320,
+          "accent": "red"
+        },
+        {
+          "kind": "metric",
+          "sourceKey": "future-dates",
+          "span": 4,
+          "height": 320
+        },
+        {
+          "kind": "metric",
+          "sourceKey": "inconsistent-dates",
+          "span": 4,
+          "height": 320,
+          "accent": "red"
+        },
+        {
+          "kind": "metric",
+          "sourceKey": "missing-category",
+          "span": 4,
+          "height": 320
+        },
+        {
+          "kind": "metric",
+          "sourceKey": "missing-requester",
+          "span": 4,
+          "height": 320
+        },
+        {
+          "kind": "metric",
+          "sourceKey": "active-no-due",
+          "span": 4,
+          "height": 320
+        },
+        {
+          "kind": "metric",
+          "sourceKey": "completed-no-solution",
+          "span": 4,
+          "height": 320
+        },
+        {
+          "kind": "distribution",
+          "sourceKey": "quality-created",
+          "span": 6,
+          "height": 400,
+          "presentation": "donut",
+          "topCount": 10
+        },
+        {
+          "kind": "distribution",
+          "sourceKey": "quality-updated",
+          "span": 6,
+          "height": 400,
+          "presentation": "donut",
+          "topCount": 10
+        },
+        {
+          "kind": "distribution",
+          "sourceKey": "quality-resolved",
+          "span": 6,
+          "height": 400,
+          "presentation": "donut",
+          "topCount": 10
+        },
+        {
+          "kind": "distribution",
+          "sourceKey": "quality-closed",
+          "span": 6,
+          "height": 400,
+          "presentation": "donut",
+          "topCount": 10
+        },
+        {
+          "kind": "distribution",
+          "sourceKey": "quality-due",
+          "span": 6,
+          "height": 400,
+          "presentation": "donut",
+          "topCount": 10
+        },
+        {
+          "kind": "distribution",
+          "sourceKey": "assignment-coverage",
+          "span": 6,
+          "height": 400,
+          "presentation": "donut",
+          "topCount": 10
+        }
+      ]
+    },
+    "geography": {
+      "widgets": [
+        {
+          "kind": "metric",
+          "sourceKey": "total",
+          "span": 4,
+          "height": 320
+        },
+        {
+          "kind": "metric",
+          "sourceKey": "active",
+          "span": 4,
+          "height": 320
+        },
+        {
+          "kind": "metric",
+          "sourceKey": "high",
+          "span": 4,
+          "height": 320,
+          "accent": "orange"
+        },
+        {
+          "kind": "metric",
+          "sourceKey": "overdue",
+          "span": 4,
+          "height": 320,
+          "accent": "red"
+        },
+        {
+          "kind": "metric",
+          "sourceKey": "city-matched",
+          "span": 4,
+          "height": 320
+        },
+        {
+          "kind": "metric",
+          "sourceKey": "city-coverage",
+          "span": 4,
+          "height": 320
+        },
+        {
+          "kind": "metric",
+          "sourceKey": "city-unmatched",
+          "span": 4,
+          "height": 320
+        },
+        {
+          "kind": "metric",
+          "sourceKey": "city-ambiguous",
+          "span": 4,
+          "height": 320
+        },
+        {
+          "kind": "metric",
+          "sourceKey": "city-no-title",
+          "span": 4,
+          "height": 320
+        },
+        {
+          "kind": "distribution",
+          "sourceKey": "active-city",
+          "height": 440,
+          "topCount": 20
+        },
+        {
+          "kind": "distribution",
+          "sourceKey": "city",
+          "span": 6,
+          "height": 400,
+          "presentation": "donut",
+          "topCount": 10
+        },
+        {
+          "kind": "distribution",
+          "sourceKey": "city-detection",
+          "span": 6,
+          "height": 400,
+          "presentation": "donut",
+          "topCount": 10
+        },
+        {
+          "kind": "distribution",
+          "sourceKey": "active-location",
+          "span": 6,
+          "height": 400,
+          "topCount": 10
+        },
+        {
+          "kind": "distribution",
+          "sourceKey": "active-postal",
+          "span": 6,
+          "height": 400,
+          "topCount": 10
+        },
+        {
+          "kind": "distribution",
+          "sourceKey": "active-entity",
+          "span": 6,
+          "height": 400,
+          "topCount": 10
+        },
+        {
+          "kind": "distribution",
+          "sourceKey": "active-assignee",
+          "span": 6,
+          "height": 400,
+          "topCount": 10
+        },
+        {
+          "kind": "note",
+          "title": "Préparer les interventions",
+          "height": 160,
+          "accent": "teal",
+          "note": "L’atelier de requêtes propose des vues d’urgences, de retards et de charge par ville. Ajoutez-les à cette disposition. L’onglet Villes et tournées prépare l’ordre des visites ; un nom de ville ne constitue pas une adresse d’intervention."
+        },
+        {
+          "kind": "quality",
+          "height": 360,
+          "accent": "slate"
+        }
+      ]
+    },
+    "analysis": {
+      "widgets": [
+        {},
+        {
+          "kind": "metric",
+          "sourceKey": "total",
+          "span": 4,
+          "height": 320
+        },
+        {
+          "kind": "metric",
+          "sourceKey": "active",
+          "span": 4,
+          "height": 320
+        },
+        {
+          "kind": "metric",
+          "sourceKey": "age-median",
+          "span": 4,
+          "height": 320
+        },
+        {
+          "kind": "metric",
+          "sourceKey": "age-p90",
+          "span": 4,
+          "height": 320
+        },
+        {
+          "kind": "metric",
+          "sourceKey": "resolution-median",
+          "span": 4,
+          "height": 320
+        },
+        {
+          "kind": "metric",
+          "sourceKey": "closure-median",
+          "span": 4,
+          "height": 320
+        },
+        {
+          "kind": "metric",
+          "sourceKey": "created-7",
+          "span": 4,
+          "height": 320
+        },
+        {
+          "kind": "metric",
+          "sourceKey": "resolved-7",
+          "span": 4,
+          "height": 320
+        },
+        {
+          "kind": "distribution",
+          "sourceKey": "status",
+          "span": 4,
+          "height": 380
+        },
+        {
+          "kind": "distribution",
+          "sourceKey": "type",
+          "span": 4,
+          "height": 380
+        },
+        {
+          "kind": "distribution",
+          "sourceKey": "urgency",
+          "span": 4,
+          "height": 380
+        },
+        {
+          "kind": "distribution",
+          "sourceKey": "impact",
+          "span": 4,
+          "height": 380
+        },
+        {
+          "kind": "distribution",
+          "sourceKey": "priority",
+          "span": 4,
+          "height": 380
+        },
+        {
+          "kind": "distribution",
+          "sourceKey": "age",
+          "span": 4,
+          "height": 380
+        },
+        {
+          "kind": "distribution",
+          "sourceKey": "inactivity",
+          "span": 4,
+          "height": 380
+        },
+        {
+          "kind": "distribution",
+          "sourceKey": "category",
+          "span": 4,
+          "height": 380
+        },
+        {
+          "kind": "distribution",
+          "sourceKey": "entity",
+          "span": 4,
+          "height": 380
+        },
+        {
+          "kind": "distribution",
+          "sourceKey": "location",
+          "span": 4,
+          "height": 380
+        },
+        {
+          "kind": "distribution",
+          "sourceKey": "city",
+          "span": 4,
+          "height": 380
+        },
+        {
+          "kind": "distribution",
+          "sourceKey": "postal",
+          "span": 4,
+          "height": 380
+        },
+        {
+          "kind": "timeline",
+          "height": 340
+        },
+        {
+          "kind": "quality",
+          "height": 360,
+          "accent": "slate"
+        }
+      ]
+    },
+    "operations": {
+      "widgets": [
+        {},
+        {
+          "kind": "metric",
+          "sourceKey": "active",
+          "span": 4,
+          "height": 320
+        },
+        {
+          "kind": "metric",
+          "sourceKey": "pending",
+          "span": 4,
+          "height": 320
+        },
+        {
+          "kind": "metric",
+          "sourceKey": "high",
+          "span": 4,
+          "height": 320,
+          "accent": "orange"
+        },
+        {
+          "kind": "metric",
+          "sourceKey": "overdue",
+          "span": 4,
+          "height": 320,
+          "accent": "orange"
+        },
+        {
+          "kind": "metric",
+          "sourceKey": "soon",
+          "span": 4,
+          "height": 320
+        },
+        {
+          "kind": "metric",
+          "sourceKey": "unassigned",
+          "span": 4,
+          "height": 320
+        },
+        {
+          "kind": "metric",
+          "sourceKey": "stale",
+          "span": 4,
+          "height": 320
+        },
+        {
+          "kind": "metric",
+          "sourceKey": "old",
+          "span": 4,
+          "height": 320
+        },
+        {
+          "kind": "attention",
+          "height": 400
+        },
+        {
+          "kind": "distribution",
+          "sourceKey": "active-group",
+          "span": 4,
+          "height": 380
+        },
+        {
+          "kind": "distribution",
+          "sourceKey": "active-assignee",
+          "span": 4,
+          "height": 380
+        },
+        {
+          "kind": "distribution",
+          "sourceKey": "active-category",
+          "span": 4,
+          "height": 380
+        },
+        {
+          "kind": "distribution",
+          "sourceKey": "active-priority",
+          "span": 4,
+          "height": 380
+        },
+        {
+          "kind": "distribution",
+          "sourceKey": "age",
+          "span": 4,
+          "height": 380
+        },
+        {
+          "kind": "distribution",
+          "sourceKey": "inactivity",
+          "span": 4,
+          "height": 380
+        },
+        {
+          "kind": "timeline",
+          "height": 340
+        },
+        {
+          "kind": "quality",
+          "height": 360,
+          "accent": "slate"
+        }
+      ]
+    },
+    "service": {
+      "description": "Stock des demandes et incidents ouverts, attente et planification incluses. Les seuils de chaque météo sont configurables.",
+      "freshnessWarningHours": 48,
+      "sections": [
+        {
+          "key": "stock",
+          "title": "Stock du service",
+          "description": "",
+          "accent": "blue",
+          "hidden": false
+        },
+        {
+          "key": "teams",
+          "title": "Équipes et types",
+          "description": "",
+          "accent": "teal",
+          "hidden": false
+        },
+        {
+          "key": "categories",
+          "title": "Catégories",
+          "description": "",
+          "accent": "purple",
+          "hidden": false
+        },
+        {
+          "key": "activity",
+          "title": "Ancienneté et activité",
+          "description": "",
+          "accent": "orange",
+          "hidden": false
+        },
+        {
+          "key": "actions",
+          "title": "Analyse et actions",
+          "description": "",
+          "accent": "teal",
+          "hidden": false
+        }
+      ],
+      "widgets": [
+        {
+          "kind": "metric",
+          "sourceKey": "active",
+          "title": "Tickets en cours",
+          "height": 240,
+          "showMiniHistory": false,
+          "presentation": "weather-volume",
+          "note": "Demandes et incidents · tickets en attente et planifiés inclus.",
+          "section": "stock"
+        },
+        {
+          "kind": "metric",
+          "sourceKey": "active-incidents",
+          "span": 4,
+          "height": 320,
+          "showMiniHistory": false,
+          "section": "stock"
+        },
+        {
+          "kind": "metric",
+          "sourceKey": "active-requests",
+          "span": 4,
+          "height": 320,
+          "showMiniHistory": false,
+          "section": "stock"
+        },
+        {
+          "kind": "metric",
+          "sourceKey": "pending",
+          "span": 4,
+          "height": 320,
+          "showMiniHistory": false,
+          "section": "stock"
+        },
+        {
+          "kind": "metric",
+          "sourceKey": "without-group",
+          "span": 4,
+          "height": 320,
+          "showMiniHistory": false,
+          "section": "stock"
+        },
+        {
+          "kind": "metric",
+          "sourceKey": "active-multiple-groups",
+          "span": 4,
+          "height": 320,
+          "showMiniHistory": false,
+          "section": "stock"
+        },
+        {
+          "kind": "metric",
+          "sourceKey": "active-no-author",
+          "span": 4,
+          "height": 320,
+          "showMiniHistory": false,
+          "section": "stock"
+        },
+        {
+          "kind": "matrix",
+          "sourceKey": "group-status",
+          "span": 6,
+          "height": 380,
+          "accent": "teal",
+          "presentation": "heatmap",
+          "section": "teams"
+        },
+        {
+          "kind": "matrix",
+          "sourceKey": "type-status",
+          "span": 6,
+          "height": 380,
+          "accent": "teal",
+          "presentation": "heatmap",
+          "section": "teams"
+        },
+        {
+          "kind": "distribution",
+          "sourceKey": "active-category",
+          "height": 400,
+          "topCount": 10,
+          "section": "categories"
+        },
+        {
+          "kind": "distribution",
+          "sourceKey": "age",
+          "span": 6,
+          "height": 400,
+          "topCount": 10,
+          "section": "activity"
+        },
+        {
+          "kind": "distribution",
+          "sourceKey": "inactivity",
+          "span": 6,
+          "height": 400,
+          "topCount": 10,
+          "section": "activity"
+        },
+        {
+          "kind": "attention",
+          "height": 380,
+          "accent": "orange",
+          "section": "activity"
+        },
+        {
+          "kind": "note",
+          "title": "Analyse et actions en cours",
+          "height": 160,
+          "accent": "teal",
+          "note": "Renseignez ici les événements qui expliquent le stock et les actions prévues pour le service.",
+          "section": "actions"
+        }
+      ]
+    }
+  }
+}

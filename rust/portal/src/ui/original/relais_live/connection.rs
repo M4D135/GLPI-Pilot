@@ -395,7 +395,14 @@ impl Host {
                         .as_mut()
                         .filter(|_| valid)
                         .ok_or(LOST)
-                        .and_then(|c| c.publish(&mut self.records_cache, &mut self.revision));
+                        .and_then(|c| {
+                            let mapping = demo::correspondance::State::restored(
+                                &self.settings.value["dashboard"],
+                            )?;
+                            let rows = c.publish(&mut self.records_cache, &mut self.revision)?;
+                            self.records_cache.apply_mapping(mapping);
+                            Ok(rows)
+                        });
                     match publish {
                         Ok(rows) => {
                             self.feedback = None;

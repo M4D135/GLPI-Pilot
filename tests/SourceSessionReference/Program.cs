@@ -1,6 +1,9 @@
 // Calls the unmodified C# runtime on the isolated SessionFixture. It must not
 // navigate, start the browser, open a real profile or use registered accounts.
 using System.Text.Json;
+if (args.Length==2 && args[0]=="--mapping") {await Mapping.Run(args[1]);return;}
+if (args.Length==2 && args[0]=="--people") {await People.Run(args[1]);return;}
+if (args.Length==2 && args[0]=="--boards") {await Boards.Run(args[1]);return;}
 if (args.Length==2 && args[0]=="--exports") {await Exports.Run(args[1]);return;}
 if (args.Length==2 && args[0]=="--history") {await History.Run(args[1]);return;}
 if (args.Length==2 && args[0]=="--views") {await Views.Run(args[1]);return;}

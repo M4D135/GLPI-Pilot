@@ -259,6 +259,7 @@ impl Host {
             }
             request = offer;
         }
+        let mapping = demo::correspondance::State::restored(&self.settings.value["dashboard"])?;
         let next = self.revision.checked_add(1).ok_or(EXPIRED)?;
         if !self
             .records_cache
@@ -266,6 +267,7 @@ impl Host {
         {
             return Ok(json!({"cancelled":true}));
         }
+        self.records_cache.apply_mapping(mapping);
         self.revision = next;
         self.remember_import(epoch)?;
         self.feedback = None;

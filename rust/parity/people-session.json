@@ -1,0 +1,1216 @@
+[
+  {
+    "source": "none",
+    "headers": [
+      "ID",
+      "Titre",
+      "Statut",
+      "Attribution",
+      "\u00C9quipes"
+    ],
+    "rows": [
+      [
+        "1",
+        "Alpha",
+        "Nouveau",
+        "\u00C9lo\u00EFse Martin;Luc Brun",
+        "Nord"
+      ],
+      [
+        "2",
+        "B\u00EAta",
+        "R\u00E9solu",
+        "Ana Test",
+        "Sud"
+      ],
+      [
+        "3",
+        "Gamma",
+        "En attente",
+        "Luc Brun;Luc Brun",
+        "Nord;Sud"
+      ],
+      [
+        "4",
+        "Delta",
+        "Inconnu",
+        "",
+        "Est"
+      ],
+      [
+        "5",
+        "Epsilon",
+        "Clos",
+        "Ana Test",
+        "Sud"
+      ],
+      [
+        "6",
+        "Z\u00EAta",
+        "En cours",
+        "Eloise Martin",
+        "Est"
+      ]
+    ],
+    "calls": [
+      {
+        "op": "identity.get",
+        "input": {},
+        "response": {
+          "revision": 0,
+          "current": null,
+          "people": [],
+          "total": 0,
+          "hasSource": false,
+          "message": "S\u00E9lectionner ou ajouter une identit\u00E9 pour pr\u00E9parer les interventions, m\u00EAme sans relev\u00E9.",
+          "offset": 0,
+          "limit": 50
+        },
+        "error": "",
+        "events": [],
+        "delta": 0
+      },
+      {
+        "op": "identity.get",
+        "input": {
+          "currentOnly": true
+        },
+        "response": {
+          "revision": 0,
+          "current": null,
+          "people": [],
+          "total": 0,
+          "hasSource": false,
+          "message": "",
+          "offset": 0,
+          "limit": 50
+        },
+        "error": "",
+        "events": [],
+        "delta": 0
+      },
+      {
+        "op": "identity.set",
+        "input": {
+          "revision": -1,
+          "key": "ANA TEST"
+        },
+        "response": null,
+        "error": "Le relev\u00E9 a chang\u00E9. Actualisez cet \u00E9cran avant de poursuivre.",
+        "events": [],
+        "delta": 0
+      },
+      {
+        "op": "identity.set",
+        "input": {
+          "revision": 0,
+          "key": "ABSENT"
+        },
+        "response": null,
+        "error": "Cette identit\u00E9 n\u2019est plus disponible. Actualisez la liste avant de la choisir.",
+        "events": [],
+        "delta": 0
+      },
+      {
+        "op": "identity.create",
+        "input": {
+          "revision": 0,
+          "label": "A;B"
+        },
+        "response": null,
+        "error": "Saisissez le nom ou l\u2019identifiant d\u2019une seule personne, tel qu\u2019il appara\u00EEt dans les donn\u00E9es.",
+        "events": [],
+        "delta": 0
+      },
+      {
+        "op": "identity.create",
+        "input": {
+          "revision": 0,
+          "label": "  Jo   Test  "
+        },
+        "response": {
+          "key": "JO TEST",
+          "label": "Jo Test",
+          "revision": 1
+        },
+        "error": "",
+        "events": [
+          "session.changed",
+          "settings.changed",
+          "workplace.changed",
+          "calendar.changed"
+        ],
+        "delta": 1
+      },
+      {
+        "op": "identity.get",
+        "input": {
+          "currentOnly": true
+        },
+        "response": {
+          "revision": 1,
+          "current": {
+            "key": "JO TEST",
+            "label": "Jo Test"
+          },
+          "people": [],
+          "total": 0,
+          "hasSource": false,
+          "message": "",
+          "offset": 0,
+          "limit": 50
+        },
+        "error": "",
+        "events": [],
+        "delta": 1
+      },
+      {
+        "op": "identity.get",
+        "input": {
+          "search": "test",
+          "limit": 1,
+          "offset": 1
+        },
+        "response": {
+          "revision": 1,
+          "current": {
+            "key": "JO TEST",
+            "label": "Jo Test"
+          },
+          "people": [],
+          "total": 1,
+          "hasSource": false,
+          "message": "S\u00E9lectionner ou ajouter une identit\u00E9 pour pr\u00E9parer les interventions, m\u00EAme sans relev\u00E9.",
+          "offset": 1,
+          "limit": 1
+        },
+        "error": "",
+        "events": [],
+        "delta": 1
+      },
+      {
+        "op": "identity.clear",
+        "input": {
+          "revision": 1
+        },
+        "response": {
+          "key": "",
+          "label": "",
+          "revision": 2
+        },
+        "error": "",
+        "events": [
+          "session.changed",
+          "settings.changed",
+          "workplace.changed",
+          "calendar.changed"
+        ],
+        "delta": 2
+      },
+      {
+        "op": "identity.get",
+        "input": {},
+        "response": {
+          "revision": 2,
+          "current": null,
+          "people": [
+            {
+              "key": "JO TEST",
+              "label": "Jo Test",
+              "fromSource": false,
+              "fromCalendar": true,
+              "ticketCount": null
+            }
+          ],
+          "total": 1,
+          "hasSource": false,
+          "message": "S\u00E9lectionner ou ajouter une identit\u00E9 pour pr\u00E9parer les interventions, m\u00EAme sans relev\u00E9.",
+          "offset": 0,
+          "limit": 50
+        },
+        "error": "",
+        "events": [],
+        "delta": 2
+      },
+      {
+        "op": "calendar.identity",
+        "input": {
+          "key": "JO TEST"
+        },
+        "response": {
+          "personalTechnician": "JO TEST",
+          "label": "Jo Test"
+        },
+        "error": "",
+        "events": [
+          "session.changed",
+          "settings.changed",
+          "workplace.changed",
+          "calendar.changed"
+        ],
+        "delta": 3
+      },
+      {
+        "op": "calendar.identity",
+        "input": {
+          "key": "ABSENT"
+        },
+        "response": null,
+        "error": "La ressource choisie n\u2019existe plus. Ajoutez-la au calendrier avant de l\u2019utiliser.",
+        "events": [],
+        "delta": 3
+      }
+    ]
+  },
+  {
+    "source": "missing",
+    "headers": [
+      "ID",
+      "Titre",
+      "Statut",
+      "Attribution",
+      "\u00C9quipes"
+    ],
+    "rows": [
+      [
+        "1",
+        "Alpha",
+        "Nouveau",
+        "\u00C9lo\u00EFse Martin;Luc Brun",
+        "Nord"
+      ],
+      [
+        "2",
+        "B\u00EAta",
+        "R\u00E9solu",
+        "Ana Test",
+        "Sud"
+      ],
+      [
+        "3",
+        "Gamma",
+        "En attente",
+        "Luc Brun;Luc Brun",
+        "Nord;Sud"
+      ],
+      [
+        "4",
+        "Delta",
+        "Inconnu",
+        "",
+        "Est"
+      ],
+      [
+        "5",
+        "Epsilon",
+        "Clos",
+        "Ana Test",
+        "Sud"
+      ],
+      [
+        "6",
+        "Z\u00EAta",
+        "En cours",
+        "Eloise Martin",
+        "Est"
+      ]
+    ],
+    "calls": [
+      {
+        "op": "identity.get",
+        "input": {},
+        "response": {
+          "revision": 0,
+          "current": null,
+          "people": [],
+          "total": 0,
+          "hasSource": true,
+          "message": "La colonne du technicien attribu\u00E9 est absente ou non reconnue. Ajoutez-la au relev\u00E9 ou choisissez sa correspondance dans R\u00E9glages \u2192 Dashboard.",
+          "offset": 0,
+          "limit": 50
+        },
+        "error": "",
+        "events": [],
+        "delta": 0
+      },
+      {
+        "op": "identity.get",
+        "input": {
+          "currentOnly": true
+        },
+        "response": {
+          "revision": 0,
+          "current": null,
+          "people": [],
+          "total": 0,
+          "hasSource": true,
+          "message": "",
+          "offset": 0,
+          "limit": 50
+        },
+        "error": "",
+        "events": [],
+        "delta": 0
+      },
+      {
+        "op": "records.list",
+        "input": {
+          "mine": true
+        },
+        "response": null,
+        "error": "S\u00E9lectionner une identit\u00E9 pour filtrer les tickets attribu\u00E9s.",
+        "events": [],
+        "delta": 0
+      },
+      {
+        "op": "records.list",
+        "input": {
+          "technicianKeys": [
+            "LUC BRUN"
+          ]
+        },
+        "response": null,
+        "error": "La colonne des techniciens n\u2019est pas disponible dans ce relev\u00E9.",
+        "events": [],
+        "delta": 0
+      },
+      {
+        "op": "identity.set",
+        "input": {
+          "revision": -1,
+          "key": "ANA TEST"
+        },
+        "response": null,
+        "error": "Le relev\u00E9 a chang\u00E9. Actualisez cet \u00E9cran avant de poursuivre.",
+        "events": [],
+        "delta": 0
+      },
+      {
+        "op": "identity.set",
+        "input": {
+          "revision": 0,
+          "key": "ABSENT"
+        },
+        "response": null,
+        "error": "Cette identit\u00E9 n\u2019est plus disponible. Actualisez la liste avant de la choisir.",
+        "events": [],
+        "delta": 0
+      },
+      {
+        "op": "identity.create",
+        "input": {
+          "revision": 0,
+          "label": "A;B"
+        },
+        "response": null,
+        "error": "Saisissez le nom ou l\u2019identifiant d\u2019une seule personne, tel qu\u2019il appara\u00EEt dans les donn\u00E9es.",
+        "events": [],
+        "delta": 0
+      },
+      {
+        "op": "identity.create",
+        "input": {
+          "revision": 0,
+          "label": "  Jo   Test  "
+        },
+        "response": {
+          "key": "JO TEST",
+          "label": "Jo Test",
+          "revision": 1
+        },
+        "error": "",
+        "events": [
+          "session.changed",
+          "settings.changed",
+          "workplace.changed",
+          "calendar.changed"
+        ],
+        "delta": 1
+      },
+      {
+        "op": "identity.get",
+        "input": {
+          "currentOnly": true
+        },
+        "response": {
+          "revision": 1,
+          "current": {
+            "key": "JO TEST",
+            "label": "Jo Test"
+          },
+          "people": [],
+          "total": 0,
+          "hasSource": true,
+          "message": "",
+          "offset": 0,
+          "limit": 50
+        },
+        "error": "",
+        "events": [],
+        "delta": 1
+      },
+      {
+        "op": "identity.get",
+        "input": {
+          "search": "test",
+          "limit": 1,
+          "offset": 1
+        },
+        "response": {
+          "revision": 1,
+          "current": {
+            "key": "JO TEST",
+            "label": "Jo Test"
+          },
+          "people": [],
+          "total": 1,
+          "hasSource": true,
+          "message": "La colonne du technicien attribu\u00E9 est absente ou non reconnue. Ajoutez-la au relev\u00E9 ou choisissez sa correspondance dans R\u00E9glages \u2192 Dashboard.",
+          "offset": 1,
+          "limit": 1
+        },
+        "error": "",
+        "events": [],
+        "delta": 1
+      },
+      {
+        "op": "identity.clear",
+        "input": {
+          "revision": 1
+        },
+        "response": {
+          "key": "",
+          "label": "",
+          "revision": 2
+        },
+        "error": "",
+        "events": [
+          "session.changed",
+          "settings.changed",
+          "workplace.changed",
+          "calendar.changed"
+        ],
+        "delta": 2
+      },
+      {
+        "op": "identity.get",
+        "input": {},
+        "response": {
+          "revision": 2,
+          "current": null,
+          "people": [
+            {
+              "key": "JO TEST",
+              "label": "Jo Test",
+              "fromSource": false,
+              "fromCalendar": true,
+              "ticketCount": null
+            }
+          ],
+          "total": 1,
+          "hasSource": true,
+          "message": "La colonne du technicien attribu\u00E9 est absente ou non reconnue. Ajoutez-la au relev\u00E9 ou choisissez sa correspondance dans R\u00E9glages \u2192 Dashboard.",
+          "offset": 0,
+          "limit": 50
+        },
+        "error": "",
+        "events": [],
+        "delta": 2
+      },
+      {
+        "op": "calendar.identity",
+        "input": {
+          "key": "JO TEST"
+        },
+        "response": {
+          "personalTechnician": "JO TEST",
+          "label": "Jo Test"
+        },
+        "error": "",
+        "events": [
+          "session.changed",
+          "settings.changed",
+          "workplace.changed",
+          "calendar.changed"
+        ],
+        "delta": 3
+      },
+      {
+        "op": "calendar.identity",
+        "input": {
+          "key": "ABSENT"
+        },
+        "response": null,
+        "error": "La ressource choisie n\u2019existe plus. Ajoutez-la au calendrier avant de l\u2019utiliser.",
+        "events": [],
+        "delta": 3
+      }
+    ]
+  },
+  {
+    "source": "browser",
+    "headers": [
+      "ID",
+      "Titre",
+      "Statut",
+      "Attribution",
+      "\u00C9quipes"
+    ],
+    "rows": [
+      [
+        "1",
+        "Alpha",
+        "Nouveau",
+        "\u00C9lo\u00EFse Martin;Luc Brun",
+        "Nord"
+      ],
+      [
+        "2",
+        "B\u00EAta",
+        "R\u00E9solu",
+        "Ana Test",
+        "Sud"
+      ],
+      [
+        "3",
+        "Gamma",
+        "En attente",
+        "Luc Brun;Luc Brun",
+        "Nord;Sud"
+      ],
+      [
+        "4",
+        "Delta",
+        "Inconnu",
+        "",
+        "Est"
+      ],
+      [
+        "5",
+        "Epsilon",
+        "Clos",
+        "Ana Test",
+        "Sud"
+      ],
+      [
+        "6",
+        "Z\u00EAta",
+        "En cours",
+        "Eloise Martin",
+        "Est"
+      ]
+    ],
+    "calls": [
+      {
+        "op": "identity.get",
+        "input": {},
+        "response": {
+          "revision": 0,
+          "current": null,
+          "people": [
+            {
+              "key": "ANA TEST",
+              "label": "Ana Test",
+              "fromSource": true,
+              "fromCalendar": false,
+              "ticketCount": 2
+            },
+            {
+              "key": "ELOISE MARTIN",
+              "label": "Eloise Martin",
+              "fromSource": true,
+              "fromCalendar": false,
+              "ticketCount": 1
+            },
+            {
+              "key": "\u00C9LO\u00CFSE MARTIN",
+              "label": "\u00C9lo\u00EFse Martin",
+              "fromSource": true,
+              "fromCalendar": false,
+              "ticketCount": 1
+            },
+            {
+              "key": "LUC BRUN",
+              "label": "Luc Brun",
+              "fromSource": true,
+              "fromCalendar": false,
+              "ticketCount": 2
+            }
+          ],
+          "total": 4,
+          "hasSource": true,
+          "message": "",
+          "offset": 0,
+          "limit": 50
+        },
+        "error": "",
+        "events": [],
+        "delta": 0
+      },
+      {
+        "op": "identity.get",
+        "input": {
+          "currentOnly": true
+        },
+        "response": {
+          "revision": 0,
+          "current": null,
+          "people": [],
+          "total": 0,
+          "hasSource": true,
+          "message": "",
+          "offset": 0,
+          "limit": 50
+        },
+        "error": "",
+        "events": [],
+        "delta": 0
+      },
+      {
+        "op": "records.list",
+        "input": {
+          "mine": true
+        },
+        "response": null,
+        "error": "S\u00E9lectionner une identit\u00E9 pour filtrer les tickets attribu\u00E9s.",
+        "events": [],
+        "delta": 0
+      },
+      {
+        "op": "records.list",
+        "input": {
+          "technicianKeys": [
+            "LUC BRUN"
+          ]
+        },
+        "response": [
+          0,
+          2
+        ],
+        "error": "",
+        "events": [],
+        "delta": 0
+      },
+      {
+        "op": "identity.set",
+        "input": {
+          "revision": -1,
+          "key": "ANA TEST"
+        },
+        "response": null,
+        "error": "Le relev\u00E9 a chang\u00E9. Actualisez cet \u00E9cran avant de poursuivre.",
+        "events": [],
+        "delta": 0
+      },
+      {
+        "op": "identity.set",
+        "input": {
+          "revision": 0,
+          "key": "ABSENT"
+        },
+        "response": null,
+        "error": "Cette identit\u00E9 n\u2019est plus disponible. Actualisez la liste avant de la choisir.",
+        "events": [],
+        "delta": 0
+      },
+      {
+        "op": "identity.create",
+        "input": {
+          "revision": 0,
+          "label": "A;B"
+        },
+        "response": null,
+        "error": "Saisissez le nom ou l\u2019identifiant d\u2019une seule personne, tel qu\u2019il appara\u00EEt dans les donn\u00E9es.",
+        "events": [],
+        "delta": 0
+      },
+      {
+        "op": "identity.create",
+        "input": {
+          "revision": 0,
+          "label": "  Jo   Test  "
+        },
+        "response": {
+          "key": "JO TEST",
+          "label": "Jo Test",
+          "revision": 1
+        },
+        "error": "",
+        "events": [
+          "session.changed",
+          "settings.changed",
+          "workplace.changed",
+          "calendar.changed"
+        ],
+        "delta": 1
+      },
+      {
+        "op": "identity.get",
+        "input": {
+          "currentOnly": true
+        },
+        "response": {
+          "revision": 1,
+          "current": {
+            "key": "JO TEST",
+            "label": "Jo Test"
+          },
+          "people": [],
+          "total": 0,
+          "hasSource": true,
+          "message": "",
+          "offset": 0,
+          "limit": 50
+        },
+        "error": "",
+        "events": [],
+        "delta": 1
+      },
+      {
+        "op": "identity.get",
+        "input": {
+          "search": "test",
+          "limit": 1,
+          "offset": 1
+        },
+        "response": {
+          "revision": 1,
+          "current": {
+            "key": "JO TEST",
+            "label": "Jo Test"
+          },
+          "people": [
+            {
+              "key": "JO TEST",
+              "label": "Jo Test",
+              "fromSource": false,
+              "fromCalendar": true,
+              "ticketCount": null
+            }
+          ],
+          "total": 2,
+          "hasSource": true,
+          "message": "",
+          "offset": 1,
+          "limit": 1
+        },
+        "error": "",
+        "events": [],
+        "delta": 1
+      },
+      {
+        "op": "identity.set",
+        "input": {
+          "revision": 1,
+          "key": "LUC BRUN"
+        },
+        "response": {
+          "key": "LUC BRUN",
+          "label": "Luc Brun",
+          "revision": 2
+        },
+        "error": "",
+        "events": [
+          "session.changed",
+          "settings.changed",
+          "workplace.changed",
+          "calendar.changed"
+        ],
+        "delta": 2
+      },
+      {
+        "op": "identity.get",
+        "input": {},
+        "response": {
+          "revision": 2,
+          "current": {
+            "key": "LUC BRUN",
+            "label": "Luc Brun"
+          },
+          "people": [
+            {
+              "key": "ANA TEST",
+              "label": "Ana Test",
+              "fromSource": true,
+              "fromCalendar": false,
+              "ticketCount": 2
+            },
+            {
+              "key": "ELOISE MARTIN",
+              "label": "Eloise Martin",
+              "fromSource": true,
+              "fromCalendar": false,
+              "ticketCount": 1
+            },
+            {
+              "key": "\u00C9LO\u00CFSE MARTIN",
+              "label": "\u00C9lo\u00EFse Martin",
+              "fromSource": true,
+              "fromCalendar": false,
+              "ticketCount": 1
+            },
+            {
+              "key": "JO TEST",
+              "label": "Jo Test",
+              "fromSource": false,
+              "fromCalendar": true,
+              "ticketCount": null
+            },
+            {
+              "key": "LUC BRUN",
+              "label": "Luc Brun",
+              "fromSource": true,
+              "fromCalendar": true,
+              "ticketCount": 2
+            }
+          ],
+          "total": 5,
+          "hasSource": true,
+          "message": "",
+          "offset": 0,
+          "limit": 50
+        },
+        "error": "",
+        "events": [],
+        "delta": 2
+      },
+      {
+        "op": "records.list",
+        "input": {
+          "mine": true,
+          "technicianKeys": [
+            "ANA TEST"
+          ]
+        },
+        "response": [
+          0,
+          2
+        ],
+        "error": "",
+        "events": [],
+        "delta": 2
+      },
+      {
+        "op": "records.list",
+        "input": {
+          "mine": true,
+          "focusKeys": [
+            "group:Sud"
+          ]
+        },
+        "response": [
+          2
+        ],
+        "error": "",
+        "events": [],
+        "delta": 2
+      },
+      {
+        "op": "records.list",
+        "input": {
+          "focusKeys": [
+            "group:Nord",
+            "group:Sud"
+          ]
+        },
+        "response": [
+          0,
+          2
+        ],
+        "error": "",
+        "events": [],
+        "delta": 2
+      },
+      {
+        "op": "records.list",
+        "input": {
+          "focusKeys": [
+            "group:Absent"
+          ]
+        },
+        "response": null,
+        "error": "Un groupe s\u00E9lectionn\u00E9 n\u2019est plus dans le relev\u00E9. Actualisez le choix du p\u00E9rim\u00E8tre.",
+        "events": [],
+        "delta": 2
+      },
+      {
+        "op": "records.list",
+        "input": {
+          "focusKeys": [
+            "team:unknown"
+          ]
+        },
+        "response": null,
+        "error": "Une \u00E9quipe s\u00E9lectionn\u00E9e n\u2019est plus dans les param\u00E8tres. Actualisez le choix du p\u00E9rim\u00E8tre.",
+        "events": [],
+        "delta": 2
+      },
+      {
+        "op": "records.list",
+        "input": {
+          "technicianKeys": [
+            "@unassigned"
+          ]
+        },
+        "response": [
+          3
+        ],
+        "error": "",
+        "events": [],
+        "delta": 2
+      },
+      {
+        "op": "records.list",
+        "input": {
+          "technicianKeys": [
+            "ELOISE MARTIN",
+            "\u00C9LO\u00CFSE MARTIN"
+          ]
+        },
+        "response": [
+          0,
+          5
+        ],
+        "error": "",
+        "events": [],
+        "delta": 2
+      },
+      {
+        "op": "records.list",
+        "input": {
+          "technicianKeys": [
+            "ANA TEST"
+          ],
+          "statusScope": "active"
+        },
+        "response": [],
+        "error": "",
+        "events": [],
+        "delta": 2
+      },
+      {
+        "op": "records.list",
+        "input": {
+          "technicianKeys": [
+            "ANA TEST"
+          ],
+          "revision": 2,
+          "indices": [
+            4,
+            3,
+            2,
+            1,
+            0
+          ]
+        },
+        "response": [
+          4,
+          1
+        ],
+        "error": "",
+        "events": [],
+        "delta": 2
+      },
+      {
+        "op": "records.list",
+        "input": {
+          "technicianKeys": [
+            ""
+          ]
+        },
+        "response": null,
+        "error": "Une s\u00E9lection de la carte est invalide. Rechargez les choix.",
+        "events": [],
+        "delta": 2
+      },
+      {
+        "op": "records.list",
+        "input": {
+          "focusKeys": [
+            " "
+          ]
+        },
+        "response": null,
+        "error": "Chaque s\u00E9lection doit d\u00E9signer une \u00E9quipe ou un groupe du catalogue.",
+        "events": [],
+        "delta": 2
+      },
+      {
+        "op": "records.list",
+        "input": {
+          "technicianKeys": [
+            "X",
+            "X",
+            "X",
+            "X",
+            "X",
+            "X",
+            "X",
+            "X",
+            "X",
+            "X",
+            "X",
+            "X",
+            "X",
+            "X",
+            "X",
+            "X",
+            "X",
+            "X",
+            "X",
+            "X",
+            "X",
+            "X",
+            "X",
+            "X",
+            "X",
+            "X",
+            "X",
+            "X",
+            "X",
+            "X",
+            "X",
+            "X",
+            "X",
+            "X",
+            "X",
+            "X",
+            "X",
+            "X",
+            "X",
+            "X",
+            "X",
+            "X",
+            "X",
+            "X",
+            "X",
+            "X",
+            "X",
+            "X",
+            "X",
+            "X",
+            "X",
+            "X",
+            "X",
+            "X",
+            "X",
+            "X",
+            "X",
+            "X",
+            "X",
+            "X",
+            "X",
+            "X",
+            "X",
+            "X",
+            "X"
+          ]
+        },
+        "response": null,
+        "error": "La s\u00E9lection technicianKeys accepte au maximum 64 \u00E9l\u00E9ments.",
+        "events": [],
+        "delta": 2
+      },
+      {
+        "op": "identity.clear",
+        "input": {
+          "revision": 2
+        },
+        "response": {
+          "key": "",
+          "label": "",
+          "revision": 3
+        },
+        "error": "",
+        "events": [
+          "session.changed",
+          "settings.changed",
+          "workplace.changed",
+          "calendar.changed"
+        ],
+        "delta": 3
+      },
+      {
+        "op": "identity.get",
+        "input": {},
+        "response": {
+          "revision": 3,
+          "current": null,
+          "people": [
+            {
+              "key": "ANA TEST",
+              "label": "Ana Test",
+              "fromSource": true,
+              "fromCalendar": false,
+              "ticketCount": 2
+            },
+            {
+              "key": "ELOISE MARTIN",
+              "label": "Eloise Martin",
+              "fromSource": true,
+              "fromCalendar": false,
+              "ticketCount": 1
+            },
+            {
+              "key": "\u00C9LO\u00CFSE MARTIN",
+              "label": "\u00C9lo\u00EFse Martin",
+              "fromSource": true,
+              "fromCalendar": false,
+              "ticketCount": 1
+            },
+            {
+              "key": "JO TEST",
+              "label": "Jo Test",
+              "fromSource": false,
+              "fromCalendar": true,
+              "ticketCount": null
+            },
+            {
+              "key": "LUC BRUN",
+              "label": "Luc Brun",
+              "fromSource": true,
+              "fromCalendar": true,
+              "ticketCount": 2
+            }
+          ],
+          "total": 5,
+          "hasSource": true,
+          "message": "",
+          "offset": 0,
+          "limit": 50
+        },
+        "error": "",
+        "events": [],
+        "delta": 3
+      },
+      {
+        "op": "calendar.identity",
+        "input": {
+          "key": "JO TEST"
+        },
+        "response": {
+          "personalTechnician": "JO TEST",
+          "label": "Jo Test"
+        },
+        "error": "",
+        "events": [
+          "session.changed",
+          "settings.changed",
+          "workplace.changed",
+          "calendar.changed"
+        ],
+        "delta": 4
+      },
+      {
+        "op": "calendar.identity",
+        "input": {
+          "key": "ABSENT"
+        },
+        "response": null,
+        "error": "La ressource choisie n\u2019existe plus. Ajoutez-la au calendrier avant de l\u2019utiliser.",
+        "events": [],
+        "delta": 4
+      }
+    ]
+  }
+]

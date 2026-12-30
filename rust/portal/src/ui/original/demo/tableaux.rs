@@ -1,5 +1,6 @@
 //! Tableaux des relevés locaux et de simulation. Une disposition appartient à une seule session.
 //! Les modèles de rubriques viennent de la sonde 6.3.1, jamais les résultats des indicateurs.
+pub(in crate::ui::original) mod boards;
 mod indicateurs;
 mod meteo;
 pub(in crate::ui::original) mod saved;
@@ -224,11 +225,19 @@ fn check_selection(a: &Value) -> Local<()> {
 pub(in crate::ui::original) fn validate(l: &Value) -> Local<()> {
     let bs = array(&l["boards"])?;
     if l["version"] != 1 || !(1..=12).contains(&bs.len()) {
-        return Err(INVALID);
+        return Err("La disposition doit contenir de 1 à 12 tableaux de bord, au format 1.");
     }
+    boards::check_layout(l)?;
     let mut ids = BTreeSet::new();
     for b in bs {
-        if !ids.insert(key(&b["id"])?) || array(&b["widgets"])?.len() > 60 {
+        if !ids.insert(key(&b["id"])?)
+            || array(&b["widgets"])?.len()
+                > if b["id"] == "business-workspace" {
+                    120
+                } else {
+                    60
+                }
+        {
             return Err(INVALID);
         }
         text(&b["name"], 120)?;
@@ -259,8 +268,6 @@ pub(in crate::ui::original) fn validate(l: &Value) -> Local<()> {
                         | "map"
                         | "history"
                 )
-                || num(&w["span"], 4, 12)? == 0
-                || num(&w["topCount"], 8, 100)? == 0
             {
                 return Err(INVALID);
             }
@@ -590,103 +597,12 @@ impl State {
             }
             return Ok(reply);
         }
+        if boards::handles(op) {
+            return self.arrange(op, a, s);
+        }
         let g = group(a)?;
-        let business = g.starts_with("business-");
         let old = layout(s, &g)?;
         match op {
-            "dashboard.layout.get" => Ok(old),
-            "dashboard.business.reset" if business => {
-                s["dashboard"]["business"]["boardOverrides"]
-                    .as_array_mut()
-                    .ok_or(INVALID)?
-                    .retain(|b| b["id"] != g);
-                self.journals.remove(&g);
-                self.run = None;
-                Ok(json!({"saved":true,"boardId":g}))
-            }
-            "dashboard.business.copy" if business => {
-                let target = layout(s, "layout")?;
-                let mut cp = old;
-                let name = text(&cp["boards"][0]["name"], 120)?;
-                cp["boards"][0]["name"] = json!(format!(
-                    "{} · copie",
-                    name.chars().take(110).collect::<String>()
-                ));
-                let (merged, _) = append(target.clone(), &cp)?;
-                self.change(s, "layout", target, merged, "save")
-            }
-            "dashboard.layout.save" | "dashboard.layout.append" => {
-                let append_only = op.ends_with("append");
-                if (append_only || a.get("baseFingerprint").is_some())
-                    && a["baseFingerprint"] != hash(&old)?
-                {
-                    return Err(STALE);
-                }
-                if append_only {
-                    if business {
-                        return Err(INVALID);
-                    }
-                    let (merged, added) = append(old.clone(), &a["layout"])?;
-                    let mut result = self.change(s, &g, old, merged, "save")?;
-                    result["added"] = json!(array(&added)?.len());
-                    result["addedBoards"] = added;
-                    Ok(result)
-                } else {
-                    self.change(s, &g, old, a["layout"].clone(), "save")
-                }
-            }
-            "dashboard.layout.undo" | "dashboard.layout.redo" => {
-                let j = self.journal(&g, &old)?;
-                let redo = op.ends_with("redo");
-                let next = if redo { &j.redo } else { &j.undo }
-                    .last()
-                    .ok_or("Aucune modification à annuler ou rétablir.")?
-                    .clone();
-                self.change(s, &g, old, next, if redo { "redo" } else { "undo" })
-            }
-            "dashboard.board.create" if !business => {
-                let preset = a
-                    .get("preset")
-                    .map_or(Some("empty"), Value::as_str)
-                    .ok_or(INVALID)?;
-                let mut l = old.clone();
-                let mut b = super::super::preferences::defaults()["dashboard"]["layout"]["boards"]
-                    [0]
-                .clone();
-                let name = if a.get("name").is_none() {
-                    "Tableau de bord personnel"
-                } else {
-                    text(&a["name"], 120)?
-                };
-                b["name"] = json!(name);
-                let widgets = b["widgets"].as_array_mut().ok_or(INVALID)?;
-                match preset {
-                    "empty" => widgets.clear(),
-                    "overview" => (),
-                    "quality" => widgets.retain(|w| w["kind"] == "quality"),
-                    "deadlines" => widgets.retain(|w| {
-                        matches!(
-                            w["sourceKey"].as_str(),
-                            Some("overdue" | "stale" | "old" | "age")
-                        )
-                    }),
-                    "team" | "personal" => widgets.retain(|w| {
-                        matches!(
-                            w["sourceKey"].as_str(),
-                            Some("active" | "unassigned" | "active-assignee" | "active-group")
-                        )
-                    }),
-                    _ => return Err("Modèle indisponible pour le relevé de simulation."),
-                }
-                for w in widgets {
-                    w["id"] = json!(team::guid()?)
-                }
-                let id = team::guid()?;
-                b["id"] = json!(id);
-                l["activeBoardId"] = json!(id);
-                l["boards"].as_array_mut().ok_or(INVALID)?.push(b);
-                self.change(s, &g, old, l, "save")
-            }
             "dashboard.get" => {
                 let b = board(&old, a)?;
                 let focus = scope_for(data, a)?;

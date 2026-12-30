@@ -6,7 +6,7 @@ void (async () => {
         return api.call(operation,args);
     };
     const check = (v,reason) => {if (!v) throw new Error(reason)};
-    const {revision} = await call('session.get');
+    let {revision} = await call('session.get');
     const page = await call('workplace.ticket.list',{revision,page:0,pageSize:5});
     check(page.total === 60 && page.rows.length === 5,'liste');
     const ticketKey = (await call('workplace.ticket.open',{revision,rowIndex:0})).personal.key;
@@ -176,7 +176,11 @@ void (async () => {
         const {settings,roles}=await call('mapping.get');
         check(roles.some(r=>r.role==='id' && r.index===0),'identifiant');
         check((await call('mapping.preview',{revision,settings})).some(r=>r.role==='created'),'aperçu');
-        check((await call('mapping.save',{revision,settings})).target==='LocalResult','affectation');
+        const savedMapping=await call('mapping.save',{revision,settings});
+        check(savedMapping.target==='LocalResult' && savedMapping.revision===revision+1,'affectation');
+        const refreshed=await call('session.get');
+        check(refreshed.revision===savedMapping.revision,'révision après affectation');
+        revision=refreshed.revision;
         const key='manual:00112233445566778899001122334455';
         const resource={key,label:'Ressource de test',timeZoneId:'Europe/Paris',workPeriods:[],teamKeys:[],capacityDays:[],active:true};
         await call('calendar.resource.save',{resource,expectedRevision:0});

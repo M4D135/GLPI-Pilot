@@ -341,6 +341,10 @@ impl Host {
                     json!({"revision":self.revision,"settings":self.settings.value,"session":self.current()}),
                 );
             }
+            if site(&self.settings.value).ok().as_ref() != Some(&root) {
+                records_cache::interpretation::load_active(&mut updated, self.check, role)?;
+                records_cache::people::hydrate(&mut updated, self.check, role)?;
+            }
             if !web.confirming(id,||win.confirm(&format!("Associer la bibliothèque locale à {root} pour ce compte ? Aucune connexion ni collecte ne sera lancée."))) || !valid(){return Err(CANCELLED)}
             team::make_local(&base)?;
             let _lock = team::exclusive(&base.join("source-bibliotheque.lock"))?;

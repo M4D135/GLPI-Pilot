@@ -190,9 +190,9 @@ fn display(n: f64) -> String {
     let power = e.parse::<i32>().unwrap_or_default();
     format!("{base}E{power:+03}")
 }
-fn names(value: &str, separator: &str) -> String {
+pub(super) fn members(value: &str, separator: &str) -> Vec<String> {
     if separator.is_empty() || separator == ";\n|" {
-        return crate::harvest::dispatch::labels(value).join(" | ");
+        return crate::harvest::dispatch::labels(value);
     }
     let mut seen = BTreeSet::new();
     value
@@ -214,10 +214,10 @@ fn names(value: &str, separator: &str) -> String {
                     | "n a"
                     | "n d"
                     | "0"
-            ) && seen.insert(mapping::category_key(s, false))
+            ) && seen.insert(s.to_uppercase())
         })
-        .collect::<Vec<_>>()
-        .join(" | ")
+        .map(str::to_owned)
+        .collect()
 }
 pub(super) fn interpret(raw: &str, role: &str, s: &MappingSettings, offset: FixedOffset) -> String {
     if raw.is_empty() {
@@ -234,7 +234,7 @@ pub(super) fn interpret(raw: &str, role: &str, s: &MappingSettings, offset: Fixe
         .and_then(|d| d.get(raw))
         .map_or(raw, String::as_str);
     match role {
-        "assignee" | "group" => names(value, &s.multi_value_separators),
+        "assignee" | "group" => members(value, &s.multi_value_separators).join(" | "),
         "satisfaction" => number(value, &s.number_culture)
             .map(display)
             .unwrap_or_else(|| "Nombre non interprétable".into()),

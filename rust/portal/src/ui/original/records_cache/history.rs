@@ -65,13 +65,13 @@ fn compare(previous: &[String], current: &[String]) -> Value {
     json!({"added":added,"removed":removed,"proposedRenames":proposals,"reordered":reordered,
         "changed":!added.is_empty()||!removed.is_empty()||reordered})
 }
-struct Store<F> {
+pub(super) struct Store<F> {
     dir: PathBuf,
     role: &'static str,
     valid: F,
 }
 impl<F: Fn() -> bool> Store<F> {
-    fn new(base: &Path, role: Role, valid: F) -> Local<Self> {
+    pub(super) fn new(base: &Path, role: Role, valid: F) -> Local<Self> {
         let role = match role {
             Role::User => return Err(PROFILE),
             Role::Tech => "technician",
@@ -90,7 +90,7 @@ impl<F: Fn() -> bool> Store<F> {
     }
     // Read, validate and write in the same exclusive section. The scope inside
     // the sealed payload prevents swapping files across profiles or sources.
-    fn change<T: serde::Serialize + serde::de::DeserializeOwned, R>(
+    pub(super) fn change<T: serde::Serialize + serde::de::DeserializeOwned, R>(
         &self,
         name: &str,
         mutate: impl FnOnce(Option<T>) -> Local<(R, Option<T>)>,
