@@ -18,6 +18,10 @@ if (args.Length==2 && args[0]=="--agendaresources") {await AgendaResources.Run(a
 if (args.Length==2 && args[0]=="--agendatime") {await AgendaTime.Run(args[1]);return;}
 if (args.Length==2 && args[0]=="--thresholds") {await Thresholds.Run(args[1]);return;}
 if (args.Length==2 && args[0]=="--indicatorcatalog") {await IndicatorCatalog.Run(args[1]);return;}
+if (args.Length==2 && args[0]=="--participation") {await Participation.Run(args[1]);return;}
+if (args.Length==2 && args[0]=="--agendaexports") {await AgendaExports.Run(args[1]);return;}
+if (args.Length==2 && args[0]=="--agendaslots") {await AgendaSlots.Run(args[1]);return;}
+if (args.Length==2 && args[0]=="--matrices") {await Matrices.Run(args[1]);return;}
 if (args.Length==2 && args[0]=="--exports") {await Exports.Run(args[1]);return;}
 if (args.Length==2 && args[0]=="--history") {await History.Run(args[1]);return;}
 if (args.Length==2 && args[0]=="--views") {await Views.Run(args[1]);return;}

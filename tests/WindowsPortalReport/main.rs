@@ -413,7 +413,7 @@ fn gui(log: &str, rows: &mut Table, ai: bool) -> Check<()> {
         "original offline cache restored without input file, mapping and private views reopened, view removed, clear kept rows and basket ok",
         "original saved selection encrypted reload order preserved test file isolated ok",
         "original threshold editor saved 100 percent, recalculated and removed selection ok",
-        "original CSV import reordered columns filtered grid active rows, mapped quality, personal identity, persisted query reopened and removed, packs and hierarchy, linked query widget and undo, saved slides, diagnostic scope and business profile, live ticket agenda, resources and reminders, indicator catalogue, CSV and XLSX projection, source restoration and board undo without data ok",
+        "original CSV import reordered columns filtered grid active rows, mapped quality, personal identity, persisted query reopened and removed, packs and hierarchy, linked query widget and undo, saved slides, diagnostic scope and business profile, live ticket agenda, resources and reminders, indicator catalogue, calendar files, participation details, slot proposals and matrices, CSV and XLSX projection, source restoration and board undo without data ok",
         "original clipboard PNG through composer Windows OCR, editable 4257 ok",
         "original assistant source opens same solution, manual dismissal, chat scope and confidential exam ok",
         "original home navigation counters icon CSS ready ok",
@@ -476,6 +476,7 @@ fn gui(log: &str, rows: &mut Table, ai: bool) -> Check<()> {
     }
     draft_check(log, rows, index)?;
     require(log, "gui maps.workspace.copyIds Copie annulée.")?;
+    require(log, "gui dashboard.copyIds Copie annulée.")?;
     for op in FIELD_COMMANDS {
         let row = &rows[op];
         let (min_ok, failures) = match op {

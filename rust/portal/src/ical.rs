@@ -43,9 +43,25 @@ pub fn render(mut events: Vec<Event>) -> Result<Vec<u8>> {
     }
     events.sort_by_key(|e| e.from);
     let stamp: DateTime<Utc> = std::time::SystemTime::now().into();
-    let mut out = String::from(
-        "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//GLPI Pilot//Planning local//FR\r\nCALSCALE:GREGORIAN\r\nMETHOD:PUBLISH\r\n",
-    );
+    render_events(
+        events,
+        stamp,
+        "PRODID:-//GLPI Pilot//Planning local//FR\r\nCALSCALE:GREGORIAN\r\nMETHOD:PUBLISH\r\n",
+    )
+}
+
+/// A filtered calendar can legitimately contain no visits. Events have been
+/// deduplicated and sorted by the original calendar's projection.
+pub(crate) fn interventions(events: Vec<Event>, stamp: DateTime<Utc>) -> Result<Vec<u8>> {
+    render_events(
+        events,
+        stamp,
+        "PRODID:-//GLPI Pilot//Interventions//FR\r\nCALSCALE:GREGORIAN\r\nX-WR-CALNAME:Interventions GLPI Pilot\r\n",
+    )
+}
+
+fn render_events(events: Vec<Event>, stamp: DateTime<Utc>, header: &str) -> Result<Vec<u8>> {
+    let mut out = format!("BEGIN:VCALENDAR\r\nVERSION:2.0\r\n{header}");
     let mut uids = std::collections::BTreeSet::new();
     for e in events {
         if e.to <= e.from || !uids.insert(e.key.clone()) {

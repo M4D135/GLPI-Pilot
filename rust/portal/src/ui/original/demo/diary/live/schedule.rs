@@ -6,9 +6,11 @@ use crate::harvest::tours::Book;
 use crate::ui::original::records_cache::LocalFileState;
 use chrono::{NaiveDate, SecondsFormat, Utc};
 use chrono_tz::Tz;
+mod exports;
 mod issues;
 pub(in crate::ui::original) mod reminders;
 mod resources;
+pub(in crate::ui::original) mod slots;
 mod view;
 
 type Instant = DateTime<Utc>;
@@ -528,7 +530,7 @@ mod tests {
         )
         .unwrap()
     }
-    fn plan(f: &Value, count: usize) -> Plan {
+    pub(super) fn plan(f: &Value, count: usize) -> Plan {
         let visits = f["documents"]
             .as_array()
             .unwrap()
@@ -560,7 +562,7 @@ mod tests {
             "url":format!("{installation}/front/ticket.form.php?id=42"),"title":"Observation A","rowIndex":0,"status":"Nouveau","type":"",
             "active":true,"siteId":"","location":"","address":"","participantKeys":[],"teamKeys":[],"due":""})
     }
-    fn compare(path: &str, actual: &Value, expected: &Value) {
+    pub(super) fn compare(path: &str, actual: &Value, expected: &Value) {
         if actual == expected {
             return;
         }

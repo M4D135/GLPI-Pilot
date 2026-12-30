@@ -490,9 +490,16 @@ impl Host {
             "dashboard.weatherSelection.save"
                 | "dashboard.weatherSelection.remove"
                 | "dashboard.business.copy"
+                | "dashboard.get"
+                | "dashboard.rows"
+                | "dashboard.copyIds"
+                | "dashboard.data"
                 | "dashboard.catalog"
         ) {
             demo::tableaux::check_access(role, op)?;
+        }
+        if op == "calendar.suggest" {
+            demo::diary::live::schedule::slots::access(role)?;
         }
         if role == Role::User
             && !permissions::user_operation(op)
@@ -681,6 +688,12 @@ impl Host {
             }
             return self.weather_sites_action(op, args);
         }
+        if self.demo.is_none() && op == "calendar.export" {
+            if self.journal.active() || role == Role::User {
+                return Err(PROFILE);
+            }
+            return self.export_agenda(win, web, args);
+        }
         if self.demo.is_none() && op == "calendar.reminders.check" {
             if self.journal.active() {
                 return Err(PROFILE);
@@ -702,7 +715,7 @@ impl Host {
         if self.demo.is_none()
             && matches!(
                 op,
-                "calendar.forTicket" | "calendar.get" | "calendar.summary"
+                "calendar.forTicket" | "calendar.get" | "calendar.summary" | "calendar.suggest"
             )
         {
             if self.journal.active() {
@@ -1076,7 +1089,8 @@ impl Host {
                     "dashboard.catalog"
                         | "dashboard.weatherSelection.save"
                         | "dashboard.weatherSelection.remove"
-                ) {
+                ) || demo::tableaux::widget_details(op, args)
+                {
                     return Err(demo::tableaux::inactive(args, self.revision));
                 }
                 if demo::tableaux::boards::handles(op) {

@@ -23,6 +23,11 @@ void (async () => {
     if (rows.total !== 2 || rows.rows[1].index !== 2 || rows.rows[1].values[3] !== '20') throw Error('rows');
     const revision=source.revision;
     const period={from:'2040-01-01',to:'2040-01-08',timeZoneId:'Europe/Paris'};
+    const offer=await api.call('calendar.suggest',{...period,limit:2,intervention:{
+        id:"123456781234123412341234567890ab",title:"Entretien fictif",startLocal:"2040-01-03T10:07",
+        endLocal:"2040-01-03T11:22",timeZoneId:period.timeZoneId}});
+    if(offer.suggestions?.length!==2 || offer.suggestions[0].startLocal!=='2040-01-03T10:07' ||
+       offer.suggestions[0].score!==60 || offer.rejected.length) throw Error('slots');
     const available=await api.call('calendar.tickets',{...period,revision,unplanned:true});
     const selectedTicket=available.rows.find(t=>t.id==='20');
     if(available.total!==2 || !selectedTicket || selectedTicket.rowIndex!==2 || selectedTicket.url ||
@@ -30,6 +35,10 @@ void (async () => {
     const agendaView=await api.call('calendar.get',{...period,ticketSearch:{revision,search:'Rappel'}});
     if(!agendaView.sourceLoaded || agendaView.sourceRevision!==revision || agendaView.backlogTotal!==1 ||
        agendaView.backlog[0].key!==selectedTicket.key || agendaView.occurrences.length) throw Error('agenda');
+    for(const format of ['ics','html']){
+        const prepared=await api.call('calendar.export',{...period,format});
+        if(!prepared.cancelled || prepared.count!==0 || !(prepared.preparedBytes>80)) throw Error('exportagenda');
+    }
     const linkedVisits=await api.call('calendar.forTicket',{...period,ticketKey:selectedTicket.key});
     const free=await api.call('calendar.summary',period);
     if(linkedVisits.total!==0 || free.summary.interventions!==0 || free.upcoming.length ||
@@ -84,6 +93,20 @@ void (async () => {
     const roster=await api.call('identity.get',{limit:50,search:'Rappel'});
     if (roster.total!==1 || roster.people[0].key!=='RAPPEL' || roster.people[0].ticketCount!==1 ||
         roster.people[0].fromCalendar || !roster.people[0].fromSource) throw Error('roster');
+    const followup=await api.call('dashboard.get',{businessView:'followup'});
+    const writers=followup.widgets.find(w=>w.settings.kind==='participation' && w.settings.sourceKey==='comparison');
+    if (!writers?.available || writers.rowCount!==3) throw Error('participants');
+    const pageArgs={revision:applied.revision,runId:followup.runId,widgetId:writers.id,kind:'participation'};
+    const people=await api.call('dashboard.data',{...pageArgs,offset:0,limit:10});
+    const assigned=people.participants.find(p=>p.name==='Rappel');
+    if (!people.assignmentAvailable || !assigned || assigned.assigned!==1) throw Error('participants');
+    const drill={...pageArgs,key:assigned.key,part:'assigned'};
+    const matches=await api.call('dashboard.rows',drill);
+    if(matches.total!==1 || matches.rows[0].index!==2 || matches.rows[0].values[3]!=='20') throw Error('participants');
+    // The Windows check validates an in-memory package with history and
+    // roaming disabled, then cancels before touching the real clipboard.
+    const copyGuard=await api.call('dashboard.copyIds',drill).then(()=>false,e=>e?.message==='Copie annulée.');
+    if(!copyGuard) throw Error('participants');
     const chosen=await api.call('identity.set',{key:'RAPPEL',revision:applied.revision});
     if (chosen.revision!==applied.revision+1 ||
         (await api.call('identity.get',{currentOnly:true})).current?.key!=='RAPPEL') throw Error('choose');
@@ -146,6 +169,18 @@ void (async () => {
     const resetWidget=await api.call('dashboard.layout.get',{});
     if(resetWidget.boards.find(b=>b.id===privateBoard.boardId)?.widgets.length!==0) throw Error('queryundo');
     await api.call('dashboard.layout.undo',{});
+    const editMatrix=await api.call('mapping.get',{});
+    const matrixSettings=structuredClone(editMatrix.settings);
+    delete matrixSettings.columnMappings.assignee;
+    matrixSettings.columnMappings.category='Titre';
+    await api.call('mapping.save',{revision:editMatrix.revision,settings:matrixSettings});
+    const matrixRun=await api.call('dashboard.get',{});
+    const cellArgs={revision:matrixRun.revision,runId:matrixRun.runId,kind:'matrix',key:'category-status'};
+    const cells=await api.call('dashboard.data',{...cellArgs,limit:30});
+    const cell=cells.rows.find(c=>c.rowLabel==='Rappel'&&c.count===1);
+    if(!cell) throw Error('matrix');
+    const cellDetail=await api.call('dashboard.rows',{...cellArgs,label:cell.rowLabel,columnLabel:cell.columnLabel});
+    if(cellDetail.total!==1 || cellDetail.rows[0].values[3]!=='20') throw Error('matrix');
     const closed = await api.call('records.file.close', {});
     if ((await call('get',{id:query.id})).name!==query.name ||
         !(await call('delete',{id:query.id})).deleted || (await call('list')).queries.length!==library.queries.length)
@@ -173,4 +208,4 @@ void (async () => {
     if((await api.call('dashboard.layout.get',{personal:true})).activeBoardId!==id.boardId) throw Error('redo');
     await api.call('dashboard.layout.undo',{personal:true});
     document.body.dataset.localSourceTest = 'ok';
-})().catch(err=>{document.body.dataset.localSourceTest=['catalog','rostersave','reminders','ticketagenda','agenda','linkedagenda','diagnostic','weatherprofile','import','grid','metrics','rows','restore','view','export','mapping','isolation','quality','query','querysave','queryrun','queryrestore','querycopy','querypack','querypackrestore','queryimport','querywidget','querywidgetrows','queryundo','deckwidget','deckread','deckreset','roster','choose','mine','personalexport','clear','board','undo','redo'].includes(err.message)?err.message:'bridge'});
+})().catch(err=>{document.body.dataset.localSourceTest=['matrix','slots','participants','exportagenda','catalog','rostersave','reminders','ticketagenda','agenda','linkedagenda','diagnostic','weatherprofile','import','grid','metrics','rows','restore','view','export','mapping','isolation','quality','query','querysave','queryrun','queryrestore','querycopy','querypack','querypackrestore','queryimport','querywidget','querywidgetrows','queryundo','deckwidget','deckread','deckreset','roster','choose','mine','personalexport','clear','board','undo','redo'].includes(err.message)?err.message:'bridge'});

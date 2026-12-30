@@ -98,8 +98,8 @@ pub(super) fn build(d: &Source, baseline: &[usize]) -> Local<Value> {
       "numeric":[],"boxes":[],"scatters":[],"weather":[],
       "oldest":[{"key":"groups","label":"Plus anciens · 5 par groupe","available":dated&&mapped(14)},
                 {"key":"tickets","label":"Plus anciens · 10 du périmètre","available":dated}],
-      "participation":[{"key":"authors","label":"Participation des rédacteurs · suivis et tâches","available":false},
-                       {"key":"comparison","label":"Rédaction et attribution par personne","available":false}],
+      "participation":[{"key":"authors","label":"Participation des rédacteurs · suivis et tâches","available":active&&(mapped(9)||mapped(10))},
+                       {"key":"comparison","label":"Rédaction et attribution par personne","available":active&&(mapped(9)||mapped(10)||mapped(7))}],
       "sites":[{"key":"sites","label":"Sites · stock et planification","available":false}],
       "dates":[{"key":"created","label":"Date d’ouverture"},{"key":"updated","label":"Dernière modification"},
                {"key":"resolved","label":"Date de résolution"},{"key":"closed","label":"Date de clôture"},{"key":"due","label":"Échéance de résolution"}],
@@ -183,6 +183,7 @@ mod tests {
                         "styles",
                         "accents",
                         "presentations",
+                        "participation",
                         "dates",
                         "oldest",
                     ] {

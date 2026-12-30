@@ -209,12 +209,24 @@ impl Context<'_> {
         a: &Value,
         search: Option<&BTreeSet<usize>>,
     ) -> Local<Value> {
+        let proposed = (op == "calendar.suggest")
+            .then(|| slots::intervention(a, self.zone))
+            .transpose()?;
         let related = op == "calendar.forTicket";
         let ticket = param(a, "ticketKey", 300, "")?;
         if related && ticket.is_empty() {
             return Err(NO_KEY);
         }
-        let w = Range::parse(a, self.now, related, self.zone)?;
+        let w = Range::parse(a, self.now, related, self.zone).map_err(|e| {
+            if proposed.is_some() && e == ERR_RANGE_93 {
+                slots::RANGE
+            } else {
+                e
+            }
+        })?;
+        if proposed.is_some() && (w.to - w.from).num_days() > 31 {
+            return Err(slots::RANGE);
+        }
         let mut invalid = Vec::new();
         let mut all = self
             .plan
@@ -266,6 +278,16 @@ impl Context<'_> {
         }
         let need = scope == "mine" && self.personal.is_empty();
         let resources = self.resources(&w)?;
+        if let Some(value) = proposed {
+            let inputs = slots::Inputs {
+                window: &w,
+                resources: &resources,
+                sites: &sites,
+                tours: &tour_issues,
+                due: self.due,
+            };
+            return inputs.suggest(a, value, &all);
+        }
         let mut issues = issues::issues(&all, &resources, self.due)?;
         issues.extend(tour_issues);
         let members = resources

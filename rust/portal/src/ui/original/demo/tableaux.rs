@@ -6,7 +6,9 @@ mod indicateurs;
 #[cfg(test)]
 mod layouts;
 pub(super) use indicateurs::UNSUP;
+mod matrices;
 mod meteo;
+mod participation;
 pub(in crate::ui::original) mod saved;
 mod slides;
 mod source;
@@ -52,6 +54,14 @@ pub(in crate::ui::original) fn check_access(
     }
     Ok(())
 }
+pub(in crate::ui::original) fn widget_details(op: &str, a: &Value) -> bool {
+    matches!(a["kind"].as_str(), Some("participation" | "matrix"))
+        && matches!(
+            op,
+            "dashboard.data" | "dashboard.rows" | "dashboard.copyIds"
+        )
+}
+
 pub(in crate::ui::original) fn inactive(a: &Value, rev: u64) -> &'static str {
     if a["revision"] != rev {
         slides::REV
@@ -183,6 +193,12 @@ fn layout_for(s: &Value, g: &str, data: Option<&Source<'_>>) -> Local<Value> {
     l["activeBoardId"] = json!(g);
     l["boards"] = if g == "business-weather" {
         json!([weather::board_for(s, data)?])
+    } else if matches!(g, "business-participants" | "business-followup")
+        && !list(&d["business"]["boardOverrides"])?
+            .iter()
+            .any(|o| o["id"] == g)
+    {
+        json!([participation::board_for(s, b)?])
     } else {
         json!([b])
     };
@@ -256,6 +272,7 @@ pub(in crate::ui::original) fn validate(l: &Value) -> Local<()> {
             }
             filters(&w["filters"])?;
             meteo::validate_widget(w)?;
+            participation::validate_widget(w)?;
         }
         check_deck(b, &b["presentation"])?;
     }
@@ -490,7 +507,8 @@ impl State {
                 "dashboard.weatherSelection.save" | "dashboard.weatherSelection.remove"
             );
         let catalog = op == "dashboard.catalog";
-        if (presentation || thresholds || catalog) && a["revision"] != rev {
+        let details = widget_details(op, a);
+        if (presentation || thresholds || catalog || details) && a["revision"] != rev {
             return Err(slides::REV);
         }
         if a.get("revision").is_some_and(|r| r != rev) {
@@ -515,7 +533,7 @@ impl State {
                 .run
                 .as_ref()
                 .filter(|r| r.revision == rev && a["revision"] == rev && r.id == a["runId"])
-                .ok_or(if presentation || thresholds || catalog {
+                .ok_or(if presentation || thresholds || catalog || details {
                     slides::NO_RUN
                 } else {
                     STALE
@@ -580,6 +598,12 @@ impl State {
                 return Ok(
                     json!({"revision":rev,"deck":deck,"fingerprint":fingerprint,"settings":s}),
                 );
+            }
+            if details && a["kind"] == "matrix" {
+                return matrices::details(data, run, op, a);
+            }
+            if details {
+                return participation::details(data, run, b, op, a);
             }
             let rows = run.scope(a)?;
             if op == "dashboard.data" {

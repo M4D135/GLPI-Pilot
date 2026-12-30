@@ -41,7 +41,7 @@ pub(super) const SERIES: &[(&str, &str)] = &[
     ("assignee", "Techniciens"),
     ("group", "Groupes"),
 ];
-const STATUS: [&str; 7] = [
+pub(super) const STATUS: [&str; 7] = [
     "Non classé",
     "Nouveau",
     "En cours — attribué",
@@ -324,17 +324,20 @@ fn matches_filter(d: &Source, i: usize, f: &Value) -> Local<bool> {
             d.date(i, col).is_ok_and(|t| range.contains(&t.date()))
         }
         "distribution" => label(d, i, k)?.is_some_and(included),
-        "matrix-row" => axes(d, i, k)?.into_iter().any(included),
         _ => return Err(UNSUP),
     };
     Ok(ok != (f["exclude"] == true))
 }
 pub(super) fn filtered(d: &Source, rows: &[usize], spec: &Value) -> Local<Vec<usize>> {
     filters(spec)?;
+    let groups = super::matrices::check_filters(d, rows, spec)?;
     let mut out = vec![];
     'next: for &i in rows {
+        if !groups.accepts(d, i) {
+            continue 'next;
+        }
         for f in list(spec)? {
-            if !matches_filter(d, i, f)? {
+            if f["kind"] != "matrix-row" && !matches_filter(d, i, f)? {
                 continue 'next;
             }
         }
@@ -382,9 +385,6 @@ pub(super) fn indices(d: &Source, rows: &[usize], a: &Value) -> Local<Vec<usize>
             "scope" => true,
             "metric" => metric(d, i, k)?,
             "distribution" => label(d, i, k)? == Some(v),
-            "matrix" => {
-                axes(d, i, k)?.contains(&v) && label(d, i, "status")? == a["columnLabel"].as_str()
-            }
             _ => return Err(UNSUP),
         };
         if yes {
@@ -536,33 +536,6 @@ fn oldest(d: &Source, rows: &[usize], k: &str, offset: usize, limit: usize) -> L
  "unknownStatusCount":0,"maximumAgeDays":max,"explanation":"Tickets actifs classés par date d’ouverture.","offset":offset,"limit":limit,"total":total,"groups":groups}),
     )
 }
-fn matrix(d: &Source, rows: &[usize], k: &str) -> Local<Value> {
-    let mut data = BTreeMap::<&str, [usize; 4]>::new();
-    for &i in rows {
-        if metric(d, i, "active")? {
-            let s = status(d.cell(i, 2));
-            if (1..=4).contains(&s) {
-                for name in axes(d, i, k)? {
-                    data.entry(name).or_default()[usize::from(s - 1)] += 1;
-                }
-            }
-        }
-    }
-    let mut cells = Vec::new();
-    let mut totals = Vec::new();
-    let mut max = 0;
-    for (name, counts) in data {
-        let n: usize = counts.iter().sum();
-        max = max.max(n);
-        totals.push(json!({"label":name,"value":n}));
-        for (j, m) in counts.iter().enumerate() {
-            cells.push(json!({"rowLabel":name,"columnLabel":STATUS[j+1],"value":m,"count":m}));
-        }
-    }
-    Ok(
-        json!({"key":k,"available":true,"unit":"tickets","title":"Statuts des tickets actifs","explanation":"Les tickets multi-groupes apparaissent dans chaque groupe.","total":cells.len(),"cells":cells,"rowTotals":totals,"maximumRowTotal":max}),
-    )
-}
 fn columns(d: &Source) -> Value {
     let mut out = vec![];
     for (i, k) in [
@@ -601,7 +574,8 @@ fn widget(d: &Source, rows: &[usize], w: &Value) -> Local<Value> {
         "metric" => metric_value(d, rows, k),
         "distribution" => distribution(d, rows, k, top),
         "oldest" => oldest(d, rows, k, 0, top),
-        "matrix" => matrix(d, rows, k),
+        "participation" => super::participation::content(d, rows, w, 0, top),
+        "matrix" => super::matrices::content(d, rows, k),
         "note" => Ok(json!({"text":w["note"]})),
         "quality" => Ok(json!({"columns":columns(d),"warnings":[]})),
         "timeline" => {
@@ -669,12 +643,17 @@ pub(super) fn calculate(
             Ok((v, rows)) => {
                 let n = rows.len();
                 run.scopes.insert(id.to_owned(), rows);
-                (v, Some(n), "")
+                let reason = if w["kind"] == "matrix" {
+                    super::matrices::reason(d, w, &v)
+                } else {
+                    super::participation::reason(w, &v).to_owned()
+                };
+                (v, Some(n), reason)
             }
-            Err(UNSUP) => (Value::Null, None, UNSUP),
+            Err(UNSUP) => (Value::Null, None, UNSUP.to_owned()),
             Err(e) => return Err(e),
         };
-        widgets.push(json!({"id":id,"settings":w,"content":content,"available":count.is_some(),"rowCount":count,"scopeLabel":b["name"],"unavailableReason":reason}))
+        widgets.push(json!({"id":id,"settings":w,"content":content,"available":count.is_some() && reason.is_empty(),"rowCount":count,"scopeLabel":b["name"],"unavailableReason":reason}))
     }
     super::meteo::project(d, run, a, common, &mut widgets)?;
     let summary = |rows: &[usize]| summary(d, rows, b["name"].as_str().unwrap_or_default());
@@ -736,7 +715,6 @@ impl Source<'_> {
         let (series, field) = match key(&a["kind"])? {
             "oldest" => return oldest(self, rows, k, offset, limit),
             "distribution" => (distribution(self, rows, k, usize::MAX)?, "buckets"),
-            "matrix" => (matrix(self, rows, k)?, "cells"),
             _ => return Err(UNSUP),
         };
         let all = array(&series[field])?;

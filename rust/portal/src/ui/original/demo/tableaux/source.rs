@@ -269,7 +269,8 @@ impl<'a> Source<'a> {
         }
         let s = status(self.cell(i, 2));
         let active = matches!(s, 1..=4);
-        let empty = |c| self.cell(i, c).trim().is_empty();
+        let members = |c| super::participation::members(self, i, c);
+        let empty = |c| super::participation::is_missing(self.cell(i, c));
         Ok(match k {
             "total" => true,
             "active" => active,
@@ -308,9 +309,9 @@ impl<'a> Source<'a> {
             }
             "overdue" => active && s != 4 && self.date(i, 21).is_ok_and(|t| t < self.opened),
             "overdue-pending" => s == 4 && self.date(i, 21).is_ok_and(|t| t < self.opened),
-            "unassigned" => active && empty(7) && empty(14),
-            "without-technician" => active && empty(7),
-            "without-group" => active && empty(14),
+            "unassigned" => active && members(7).is_empty() && empty(14),
+            "without-technician" => active && members(7).is_empty(),
+            "without-group" => active && members(14).is_empty(),
             "active-incidents" => active && self.cell(i, 13).eq_ignore_ascii_case("incident"),
             "active-requests" => {
                 active
@@ -319,8 +320,8 @@ impl<'a> Source<'a> {
                         "demande" | "request"
                     )
             }
-            "active-multiple-groups" => active && self.parts(self.cell(i, 14)).count() > 1,
-            "active-no-author" => active && empty(9) && empty(10),
+            "active-multiple-groups" => active && members(14).len() > 1,
+            "active-no-author" => active && members(9).is_empty() && members(10).is_empty(),
             "active-no-category" => active && empty(8),
             "missing-category" => empty(8),
             _ => return Err(UNSUP),

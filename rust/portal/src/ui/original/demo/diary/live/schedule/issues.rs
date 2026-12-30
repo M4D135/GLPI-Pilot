@@ -459,6 +459,10 @@ pub(super) fn validate_resource(resource: &Value) -> Local<()> {
 }
 
 pub(super) fn issues(all: &[Event], resources: &[Value], catalog: &[Value]) -> Local<Vec<Value>> {
+    check(all.iter().collect(), resources, catalog)
+}
+
+pub(super) fn check(all: Vec<&Event>, resources: &[Value], catalog: &[Value]) -> Local<Vec<Value>> {
     if all.len() > 25000 {
         return Err("Trop d’occurrences à contrôler ; réduisez la période.");
     }
