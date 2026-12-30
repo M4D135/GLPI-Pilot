@@ -314,7 +314,7 @@ fn number_rows(table: &List, args: &Value, mapping: &Mapping) -> Result<Value, &
     }
     Ok(Value::Object(map))
 }
-fn full_date(raw: &str, mapping: &Mapping) -> bool {
+pub(super) fn full_date(raw: &str, mapping: &Mapping) -> bool {
     let s = raw.trim();
     if s.encode_utf16().count() > 40 {
         return false;
@@ -333,34 +333,29 @@ fn full_date(raw: &str, mapping: &Mapping) -> bool {
     mapping.date(s).is_some()
         || (s.contains('.') && mapping.date(&s.replacen('.', "/", 2)).is_some())
 }
+pub(super) fn detect<'a>(values: impl Iterator<Item = &'a str>, mapping: &Mapping) -> &'static str {
+    let (mut seen, mut numbers, mut dates) = (0, 0, 0);
+    for value in values.map(str::trim).filter(|v| !v.is_empty()).take(200) {
+        seen += 1;
+        if mapping.preview_number(value).is_some() {
+            numbers += 1
+        } else if full_date(value, mapping) {
+            dates += 1
+        }
+    }
+    if seen == 0 {
+        "text"
+    } else if numbers * 10 >= seen * 9 {
+        "number"
+    } else if dates * 10 >= seen * 9 {
+        "date"
+    } else {
+        "text"
+    }
+}
 fn column_types(table: &List, mapping: &Mapping) -> Vec<&'static str> {
     (0..table.headers.len())
-        .map(|column| {
-            let (mut seen, mut numbers, mut dates) = (0, 0, 0);
-            for value in table
-                .rows()
-                .iter()
-                .map(|r| r[column].trim())
-                .filter(|v| !v.is_empty())
-                .take(200)
-            {
-                seen += 1;
-                if mapping.preview_number(value).is_some() {
-                    numbers += 1
-                } else if full_date(value, mapping) {
-                    dates += 1
-                }
-            }
-            if seen == 0 {
-                "text"
-            } else if numbers * 10 >= seen * 9 {
-                "number"
-            } else if dates * 10 >= seen * 9 {
-                "date"
-            } else {
-                "text"
-            }
-        })
+        .map(|column| detect(table.rows().iter().map(|r| r[column].as_str()), mapping))
         .collect()
 }
 fn default_columns(table: &List) -> Vec<Value> {
@@ -371,12 +366,11 @@ fn default_columns(table: &List) -> Vec<Value> {
         .collect()
 }
 
-fn list(
+pub(super) fn selected_rows(
     table: &List,
-    session: &Value,
     args: &Value,
     mapping: &Mapping,
-) -> Result<Value, &'static str> {
+) -> Result<Vec<usize>, &'static str> {
     if get_bool(args, "mine", false)? || args.get("locationScope").is_some_and(|s| !s.is_null()) {
         return Err(CONTEXT);
     }
@@ -387,11 +381,6 @@ fn list(
     if search.encode_utf16().count() > 4000 {
         return Err("Recherche limitée à 4 000 caractères.");
     }
-    let offset = get_usize(args, "offset", 0)?;
-    let limit = get_usize(args, "limit", 100)?;
-    if !(1..=500).contains(&limit) || offset > table.rows().len() {
-        return Err("Pagination invalide.");
-    }
     let basket_only = get_bool(args, "basketOnly", false)?;
     let found = table
         .search(search, basket_only)?
@@ -400,6 +389,20 @@ fn list(
     let mut matches = scope(table, args, basket_only)?;
     matches.retain(|i| found.contains(i));
     transform_mapped(table, &mut matches, args, mapping)?;
+    Ok(matches)
+}
+fn list(
+    table: &List,
+    session: &Value,
+    args: &Value,
+    mapping: &Mapping,
+) -> Result<Value, &'static str> {
+    let matches = selected_rows(table, args, mapping)?;
+    let offset = get_usize(args, "offset", 0)?;
+    let limit = get_usize(args, "limit", 100)?;
+    if !(1..=500).contains(&limit) || offset > table.rows().len() {
+        return Err("Pagination invalide.");
+    }
     let focus = match args.get("locateRow") {
         None => Value::Null,
         Some(value) => {

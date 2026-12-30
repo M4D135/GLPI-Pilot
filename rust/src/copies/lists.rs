@@ -7,6 +7,11 @@ pub mod mapping;
 const AMBIGUOUS: &str =
     "CSV ambigu. Précisez le séparateur avec une première ligne sep= suivie du séparateur.";
 const BASKET: &str = "Le panier accepte 10 000 lignes présentes dans le fichier.";
+/// Scalar types supported by the native record workbook. Identifiers remain text.
+pub enum ExcelValue {
+    Number(f64),
+    Date(chrono::NaiveDateTime),
+}
 pub struct List {
     pub headers: Vec<String>,
     rows: Vec<Vec<String>>,

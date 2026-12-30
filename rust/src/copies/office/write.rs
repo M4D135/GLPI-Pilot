@@ -1,3 +1,4 @@
+mod records;
 use super::*;
 use std::fmt::Write as _;
 use std::io::{self, Seek, SeekFrom, Write};

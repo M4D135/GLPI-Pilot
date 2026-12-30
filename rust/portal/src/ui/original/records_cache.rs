@@ -38,6 +38,7 @@ const LIVE_DETAIL: &str =
     "Utilisez Relais pour interroger les conversations du relevé en lecture seule.";
 const FILE_DETAIL: &str = "Cette source CSV / Excel contient la liste des tickets, sans leurs fiches détaillées. Utilisez la collecte GLPI par navigateur pour lire les suivis, tâches, solutions et documents.";
 const OFFLINE: &str = "Ce relevé conservé est consulté hors connexion. Lancez explicitement une nouvelle collecte GLPI pour retrouver les lectures et actions en ligne.";
+mod export;
 pub(super) mod history;
 mod import;
 mod offline;
@@ -536,6 +537,13 @@ fn read_list(name: &str, data: &[u8]) -> Local<List> {
 impl Host {
     pub(super) fn live_grid(&mut self, op: &str, args: &Value) -> Local<Value> {
         let session = self.current();
+        if let Some(value) = self.prepare_grid(op, args)? {
+            return Ok(value);
+        }
+        self.records_cache.grid(op, args, &session, self.revision)
+    }
+    fn prepare_grid(&mut self, op: &str, args: &Value) -> Local<Option<Value>> {
+        let session = self.current();
         if self.records_cache.live()
             && matches!(op, "records.schema" | "records.basket" | "records.list")
         {
@@ -553,7 +561,7 @@ impl Host {
                 args,
                 self.revision,
             )? {
-                return Ok(reply);
+                return Ok(Some(reply));
             }
         }
         if !self.records_cache.testing()
@@ -576,21 +584,25 @@ impl Host {
                 })?;
             let active = self.records_cache.file.as_mut();
             if op == "records.removeView" {
-                return store.named(op, args, &[], self.revision);
+                return store.named(op, args, &[], self.revision).map(Some);
             }
             let file = active.ok_or("Aucun relevé chargé.")?;
             match op {
                 "records.saveView" | "records.views" => {
-                    return store.named(op, args, &file.table.headers, self.revision);
+                    return store
+                        .named(op, args, &file.table.headers, self.revision)
+                        .map(Some);
                 }
                 "records.columns" => {
-                    return store.columns(
-                        &mut file.table,
-                        &mut file.views,
-                        args,
-                        &session,
-                        self.revision,
-                    );
+                    return store
+                        .columns(
+                            &mut file.table,
+                            &mut file.views,
+                            args,
+                            &session,
+                            self.revision,
+                        )
+                        .map(Some);
                 }
                 "records.list" if !file.views.has_columns(&file.table.headers) => {
                     store.load_columns(&file.table, &mut file.views)?
@@ -598,7 +610,7 @@ impl Host {
                 _ => (),
             }
         }
-        self.records_cache.grid(op, args, &session, self.revision)
+        Ok(None)
     }
     pub(super) fn records_cache_action(
         &mut self,

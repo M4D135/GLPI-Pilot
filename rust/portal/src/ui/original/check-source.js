@@ -24,7 +24,12 @@ void (async () => {
     const views=await api.call('records.views',{});
     if (views.length!==1 || views[0].id!==saved.id || views[0].columnsCount!==4 ||
         views[0].transform.filters[0].value!=='' || saved.headerFingerprint.length!==64) throw Error('view');
+    for (const format of ['csv','xlsx']) {
+        const exported=await api.call('records.export',{revision,format,view:true,search:saved.search,transform:saved.transform});
+        if (!exported.cancelled || exported.saved || exported.preparedRows!==1 || exported.preparedColumns!==4 ||
+            exported.preparedBytes<(format==='xlsx'?900:20)) throw Error('export');
+    }
     const closed = await api.call('records.file.close', {});
     if (closed.loaded || closed.fileSource || closed.revision <= source.revision) throw Error('restore');
     document.body.dataset.localSourceTest = 'ok';
-})().catch(err=>{document.body.dataset.localSourceTest=['import','grid','metrics','rows','restore','view'].includes(err.message)?err.message:'bridge'});
+})().catch(err=>{document.body.dataset.localSourceTest=['import','grid','metrics','rows','restore','view','export'].includes(err.message)?err.message:'bridge'});

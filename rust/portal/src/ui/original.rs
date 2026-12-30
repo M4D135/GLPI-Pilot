@@ -1247,6 +1247,9 @@ impl Host {
             }
             return Ok(result);
         }
+        if op == "records.export" && self.demo.is_none() {
+            return self.export_grid(win, web, id, args);
+        }
         if demo::documents::OPS.contains(&op) {
             if role == Role::User {
                 return Err(PROFILE);
