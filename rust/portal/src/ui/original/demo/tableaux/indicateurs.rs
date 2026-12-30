@@ -1,4 +1,5 @@
-use super::super::{classify, technicians, time};
+use super::super::{classify, time};
+use super::Source;
 use super::{BAD, Demo, INVALID, Local, STALE, Value, array, json, key, list, num, text};
 use crate::signals::status;
 use chrono::NaiveDate;
@@ -49,7 +50,7 @@ const STATUS: [&str; 7] = [
     "Résolu",
     "Clos",
 ];
-const UNSUP: &str = "Indicateur indisponible dans cette simulation.";
+pub(super) const UNSUP: &str = "Indicateur indisponible pour ce relevé.";
 const AGES: [&str; 6] = [
     "Moins de 1 j",
     "1 à 6 j",
@@ -64,7 +65,8 @@ pub(super) struct Run {
     pub revision: u64,
     pub board: String,
     pub digest: String,
-    rows: Vec<usize>,
+    pub(super) rows: Vec<usize>,
+    pub(super) weather: super::meteo::Selection,
     scopes: BTreeMap<String, Vec<usize>>,
 }
 impl Run {
@@ -84,6 +86,7 @@ impl Run {
             digest,
             rows,
             scopes: BTreeMap::new(),
+            weather: Default::default(),
         }
     }
     pub fn scope(&self, a: &Value) -> Local<&[usize]> {
@@ -156,7 +159,7 @@ pub(super) fn filters(v: &Value) -> Local<()> {
     }
     Ok(())
 }
-pub(super) fn scope_for(d: &Demo, a: &Value) -> Local<Vec<usize>> {
+pub(super) fn scope_for(d: &Source, a: &Value) -> Local<Vec<usize>> {
     let mut q = a.clone();
     if let Some(t) = a.get("technicianKey") {
         let name = t.as_str().ok_or(INVALID)?;
@@ -178,25 +181,26 @@ pub(super) fn scope_for(d: &Demo, a: &Value) -> Local<Vec<usize>> {
             .table
             .rows()
             .iter()
-            .any(|r| r[14].lines().any(|x| x.trim() == name))
+            .enumerate()
+            .any(|(i, _)| d.parts(d.cell(i, 14)).any(|x| x.trim() == name))
         {
             return Err("Groupe absent du relevé.");
         }
         groups.insert(name);
     }
     q["focusKeys"] = json!([]);
-    let mut rows = super::super::scope(&d.table, &q, &d.people.identity)?;
+    let mut rows = d.selected(&q)?;
     if !groups.is_empty() {
-        rows.retain(|i| {
-            d.table.rows()[*i][14]
-                .lines()
-                .any(|x| groups.contains(x.trim()))
-        });
+        rows.retain(|i| d.parts(d.cell(*i, 14)).any(|x| groups.contains(x.trim())));
     }
     Ok(rows)
 }
-fn metric(d: &Demo, i: usize, k: &str) -> Local<bool> {
-    row_metric(&d.table.rows()[i], d.opened, k)
+pub(super) fn metric(d: &Source, i: usize, k: &str) -> Local<bool> {
+    if d.demo.is_some() {
+        row_metric(&d.table.rows()[i], d.opened, k)
+    } else {
+        d.local_metric(i, k)
+    }
 }
 pub(in crate::ui::original::demo) fn row_metric(
     r: &[String],
@@ -231,20 +235,30 @@ pub(in crate::ui::original::demo) fn row_metric(
         _ => return Err(UNSUP),
     })
 }
-fn label<'a>(d: &'a Demo, i: usize, k: &str) -> Local<Option<&'a str>> {
-    let r = &d.table.rows()[i];
+fn label<'a>(d: &'a Source, i: usize, k: &str) -> Local<Option<&'a str>> {
     if (k.starts_with("active-") || k == "age") && !metric(d, i, "active")? {
         return Ok(None);
     }
+    let field = match k.trim_start_matches("active-") {
+        "status" => 2,
+        "priority" => 5,
+        "group" => 14,
+        "assignee" => 7,
+        "category" => 8,
+        "type" => 13,
+        "age" => 4,
+        _ => return Err(UNSUP),
+    };
+    d.require(field)?;
     let v = match k.trim_start_matches("active-") {
-        "status" => STATUS[status(&r[2]) as usize],
-        "priority" => &r[5],
-        "group" => &r[14],
-        "assignee" => &r[7],
-        "category" => &r[8],
-        "type" => &r[13],
+        "status" => STATUS[status(d.cell(i, 2)) as usize],
+        "priority" => d.cell(i, 5),
+        "group" => d.cell(i, 14),
+        "assignee" => d.cell(i, 7),
+        "category" => d.cell(i, 8),
+        "type" => d.cell(i, 13),
         "age" => {
-            AGES[match (d.opened - time(&r[4])?).num_days() {
+            AGES[match (d.opened - d.date(i, 4)?).num_days() {
                 ..=0 => 0,
                 1..=6 => 1,
                 7..=13 => 2,
@@ -257,7 +271,7 @@ fn label<'a>(d: &'a Demo, i: usize, k: &str) -> Local<Option<&'a str>> {
     };
     Ok(Some(if v.is_empty() { "Non renseigné" } else { v }))
 }
-fn axes<'a>(d: &'a Demo, i: usize, k: &str) -> Local<Vec<&'a str>> {
+fn axes<'a>(d: &'a Source, i: usize, k: &str) -> Local<Vec<&'a str>> {
     let v = label(
         d,
         i,
@@ -270,12 +284,12 @@ fn axes<'a>(d: &'a Demo, i: usize, k: &str) -> Local<Vec<&'a str>> {
     )?
     .ok_or(BAD)?;
     Ok(if k == "group-status" {
-        v.lines().collect()
+        d.parts(v).collect()
     } else {
         vec![v]
     })
 }
-fn matches_filter(d: &Demo, i: usize, f: &Value) -> Local<bool> {
+fn matches_filter(d: &Source, i: usize, f: &Value) -> Local<bool> {
     let k = key(&f["sourceKey"])?;
     let included = |s: &str| {
         let present = |v: &Value| {
@@ -293,8 +307,10 @@ fn matches_filter(d: &Demo, i: usize, f: &Value) -> Local<bool> {
     let ok = match key(&f["kind"])? {
         "metric" => metric(d, i, k)?,
         "date" => {
-            let v = &d.table.rows()[i][column(k)?];
-            !v.is_empty() && (date(&f["value"])?..=date(&f["value2"])?).contains(&time(v)?.date())
+            let col = column(k)?;
+            d.require(col)?;
+            let range = date(&f["value"])?..=date(&f["value2"])?;
+            d.date(i, col).is_ok_and(|t| range.contains(&t.date()))
         }
         "distribution" => label(d, i, k)?.is_some_and(included),
         "matrix-row" => axes(d, i, k)?.into_iter().any(included),
@@ -302,7 +318,7 @@ fn matches_filter(d: &Demo, i: usize, f: &Value) -> Local<bool> {
     };
     Ok(ok != (f["exclude"] == true))
 }
-pub(super) fn filtered(d: &Demo, rows: &[usize], spec: &Value) -> Local<Vec<usize>> {
+pub(super) fn filtered(d: &Source, rows: &[usize], spec: &Value) -> Local<Vec<usize>> {
     filters(spec)?;
     let mut out = vec![];
     'next: for &i in rows {
@@ -315,7 +331,7 @@ pub(super) fn filtered(d: &Demo, rows: &[usize], spec: &Value) -> Local<Vec<usiz
     }
     Ok(out)
 }
-pub(super) fn indices(d: &Demo, rows: &[usize], a: &Value) -> Local<Vec<usize>> {
+pub(super) fn indices(d: &Source, rows: &[usize], a: &Value) -> Local<Vec<usize>> {
     let k = a["key"].as_str().unwrap_or("");
     let v = a["label"].as_str().unwrap_or("");
     let kind = a
@@ -365,26 +381,54 @@ pub(super) fn indices(d: &Demo, rows: &[usize], a: &Value) -> Local<Vec<usize>> 
         }
     }
     match a.get("sortKey").map_or(Some(""), Value::as_str) {
-        Some("requester-site") => ids.sort_by_key(|&i| {
-            let r = &d.table.rows()[i];
-            (r[6].to_lowercase(), r[19].to_lowercase(), i)
-        }),
+        Some("requester-site") => {
+            ids.sort_by_key(|&i| (d.cell(i, 6).to_lowercase(), d.cell(i, 19).to_lowercase(), i))
+        }
         Some("") => (),
         _ => return Err(BAD),
     }
     Ok(ids)
 }
-fn metric_value(d: &Demo, rows: &[usize], k: &str) -> Local<Value> {
+fn metric_value(d: &Source, rows: &[usize], k: &str) -> Local<Value> {
     let (_, title) = METRICS.iter().find(|m| m.0 == k).ok_or(UNSUP)?;
+    let title = match k {
+        "stale" => format!("Sans modification ≥ {} j", d.days(false)),
+        "old" => format!("Ouverts depuis ≥ {} j", d.days(true)),
+        _ => title.to_string(),
+    };
+    if !d.supports(k) {
+        return Err(UNSUP);
+    }
     let mut n = 0;
+    let mut active = 0;
+    let mut known = 0;
+    let mut sample = 0;
+    let specific = matches!(k, "high" | "old" | "stale" | "overdue" | "overdue-pending");
     for &i in rows {
+        let st = status(d.cell(i, 2));
+        active += usize::from(matches!(st, 1..=4));
+        known += usize::from(st != 0);
+        sample += usize::from(specific && d.eligible(i, k));
         n += usize::from(metric(d, i, k)?)
     }
+    let status_required = !matches!(k, "total" | "missing-category" | "unknown-status");
+    if (specific && active > 0 && sample == 0)
+        || (status_required && !rows.is_empty() && known == 0)
+    {
+        return Err(UNSUP);
+    }
+    let (sample, missing) = if specific {
+        (sample, active - sample)
+    } else if status_required {
+        (known, rows.len() - known)
+    } else {
+        (rows.len(), 0)
+    };
     Ok(
-        json!({"key":k,"label":title,"value":n,"count":n,"unit":"tickets","sample":rows.len(),"missingSample":0,"tone":"","explanation":format!("{n} tickets sur {} dans le périmètre de simulation.",rows.len())}),
+        json!({"key":k,"label":title,"value":n,"count":n,"unit":d.grain(),"sample":sample,"missingSample":missing,"tone":"","explanation":format!("{n} tickets sur {} dans le périmètre retenu.",rows.len())}),
     )
 }
-fn distribution(d: &Demo, rows: &[usize], k: &str, top: usize) -> Local<Value> {
+fn distribution(d: &Source, rows: &[usize], k: &str, top: usize) -> Local<Value> {
     let (_, title) = SERIES.iter().find(|m| m.0 == k).ok_or(UNSUP)?;
     let mut data = BTreeMap::new();
     for &i in rows {
@@ -416,11 +460,11 @@ fn distribution(d: &Demo, rows: &[usize], k: &str, top: usize) -> Local<Value> {
     let count = sorted.len();
     let buckets:Vec<_>=sorted.into_iter().take(top).map(|(label,n)|json!({"label":label,"count":n,"value":n,"sample":n,"unit":"tickets","missingSample":0,"isAggregate":false})).collect();
     Ok(
-        json!({"key":k,"title":title,"available":true,"denominator":total,"positiveTotal":total,"note":"","unique":total,"assignments":total,"shared":0,"grain":"tickets","buckets":buckets,"totalBuckets":count,"truncated":count>top}),
+        json!({"key":k,"title":title,"available":true,"denominator":total,"positiveTotal":total,"note":"","unique":total,"assignments":total,"shared":0,"grain":d.grain(),"buckets":buckets,"totalBuckets":count,"truncated":count>top}),
     )
 }
 
-fn oldest_groups(d: &Demo, rows: &[usize], whole: bool) -> Local<BTreeMap<String, Vec<usize>>> {
+fn oldest_groups(d: &Source, rows: &[usize], whole: bool) -> Local<BTreeMap<String, Vec<usize>>> {
     let mut groups = BTreeMap::<String, Vec<usize>>::new();
     if whole {
         groups.insert("scope:".into(), vec![]);
@@ -428,7 +472,7 @@ fn oldest_groups(d: &Demo, rows: &[usize], whole: bool) -> Local<BTreeMap<String
     let mut dated = vec![];
     for &i in rows {
         if metric(d, i, "active")? {
-            dated.push((time(&d.table.rows()[i][4])?, i));
+            dated.push((d.date(i, 4)?, i));
         }
     }
     dated.sort();
@@ -443,15 +487,17 @@ fn oldest_groups(d: &Demo, rows: &[usize], whole: bool) -> Local<BTreeMap<String
     }
     Ok(groups)
 }
-fn oldest(d: &Demo, rows: &[usize], k: &str, offset: usize, limit: usize) -> Local<Value> {
+fn oldest(d: &Source, rows: &[usize], k: &str, offset: usize, limit: usize) -> Local<Value> {
     let whole = k == "tickets";
     let top = if whole { 10 } else { 5 };
     let all = oldest_groups(d, rows, whole)?;
     let total = all.len();
     let mut groups = Vec::new();
     let active = indices(d, rows, &json!({"kind":"metric","key":"active"}))?;
-    let age =
-        |i: usize| time(&d.table.rows()[i][4]).map(|t| (d.opened.date() - t.date()).num_days());
+    let age = |i: usize| {
+        d.date(i, 4)
+            .map(|t| (d.opened.date() - t.date()).num_days())
+    };
     let max = active
         .iter()
         .map(|&i| age(i))
@@ -462,10 +508,9 @@ fn oldest(d: &Demo, rows: &[usize], k: &str, offset: usize, limit: usize) -> Loc
     for (key, group) in all.into_iter().skip(offset).take(limit) {
         let mut items = vec![];
         for &i in group.iter().take(top) {
-            let r = &d.table.rows()[i];
             let days = age(i)?;
-            items.push(json!({"index":i,"id":r[0],"title":r[1],"status":r[2],"priority":r[5],"assignee":r[7],
- "openedAt":time(&r[4])?.to_string().replace(' ',"T"),"ageDays":days,"relativeAge":days as f64/max.max(1) as f64,
+            items.push(json!({"index":i,"id":d.cell(i,0),"title":d.cell(i,1),"status":d.cell(i,2),"priority":d.cell(i,5),"assignee":d.cell(i,7),
+ "openedAt":d.date(i,4)?.to_string().replace(' ',"T"),"ageDays":days,"relativeAge":days as f64/max.max(1) as f64,
  "color":if days>=30{"#ffccbc"}else{"#ebf5fb"}}))
         }
         let label = key.strip_prefix("group:").unwrap_or("Actifs du périmètre");
@@ -474,16 +519,16 @@ fn oldest(d: &Demo, rows: &[usize], k: &str, offset: usize, limit: usize) -> Loc
  "missingDateCount":0,"invalidDateCount":0,"futureDateCount":0,"oldestOpenedAt":first["openedAt"],"maximumAgeDays":first["ageDays"],"color":first["color"],"oldest":items}))
     }
     Ok(
-        json!({"available":true,"unavailableReason":"","referenceDate":d.opened.date().to_string(),"grain":"tickets","topCount":top,
+        json!({"available":true,"unavailableReason":"","referenceDate":d.opened.date().to_string(),"grain":d.grain(),"topCount":top,
  "count":active.len(),"datedCount":active.len(),"unrankedCount":0,"missingDateCount":0,"invalidDateCount":0,"futureDateCount":0,
  "unknownStatusCount":0,"maximumAgeDays":max,"explanation":"Tickets actifs classés par date d’ouverture.","offset":offset,"limit":limit,"total":total,"groups":groups}),
     )
 }
-fn matrix(d: &Demo, rows: &[usize], k: &str) -> Local<Value> {
+fn matrix(d: &Source, rows: &[usize], k: &str) -> Local<Value> {
     let mut data = BTreeMap::<&str, [usize; 4]>::new();
     for &i in rows {
         if metric(d, i, "active")? {
-            let s = status(&d.table.rows()[i][2]);
+            let s = status(d.cell(i, 2));
             if (1..=4).contains(&s) {
                 for name in axes(d, i, k)? {
                     data.entry(name).or_default()[usize::from(s - 1)] += 1;
@@ -506,7 +551,7 @@ fn matrix(d: &Demo, rows: &[usize], k: &str) -> Local<Value> {
         json!({"key":k,"available":true,"unit":"tickets","title":"Statuts des tickets actifs","explanation":"Les tickets multi-groupes apparaissent dans chaque groupe.","total":cells.len(),"cells":cells,"rowTotals":totals,"maximumRowTotal":max}),
     )
 }
-fn columns(d: &Demo) -> Value {
+fn columns(d: &Source) -> Value {
     let mut out = vec![];
     for (i, k) in [
         (0, "id"),
@@ -526,6 +571,10 @@ fn columns(d: &Demo) -> Value {
         (20, "resolved"),
         (21, "due"),
     ] {
+        let Some(i) = d.mapped[i] else {
+            out.push(json!({"role":k,"label":k,"index":null,"header":"","state":"missing","candidates":[]}));
+            continue;
+        };
         let h = &d.table.headers[i];
         out.push(
             json!({"role":k,"label":h,"index":i,"header":h,"state":"matched","candidates":[h]}),
@@ -533,7 +582,7 @@ fn columns(d: &Demo) -> Value {
     }
     json!(out)
 }
-fn widget(d: &Demo, rows: &[usize], w: &Value) -> Local<Value> {
+fn widget(d: &Source, rows: &[usize], w: &Value) -> Local<Value> {
     let k = w["sourceKey"].as_str().unwrap_or("");
     let top = num(&w["topCount"], 8, 100)?;
     match key(&w["kind"])? {
@@ -546,10 +595,9 @@ fn widget(d: &Demo, rows: &[usize], w: &Value) -> Local<Value> {
         "timeline" => {
             let mut days = BTreeMap::<_, [usize; 2]>::new();
             for &i in rows {
-                let row = &d.table.rows()[i];
-                days.entry(time(&row[4])?.date()).or_default()[0] += 1;
-                if !row[20].is_empty() {
-                    days.entry(time(&row[20])?.date()).or_default()[1] += 1;
+                days.entry(d.date(i, 4)?.date()).or_default()[0] += 1;
+                if !d.cell(i, 20).is_empty() {
+                    days.entry(d.date(i, 20)?.date()).or_default()[1] += 1;
                 }
             }
             Ok(json!(days.into_iter().map(|(day,n)|json!({"date":day.to_string(),"created":n[0],"resolved":n[1],"closed":null})).collect::<Vec<_>>()))
@@ -557,21 +605,25 @@ fn widget(d: &Demo, rows: &[usize], w: &Value) -> Local<Value> {
         _ => Err(UNSUP),
     }
 }
-fn summary(d: &Demo, rows: &[usize], title: &str) -> Local<Value> {
+fn summary(d: &Source, rows: &[usize], title: &str) -> Local<Value> {
     let dt = d.opened.to_string().replace(' ', "T");
     let metrics = METRICS
         .iter()
-        .map(|(k, _)| metric_value(d, rows, k))
+        .filter(|(k, _)| d.supports(k))
+        .filter_map(|(k, _)| match metric_value(d, rows, k) {
+            Err(UNSUP) => None,
+            r => Some(r),
+        })
         .collect::<Local<Vec<_>>>()?;
     Ok(
-        json!({"calculatedAt":dt,"extractedAt":dt,"rowCount":rows.len(),"expectedTotal":rows.len(),"complete":true,"receptionComplete":true,
- "isFiltered":rows.len()!=d.table.rows().len(),"scopeLabel":title,"sourceRowCount":d.table.rows().len(),"sourceExpectedTotal":d.table.rows().len(),
- "sourceUrl":"","scope":"simulation","grain":"tickets","columns":columns(d),"metrics":metrics,"warnings":[],
- "weather":{"state":"unknown","title":"Météo non calculée","description":"Vue de simulation","signals":[]}}),
+        json!({"calculatedAt":dt,"extractedAt":dt,"rowCount":rows.len(),"expectedTotal":d.demo.is_some().then_some(rows.len()),"complete":d.demo.is_some(),"receptionComplete":d.complete,
+ "isFiltered":rows.len()!=d.table.rows().len(),"scopeLabel":title,"sourceRowCount":d.table.rows().len(),"sourceExpectedTotal":d.demo.is_some().then_some(d.table.rows().len()),
+ "sourceUrl":"","scope":if d.test{"simulation"}else if d.cached{"cache"}else{"file"},"grain":d.grain(),"columns":columns(d),"metrics":metrics,"warnings":if d.reliable{vec![]}else{vec!["Identifiants absents, invalides ou répétés. Les totaux comptent les lignes sans dédoublonnage."]},
+ "weather":{"state":"unknown","title":"Météo non calculée","description":if d.test{"Vue de simulation"}else{"Relevé local"},"signals":[]}}),
     )
 }
 pub(super) fn calculate(
-    d: &Demo,
+    d: &Source,
     run: &mut Run,
     b: &Value,
     a: &Value,
@@ -589,6 +641,7 @@ pub(super) fn calculate(
             if let Some((kind, query)) = k.split_once(':')
                 && matches!(kind, "query" | "query-group")
             {
+                let d = d.demo.ok_or(UNSUP)?;
                 if !d.query_library().iter().any(|q| q["id"] == query) {
                     return Err(UNSUP);
                 }
@@ -612,6 +665,7 @@ pub(super) fn calculate(
         };
         widgets.push(json!({"id":id,"settings":w,"content":content,"available":count.is_some(),"rowCount":count,"scopeLabel":b["name"],"unavailableReason":reason}))
     }
+    super::meteo::project(d, run, a, common, &mut widgets)?;
     let summary = |rows: &[usize]| summary(d, rows, b["name"].as_str().unwrap_or_default());
     let comparison = if b["comparisonEnabled"] == true {
         summary(&filtered(d, focus, &b["comparisonFilters"])?)?
@@ -628,24 +682,13 @@ pub(super) fn calculate(
  "dates":options(&[("created","Date d’ouverture"),("updated","Dernière modification"),("resolved","Résolution"),("due","Échéance")]),
  "oldest":options(&[("tickets","Du périmètre"),("groups","Par groupe")]),"numeric":[],"boxes":[],"scatters":[],"weather":[],"participation":[],"sites":[],
  "kinds":["metric","distribution","matrix","oldest","quality","timeline","note"],"styles":["surface","plain"],"accents":["blue","violet","green","orange","rose"],"presentations":["bars","table","compact"]});
-    let mut roster = vec![];
-    for (key, name) in technicians(&d.table) {
-        let mut count = 0;
-        let mut active = 0;
-        for (i, r) in d.table.rows().iter().enumerate() {
-            if r[7].to_uppercase() == key {
-                count += 1;
-                active += usize::from(metric(d, i, "active")?);
-            }
-        }
-        roster.push(json!({"key":key,"name":name,"count":count,"activeCount":active}));
-    }
+    let roster=d.roster().into_iter().map(|(key,(name,count,active))|json!({"key":key,"name":name,"count":count,"activeCount":active})).collect::<Vec<_>>();
     let snapshot = summary(&run.rows)?;
     Ok(
         json!({"runId":run.id,"revision":run.revision,"boardId":run.board,"businessView":run.group.strip_prefix("business-").unwrap_or(""),
  "technicianKey":a["technicianKey"].as_str().unwrap_or(""),"snapshot":snapshot,"comparison":comparison,"widgets":widgets,"catalog":catalog,
- "commonFilters":common,"savedSelection":b["savedSelection"],"historical":false,"simulation":true,"simulationFileReadComplete":true,
- "fileSource":false,"sourceIdentityReliable":true,"sourceStatusesKnown":true,"sourceKey":d.instance,"roster":roster}),
+ "commonFilters":common,"savedSelection":b["savedSelection"],"historical":false,"simulation":d.test,"simulationFileReadComplete":d.complete,
+ "fileSource":d.demo.is_none()&&!d.test&&!d.cached,"sourceIdentityReliable":d.reliable,"sourceStatusesKnown":d.known,"sourceKey":d.instance,"roster":roster}),
     )
 }
 impl Demo {
@@ -655,25 +698,35 @@ impl Demo {
         a: &Value,
         rev: u64,
     ) -> Local<Value> {
-        let off = num(&a["offset"], 0, usize::MAX)?;
-        let limit = num(&a["limit"], 50, 100)?.max(1);
-        let col = num(&a["columnOffset"], 0, 16384)?;
-        let headers: Vec<_> = self.table.headers.iter().skip(col).take(20).collect();
-        let mut out = vec![];
-        for &i in rows.iter().skip(off).take(limit) {
-            let r = self.table.rows().get(i).ok_or(STALE)?;
-            let cells: Vec<_> = r
-                .iter()
-                .skip(col)
-                .take(20)
-                .map(|s| s.chars().take(1000).collect::<String>())
-                .collect();
-            out.push(json!({"index":i,"values":cells}));
-        }
-        Ok(
-            json!({"revision":rev,"total":rows.len(),"offset":off,"limit":limit,"columnOffset":col,"totalColumns":self.table.headers.len(),"rows":out,"columns":headers,"cellLimit":1000}),
-        )
+        page(&self.table, rows, a, rev)
     }
+}
+pub(super) fn page(
+    table: &super::super::List,
+    rows: &[usize],
+    a: &Value,
+    rev: u64,
+) -> Local<Value> {
+    let off = num(&a["offset"], 0, usize::MAX)?;
+    let limit = num(&a["limit"], 50, 100)?.max(1);
+    let col = num(&a["columnOffset"], 0, 16384)?;
+    let headers: Vec<_> = table.headers.iter().skip(col).take(20).collect();
+    let mut out = vec![];
+    for &i in rows.iter().skip(off).take(limit) {
+        let r = table.rows().get(i).ok_or(STALE)?;
+        let cells: Vec<_> = r
+            .iter()
+            .skip(col)
+            .take(20)
+            .map(|s| s.chars().take(1000).collect::<String>())
+            .collect();
+        out.push(json!({"index":i,"values":cells}));
+    }
+    Ok(
+        json!({"revision":rev,"total":rows.len(),"offset":off,"limit":limit,"columnOffset":col,"totalColumns":table.headers.len(),"rows":out,"columns":headers,"cellLimit":1000}),
+    )
+}
+impl Source<'_> {
     pub(super) fn series_page(&self, rows: &[usize], a: &Value) -> Local<Value> {
         let offset = num(&a["offset"], 0, usize::MAX)?;
         let limit = num(&a["limit"], 100, 500)?.max(1);

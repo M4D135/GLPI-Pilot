@@ -110,6 +110,13 @@ impl List {
         }
         Self::new(headers, data)
     }
+    pub fn workbook_sheets(bytes: &[u8]) -> Result<Vec<String>> {
+        super::office::book::sheet_names(bytes)
+    }
+    pub fn excel_sheet(bytes: &[u8], name: &str, header: usize) -> Result<(Self, usize, bool)> {
+        let (table, missing, hidden) = super::office::book::read_table(bytes, Some(name), header)?;
+        Ok((Self::new(table.headers, table.rows)?, missing, hidden))
+    }
     pub fn excel(bytes: &[u8]) -> Result<Self> {
         let table = Table::from_workbook(bytes)?;
         Self::new(table.headers, table.rows)

@@ -1,4 +1,4 @@
-//! In-memory column mapping, validation and cell interpretation for Demo's 60 seeded rows.
+//! In-memory column mapping, validation and cell interpretation for private imports and exercises.
 //! Enforces unique role assignment, culture-aware date/number parsing, and revision checks.
 use super::{BAD, Demo, Local};
 use chrono::{NaiveDate, NaiveDateTime};
@@ -312,7 +312,7 @@ const ROLES: &[RoleDef] = &[
 ];
 
 #[derive(Default)]
-pub(super) struct State {
+pub(in crate::ui::original) struct State {
     settings: MappingSettings,
 }
 
@@ -665,20 +665,63 @@ impl Demo {
         a: &Value,
         rev: u64,
     ) -> Local<Value> {
+        self.correspondance.request(&self.table, op, a, rev)
+    }
+}
+impl State {
+    pub(in crate::ui::original) fn indices(
+        &self,
+        headers: &[String],
+    ) -> BTreeMap<&'static str, usize> {
+        resolve_columns(headers, &self.settings)
+            .into_iter()
+            .filter_map(|r| Some((r.role, r.index?)))
+            .collect()
+    }
+    pub(in crate::ui::original) fn interpret(&self, role: &str, raw: &str) -> String {
+        interpret_cell(raw, role, &self.settings)
+    }
+    pub(in crate::ui::original) fn normalize<'a>(&'a self, role: &str, raw: &'a str) -> &'a str {
+        self.settings
+            .value_dictionaries
+            .get(role)
+            .and_then(|dict| dict.get(raw))
+            .map_or(raw, String::as_str)
+    }
+    pub(in crate::ui::original) fn date(&self, raw: &str) -> Option<NaiveDateTime> {
+        parse_source_date(raw, &self.settings.date_culture)
+    }
+    pub(in crate::ui::original) fn days(&self, old: bool) -> i64 {
+        i64::from(if old {
+            self.settings.old_days
+        } else {
+            self.settings.stale_days
+        })
+    }
+    pub(in crate::ui::original) fn separators(&self) -> &str {
+        &self.settings.multi_value_separators
+    }
+    pub(in crate::ui::original) fn request(
+        &mut self,
+        table: &super::List,
+        op: &str,
+        a: &Value,
+        rev: u64,
+    ) -> Local<Value> {
         match op {
-            "mapping.get" => Ok(self.mapping_state(rev)),
-            "mapping.preview" => self.mapping_preview_op(a, rev),
-            "mapping.save" => self.mapping_save_op(a, rev),
+            "mapping.get" => Ok(self.mapping_state(table, rev)),
+            "mapping.preview" => self.mapping_preview_op(table, a, rev),
+            "mapping.save" => self.mapping_save_op(table, a, rev),
             _ => Err(BAD),
         }
     }
 
-    fn build_preview(&self, settings: &MappingSettings) -> Vec<Value> {
-        let cols = resolve_columns(&self.table.headers, settings);
+    fn build_preview(&self, table: &super::List, settings: &MappingSettings) -> Vec<Value> {
+        let cols = resolve_columns(&table.headers, settings);
         let mut out = Vec::new();
         for col in cols.into_iter().filter(|c| c.index.is_some()) {
             let idx = col.index.unwrap_or(0);
-            for (row_idx, row) in self.table.rows().iter().take(6).enumerate() {
+            for (row_idx, row) in table.rows().iter().take(6).enumerate() {
                 let raw = row.get(idx).map_or("", String::as_str);
                 out.push(json!({
                     "row": row_idx,
@@ -693,9 +736,9 @@ impl Demo {
         out
     }
 
-    fn mapping_state(&self, rev: u64) -> Value {
-        let settings = &self.correspondance.settings;
-        let roles: Vec<Value> = resolve_columns(&self.table.headers, settings)
+    fn mapping_state(&self, table: &super::List, rev: u64) -> Value {
+        let settings = &self.settings;
+        let roles: Vec<Value> = resolve_columns(&table.headers, settings)
             .into_iter()
             .map(|c| {
                 json!({
@@ -713,25 +756,25 @@ impl Demo {
             "maximumDueSoonHours": MAX_DUE_SOON_HOURS,
             "target": "LocalResult",
             "settings": settings_json(settings),
-            "headers": self.table.headers,
+            "headers": table.headers,
             "roles": roles,
-            "preview": self.build_preview(settings)
+            "preview": self.build_preview(table,settings)
         })
     }
 
-    fn mapping_preview_op(&self, a: &Value, rev: u64) -> Local<Value> {
+    fn mapping_preview_op(&self, table: &super::List, a: &Value, rev: u64) -> Local<Value> {
         check_revision(a, rev)?;
         let raw_settings = a.get("settings").ok_or(BAD)?;
-        let candidate = parse_and_validate_settings(raw_settings, &self.correspondance.settings)?;
-        Ok(Value::Array(self.build_preview(&candidate)))
+        let candidate = parse_and_validate_settings(raw_settings, &self.settings)?;
+        Ok(Value::Array(self.build_preview(table, &candidate)))
     }
 
-    fn mapping_save_op(&mut self, a: &Value, rev: u64) -> Local<Value> {
+    fn mapping_save_op(&mut self, table: &super::List, a: &Value, rev: u64) -> Local<Value> {
         check_revision(a, rev)?;
         let raw_settings = a.get("settings").ok_or(BAD)?;
-        let next = parse_and_validate_settings(raw_settings, &self.correspondance.settings)?;
-        self.correspondance.settings = next;
-        Ok(self.mapping_state(rev))
+        let next = parse_and_validate_settings(raw_settings, &self.settings)?;
+        self.settings = next;
+        Ok(self.mapping_state(table, rev))
     }
 }
 

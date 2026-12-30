@@ -70,9 +70,13 @@ fn value(
     }
 }
 pub(super) fn read(bytes: &[u8]) -> Result<Table> {
-    let mut zip = package(bytes)?;
-    let workbook = part(&mut zip, "xl/workbook.xml", MIB)?;
-    let workbook = document(&workbook)?;
+    read_table(bytes, None, 0).map(|(table, _, _)| table)
+}
+
+type VisibleSheets = (Vec<(String, String)>, usize, bool);
+fn visible(zip: &mut Archive<'_>) -> Result<VisibleSheets> {
+    let xml = part(zip, "xl/workbook.xml", MIB)?;
+    let workbook = document(&xml)?;
     let root = workbook.root_element();
     let ns = root.tag_name().namespace().ok_or(BOOK)?;
     if !matches!(ns, S | "http://purl.oclc.org/ooxml/spreadsheetml/main")
@@ -80,23 +84,78 @@ pub(super) fn read(bytes: &[u8]) -> Result<Table> {
     {
         return Err(BOOK);
     }
-    let sheets = root
+    let xml = part(zip, "xl/_rels/workbook.xml.rels", MIB)?;
+    let rel = document(&xml)?;
+    let mut names = BTreeSet::new();
+    let mut choices = Vec::new();
+    let mut count = 0;
+    for sheet in root
         .children()
         .find(|n| n.has_tag_name((ns, "sheets")))
         .ok_or(BOOK)?
         .children()
         .filter(|n| n.has_tag_name((ns, "sheet")))
-        .collect::<Vec<_>>();
-    let sheet = sheets
-        .iter()
-        .find(|s| matches!(s.attribute("state"), None | Some("visible")))
+    {
+        count += 1;
+        if count > 1024 {
+            return Err(TOO_LARGE);
+        }
+        if !matches!(sheet.attribute("state"), None | Some("visible")) {
+            continue;
+        }
+        let name = sheet
+            .attribute("name")
+            .filter(|s| !s.trim().is_empty() && s.encode_utf16().count() <= 128)
+            .ok_or(BOOK)?;
+        if !names.insert(name.to_lowercase()) {
+            return Err(BOOK);
+        }
+        choices.push((name.to_owned(), worksheet(sheet, &rel)?));
+    }
+    if choices.is_empty() {
+        return Err(BOOK);
+    }
+    Ok((choices, count, ns == S))
+}
+
+pub(in crate::copies) fn sheet_names(bytes: &[u8]) -> Result<Vec<String>> {
+    if bytes.len() > LIMIT {
+        return Err(TOO_LARGE);
+    }
+    let mut zip = package(bytes)?;
+    Ok(visible(&mut zip)?
+        .0
+        .into_iter()
+        .map(|(name, _)| name)
+        .collect())
+}
+
+/// Only the explicit ticket importer may consume the scalar cache of a formula.
+/// The generic file redactor keeps discarding all formulas and cached results.
+pub(in crate::copies) fn read_table(
+    bytes: &[u8],
+    name: Option<&str>,
+    header: usize,
+) -> Result<(Table, usize, bool)> {
+    if bytes.len() > LIMIT || header > 1_048_576 {
+        return Err(TOO_LARGE);
+    }
+    let mut zip = package(bytes)?;
+    let (sheets, count, standard) = visible(&mut zip)?;
+    let ns = if standard {
+        S
+    } else {
+        "http://purl.oclc.org/ooxml/spreadsheetml/main"
+    };
+    let (_, path) = sheets
+        .into_iter()
+        .find(|(n, _)| name.is_none_or(|key| key == n))
         .ok_or(BOOK)?;
-    let rel = part(&mut zip, "xl/_rels/workbook.xml.rels", MIB)?;
-    let path = worksheet(*sheet, &document(&rel)?)?;
+    let mut missing = 0;
     let mut notices = vec![
         "Excel est lu en valeurs brutes. Les dates peuvent apparaître en numéros. La copie exclut mise en forme, macros, liens actifs et commentaires.",
     ];
-    if sheets.len() > 1 {
+    if count > 1 && name.is_none() {
         notices.push("Seule la première feuille visible est reprise. Toutes les autres feuilles sont exclues.")
     }
     let mut formulas = false;
@@ -156,6 +215,12 @@ pub(super) fn read(bytes: &[u8]) -> Result<Table> {
             return Err(BOOK);
         }
         last = number;
+        if number < header {
+            continue;
+        }
+        if header > 0 && rows.data.is_empty() && (number != header || hidden(row, "ht")) {
+            return Err(BOOK);
+        }
         if hidden(row, "ht") {
             any_hidden = true;
             continue;
@@ -176,6 +241,18 @@ pub(super) fn read(bytes: &[u8]) -> Result<Table> {
             fields.resize(col, String::new());
             fields.push(if omit[col] {
                 String::new()
+            } else if name.is_some() && cell.children().any(|c| c.has_tag_name((ns, "f"))) {
+                let cached = cell
+                    .children()
+                    .find(|c| c.has_tag_name((ns, "v")))
+                    .and_then(|v| v.text());
+                match cached {
+                    Some(v) if !v.is_empty() => decode(v)?,
+                    _ => {
+                        missing += 1;
+                        String::new()
+                    }
+                }
             } else {
                 value(
                     cell,
@@ -201,7 +278,7 @@ pub(super) fn read(bytes: &[u8]) -> Result<Table> {
     if any_hidden {
         notices.push("Les lignes et les colonnes masquées sont exclues.")
     }
-    Table::from_rows(rows, true, notices)
+    Ok((Table::from_rows(rows, true, notices)?, missing, any_hidden))
 }
 
 fn worksheet(sheet: Node<'_, '_>, rel: &Document<'_>) -> Result<String> {

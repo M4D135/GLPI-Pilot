@@ -139,4 +139,43 @@ mod tests {
         assert_eq!(table.rows, [["Exemple"]]);
         assert_eq!(table.warnings.len(), 5);
     }
+    #[test]
+    fn chosen_sheet_header_cached_only_and_hidden_rows() {
+        use crate::copies::lists::List;
+        let book = format!(
+            r#"<workbook xmlns="{S}" xmlns:r="{R}"><sheets><sheet name="Privée" state="veryHidden" r:id="r0"/><sheet name="Notes" r:id="r1"/><sheet name="Incidents" r:id="r2"/></sheets></workbook>"#
+        );
+        let rel = format!(
+            r#"<Relationships xmlns="{P}"><Relationship Id="r1" Type="{R}/worksheet" Target="worksheets/other.xml"/><Relationship Id="r2" Type="{R}/worksheet" Target="worksheets/target.xml"/></Relationships>"#
+        );
+        let sheet = format!(
+            r#"<worksheet xmlns="{S}"><sheetData>
+            <row r="2"><c t="inlineStr"><is><t>Introduction</t></is></c></row>
+            <row r="4"><c t="inlineStr"><is><t>ID</t></is></c><c t="inlineStr"><is><t>Titre</t></is></c></row>
+            <row r="5"><c><f>0+1</f><v>42</v></c><c t="str"><f>NEVER()</f></c></row>
+            <row r="6" hidden="1"><c><v>999</v></c></row></sheetData></worksheet>"#
+        );
+        let bytes = archive(&[
+            ("xl/workbook.xml", &book),
+            ("xl/_rels/workbook.xml.rels", &rel),
+            ("xl/worksheets/target.xml", &sheet),
+        ]);
+        assert_eq!(
+            List::workbook_sheets(&bytes).unwrap(),
+            ["Notes", "Incidents"]
+        );
+        for (name, row) in [
+            ("Privée", 0),
+            ("Incidents", 3),
+            ("Incidents", 6),
+            ("Incidents", 1048577),
+        ] {
+            assert!(List::excel_sheet(&bytes, name, row).is_err());
+        }
+        let (table, missing, hidden) = List::excel_sheet(&bytes, "Incidents", 4).unwrap();
+        assert_eq!(table.headers, ["ID", "Titre"]);
+        assert_eq!(table.rows(), [["42", ""]]);
+        assert_eq!(missing, 1);
+        assert!(hidden);
+    }
 }

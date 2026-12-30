@@ -1,5 +1,4 @@
-//! Original WebView handlers for the final 8 out-of-window operations:
-//! - `dashboard.weatherSelection.save` / `dashboard.weatherSelection.remove`
+//! Original WebView handlers for site and provider operations:
 //! - `objects.documents`
 //! - `update.sites.preview` / `update.sites.page` / `update.sites.apply`
 //! - `terrain.tours.route` / `terrain.tours.weather`
@@ -7,11 +6,8 @@
 //! Never fabricates external routing, weather forecasts, or authenticated GLPI downloads.
 use super::*;
 use crate::atlas::draft::patch::portal;
-use std::collections::BTreeMap;
 
 pub(super) const OPS: &[&str] = &[
-    "dashboard.weatherSelection.save",
-    "dashboard.weatherSelection.remove",
     "objects.documents",
     "update.sites.preview",
     "update.sites.page",
@@ -20,10 +16,6 @@ pub(super) const OPS: &[&str] = &[
     "terrain.tours.weather",
 ];
 
-const ERR_WEATHER_WIDGET: &str = "Choisissez un widget météo applicable au périmètre courant.";
-const ERR_WEATHER_THRESHOLDS: &str =
-    "Indiquez deux seuils distincts positifs, un sens (high/low) et une base valide.";
-const ERR_WEATHER_CONFIRM: &str = "Confirmez le retrait des seuils météo pour cette sélection.";
 const ERR_OBJECTS_LIVE: &str =
     "Le téléchargement des pièces jointes exige une session GLPI authentifiée hors simulation.";
 const ERR_SITE_PATCH_STALE: &str =
@@ -34,97 +26,9 @@ const ERR_PROVIDER_CONSENT: &str =
     "Confirmez l’envoi des coordonnées de la tournée au fournisseur externe configuré.";
 const ERR_PROVIDER_COORDS: &str = "Coordonnées de tournée invalides (1 à 50 étapes).";
 
-#[derive(Clone, Debug, PartialEq)]
-struct WeatherRule {
-    warning: f64,
-    alert: f64,
-    direction: String,
-    basis: String,
-}
-
 #[derive(Default)]
 pub(super) struct State {
-    weather: BTreeMap<(String, String), WeatherRule>,
     site_patch: Option<portal::Review>,
-}
-
-impl State {
-    pub(super) fn save_weather(&mut self, a: &Value) -> Local<Value> {
-        let widget_id = a["widgetId"]
-            .as_str()
-            .map(str::trim)
-            .filter(|s| !s.is_empty() && s.len() <= 96)
-            .ok_or(ERR_WEATHER_WIDGET)?;
-        let selection_key = a["selectionKey"]
-            .as_str()
-            .map(str::trim)
-            .filter(|s| !s.is_empty() && s.len() <= 200)
-            .ok_or(ERR_WEATHER_WIDGET)?;
-        let warning = a["warning"]
-            .as_f64()
-            .filter(|v| v.is_finite() && *v >= 0.0)
-            .ok_or(ERR_WEATHER_THRESHOLDS)?;
-        let alert = a["alert"]
-            .as_f64()
-            .filter(|v| v.is_finite() && *v >= 0.0)
-            .ok_or(ERR_WEATHER_THRESHOLDS)?;
-        if (warning - alert).abs() < f64::EPSILON {
-            return Err(ERR_WEATHER_THRESHOLDS);
-        }
-        let direction = a["direction"].as_str().unwrap_or("high");
-        if !matches!(direction, "high" | "low") {
-            return Err(ERR_WEATHER_THRESHOLDS);
-        }
-        let basis = a["basis"].as_str().unwrap_or("count");
-        if !matches!(basis, "count" | "total" | "open" | "resolved" | "assigned") {
-            return Err(ERR_WEATHER_THRESHOLDS);
-        }
-        if basis != "count" && (warning > 100.0 || alert > 100.0) {
-            return Err(ERR_WEATHER_THRESHOLDS);
-        }
-        let rule = WeatherRule {
-            warning,
-            alert,
-            direction: direction.to_owned(),
-            basis: basis.to_owned(),
-        };
-        self.weather
-            .insert((widget_id.to_owned(), selection_key.to_owned()), rule);
-        Ok(json!({
-            "saved": true,
-            "widgetId": widget_id,
-            "selectionKey": selection_key,
-            "warning": warning,
-            "alert": alert,
-            "direction": direction,
-            "basis": basis
-        }))
-    }
-
-    pub(super) fn remove_weather(&mut self, a: &Value) -> Local<Value> {
-        if a["confirmed"] != true {
-            return Err(ERR_WEATHER_CONFIRM);
-        }
-        let widget_id = a["widgetId"]
-            .as_str()
-            .map(str::trim)
-            .filter(|s| !s.is_empty() && s.len() <= 96)
-            .ok_or(ERR_WEATHER_WIDGET)?;
-        let selection_key = a["selectionKey"]
-            .as_str()
-            .map(str::trim)
-            .filter(|s| !s.is_empty() && s.len() <= 200)
-            .ok_or(ERR_WEATHER_WIDGET)?;
-        let removed = self
-            .weather
-            .remove(&(widget_id.to_owned(), selection_key.to_owned()))
-            .is_some();
-        Ok(json!({
-            "removed": removed,
-            "widgetId": widget_id,
-            "selectionKey": selection_key
-        }))
-    }
 }
 
 pub(super) fn validate_provider_request(a: &Value) -> Local<usize> {
@@ -255,8 +159,6 @@ impl Host {
         }
 
         match op {
-            "dashboard.weatherSelection.save" => self.weather_sites.save_weather(a),
-            "dashboard.weatherSelection.remove" => self.weather_sites.remove_weather(a),
             "objects.documents" => Err(ERR_OBJECTS_LIVE),
             "terrain.tours.route" | "terrain.tours.weather" => {
                 let count = validate_provider_request(a)?;
@@ -276,62 +178,6 @@ impl Host {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn weather_selection_enforces_distinct_thresholds_and_confirmed_removal() {
-        let mut s = State::default();
-        // Equal thresholds rejected
-        assert_eq!(
-            s.save_weather(&json!({
-                "widgetId": "w1",
-                "selectionKey": "site:nord",
-                "warning": 10.0,
-                "alert": 10.0,
-                "direction": "high",
-                "basis": "count"
-            }))
-            .unwrap_err(),
-            ERR_WEATHER_THRESHOLDS
-        );
-        // Percentage > 100 rejected
-        assert_eq!(
-            s.save_weather(&json!({
-                "widgetId": "w1",
-                "selectionKey": "site:nord",
-                "warning": 50.0,
-                "alert": 120.0,
-                "direction": "high",
-                "basis": "open"
-            }))
-            .unwrap_err(),
-            ERR_WEATHER_THRESHOLDS
-        );
-        // Valid save + confirmed removal
-        let saved = s
-            .save_weather(&json!({
-                "widgetId": "w1",
-                "selectionKey": "site:nord",
-                "warning": 5.0,
-                "alert": 15.0,
-                "direction": "high",
-                "basis": "count"
-            }))
-            .unwrap();
-        assert_eq!(saved["saved"], true);
-        assert_eq!(
-            s.remove_weather(&json!({"widgetId": "w1", "selectionKey": "site:nord"}))
-                .unwrap_err(),
-            ERR_WEATHER_CONFIRM
-        );
-        let removed = s
-            .remove_weather(&json!({
-                "widgetId": "w1",
-                "selectionKey": "site:nord",
-                "confirmed": true
-            }))
-            .unwrap();
-        assert_eq!(removed["removed"], true);
-    }
 
     #[test]
     fn tour_providers_require_consent_and_valid_coordinates() {

@@ -2,6 +2,8 @@
 //! versioned, explicitly confirmed preview has been applied.
 use super::*;
 use tours::page;
+mod detect;
+mod merge;
 pub(in crate::ui::original) const OPS: &[&str] = &[
     "terrain.review.list",
     "terrain.review.detail",
@@ -114,6 +116,7 @@ struct Import {
 struct Preview {
     token: String,
     revision: u64,
+    version: u64,
     started: Instant,
     changes: Vec<Value>,
     mapped: BTreeMap<String, Location>,
@@ -165,14 +168,61 @@ fn strings<'a>(v: &'a Value, k: &str) -> Local<Vec<&'a str>> {
         })
         .collect()
 }
-fn check_rule(v: &Value) -> Local<()> {
-    required(v, "term", 120)?;
-    field(v, "contextColumn", 120)?;
+const LINKED_SITES: &str =
+    "Déplacez ou retirez les sites rattachés avant de supprimer cette ville.";
+const LINKED_BUILDINGS: &str =
+    "Déplacez ou retirez les bâtiments rattachés avant de supprimer ce site.";
+const GONE: &str = "La référence à retirer n’existe plus.";
+const CONTEXT: &str = "Le test accepte 32 colonnes de contexte de 2 000 caractères au maximum.";
+const STATES: [&str; 5] = [
+    "Matched",
+    "Unmatched",
+    "Ambiguous",
+    "TitleUnavailable",
+    "SiteOnly",
+];
+const SOURCES: [(&str, &str); 6] = [
+    ("manual", "correction locale"),
+    ("location", "champ GLPI"),
+    ("site", "site dans le titre"),
+    ("title", "ville dans le titre"),
+    ("building", "bâtiment dans le titre"),
+    ("combined", "titre complet"),
+];
+/// CityText.ValidText: 120 UTF-16 units and no control character.
+fn short<'a>(v: &'a Value, k: &str) -> Local<&'a str> {
+    let s = field(v, k, 120).map_err(|_| INVALID)?;
+    if s.chars().any(char::is_control) {
+        return Err(INVALID);
+    }
+    Ok(s)
+}
+/// CityText.ValidTerms: 12 terms at most, each one holding a word.
+fn terms<'a>(v: &'a Value, k: &str) -> Local<Vec<&'a str>> {
+    let list = strings(v, k)?;
+    if list.len() > 12
+        || list
+            .iter()
+            .any(|s| s.encode_utf16().count() > 120 || detect::tokens(s).is_empty())
+    {
+        return Err(INVALID);
+    }
+    Ok(list)
+}
+fn check_rule(v: &Value, ids: &mut BTreeSet<String>) -> Local<()> {
+    let id = field(v, "id", 40).map_err(|_| INVALID)?;
+    if !crate::analytics::guid(id) || !ids.insert(id.to_lowercase()) {
+        return Err(INVALID);
+    }
+    if detect::tokens(&required(v, "term", 120)?).is_empty() {
+        return Err(INVALID);
+    }
+    short(v, "contextColumn")?;
     if !field(v, "titlePattern", 512)?.is_empty() {
         return Err("Les expressions régulières ne sont pas prises en charge dans cet exercice.");
     }
-    strings(v, "requiredTerms")?;
-    strings(v, "excludedTerms")?;
+    terms(v, "requiredTerms")?;
+    terms(v, "excludedTerms")?;
     if !matches!(
         v["position"].as_str(),
         Some("any" | "start" | "end" | "token")
@@ -185,6 +235,7 @@ fn check_rule(v: &Value) -> Local<()> {
     }
     Ok(())
 }
+/// The limits of CitySettings.Validate, without repairing the entry.
 fn validate(data: &Value) -> Local<()> {
     if data.to_string().len() > 1_000_000 {
         return Err(INVALID);
@@ -200,8 +251,10 @@ fn validate(data: &Value) -> Local<()> {
             if !crate::analytics::guid(&id) || !ids.insert(id) {
                 return Err(INVALID);
             }
-            required(x, "name", 200)?;
-            strings(x, "aliases")?;
+            if detect::tokens(short(x, "name")?).is_empty() {
+                return Err(INVALID);
+            }
+            terms(x, "aliases")?;
             let lat = &x["latitude"];
             let lon = &x["longitude"];
             if !(lat.is_null() && lon.is_null()
@@ -212,14 +265,34 @@ fn validate(data: &Value) -> Local<()> {
             }
             match k {
                 "cities" => {
-                    strings(x, "excludedTerms")?;
-                    for rule in rows(x, "rules")? {
-                        check_rule(rule)?;
+                    for key in ["postalCode", "region", "department", "sector"] {
+                        short(x, key)?;
+                    }
+                    let path = field(x, "territoryPath", 1500).map_err(|_| INVALID)?;
+                    if path.split('/').count() > 12
+                        || path.split('/').any(|part| {
+                            part.trim().encode_utf16().count() > 120
+                                || part.chars().any(char::is_control)
+                        })
+                    {
+                        return Err(INVALID);
+                    }
+                    terms(x, "excludedTerms")?;
+                    let rules = rows(x, "rules")?;
+                    if rules.len() > 16 {
+                        return Err(INVALID);
+                    }
+                    let mut rule_ids = BTreeSet::new();
+                    for rule in rules {
+                        check_rule(rule, &mut rule_ids)?;
                     }
                 }
                 "sites" => {
                     if x["cityId"] != "" {
                         entry(data, "cities", &x["cityId"])?;
+                    }
+                    for key in ["address", "contact", "equipment"] {
+                        short(x, key)?;
                     }
                     if !rows(x, "openings")?.is_empty() || !strings(x, "closedDates")?.is_empty() {
                         return Err(
@@ -229,162 +302,140 @@ fn validate(data: &Value) -> Local<()> {
                 }
                 _ => {
                     entry(data, "sites", &x["siteId"])?;
+                    short(x, "floor")?;
                 }
             }
         }
     }
     let c = &data["configuration"];
-    field(c, "titleColumn", 120)?;
-    field(c, "locationColumn", 120)?;
+    short(c, "titleColumn")?;
+    short(c, "locationColumn")?;
     let p = strings(c, "sourcePriority")?;
     if !c["enabled"].is_boolean()
-        || p.is_empty()
+        || !(1..=6).contains(&p.len())
         || p.iter().collect::<BTreeSet<_>>().len() != p.len()
-        || p.iter()
-            .any(|key| !matches!(*key, "manual" | "location" | "building" | "site" | "title"))
+        || p.iter().any(|key| !SOURCES.iter().any(|s| s.0 == *key))
     {
         return Err(INVALID);
     }
     Ok(())
 }
-fn contains(hay: &str, needle: &str) -> bool {
-    if needle.is_empty() {
-        return false;
-    }
-    let term = needle.to_uppercase();
-    let s = hay.to_uppercase();
-    s.match_indices(&term).any(|(i, _)| {
-        !s[..i].ends_with(char::is_alphanumeric)
-            && !s[i + term.len()..].starts_with(char::is_alphanumeric)
-    })
-}
-fn rule_matches(rule: &Value, title: &str, ctx: &Value) -> Local<bool> {
-    let col = field(rule, "contextColumn", 120)?;
-    let context = if col.is_empty() {
-        title
-    } else {
-        ctx[col].as_str().unwrap_or("")
-    };
-    if strings(rule, "requiredTerms")?
+/// CityDetectionReview.Promote on a copy of the draft.
+fn promote(draft: &Value, a: &Value, id: String) -> Local<Value> {
+    let term = required(a, "term", 120)?;
+    let context = field(a, "requiredContext", 120)?.trim();
+    let column = field(a, "contextColumn", 120)?.trim();
+    let mut next = draft.clone();
+    let city = next["cities"]
+        .as_array_mut()
+        .ok_or(INVALID)?
+        .iter_mut()
+        .find(|c| c["id"] == a["cityId"])
+        .ok_or(INVALID)?;
+    let rules = city["rules"].as_array_mut().ok_or(INVALID)?;
+    if rules
         .iter()
-        .any(|t| !contains(context, t))
-        || strings(rule, "excludedTerms")?
-            .iter()
-            .any(|t| contains(context, t))
+        .any(|r| r["term"] == term && r["contextColumn"] == column)
     {
-        return Ok(false);
+        return Err("Règle déjà présente.");
     }
-    let s = title.to_uppercase();
-    let t = required(rule, "term", 120)?.to_uppercase();
-    Ok(contains(title, &t)
-        && match rule["position"].as_str() {
-            Some("start") => s.trim_start().starts_with(&t),
-            Some("end") => s.trim_end().ends_with(&t),
-            Some("token") => {
-                s.split_whitespace()
-                    .nth(rule["tokenPosition"].as_u64().ok_or(INVALID)? as usize - 1)
-                    == Some(t.as_str())
-            }
-            _ => true,
-        })
+    rules.push(json!({"id":id,"term":term,"requiredTerms":if context.is_empty(){vec![]}else{vec![context]},"excludedTerms":[],"priority":0,"position":"any","tokenPosition":0,"contextColumn":column,"titlePattern":""}));
+    Ok(next)
 }
-fn decision(data: &Value, title: &str, ctx: &Value, manual: Option<Location>) -> Local<Value> {
-    let config = &data["configuration"];
-    if config["enabled"] == true {
-        for source in strings(config, "sourcePriority")? {
-            if source == "manual" {
-                if let Some(l) = manual {
-                    return Ok(matched(l, true));
-                }
-                continue;
-            }
-            let value = if source == "location" {
-                ctx[field(config, "locationColumn", 120)?]
-                    .as_str()
-                    .unwrap_or("")
-            } else {
-                title
-            };
-            let mut candidates = vec![];
-            let kinds: &[&str] = match source {
-                "location" => &["buildings", "sites", "cities"],
-                "building" => &["buildings"],
-                "site" => &["sites"],
-                _ => &["cities"],
-            };
-            for &k in kinds {
-                for e in rows(data, k)? {
-                    if strings(e, "excludedTerms")?
-                        .iter()
-                        .any(|t| contains(title, t))
-                    {
-                        continue;
-                    }
-                    let mut terms = strings(e, "aliases")?;
-                    terms.push(field(e, "name", 200)?);
-                    for t in terms {
-                        if contains(value, t) {
-                            candidates.push((0, t, k, e));
-                            break;
-                        }
-                    }
-                    if k == "cities" && source == "title" {
-                        for rule in rows(e, "rules")? {
-                            if rule_matches(rule, title, ctx)? {
-                                candidates.push((
-                                    rule["priority"].as_u64().ok_or(INVALID)? + 1,
-                                    field(rule, "term", 120)?,
-                                    k,
-                                    e,
-                                ))
-                            }
-                        }
-                    }
-                }
-                if !candidates.is_empty() {
-                    break;
-                }
-            }
-            candidates.sort_by_key(|v| std::cmp::Reverse(v.0));
-            if let Some(&(score, term, k, item)) = candidates.first() {
-                if candidates
-                    .iter()
-                    .any(|x| x.0 == score && x.3["id"] != item["id"])
-                {
-                    return Ok(
-                        json!({"state":2,"cityName":"","siteName":"","buildingName":"","explanation":"Plusieurs lieux possibles.","evidence":[]}),
-                    );
-                }
-                let building = (k == "buildings").then_some(item);
-                let site = if let Some(b) = building {
-                    Some(entry(data, "sites", &b["siteId"])?)
-                } else {
-                    (k == "sites").then_some(item)
+/// The lines of the C# export, in the order of the draft.
+fn table(draft: &Value) -> Local<Vec<Vec<String>>> {
+    let mut data = vec![];
+    for (k, name) in [
+        ("cities", "Ville"),
+        ("sites", "Site"),
+        ("buildings", "Bâtiment"),
+    ] {
+        for v in rows(draft, k)? {
+            let mut row = vec![String::new(); CSV_COLUMNS.len()];
+            row[0] = name.into();
+            for (i, key) in CSV_KEYS.iter().enumerate().skip(1) {
+                let allowed = match k {
+                    "cities" => matches!(i,1|3..=8|10..=14),
+                    "sites" => matches!(i,1..=4|9..=11|17..=20),
+                    _ => matches!(i, 1 | 3 | 4 | 15 | 16),
                 };
-                let city = if let Some(s) = site {
-                    entry(data, "cities", &s["cityId"]).ok()
-                } else {
-                    Some(item)
-                };
-                let name = |v: Option<&Value>, key: &str| v.map_or(json!(""), |r| r[key].clone());
-                let explanation = format!("Terme « {term} » reconnu dans la source {source}.");
-                return Ok(
-                    json!({"state":if city.is_some(){0}else{4},"cityName":name(city,"name"),"siteName":name(site,"name"),"buildingName":name(building,"name"),"cityId":name(city,"id"),"siteId":name(site,"id"),"isOverride":false,"confidence":"Terme reconnu","explanation":explanation,"evidence":[{"cityName":name(city,"name"),"siteName":name(site,"name"),"term":term,"decision":"Retenu","explanation":explanation}]}),
-                );
+                if allowed {
+                    row[i] = match &v[*key] {
+                        Value::String(s) => s.clone(),
+                        Value::Null => String::new(),
+                        other if i == 13 && other.is_array() => merge::rules_out(other)?,
+                        Value::Array(values) if matches!(i, 4 | 12 | 18) => values
+                            .iter()
+                            .map(|x| x.as_str().ok_or(BAD))
+                            .collect::<Local<Vec<_>>>()?
+                            .join(" | "),
+                        other => other.to_string(),
+                    }
+                }
             }
+            data.push(row)
         }
     }
-    Ok(
-        json!({"state":1,"cityName":"","siteName":"","buildingName":"","explanation":"Aucune correspondance.","evidence":[]}),
-    )
+    Ok(data)
 }
-fn highlights(title: &str, v: &Value) -> Value {
-    if let Some(term) = v["evidence"][0]["term"].as_str()
-        && let Some(i) = title.find(term)
-    {
-        return json!([{"start":title[..i].encode_utf16().count(),"length":term.encode_utf16().count()}]);
+/// CityDetectionService.Enrich for one line. An explicit local correction is
+/// kept whatever the configured order; then the first source that recognises
+/// a place, or hesitates between several, stops the search.
+fn decision(
+    data: &Value,
+    matcher: &detect::Matcher<'_>,
+    title: &str,
+    ctx: &Value,
+    manual: Option<Location>,
+) -> Local<Value> {
+    if let Some(l) = manual {
+        return Ok(matched(l, true));
     }
-    json!([])
+    let config = &data["configuration"];
+    if config["enabled"] != true {
+        return Ok(detect::blank(3, "Détection désactivée dans le brouillon."));
+    }
+    let mut found = detect::blank(
+        3,
+        "Aucune source de localisation configurée n’a fourni de lieu.",
+    );
+    for source in strings(config, "sourcePriority")? {
+        if source == "manual" {
+            continue;
+        }
+        let value = if source == "location" {
+            let column = field(config, "locationColumn", 120)?;
+            if column.is_empty() {
+                ""
+            } else {
+                ctx[column].as_str().unwrap_or("")
+            }
+        } else {
+            title
+        };
+        if value.trim().is_empty() {
+            continue;
+        }
+        let kind = if source == "location" {
+            "combined"
+        } else {
+            source
+        };
+        found = matcher.find(value, ctx, kind)?;
+        let label = SOURCES
+            .iter()
+            .find(|s| s.0 == source)
+            .map_or("titre complet", |s| s.1);
+        let explanation = format!(
+            "Source « {label} » : {}",
+            found["explanation"].as_str().unwrap_or("")
+        );
+        found["explanation"] = json!(explanation);
+        if matches!(found["state"].as_u64(), Some(0 | 2 | 4)) {
+            break;
+        }
+    }
+    Ok(found)
 }
 fn matched(l: Location, manual: bool) -> Value {
     let term = l.label();
@@ -393,14 +444,17 @@ fn matched(l: Location, manual: bool) -> Value {
     } else {
         "Lieu reconnu dans le référentiel local."
     };
-    json!({"cityName":l.city(),"cityId":l.city_id(),"siteId":if l.city_only{String::new()}else{l.site_id()},"siteName":l.name(),"buildingName":"","isOverride":manual,"state":0,"confidence":"Lieu reconnu","explanation":explanation,"evidence":[{"cityName":l.city(),"siteName":l.name(),"term":term,"decision":"Retenu","explanation":explanation}]})
+    json!({"cityName":l.city(),"cityId":l.city_id(),"siteId":if l.city_only{String::new()}else{l.site_id()},"siteName":l.name(),"buildingId":"","buildingName":"","isOverride":manual,"state":0,"confidence":"Lieu reconnu","explanation":explanation,"evidence":[{"cityName":l.city(),"siteName":l.name(),"term":term,"decision":"Retenue","explanation":explanation}]})
 }
 
 impl Reference {
     fn state(&self, rev: u64) -> Local<Value> {
         let sites = rows(&self.draft, "sites")?;
+        let mut warnings = vec![LIMITED.to_owned()];
+        warnings.extend(detect::inspect(&self.draft)?);
+        warnings.truncate(100);
         Ok(
-            json!({"revision":rev,"draftVersion":self.version,"dirty":self.draft!=self.saved,"conflicted":false,"cities":rows(&self.draft,"cities")?.len(),"sites":sites.len(),"buildings":rows(&self.draft,"buildings")?.len(),"sitesWithoutCity":sites.iter().filter(|s|s["cityId"]=="").count(),"configuration":self.draft["configuration"],"warnings":[LIMITED],"sourceLoaded":true,"historical":false,"preservedObservation":false,"observationKind":"simulation","target":"simulation"}),
+            json!({"revision":rev,"draftVersion":self.version,"dirty":self.draft!=self.saved,"conflicted":false,"cities":rows(&self.draft,"cities")?.len(),"sites":sites.len(),"buildings":rows(&self.draft,"buildings")?.len(),"sitesWithoutCity":sites.iter().filter(|s|s["cityId"]=="").count(),"configuration":self.draft["configuration"],"warnings":warnings,"sourceLoaded":true,"historical":false,"preservedObservation":false,"observationKind":"simulation","target":"simulation"}),
         )
     }
     fn check(&self, a: &Value, rev: u64) -> Local<()> {
@@ -415,48 +469,54 @@ impl Reference {
         match op {
             "terrain.reference.reset" => draft = self.saved.clone(),
             "terrain.reference.configure" => {
-                draft["configuration"] = json!({"enabled":a["enabled"],"locationColumn":field(a,"locationColumn",120)?,"titleColumn":field(a,"titleColumn",120)?,"sourcePriority":a["sourcePriority"]})
+                // An absent flag keeps the detection enabled, as in the reference.
+                let enabled = a
+                    .get("enabled")
+                    .filter(|v| !v.is_null())
+                    .cloned()
+                    .unwrap_or(json!(true));
+                draft["configuration"] = json!({"enabled":enabled,"locationColumn":field(a,"locationColumn",120)?,"titleColumn":field(a,"titleColumn",120)?,"sourcePriority":a["sourcePriority"]})
             }
-            "terrain.reference.promote" => {
-                let term = required(a, "term", 120)?;
-                let context = field(a, "requiredContext", 120)?.trim();
-                let column = field(a, "contextColumn", 120)?;
-                let city = draft["cities"]
-                    .as_array_mut()
-                    .ok_or(INVALID)?
-                    .iter_mut()
-                    .find(|c| c["id"] == a["cityId"])
-                    .ok_or(INVALID)?;
-                let rules = city["rules"].as_array_mut().ok_or(INVALID)?;
-                if rules
-                    .iter()
-                    .any(|r| r["term"] == term && r["contextColumn"] == column)
-                {
-                    return Err("Règle déjà présente.");
+            "terrain.reference.promote" => draft = promote(&draft, a, team::guid()?)?,
+            "terrain.reference.upsert" => {
+                let mut e = a["entry"].clone();
+                if !e.is_object() || e.to_string().len() > 128 * 1024 {
+                    return Err(INVALID);
                 }
-                rules.push(json!({"id":team::guid()?,"term":term,"requiredTerms":if context.is_empty(){vec![]}else{vec![context]},"excludedTerms":[],"priority":0,"position":"any","tokenPosition":0,"contextColumn":column,"titlePattern":""}));
-            }
-            "terrain.reference.upsert" | "terrain.reference.delete" => {
+                // The editor sends a new entry without identifier.
+                if e["id"].is_null() || e["id"] == "" {
+                    e["id"] = json!(team::guid()?)
+                }
                 let items = draft[kind(a)?].as_array_mut().ok_or(INVALID)?;
-                if op == "terrain.reference.delete" {
-                    let i = items
-                        .iter()
-                        .position(|v| v["id"] == a["id"])
-                        .ok_or(INVALID)?;
-                    items.remove(i);
+                if let Some(row) = items.iter_mut().find(|r| r["id"] == e["id"]) {
+                    *row = e
                 } else {
-                    let e = &a["entry"];
-                    if let Some(row) = items.iter_mut().find(|r| r["id"] == e["id"]) {
-                        row.clone_from(e)
-                    } else {
-                        items.push(e.clone())
-                    }
+                    items.push(e)
                 }
+            }
+            "terrain.reference.delete" => {
+                let k = kind(a)?;
+                let id = &a["id"];
+                // Linked references are never silently removed with their parent.
+                if k == "cities" && rows(&draft, "sites")?.iter().any(|s| s["cityId"] == *id) {
+                    return Err(LINKED_SITES);
+                }
+                if k == "sites"
+                    && rows(&draft, "buildings")?
+                        .iter()
+                        .any(|b| b["siteId"] == *id)
+                {
+                    return Err(LINKED_BUILDINGS);
+                }
+                let items = draft[k].as_array_mut().ok_or(INVALID)?;
+                let i = items.iter().position(|v| v["id"] == *id).ok_or(GONE)?;
+                items.remove(i);
             }
             _ => return Err(BAD),
         }
         validate(&draft)?;
         self.preview = None;
+        self.import = None;
         self.version += 1;
         self.draft = draft;
         self.state(rev)
@@ -470,8 +530,22 @@ impl Reference {
             if choices && k == "sites" && !scope.is_empty() && row["cityId"] != scope {
                 continue;
             }
+            let hierarchy;
             let parent = match k {
-                "cities" => field(row, "territoryPath", 1000)?,
+                "cities" => {
+                    let path = field(row, "territoryPath", 1500)?;
+                    if path.is_empty() {
+                        hierarchy = ["region", "department", "sector"]
+                            .iter()
+                            .filter_map(|key| row[*key].as_str())
+                            .filter(|s| !s.is_empty())
+                            .collect::<Vec<_>>()
+                            .join(" / ");
+                        hierarchy.as_str()
+                    } else {
+                        path
+                    }
+                }
                 "sites" => entry(&self.draft, "cities", &row["cityId"])
                     .ok()
                     .and_then(|v| v["name"].as_str())
@@ -509,6 +583,9 @@ impl Reference {
         let p = self.preview.as_ref().ok_or(STALE)?;
         let mut v = page(a, p.changes.clone())?;
         v["token"] = json!(p.token);
+        v["revision"] = json!(p.revision);
+        v["draftVersion"] = json!(p.version);
+        v["observationKind"] = json!("simulation");
         v["totalRows"] = json!(n);
         v["changedRows"] = json!(p.changes.len());
         v["limited"] = json!(false);
@@ -543,7 +620,7 @@ impl Demo {
                 let correction=self.terrain.changes.get(&row[0]).map(|(_,reason)|json!({"cityId":l.city_id(),"siteId":m["siteId"],"reason":reason,"updatedUtc":self.terrain.corrected_at.get(&row[0])}));
                 let fields=self.table.headers.iter().zip(row).take(100).map(|(name,value)|json!({"name":name,"value":value.chars().take(2000).collect::<String>()})).collect::<Vec<_>>();
                 return Ok(
-                    json!({"revision":rev,"row":i,"id":row[0],"title":row[1],"titleTruncated":false,"match":m,"highlights":highlights(&row[1],&m),"correction":correction,"fields":fields}),
+                    json!({"revision":rev,"row":i,"id":row[0],"title":row[1],"titleTruncated":false,"match":m,"highlights":detect::highlights(&row[1],&m),"correction":correction,"fields":fields}),
                 );
             }
             manual_count += usize::from(manual);
@@ -571,59 +648,70 @@ impl Demo {
         Ok(v)
     }
     fn prepare_reference(&mut self, a: &Value, rev: u64) -> Local<Value> {
-        let r = &self.terrain.reference;
-        r.check(a, rev)?;
-        let base = initial();
-        let mut valid = r.draft["buildings"] == base["buildings"]
-            && r.draft["sites"] == base["sites"]
-            && rows(&r.draft, "cities")?.len() == 4;
-        for c in rows(&r.draft, "cities")? {
-            if !entry(&base, "cities", &c["id"]).is_ok_and(|v| {
-                ["name", "latitude", "longitude"]
+        let (changes, mapped, valid, version) = {
+            let r = &self.terrain.reference;
+            r.check(a, rev)?;
+            validate(&r.draft)?;
+            let base = initial();
+            let mut valid = r.draft["buildings"] == base["buildings"]
+                && r.draft["sites"] == base["sites"]
+                && rows(&r.draft, "cities")?.len() == 4;
+            for c in rows(&r.draft, "cities")? {
+                if !entry(&base, "cities", &c["id"]).is_ok_and(|v| {
+                    ["name", "latitude", "longitude"]
+                        .iter()
+                        .all(|&k| c[k] == v[k])
+                }) {
+                    valid = false
+                }
+            }
+            let matcher = detect::Matcher::new(&r.draft)?;
+            let mut mapped = BTreeMap::new();
+            let mut changes = vec![];
+            for (i, row) in self.table.rows().iter().enumerate() {
+                let ctx: Value = self
+                    .table
+                    .headers
                     .iter()
-                    .all(|&k| c[k] == v[k])
-            }) {
-                valid = false
-            }
-        }
-        let mut mapped = BTreeMap::new();
-        let mut changes = vec![];
-        for (i, row) in self.table.rows().iter().enumerate() {
-            let ctx: Value = self
-                .table
-                .headers
-                .iter()
-                .zip(row)
-                .map(|(k, v)| (k.clone(), json!(v)))
-                .collect();
-            let current = self.terrain.at(row)?.0;
-            let manual = self.terrain.changes.get(&row[0]).map(|c| c.0);
-            let proposed = decision(&r.draft, &row[1], &ctx, manual)?;
-            let loc = sites()
-                .find(|l| l.city_id() == proposed["cityId"])
-                .map(|l| Location {
-                    city_only: proposed["siteId"] == "",
-                    ..l
-                });
-            let after = loc.map_or_else(|| "À vérifier".into(), Location::label);
-            if let Some(l) = loc {
-                if !l.city_only && proposed["siteId"] != l.site_id() {
+                    .zip(row)
+                    .map(|(k, v)| (k.clone(), json!(v)))
+                    .collect();
+                let current = self.terrain.at(row)?.0;
+                let manual = self.terrain.changes.get(&row[0]).map(|c| c.0);
+                let proposed = decision(&r.draft, &matcher, &row[1], &ctx, manual)?;
+                let loc = sites()
+                    .find(|l| l.city_id() == proposed["cityId"])
+                    .map(|l| Location {
+                        city_only: proposed["siteId"] == "",
+                        ..l
+                    });
+                let after = loc.map_or_else(|| "À vérifier".into(), Location::label);
+                if let Some(l) = loc {
+                    if !l.city_only && proposed["siteId"] != l.site_id() {
+                        valid = false
+                    }
+                    if manual.is_some_and(|m| m != l) {
+                        valid = false
+                    }
+                    mapped.insert(row[0].clone(), l);
+                } else {
                     valid = false
                 }
-                if manual.is_some_and(|m| m != l) {
-                    valid = false
+                if current.label() != after {
+                    let state = proposed["state"]
+                        .as_u64()
+                        .and_then(|n| STATES.get(n as usize))
+                        .copied()
+                        .unwrap_or(STATES[1]);
+                    changes.push(json!({"rowIndex":i,"before":current.label(),"after":after,"stateBefore":STATES[0],"stateAfter":state,"explanation":proposed["explanation"]}));
                 }
-                mapped.insert(row[0].clone(), l);
-            } else {
-                valid = false
             }
-            if current.label() != after {
-                changes.push(json!({"rowIndex":i,"before":current.label(),"after":after,"explanation":proposed["explanation"]}));
-            }
-        }
+            (changes, mapped, valid, r.version)
+        };
         let preview = Preview {
             token: team::guid()?,
             revision: rev,
+            version,
             started: Instant::now(),
             changes,
             mapped,
@@ -640,39 +728,10 @@ impl Demo {
         let r = &self.terrain.reference;
         r.check(a, rev)?;
         validate(&r.draft)?;
-        let headers = CSV_COLUMNS.map(String::from).to_vec();
-        let mut data = vec![];
-        for (k, name) in [
-            ("cities", "Ville"),
-            ("sites", "Site"),
-            ("buildings", "Bâtiment"),
-        ] {
-            for v in rows(&r.draft, k)? {
-                let mut row = vec![String::new(); headers.len()];
-                row[0] = name.into();
-                for (i, key) in CSV_KEYS.iter().enumerate().skip(1) {
-                    let allowed = match k {
-                        "cities" => matches!(i,1|3..=8|10..=14),
-                        "sites" => matches!(i,1..=4|9..=11|17..=20),
-                        _ => matches!(i, 1 | 3 | 4 | 15 | 16),
-                    };
-                    if allowed {
-                        row[i] = match &v[*key] {
-                            Value::String(s) => s.clone(),
-                            Value::Null => String::new(),
-                            Value::Array(values) if matches!(i, 4 | 12 | 18) => values
-                                .iter()
-                                .map(|x| x.as_str().ok_or(BAD))
-                                .collect::<Local<Vec<_>>>()?
-                                .join(" | "),
-                            other => other.to_string(),
-                        }
-                    }
-                }
-                data.push(row)
-            }
-        }
-        glpi_pilot::copies::lists::List::from_snapshot(headers, data)
+        glpi_pilot::copies::lists::List::from_snapshot(
+            CSV_COLUMNS.map(String::from).to_vec(),
+            table(&r.draft)?,
+        )
     }
     pub(in crate::ui::original) fn import_reference(
         &mut self,
@@ -688,126 +747,8 @@ impl Demo {
         }
         let csv =
             glpi_pilot::copies::lists::List::csv(std::str::from_utf8(bytes).map_err(|_| INVALID)?)?;
-        let mut cols = BTreeMap::new();
-        for (i, key) in csv.headers.iter().enumerate() {
-            let col = CSV_COLUMNS
-                .iter()
-                .position(|k| k.eq_ignore_ascii_case(key.trim()))
-                .ok_or(INVALID)?;
-            if cols.insert(col, i).is_some() {
-                return Err(INVALID);
-            }
-        }
-        if !cols.contains_key(&3) || !(1..=8000).contains(&csv.rows().len()) {
-            return Err(INVALID);
-        }
-        let mut next = r.draft.clone();
-        let mut changes = vec![];
-        let mut ids = BTreeSet::new();
-        for row in csv.rows() {
-            let col = |i: usize| cols.get(&i).map_or("", |&n| row[n].trim());
-            let (k, label) = match col(0).to_lowercase().as_str() {
-                "" | "ville" => ("cities", "Ville"),
-                "site" => ("sites", "Site"),
-                "bâtiment" | "batiment" => ("buildings", "Bâtiment"),
-                _ => return Err(INVALID),
-            };
-            let name = col(3);
-            let mut matching = rows(&next, k)?.iter().enumerate().filter(|(_, x)| {
-                if !col(1).is_empty() {
-                    x["id"] == col(1)
-                } else {
-                    x["name"]
-                        .as_str()
-                        .is_some_and(|s| s.to_lowercase() == name.to_lowercase())
-                }
-            });
-            let old = matching.next();
-            if matching.next().is_some() {
-                return Err(INVALID);
-            }
-            let mut v = if let Some((_, x)) = old {
-                x.clone()
-            } else {
-                let id = if col(1).is_empty() {
-                    team::guid()?
-                } else {
-                    col(1).to_owned()
-                };
-                let mut x = json!({"id":id,"aliases":[]});
-                if k == "sites" {
-                    x["cityId"] = json!("");
-                    x["openings"] = json!([]);
-                    x["closedDates"] = json!([])
-                }
-                if k == "cities" {
-                    x["rules"] = json!([]);
-                    x["excludedTerms"] = json!([])
-                }
-                x
-            };
-            if !ids.insert(v["id"].clone().to_string()) {
-                return Err(INVALID);
-            }
-            let mut fields = vec![];
-            for &i in cols.keys().filter(|&&c| c > 1) {
-                let allowed = match k {
-                    "cities" => matches!(i,3..=8|10..=14),
-                    "sites" => matches!(i,2..=4|9..=11|17..=20),
-                    _ => matches!(i, 3 | 4 | 15 | 16),
-                };
-                let raw = col(i);
-                if !allowed {
-                    if !raw.is_empty() {
-                        return Err(INVALID);
-                    }
-                    continue;
-                }
-                let key = CSV_KEYS[i];
-                let value = match i {
-                    4 | 12 | 18 => json!(
-                        raw.split('|')
-                            .map(str::trim)
-                            .filter(|s| !s.is_empty())
-                            .collect::<Vec<_>>()
-                    ),
-                    10 | 11 if raw.is_empty() => Value::Null,
-                    10 | 11 => json!(
-                        raw.replace(',', ".")
-                            .parse::<f64>()
-                            .ok()
-                            .filter(|n| n.is_finite())
-                            .ok_or(INVALID)?
-                    ),
-                    13 | 17 if raw.is_empty() => json!([]),
-                    13 | 17 => serde_json::from_str(raw).map_err(|_| INVALID)?,
-                    _ => json!(raw),
-                };
-                if value != v[key] && !(raw.is_empty() && v.get(key).is_none()) {
-                    fields.push(CSV_COLUMNS[i]);
-                    v[key] = value
-                }
-            }
-            let (index, kind) = match old {
-                None => (None, "Ajout"),
-                Some((i, prev)) => (
-                    Some(i),
-                    if *prev == v {
-                        "Identique"
-                    } else {
-                        "Modification"
-                    },
-                ),
-            };
-            let entries = next[k].as_array_mut().ok_or(INVALID)?;
-            if let Some(idx) = index {
-                entries[idx] = v
-            } else {
-                entries.push(v)
-            }
-            changes.push(json!({"name":name,"type":label,"kind":kind,"detail":fields.join(", ")}))
-        }
-        validate(&next)?;
+        // The comparison works on a copy: the draft only changes once confirmed.
+        let (next, changes) = merge::merge(&r.draft, &csv.headers, csv.rows(), &mut team::guid)?;
         let token = team::guid()?;
         r.import = Some(Import {
             token: token.clone(),
@@ -873,16 +814,18 @@ impl Demo {
                         v.len() > 32
                             || v.iter().any(|(k, s)| {
                                 k.trim().is_empty()
-                                    || k.len() > 200
+                                    || k.encode_utf16().count() > 120
+                                    || k.chars().any(char::is_control)
                                     || s.as_str().is_none_or(|s| s.encode_utf16().count() > 2000)
                             })
                     })
                 {
-                    return Err(BAD);
+                    return Err(CONTEXT);
                 }
-                let m = decision(&r.draft, title, ctx, None)?;
+                // The test reads the whole title, whatever the configured order.
+                let m = detect::explain(&r.draft, title, ctx)?;
                 Ok(
-                    json!({"title":title,"match":m,"highlights":highlights(title,&m),"draftVersion":r.version}),
+                    json!({"title":title,"match":m,"highlights":detect::highlights(title,&m),"draftVersion":r.version}),
                 )
             }
             "terrain.reference.preview" => self.prepare_reference(a, rev),
@@ -892,6 +835,7 @@ impl Demo {
                     .as_ref()
                     .filter(|p| {
                         p.revision == rev
+                            && p.version == r.version
                             && a["token"] == p.token
                             && p.started.elapsed() < Duration::from_secs(600)
                     })
@@ -999,10 +943,12 @@ mod tests {
         .unwrap();
         assert_eq!(matched["match"]["cityId"], city);
         assert_eq!(matched["highlights"][0]["start"], 3);
+        // Without its context column the rule stays undecided, as in the reference.
         assert_eq!(
             call(&mut d, "simulate", json!({"title":"Imprimante"})).unwrap()["match"]["state"],
-            1
+            2
         );
+        assert_eq!(call(&mut d, "reset", json!({})).unwrap()["dirty"], false);
         call(&mut d,"configure",json!({"enabled":true,"locationColumn":"Lieu","titleColumn":"Titre","sourcePriority":["manual","title","site","location"]})).unwrap();
         call(&mut d, "promote", json!({"cityId":city,"term":"Connexion"})).unwrap();
         let p = call(&mut d, "preview", json!({})).unwrap();
@@ -1077,5 +1023,348 @@ mod tests {
             .unwrap();
         assert_eq!(detail["fields"][19]["value"], "Site exemple B");
         assert_eq!(detail["correction"]["reason"], "Visite déplacée");
+    }
+    fn sample() -> Value {
+        serde_json::from_str(include_str!(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../parity/terrain.json"
+        )))
+        .unwrap()
+    }
+    fn read(draft: &Value, text: &str) -> Local<(Value, Vec<Value>)> {
+        let csv = glpi_pilot::copies::lists::List::csv(text)?;
+        // Every line of the sample names its identifier or an existing place.
+        merge::merge(draft, &csv.headers, csv.rows(), &mut || -> Local<String> {
+            Err(INVALID)
+        })
+    }
+    fn same_lines(draft: &Value, expected: &Value, text: &str) {
+        let got = table(draft).unwrap();
+        let want = expected.as_array().unwrap();
+        assert_eq!(got.len(), want.len(), "{text}");
+        for w in want {
+            let g = got
+                .iter()
+                .find(|g| w[0] == g[0].as_str() && w[1] == g[1].as_str())
+                .unwrap_or_else(|| panic!("{text} {}", w[1]));
+            for i in 2..CSV_COLUMNS.len() {
+                let (a, b) = (g[i].as_str(), w[i].as_str().unwrap());
+                let parse = |s: &str| serde_json::from_str::<Value>(s).unwrap();
+                match i {
+                    10 | 11 => {
+                        assert_eq!(a.parse::<f64>().ok(), b.parse::<f64>().ok(), "{text} {i}")
+                    }
+                    13 if !b.is_empty() => assert_eq!(parse(a), parse(b), "{text}"),
+                    _ => assert_eq!(a, b, "{text} colonne {}", CSV_COLUMNS[i]),
+                }
+            }
+        }
+    }
+    #[test]
+    fn csv_sequences_promotion_and_detection_follow_the_reference_sample() {
+        let f = sample();
+        let mut draft = json!({"cities":[],"sites":[],"buildings":[],"configuration":initial()["configuration"]});
+        let cases = f["cases"].as_array().unwrap();
+        assert_eq!(cases.len(), 20);
+        for case in cases {
+            let text = case["input"].as_str().unwrap();
+            let result = read(&draft, text);
+            if case["changes"].is_null() {
+                assert!(result.is_err(), "{text}");
+            } else {
+                let (next, changes) = result.unwrap_or_else(|e| panic!("{text} {e}"));
+                let got = changes
+                    .iter()
+                    .map(|c| json!([c["kind"], c["type"], c["id"], c["name"]]))
+                    .collect::<Vec<_>>();
+                assert_eq!(case["changes"], json!(got), "{text}");
+                draft = next;
+            }
+            // A refused file leaves every line of the previous state.
+            same_lines(&draft, &case["rows"], text);
+        }
+        let a = json!({"cityId":"1".repeat(32),"term":"Entrepôt","requiredContext":"Informatique"});
+        let promoted = promote(&draft, &a, "6".repeat(32)).unwrap();
+        validate(&promoted).unwrap();
+        same_lines(&promoted, &f["promoted"], "promotion");
+        let names = f["detection"].as_array().unwrap();
+        assert_eq!(names.len(), 16);
+        for item in names {
+            let title = item["title"].as_str().unwrap();
+            let m = detect::explain(&promoted, title, &Value::Null).unwrap();
+            let state = STATES[m["state"].as_u64().unwrap() as usize];
+            assert_eq!(
+                item["expected"],
+                json!([state, m["cityId"], m["siteId"], m["buildingId"]]),
+                "{title}"
+            );
+        }
+        // The exported lines come back unchanged, rules included.
+        let headers = CSV_COLUMNS.map(String::from).to_vec();
+        let lines = table(&promoted).unwrap();
+        let (again, changes) =
+            merge::merge(&promoted, &headers, &lines, &mut || -> Local<String> {
+                Err(INVALID)
+            })
+            .unwrap();
+        assert_eq!(again, promoted);
+        assert!(changes.iter().all(|c| c["kind"] == "Identique"));
+    }
+    fn simulate(d: &mut Demo, title: &str, context: Value) -> Value {
+        call(d, "simulate", json!({"title":title,"context":context})).unwrap()["match"].clone()
+    }
+    #[test]
+    fn simulation_reads_whole_words_positions_and_unknown_contexts() {
+        let mut d = init();
+        let city = Location::site(0).city_id();
+        let mut entry =
+            call(&mut d, "detail", json!({"kind":"city","id":city})).unwrap()["entry"].clone();
+        entry["rules"] = json!([
+            {"id":"9".repeat(32),"term":"Réseau","requiredTerms":[],"excludedTerms":["Wi-Fi"],"contextColumn":"","priority":0,"position":"start","tokenPosition":0,"titlePattern":""},
+            {"id":"8".repeat(32),"term":"Borne","requiredTerms":["accueil"],"excludedTerms":[],"contextColumn":"Domaine","priority":5,"position":"token","tokenPosition":2,"titlePattern":""}
+        ]);
+        call(&mut d, "upsert", json!({"kind":"city","entry":entry})).unwrap();
+        // Accents, case and punctuation never hide a whole word at its position.
+        let full = call(&mut d, "simulate", json!({"title":"« RESEAU » : coupure"})).unwrap();
+        assert_eq!(full["match"]["state"], 0);
+        assert_eq!(full["match"]["cityId"], city);
+        assert_eq!(full["match"]["confidence"], "contexte");
+        assert_eq!(full["highlights"], json!([{"start":2,"length":6}]));
+        let late = simulate(&mut d, "Coupure réseau", Value::Null);
+        assert_eq!(late["state"], 1);
+        assert_eq!(late["evidence"][0]["decision"], "Écartée");
+        assert_eq!(
+            simulate(&mut d, "Réseau wi fi instable", Value::Null)["state"],
+            1
+        );
+        let part = simulate(&mut d, "Réseaux en panne", Value::Null);
+        assert_eq!(part["state"], 1);
+        assert_eq!(part["evidence"], json!([]));
+        let context = json!({"Domaine":"Accueil du public"});
+        let second = simulate(&mut d, "Nouvelle borne", context.clone());
+        assert_eq!(second["state"], 0);
+        assert_eq!(second["evidence"][0]["priority"], 5);
+        assert_eq!(simulate(&mut d, "Borne nouvelle", context)["state"], 1);
+        // A missing context neither accepts nor refuses: no city is attributed.
+        let unknown = simulate(&mut d, "Nouvelle borne", Value::Null);
+        assert_eq!(unknown["state"], 2);
+        assert_eq!(unknown["cityId"], "");
+        assert_eq!(unknown["evidence"][0]["decision"], "Indéterminée");
+        let named = simulate(&mut d, "Ville exemple A", Value::Null);
+        assert_eq!(
+            [&named["state"], &named["confidence"], &named["siteId"]],
+            [&json!(0), &json!("nom"), &json!("")]
+        );
+        let two = simulate(&mut d, "Site exemple B et Ville exemple A", Value::Null);
+        assert_eq!(two["state"], 2);
+        assert_eq!(two["candidateIds"].as_array().unwrap().len(), 2);
+        assert_eq!(simulate(&mut d, "  ", Value::Null)["state"], 3);
+        let long = json!({"x".repeat(121):"valeur"});
+        assert_eq!(
+            call(&mut d, "simulate", json!({"title":"Borne","context":long})).unwrap_err(),
+            CONTEXT
+        );
+    }
+    #[test]
+    fn preview_keeps_a_local_correction_outside_the_configured_sources() {
+        let mut d = init();
+        let site = Location::site(0).site_id();
+        assert_eq!(d.table.rows()[0][19], "Site exemple B");
+        d.correct(
+            "terrain.review.correct",
+            &json!({"revision":7,"row":0,"siteId":site,"reason":"Visite déplacée"}),
+            7,
+        )
+        .unwrap();
+        call(
+            &mut d,
+            "configure",
+            json!({"locationColumn":"Lieu","titleColumn":"Titre","sourcePriority":["location"]}),
+        )
+        .unwrap();
+        assert_eq!(d.terrain.reference.draft["configuration"]["enabled"], true);
+        let p = call(&mut d, "preview", json!({})).unwrap();
+        assert_eq!(p["changedRows"], 0);
+        assert_eq!(p["draftVersion"], d.terrain.reference.version);
+        call(
+            &mut d,
+            "apply",
+            json!({"token":p["token"],"confirmed":true}),
+        )
+        .unwrap();
+        assert_eq!(
+            d.terrain.label(&d.table.rows()[0]).unwrap(),
+            "Site exemple A"
+        );
+        assert_eq!(d.terrain.changes.len(), 1);
+        assert_eq!(d.table.rows()[0][19], "Site exemple B");
+    }
+    #[test]
+    fn preview_leaves_unknown_contexts_to_review_and_refuses_their_application() {
+        let mut d = init();
+        let city = Location::site(0).city_id();
+        call(&mut d,"promote",json!({"cityId":city,"term":"Imprimante","requiredContext":"réseau","contextColumn":" Domaine "})).unwrap();
+        assert_eq!(
+            d.terrain.reference.draft["cities"][0]["rules"][0]["contextColumn"],
+            "Domaine"
+        );
+        call(&mut d,"configure",json!({"enabled":true,"locationColumn":"Lieu","titleColumn":"Titre","sourcePriority":["manual","title","site","location"]})).unwrap();
+        let p = call(&mut d, "preview", json!({})).unwrap();
+        // The simulated list has no « Domaine » column: ten titles stay undecided.
+        assert_eq!(p["changedRows"], 10);
+        assert_eq!(p["items"][0]["rowIndex"], 0);
+        assert_eq!(p["items"][0]["after"], "À vérifier");
+        assert_eq!(p["items"][0]["stateBefore"], "Matched");
+        assert_eq!(p["items"][0]["stateAfter"], "Ambiguous");
+        let saved = d.terrain.reference.saved.clone();
+        assert_eq!(
+            call(
+                &mut d,
+                "apply",
+                json!({"token":p["token"],"confirmed":true})
+            )
+            .unwrap_err(),
+            LIMITED
+        );
+        assert_eq!(d.terrain.reference.saved, saved);
+        assert!(d.terrain.detected.is_empty());
+        assert_eq!(call(&mut d, "state", json!({})).unwrap()["dirty"], true);
+    }
+    #[test]
+    fn csv_completion_keeps_known_values_and_stale_comparisons_are_refused() {
+        let mut d = init();
+        let before = d.terrain.reference.draft.clone();
+        let id = before["sites"][0]["id"].as_str().unwrap();
+        let import = |d: &mut Demo, data: &str| {
+            let a = json!({"revision":7,"draftVersion":d.terrain.reference.version});
+            d.import_reference(&a, 7, "fictif.csv", data.as_bytes())
+        };
+        let data = format!(
+            "Type;Id;Nom;Adresse;Alias;Matériel;Fusion\r\nSite;{id};Autre nom;Rue remplacée;Accueil;Postes;Compléter\r\n"
+        );
+        let p = import(&mut d, &data).unwrap();
+        assert_eq!(p["modifications"], 1);
+        assert_eq!(p["items"][0]["id"], id);
+        assert_eq!(d.terrain.reference.draft, before);
+        let approved = json!({"token":p["token"],"confirmed":true});
+        d.references("terrain.reference.importApply", &approved, 7)
+            .unwrap();
+        let site = &d.terrain.reference.draft["sites"][0];
+        for k in ["id", "name", "cityId", "address", "latitude", "longitude"] {
+            assert_eq!(site[k], before["sites"][0][k], "{k}");
+        }
+        assert_eq!(site["aliases"], json!(["Accueil"]));
+        assert_eq!(site["equipment"], "Postes");
+        // Without Fusion the same line replaces the name and the address.
+        let replaced = import(&mut d, &data.replace(";Compléter", ";")).unwrap();
+        assert_eq!(replaced["modifications"], 1);
+        call(&mut d, "reset", json!({})).unwrap();
+        let old = json!({"token":replaced["token"],"confirmed":true});
+        assert!(
+            d.references("terrain.reference.importApply", &old, 7)
+                .is_err()
+        );
+        assert!(
+            d.references("terrain.reference.importPage", &old, 7)
+                .is_err()
+        );
+        assert_eq!(d.terrain.reference.draft, before);
+        for refused in [
+            "Type;Nom;VilleId\r\nSite;Nouveau lieu;Ville absente\r\n",
+            "Type;Nom;SiteId\r\nBâtiment;Salle fictive;Site absent\r\n",
+            "Type;Nom;Fusion\r\nVille;Ville exemple A;Effacer\r\n",
+            "Type;Nom\r\nVille;Ville exemple A\r\nVille;ville exemple a\r\n",
+        ] {
+            assert!(import(&mut d, refused).is_err(), "{refused}");
+            assert_eq!(d.terrain.reference.draft, before);
+        }
+        // Parents are named by identifier or by name, whatever the line order.
+        let p = import(
+            &mut d,
+            "Type;Nom;VilleId;SiteId\r\nBâtiment;Salle fictive;;nouveau lieu\r\nSite;Nouveau lieu;ville exemple b;\r\n",
+        )
+        .unwrap();
+        assert_eq!(p["additions"], 2);
+        assert_eq!(p["items"][0]["type"], "Site");
+        assert_eq!(p["items"][1]["type"], "Bâtiment");
+        let approved = json!({"token":p["token"],"confirmed":true});
+        d.references("terrain.reference.importApply", &approved, 7)
+            .unwrap();
+        let draft = &d.terrain.reference.draft;
+        assert_eq!(draft["sites"][4]["cityId"], Location::site(1).city_id());
+        assert_eq!(draft["buildings"][0]["siteId"], draft["sites"][4]["id"]);
+        assert_eq!(draft["sites"][4]["id"], p["items"][0]["id"]);
+        assert_eq!(d.terrain.reference.saved, before);
+    }
+    #[test]
+    fn editor_entries_receive_an_identifier_and_the_reference_limits() {
+        let mut d = init();
+        let site = Location::site(0).site_id();
+        let s = call(&mut d,"upsert",json!({"kind":"building","entry":{"id":"","siteId":site,"name":"Bâtiment fictif","aliases":["Bloc Z"]}})).unwrap();
+        assert_eq!(s["buildings"], 1);
+        let id = d.terrain.reference.draft["buildings"][0]["id"].clone();
+        assert!(crate::analytics::guid(id.as_str().unwrap()));
+        let found = simulate(&mut d, "Panne au bloc-z", Value::Null);
+        assert_eq!(found["state"], 0);
+        assert_eq!(found["buildingId"], id);
+        assert_eq!(found["siteId"], site);
+        assert_eq!(
+            call(&mut d, "delete", json!({"kind":"site","id":site})).unwrap_err(),
+            LINKED_BUILDINGS
+        );
+        assert_eq!(
+            call(
+                &mut d,
+                "delete",
+                json!({"kind":"city","id":Location::site(0).city_id()})
+            )
+            .unwrap_err(),
+            LINKED_SITES
+        );
+        assert_eq!(
+            call(
+                &mut d,
+                "delete",
+                json!({"kind":"building","id":"7".repeat(32)})
+            )
+            .unwrap_err(),
+            GONE
+        );
+        let version = d.terrain.reference.version;
+        let draft = d.terrain.reference.draft.clone();
+        let city = Location::site(1).city_id();
+        let entry =
+            call(&mut d, "detail", json!({"kind":"city","id":city})).unwrap()["entry"].clone();
+        let rule = |i: usize| json!({"id":format!("{:032x}", 0xa000 + i),"term":format!("Terme {i}"),"requiredTerms":[],"excludedTerms":[],"contextColumn":"","priority":0,"position":"any","tokenPosition":0,"titlePattern":""});
+        let mut many = entry.clone();
+        many["aliases"] = json!((0..13).map(|i| format!("Variante {i}")).collect::<Vec<_>>());
+        let mut ruled = entry.clone();
+        ruled["rules"] = json!((0..17).map(rule).collect::<Vec<_>>());
+        let mut twice = entry.clone();
+        twice["rules"] = json!([rule(1), rule(1)]);
+        let mut empty = entry.clone();
+        empty["aliases"] = json!(["…"]);
+        for refused in [many, ruled, twice, empty] {
+            assert!(call(&mut d, "upsert", json!({"kind":"city","entry":refused})).is_err());
+        }
+        let config = |sources: Value| json!({"enabled":true,"locationColumn":"Lieu","titleColumn":"Titre","sourcePriority":sources});
+        assert!(call(&mut d, "configure", config(json!(["manual", "regex"]))).is_err());
+        assert!(call(&mut d, "configure", config(json!([]))).is_err());
+        assert_eq!(d.terrain.reference.version, version);
+        assert_eq!(d.terrain.reference.draft, draft);
+        let mut ruled = entry.clone();
+        ruled["rules"] = json!((0..16).map(rule).collect::<Vec<_>>());
+        ruled["aliases"] = json!(["Ville exemple A"]);
+        let state = call(&mut d, "upsert", json!({"kind":"city","entry":ruled})).unwrap();
+        // A term shared by two cities is announced and never decided silently.
+        assert_eq!(state["warnings"].as_array().unwrap().len(), 2);
+        assert_eq!(
+            state["warnings"][1],
+            "Terme partagé « Ville exemple A » : Ville exemple A, Ville exemple B. Vérifiez les contextes et priorités."
+        );
+        assert_eq!(simulate(&mut d, "Ville exemple A", Value::Null)["state"], 2);
+        call(&mut d, "configure", config(json!(["manual", "combined"]))).unwrap();
+        let p = call(&mut d, "preview", json!({})).unwrap();
+        assert_eq!(p["changedRows"], 0);
     }
 }

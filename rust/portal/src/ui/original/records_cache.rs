@@ -31,30 +31,260 @@ const ERR_NO_CACHE: &str =
 const ERR_NO_FILE: &str = "Aucun fichier local n’est ouvert.";
 const ERR_NO_DIVERGENCE: &str = "Comparez d’abord deux listes avant d’exporter les écarts.";
 const ERR_BAD_FILE: &str =
-    "Choisissez un CSV, TSV, TXT ou XLSX valide de 16 Mio au plus sur un disque local.";
+    "Choisissez un CSV, TSV, TXT, XLSX ou XLSM valide de 16 Mio au plus sur un disque local.";
 
-#[derive(Clone, Debug)]
+const FILE_DETAIL: &str = "Cette source CSV / Excel contient la liste des tickets, sans leurs fiches détaillées. Utilisez la collecte GLPI par navigateur pour lire les suivis, tâches, solutions et documents.";
+const OFFLINE: &str = "Ce relevé conservé est consulté hors connexion. Lancez explicitement une nouvelle collecte GLPI pour retrouver les lectures et actions en ligne.";
+mod import;
+
 pub(super) struct LocalFileState {
-    pub(super) name: String,
-    pub(super) test_mode: bool,
-    pub(super) headers: Vec<String>,
-    pub(super) rows: Vec<Vec<String>>,
-    pub(super) loaded_at: String,
+    name: String,
+    test_mode: bool,
+    table: List,
+    views: demo::vues::State,
+    boards: demo::tableaux::State,
+    mapping: demo::correspondance::State,
+    settings: Option<Value>,
+    instance: Option<(String, chrono::NaiveDateTime)>,
+    loaded_at: String,
+    cached: bool,
+    recovered: bool,
+    missing: usize,
+    hidden: bool,
+}
+impl LocalFileState {
+    fn new(name: String, table: List, test_mode: bool) -> Self {
+        Self {
+            name,
+            test_mode,
+            table,
+            views: Default::default(),
+            boards: Default::default(),
+            mapping: Default::default(),
+            settings: None,
+            instance: None,
+            loaded_at: team::stamp(),
+            cached: false,
+            recovered: false,
+            missing: 0,
+            hidden: false,
+        }
+    }
+    pub(super) fn mapping(&mut self, op: &str, a: &Value, rev: u64) -> Local<Value> {
+        let mut result = self.mapping.request(&self.table, op, a, rev)?;
+        if op == "mapping.save" {
+            self.boards = Default::default();
+            self.instance = None;
+            result["revision"] = json!(rev + 1);
+        }
+        Ok(result)
+    }
+    pub(super) fn board(
+        &mut self,
+        op: &str,
+        a: &Value,
+        session: &Value,
+        settings: &Value,
+        rev: u64,
+    ) -> Local<Value> {
+        if self.instance.is_none() {
+            self.instance = Some((team::guid()?, demo::now()?));
+        }
+        let (key, opened) = self.instance.as_ref().ok_or(ERR_NO_FILE)?;
+        let data = demo::tableaux::Source::local(&self.table, session, key, *opened, &self.mapping);
+        let s = self.settings.get_or_insert_with(|| settings.clone());
+        self.boards.dispatch(&data, op, a, s, rev)
+    }
+    pub(super) fn settings<'a>(&'a self, live: &'a Value) -> &'a Value {
+        self.settings.as_ref().unwrap_or(live)
+    }
+    fn describe(&self, mut session: Value, restore: bool) -> Value {
+        let rows = self.table.rows().len();
+        let columns = self.table.headers.len();
+        let test = self.test_mode;
+        let file = !test && !self.cached;
+        let read = !self.hidden && self.missing == 0;
+        let title = if self.cached {
+            "Cache local"
+        } else if test {
+            "Simulation"
+        } else {
+            "Source CSV / Excel"
+        };
+        let receipt = if self.hidden {
+            "lignes ou colonnes masquées exclues"
+        } else if self.missing != 0 {
+            "valeurs calculées indisponibles"
+        } else {
+            "fichier entièrement lu"
+        };
+        let origin = if self.cached { "cache" } else { "file" };
+        let meta = json!({
+            "loaded":true,"title":self.name,"sourceKind":origin,"rows":rows,"columns":columns,
+            "date":self.loaded_at,"loadedAt":self.loaded_at,"complete":false,"expectedTotal":null,
+            "historical":false,"demo":false,"demoSimulation":false,"simulation":test,
+            "testMode":test,"testFileName":if test{self.name.as_str()}else{""},"testCanRestore":test&&restore,
+            "testFileReadComplete":test&&read,"testSourceRows":test.then_some(rows),"testMissingFormulaValues":if test{self.missing}else{0},
+            "fileSource":file,"fileName":self.name,"fileReadComplete":file&&read,
+            "fileCanRestore":file&&restore,"fileSourceRows":file.then_some(rows),"fileMissingFormulaValues":if file{self.missing}else{0},
+            "cachedSource":self.cached,"cachedRecovered":self.recovered,"recovered":self.recovered,
+            "status":format!("{title} · {rows} lignes · {columns} colonnes · {receipt}"),
+            "provenance":{"sourceKind":origin,"originalFileName":self.name,"searchVerified":false,"scopeVerified":false},
+            "capabilities":{"ticketDetails":false,"ticketDetailsReason":if self.cached{OFFLINE}else{FILE_DETAIL},"automaticCollection":false}
+        });
+        if let (Some(target), Value::Object(fields)) = (session.as_object_mut(), meta) {
+            target.extend(fields);
+        }
+        session
+    }
+    fn grid_request(&mut self, op: &str, a: &Value, session: &Value, rev: u64) -> Local<Value> {
+        if a.get("revision").is_some_and(|r| r != rev) {
+            return Err(grid::REVISION);
+        }
+        match op {
+            "records.saveView" | "records.removeView" | "records.views" => {
+                self.views.named_view(&self.table, op, a, rev)
+            }
+            "records.schema" if !self.cached => Ok(json!({"available":false})),
+            "records.columns" => self.views.columns(&mut self.table, a, session, rev),
+            "records.quality" => {
+                crate::ui::lists::analyze_source(&self.table, demo::now()?, "du fichier local")
+            }
+            _ => {
+                let mut v = grid::mapped(&mut self.table, session, op, a, &self.mapping)?;
+                if op == "records.list" && !self.views.columns.is_empty() {
+                    v["columns"] = json!(self.views.columns);
+                }
+                Ok(v)
+            }
+        }
+    }
 }
 
 #[derive(Default)]
 pub(super) struct State {
     pub(super) file: Option<LocalFileState>,
-    pub(super) last_divergence: Option<(u64, Value)>,
+    previous: Vec<LocalFileState>,
+    draft: Option<import::Draft>,
+    last_divergence: Option<(u64, Value)>,
 }
-
 impl State {
-    pub(super) fn close_file(&mut self) -> bool {
+    pub(super) fn check_operation(&self, op: &str) -> Local<()> {
+        let Some(f) = &self.file else { return Ok(()) };
+        let common = (op.starts_with("workplace.actions.") && op != "workplace.actions.invalidate")
+            || op.starts_with("workplace.enrichment.")
+            || matches!(
+                op,
+                "library.capture"
+                    | "library.open"
+                    | "workplace.document.download"
+                    | "workplace.queue.add"
+            );
+        let detail = op.starts_with("workplace.ticket.")
+            && !matches!(op, "workplace.ticket.list" | "workplace.ticket.close");
+        if f.cached {
+            let offline = matches!(
+                op,
+                "workplace.ticket.compare"
+                    | "workplace.ticket.open"
+                    | "workplace.ticket.section"
+                    | "workplace.ticket.cell"
+                    | "workplace.ticket.position"
+                    | "workplace.ticket.search"
+                    | "workplace.ticket.insights"
+                    | "workplace.ticket.links"
+                    | "workplace.ticket.intelligence"
+                    | "workplace.ticket.recurrence"
+                    | "workplace.ticket.handover"
+            );
+            if common
+                || (detail && !offline)
+                || matches!(
+                    op,
+                    "workplace.relation.open"
+                        | "library.collection.preview"
+                        | "library.collection.settings"
+                        | "terrain.tours.route"
+                        | "terrain.tours.weather"
+                )
+            {
+                return Err(OFFLINE);
+            }
+        } else if common
+            || detail
+            || matches!(
+                op,
+                "library.ticket" | "library.reference" | "library.resolution"
+            )
+        {
+            return Err(FILE_DETAIL);
+        }
+        Ok(())
+    }
+    pub(super) fn testing(&self) -> bool {
+        self.file.as_ref().is_some_and(|f| f.test_mode)
+    }
+    pub(super) fn suspend(&mut self) -> Box<Self> {
+        self.draft = None;
         self.last_divergence = None;
-        self.file.take().is_some()
+        Box::new(std::mem::take(self))
+    }
+    fn activate(&mut self, next: LocalFileState) {
+        // At most two suspended layers, a saved snapshot and a user file.
+        if !next.test_mode {
+            self.previous.retain(|f| f.cached);
+        }
+
+        if let Some(old) = self.file.take()
+            && (next.test_mode && !old.test_mode || !next.test_mode && old.cached)
+        {
+            self.previous.push(old);
+        }
+        self.draft = None;
+        self.last_divergence = None;
+        self.file = Some(next);
+    }
+    fn close_file(&mut self, test: bool) -> bool {
+        if self
+            .file
+            .as_ref()
+            .is_none_or(|f| f.test_mode != test || f.cached)
+        {
+            return false;
+        }
+        self.last_divergence = None;
+        self.draft = None;
+        self.file = self.previous.pop();
+        true
+    }
+    pub(super) fn describe(&self, session: Value) -> Value {
+        if let Some(f) = &self.file {
+            f.describe(session, !self.previous.is_empty())
+        } else {
+            session
+        }
+    }
+    pub(super) fn grid(&mut self, op: &str, a: &Value, session: &Value, rev: u64) -> Local<Value> {
+        self.file
+            .as_mut()
+            .ok_or(ERR_NO_FILE)?
+            .grid_request(op, a, session, rev)
     }
 }
-
+pub(super) fn reads_grid(op: &str) -> bool {
+    matches!(
+        op,
+        "records.list"
+            | "records.cell"
+            | "records.columns"
+            | "records.schema"
+            | "records.basket"
+            | "records.quality"
+            | "records.views"
+            | "records.saveView"
+            | "records.removeView"
+    )
+}
 pub(super) fn compute_divergences(
     left_headers: &[String],
     left_rows: &[Vec<String>],
@@ -186,7 +416,7 @@ impl Host {
 
         match op {
             "cache.clear" => {
-                if self.demo.is_some() {
+                if self.demo.is_some() || self.records_cache.testing() {
                     return Err(ERR_SIM_CACHE_CLEAR);
                 }
                 if a["confirmed"] != true {
@@ -195,7 +425,10 @@ impl Host {
                 if !self.check {
                     let base = work::local(false)?;
                     crate::ui::lists::clear_retained(&base, role)?;
-                    self.records_cache = State::default();
+                    if self.records_cache.file.as_ref().is_some_and(|f| f.cached) {
+                        self.records_cache = State::default();
+                    }
+                    self.records_cache.previous.retain(|f| !f.cached);
                     self.revision += 1;
                 }
                 Ok(json!({
@@ -209,7 +442,7 @@ impl Host {
                 }))
             }
             "cache.restore" => {
-                if self.demo.is_some() {
+                if self.demo.is_some() || self.records_cache.testing() {
                     return Err(ERR_SIM_CACHE_RESTORE);
                 }
                 if self.check {
@@ -218,89 +451,36 @@ impl Host {
                 let base = work::local(false)?;
                 let (name, headers, rows, recovered) =
                     crate::ui::lists::restore_retained(&base, role)?;
-                self.records_cache.file = Some(LocalFileState {
-                    name,
-                    test_mode: false,
-                    headers,
-                    rows,
-                    loaded_at: team::stamp(),
-                });
-                self.revision += 1;
-                let mut session = self.current();
-                self.records_cache.last_divergence = None;
-                if let Some(file) = &self.records_cache.file {
-                    session["fileName"] = json!(file.name);
-                    session["testMode"] = json!(file.test_mode);
-                    session["loadedAt"] = json!(file.loaded_at);
-                    session["rows"] = json!(file.rows.len());
-                    session["columns"] = json!(file.headers.len());
-                }
-                session["cachedSource"] = json!(true);
-                session["recovered"] = json!(recovered);
-                Ok(session)
-            }
-            "records.import" | "records.test.import" => {
-                let test_mode = op == "records.test.import";
-                if self.check {
-                    return Ok(json!({ "cancelled": true, "testMode": test_mode }));
-                }
-                let path = match files::dialog(
-                    win,
-                    None,
-                    "",
-                    "Listes (*.csv;*.tsv;*.txt;*.xlsx)\0*.csv;*.tsv;*.txt;*.xlsx\0",
-                ) {
-                    Ok(p) => p,
-                    Err("Choix annulé.") => {
-                        return Ok(json!({ "cancelled": true, "testMode": test_mode }));
-                    }
-                    Err(e) => return Err(e),
-                };
+                let table = List::from_snapshot(headers, rows)?;
                 if policy::blocked() || policy::profile() != self.profile {
                     return Err(PROFILE);
                 }
-                let bytes = team::read(&path, LIMIT).map_err(|_| ERR_BAD_FILE)?;
-                let name = path
-                    .file_name()
-                    .and_then(|n| n.to_str())
-                    .ok_or(ERR_BAD_FILE)?
-                    .to_owned();
-                let parsed = read_list(&name, &bytes)?;
-                let rows = parsed.rows().to_vec();
-                let row_count = rows.len();
-                let col_count = parsed.headers.len();
-                self.records_cache.file = Some(LocalFileState {
-                    name: name.clone(),
-                    test_mode,
-                    headers: parsed.headers,
-                    rows,
-                    loaded_at: team::stamp(),
-                });
-                self.records_cache.last_divergence = None;
+                let mut file = LocalFileState::new(name, table, false);
+                file.cached = true;
+                file.recovered = recovered;
+                self.records_cache = State::default();
+                self.records_cache.activate(file);
                 self.revision += 1;
-                Ok(json!({
-                    "cancelled": false,
-                    "sourceKind": if test_mode { "simulation" } else { "file" },
-                    "fileName": name,
-                    "rows": row_count,
-                    "columns": col_count,
-                    "testMode": test_mode,
-                    "revision": self.revision
-                }))
+                Ok(self.current())
             }
-            "records.file.close" => {
-                let closed = self.records_cache.close_file();
+            "records.import" | "records.test.import" => {
+                self.import_file(win, op == "records.test.import", a)
+            }
+            "records.file.close" | "records.test.exit" => {
+                let test = op == "records.test.exit";
+                let closed = self.records_cache.close_file(test);
                 if closed {
                     self.revision += 1;
                 }
-                Ok(json!({
-                    "closed": closed,
-                    "session": self.current()
-                }))
+                if test {
+                    Ok(self.current())
+                } else {
+                    Ok(json!({"closed":closed,"session":self.current()}))
+                }
             }
             "records.divergences" => {
                 let (left_headers, left_rows) = if let Some(f) = &self.records_cache.file {
-                    (f.headers.clone(), f.rows.clone())
+                    (f.table.headers.clone(), f.table.rows().to_vec())
                 } else if let Some(d) = &self.demo {
                     (d.table_headers(), d.table_rows_cloned())
                 } else {
@@ -457,5 +637,280 @@ mod tests {
         // Mismatched ticket sets must be refused
         let bad = vec![vec!["999".into(), "Autre".into(), "Clos".into()]];
         assert!(compute_divergences(&headers, &left, &headers, &bad).is_err());
+    }
+}
+
+#[cfg(test)]
+mod source_tests {
+    use super::*;
+    fn file(name: &str, body: &str, test: bool) -> LocalFileState {
+        LocalFileState::new(name.into(), read_list(name, body.as_bytes()).unwrap(), test)
+    }
+    #[test]
+    fn version_640_guards_for_each_command_and_baskets_with_exact_errors() {
+        let fixture: Value =
+            serde_json::from_str(include_str!("../../../../parity/source-access.json")).unwrap();
+        let data = "Titre;ID;Statut\nAlpha;1;Nouveau\nBeta;2;Clos\nGamma;3;En attente";
+        let mut state = State::default();
+        for check in fixture["checks"].as_array().unwrap() {
+            let mut source = file("fictif.csv", data, false);
+            source.cached = check["cache"] == true;
+            state.activate(source);
+            let mut refused = vec![];
+            for op in include_str!("../../../../parity/operations.txt").lines() {
+                if let Err(message) = state.check_operation(op) {
+                    assert_eq!(message, check["error"], "{op}");
+                    refused.push(op);
+                }
+            }
+            assert_eq!(json!(refused), check["refused"]);
+        }
+        for test in [false, true] {
+            let mut source = file("basket.csv", data, test);
+            let session = source.describe(json!({"revision":7}), false);
+            for case in fixture["baskets"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .filter(|v| v["test"] == test)
+            {
+                let r = source.grid_request("records.basket", &case["request"], &session, 7);
+                assert_eq!(
+                    json!(r.as_ref().err().copied().unwrap_or("")),
+                    case["error"],
+                    "{case}"
+                );
+                assert_eq!(r.unwrap_or_default(), case["result"]);
+                assert_eq!(
+                    source
+                        .grid_request("records.basket", &json!({}), &session, 7)
+                        .unwrap(),
+                    case["after"]
+                );
+            }
+            let many = |n| json!({"revision":7,"rows":vec![1;n]});
+            assert_eq!(
+                source
+                    .grid_request("records.basket", &many(10_000), &session, 7)
+                    .unwrap()["count"],
+                1
+            );
+            assert!(
+                source
+                    .grid_request("records.basket", &many(10_001), &session, 7)
+                    .is_err()
+            );
+        }
+    }
+    #[test]
+    fn file_and_test_restore_the_right_rows_and_basket_without_mutating_the_cache() {
+        let mut state = State::default();
+        let data = "Titre;ID;Statut\nAlpha;18;Nouveau\nBeta;20;Clos";
+        let mut cache = file("cache.csv", data, false);
+        cache.cached = true;
+        state.activate(cache);
+        state.activate(file("extrait.csv", data, false));
+        let session = state.describe(json!({"revision":4}));
+        assert_eq!(session["fileCanRestore"], true);
+        state
+            .grid(
+                "records.basket",
+                &json!({"revision":4,"rows":[1]}),
+                &session,
+                4,
+            )
+            .unwrap();
+        state.activate(file("test.csv", data, true));
+        state.activate(file("remplace.csv", data, true));
+        assert!(!state.close_file(false));
+        assert!(state.file.as_ref().unwrap().table.basket().is_empty());
+        assert_eq!(state.describe(json!({}))["testCanRestore"], true);
+        assert!(state.close_file(true));
+        let session = state.describe(json!({"revision":7}));
+        assert_eq!(session["fileName"], "extrait.csv");
+        let view = state
+            .grid("records.list", &json!({"basketOnly":true}), &session, 7)
+            .unwrap();
+        assert_eq!(view["total"], 1);
+        assert_eq!(view["rows"][0]["cells"][1], "20");
+        assert!(state.close_file(false));
+        assert!(state.file.as_ref().unwrap().table.basket().is_empty());
+        assert_eq!(state.describe(json!({}))["cachedSource"], true);
+        assert!(!state.close_file(false));
+        let saved = state.suspend();
+        assert!(state.file.is_none());
+        assert_eq!(saved.describe(json!({}))["cachedSource"], true);
+    }
+    #[test]
+    fn mapped_source_drives_the_dashboard_even_when_the_status_is_not_column_three() {
+        let mut f = file(
+            "ticket.csv",
+            "Statut;Priorité;Titre;ID\nNouveau;Haute;Panne;18\nClos;Haute;Clôture;19\nEn attente;;Rappel;20",
+            false,
+        );
+        let session = f.describe(json!({"revision":5}), false);
+        let settings = preferences::defaults();
+        let before = settings.clone();
+        let q = json!({"businessView":"weather"});
+        let board = f
+            .board("dashboard.get", &q, &session, &settings, 5)
+            .unwrap();
+        let metric = |key: &str| {
+            board["snapshot"]["metrics"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .find(|m| m["key"] == key)
+                .unwrap()
+        };
+        assert_eq!(metric("active")["value"], 2);
+        assert_eq!(metric("high")["value"], 1);
+        assert_eq!(metric("high")["sample"], 1);
+        assert_eq!(metric("high")["missingSample"], 1);
+        assert_eq!(board["fileSource"], true);
+        assert_eq!(board["simulation"], false);
+        let rows = json!({"runId":board["runId"],"revision":5,"kind":"metric","key":"active"});
+        let page = f
+            .board("dashboard.rows", &rows, &session, &settings, 5)
+            .unwrap();
+        assert_eq!(page["total"], 2);
+        assert_eq!(page["rows"][1]["index"], 2);
+        let ids = f
+            .board("dashboard.copyIds", &rows, &session, &settings, 5)
+            .unwrap();
+        assert_eq!(ids["_text"], "18;20");
+        assert!(
+            f.board("dashboard.rows", &rows, &session, &settings, 6)
+                .is_err()
+        );
+        assert!(
+            f.board(
+                "dashboard.rows",
+                &json!({"revision":5,"runId":"stale"}),
+                &session,
+                &settings,
+                5
+            )
+            .is_err()
+        );
+        f.board(
+            "dashboard.board.create",
+            &json!({"name":"Local"}),
+            &session,
+            &settings,
+            5,
+        )
+        .unwrap();
+        assert_ne!(f.settings(&settings), &before);
+        assert_eq!(settings, before);
+    }
+    #[test]
+    fn file_permissions_block_glpi_writes_and_preview_never_changes_column_roles() {
+        let mut state = State::default();
+        let data = "Titre;État privé;Numéro interne\nTest;Ouvert;418\nTest;Clos;421";
+        state.activate(file("roles.csv", data, false));
+        for op in [
+            "workplace.actions.prepare",
+            "workplace.ticket.open",
+            "workplace.enrichment.launch",
+            "library.ticket",
+            "library.capture",
+            "workplace.document.download",
+        ] {
+            assert_eq!(state.check_operation(op), Err(FILE_DETAIL));
+        }
+        for op in [
+            "workplace.actions.invalidate",
+            "workplace.ticket.close",
+            "records.cell",
+            "dashboard.get",
+        ] {
+            assert!(state.check_operation(op).is_ok());
+        }
+        let f = state.file.as_mut().unwrap();
+        let edit = json!({"revision":3,"settings":{"columnMappings":{"status":"État privé","id":"Numéro interne"},"valueDictionaries":{"status":{"Ouvert":"Nouveau"}}}});
+        let session = f.describe(json!({"revision":3}), false);
+        let cell = json!({"revision":3,"row":0,"column":1});
+        let preview = f.mapping("mapping.preview", &edit, 3).unwrap();
+        assert!(
+            preview
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|v| v["role"] == "status" && v["interpreted"] == "Nouveau")
+        );
+        assert_ne!(
+            f.grid_request("records.cell", &cell, &session, 3).unwrap()["role"],
+            "status"
+        );
+        assert!(f.mapping("mapping.save", &edit, 4).is_err());
+        assert_eq!(f.mapping("mapping.save", &edit, 3).unwrap()["revision"], 4);
+        let session = f.describe(json!({"revision":4}), false);
+        let read = f
+            .grid_request(
+                "records.cell",
+                &json!({"revision":4,"row":0,"column":1}),
+                &session,
+                4,
+            )
+            .unwrap();
+        assert_eq!(read["raw"], "Ouvert");
+        assert_eq!(read["interpreted"], "Nouveau");
+        assert_eq!(read["date"], session["date"]);
+        let items = f
+            .grid_request(
+                "records.list",
+                &json!({"statusScope":"active","numbers":["418"]}),
+                &session,
+                4,
+            )
+            .unwrap();
+        assert_eq!(items["total"], 1);
+        assert_eq!(items["numberRows"]["418"], 0);
+        let board = f
+            .board(
+                "dashboard.get",
+                &json!({}),
+                &session,
+                &preferences::defaults(),
+                4,
+            )
+            .unwrap();
+        assert_eq!(board["sourceStatusesKnown"], true);
+        assert_eq!(board["sourceIdentityReliable"], true);
+        f.cached = true;
+        assert_eq!(state.check_operation("workplace.ticket.open"), Ok(()));
+        assert_eq!(state.check_operation("workplace.ticket.edit"), Err(OFFLINE));
+        assert_eq!(state.check_operation("terrain.tours.route"), Err(OFFLINE));
+    }
+    #[test]
+    fn ambiguous_and_unknown_values_never_create_verified_weather() {
+        let settings = preferences::defaults();
+        for data in [
+            "ID;Titre\n1;Nouveau",
+            "ID;Statut\n1;Autre",
+            "ID;Statut\n1;Nouveau\n1;Clos",
+        ] {
+            let mut f = file("tickets.csv", data, false);
+            let session = f.describe(json!({"revision":1}), false);
+            let board = f
+                .board(
+                    "dashboard.get",
+                    &json!({"businessView":"weather"}),
+                    &session,
+                    &settings,
+                    1,
+                )
+                .unwrap();
+            assert!(
+                board["sourceIdentityReliable"] == false || board["sourceStatusesKnown"] == false
+            );
+            for w in board["widgets"].as_array().unwrap() {
+                assert!(!matches!(
+                    w["content"]["volumeWeather"]["state"].as_str(),
+                    Some("rain" | "sun" | "watch")
+                ));
+            }
+        }
     }
 }

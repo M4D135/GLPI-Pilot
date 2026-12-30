@@ -143,7 +143,7 @@ pub(super) struct Demo {
     selection: Option<Selection>,
     pub(super) previous: Value,
 }
-fn now() -> Local<NaiveDateTime> {
+pub(super) fn now() -> Local<NaiveDateTime> {
     let utc: chrono::DateTime<chrono::Utc> = std::time::SystemTime::now().into();
     crate::schedule::local_time(utc.timestamp()).ok_or("Date locale indisponible.")
 }

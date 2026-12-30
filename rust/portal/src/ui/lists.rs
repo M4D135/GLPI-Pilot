@@ -13,7 +13,7 @@ pub(super) fn display_columns(
     layout::from_screen(input, count)
 }
 mod quality;
-pub(super) use quality::exercise_quality;
+pub(super) use quality::{analyze_source, exercise_quality};
 mod retained;
 pub(crate) fn clear_retained(base: &Path, role: Role) -> Local<()> {
     let epoch = policy::generation();
@@ -28,9 +28,6 @@ pub(crate) fn restore_retained(base: &Path, role: Role) -> Local<RestoredList> {
 mod synthesis;
 pub(super) fn column_family(name: &str) -> &'static str {
     layout::family(name)
-}
-pub(super) fn cell_display(raw: &str, role: &str) -> String {
-    quality::interpret(raw, role)
 }
 use crate::{
     codec,

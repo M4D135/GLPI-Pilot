@@ -132,6 +132,26 @@ jobs:
           if ($observed.Replace("`r`n","`n").TrimEnd() -cne $expected.Replace("`r`n","`n").TrimEnd()) {
             throw "Divergence avec le journal d’essai de la version 6.4"
           }
+      - name: Comparer les autorisations des sources et les paniers à la version 6.4
+        shell: pwsh
+        run: |
+          $actual = Join-Path $env:RUNNER_TEMP 'source-access.json'
+          ./tests/RecordReference/Check-Access.ps1 -OutFile $actual
+          $expected = Get-Content -Raw -Encoding utf8 rust/parity/source-access.json
+          $observed = Get-Content -Raw -Encoding utf8 $actual
+          if ($observed.Replace("`r`n","`n").TrimEnd() -cne $expected.Replace("`r`n","`n").TrimEnd()) {
+            throw "Divergence avec les autorisations ou les paniers de la version 6.4"
+          }
+      - name: Comparer les seuils de sélection et les numéros copiés à la version 6.4
+        shell: pwsh
+        run: |
+          $actual = Join-Path $env:RUNNER_TEMP 'weather-selection.json'
+          ./tests/WeatherReference/Check-Selection.ps1 -OutFile $actual
+          $expected = Get-Content -Raw -Encoding utf8 rust/parity/weather-selection.json
+          $observed = Get-Content -Raw -Encoding utf8 $actual
+          if ($observed.Replace("`r`n","`n").TrimEnd() -cne $expected.Replace("`r`n","`n").TrimEnd()) {
+            throw "Divergence avec les seuils ou les numéros copiés de la version 6.4"
+          }
       - name: Comparer les aperçus d’oubli à la version 6.4
         shell: pwsh
         run: |

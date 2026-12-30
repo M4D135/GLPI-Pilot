@@ -1,11 +1,14 @@
-//! Tableaux du relevé de simulation. Une disposition appartient à une seule session.
+//! Tableaux des relevés locaux et de simulation. Une disposition appartient à une seule session.
 //! Les modèles de rubriques viennent de la sonde 6.3.1, jamais les résultats des indicateurs.
 mod indicateurs;
+mod meteo;
+mod source;
 use super::{BAD, Demo, Local, team};
 pub(super) use indicateurs::row_metric;
 use indicateurs::{Run, calculate, filtered, filters, indices, scope_for};
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
+pub(in crate::ui::original) use source::Source;
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::LazyLock;
 
@@ -28,6 +31,8 @@ pub(in crate::ui::original) const OPS: &[&str] = &[
     "dashboard.layout.export",
     "dashboard.layout.append",
     "dashboard.copyIds",
+    "dashboard.weatherSelection.save",
+    "dashboard.weatherSelection.remove",
 ];
 const INVALID: &str = "Disposition de tableau invalide ou trop volumineuse.";
 const STALE: &str = "Le tableau a changé. Recalculez les indicateurs.";
@@ -38,7 +43,7 @@ static MODELS: LazyLock<Vec<Value>> = LazyLock::new(|| {
         .expect("modèles 6.3.1")
 });
 #[derive(Default)]
-pub(super) struct State {
+pub(in crate::ui::original) struct State {
     journals: BTreeMap<String, Journal>,
     run: Option<Run>,
     report: Value,
@@ -48,6 +53,34 @@ struct Journal {
     undo: Vec<Value>,
     redo: Vec<Value>,
     expected: String,
+}
+fn copy_ids<'a>(ids: impl Iterator<Item = &'a str>) -> Local<Value> {
+    let (mut text, mut used, mut count, mut missing) = (String::new(), 0usize, 0usize, 0usize);
+    for id in ids.map(str::trim) {
+        if id.is_empty() {
+            missing += 1;
+            continue;
+        }
+        let len = id.encode_utf16().count();
+        if used + len + 1 > 2_000_000 {
+            return Err(
+                "Cette liste est trop longue pour la copie. Exportez le périmètre pour conserver tous les identifiants.",
+            );
+        }
+        if count > 0 {
+            text.push(';');
+            used += 1;
+        }
+        text.push_str(id);
+        used += len;
+        count += 1;
+    }
+    if count == 0 {
+        return Err("Aucun identifiant renseigné à copier dans cette sélection.");
+    }
+    Ok(
+        json!({"copied":true,"occurrences":count+missing,"count":count,"missing":missing,"_text":text}),
+    )
 }
 fn array(v: &Value) -> Local<&[Value]> {
     v.as_array().map(Vec::as_slice).ok_or(INVALID)
@@ -242,6 +275,7 @@ fn validate(l: &Value) -> Local<()> {
                 return Err(INVALID);
             }
             filters(&w["filters"])?;
+            meteo::validate_widget(w)?;
         }
         check_deck(b, &b["presentation"])?;
     }
@@ -438,16 +472,32 @@ impl Demo {
         s: &mut Value,
         rev: u64,
     ) -> Local<Value> {
+        let mut state = std::mem::take(&mut self.tableaux);
+        let result = state.dispatch(&Source::exercise(self), op, a, s, rev);
+        self.tableaux = state;
+        result
+    }
+}
+impl State {
+    pub(in crate::ui::original) fn dispatch(
+        &mut self,
+        data: &Source<'_>,
+        op: &str,
+        a: &Value,
+        s: &mut Value,
+        rev: u64,
+    ) -> Local<Value> {
         if a.get("revision").is_some_and(|r| r != rev) {
             return Err(STALE);
         }
         if op == "dashboard.business.bootstrap" {
             let mut info = super::super::home::read(op, a, s, rev)?;
             let labels = |col: usize| {
-                self.table
+                data.table
                     .rows()
                     .iter()
-                    .flat_map(|r| r[col].lines())
+                    .enumerate()
+                    .flat_map(|(i, _)| data.cell(i, col).lines())
                     .map(str::trim)
                     .filter(|x| !x.is_empty())
                     .collect::<BTreeSet<_>>()
@@ -470,11 +520,12 @@ impl Demo {
                 | "dashboard.data"
                 | "dashboard.history"
                 | "dashboard.copyIds"
+                | "dashboard.weatherSelection.save"
+                | "dashboard.weatherSelection.remove"
                 | "dashboard.presentation.get"
                 | "dashboard.presentation.save"
         ) {
             let run = self
-                .tableaux
                 .run
                 .as_ref()
                 .filter(|r| r.revision == rev && a["revision"] == rev && r.id == a["runId"])
@@ -490,6 +541,15 @@ impl Demo {
                 .iter_mut()
                 .find(|b| b["id"] == run.board)
                 .ok_or(MISSING)?;
+            if matches!(
+                op,
+                "dashboard.weatherSelection.save" | "dashboard.weatherSelection.remove"
+            ) {
+                run.weather.update(b, a, op.ends_with(".remove"))?;
+                self.change(s, &g, layout(s, &g)?, l, "replace")?;
+                self.run = None;
+                return Ok(json!({"saved":true,"settings":s,"revision":rev}));
+            }
             if op == "dashboard.history" {
                 // The exercise never queries a real snapshot collection.
                 let visible = array(&b["widgets"])?.iter().filter(|w| {
@@ -515,31 +575,22 @@ impl Demo {
                 b["presentation"] = deck.clone();
                 let digest = hash(&l)?;
                 store(s, &g, &l)?;
-                self.tableaux.journals.remove(&g);
-                self.tableaux.run.as_mut().ok_or(STALE)?.digest = digest;
+                self.journals.remove(&g);
+                self.run.as_mut().ok_or(STALE)?.digest = digest;
                 return Ok(
                     json!({"revision":rev,"deck":deck,"fingerprint":hash(deck)?,"settings":s}),
                 );
             }
             let rows = run.scope(a)?;
             if op == "dashboard.data" {
-                return self.series_page(rows, a);
+                return data.series_page(rows, a);
             }
-            let selected = indices(self, rows, a)?;
+            let selected = indices(data, rows, a)?;
             if op == "dashboard.copyIds" {
-                let ids: Vec<&str> = selected
-                    .iter()
-                    .map(|&i| self.table.rows()[i][0].trim())
-                    .filter(|v| !v.is_empty())
-                    .collect();
-                if ids.is_empty() {
-                    return Err("Aucun identifiant à copier.");
-                }
-                return Ok(
-                    json!({"copied":true,"occurrences":selected.len(),"count":ids.len(),"missing":selected.len()-ids.len(),"_text":ids.join(";")}),
-                );
+                data.require(0)?;
+                return copy_ids(selected.iter().map(|&i| data.cell(i, 0)));
             }
-            return self.page_table(&selected, a, rev);
+            return indicateurs::page(data.table, &selected, a, rev);
         }
         match op {
             "dashboard.layout.get" => Ok(old),
@@ -550,7 +601,7 @@ impl Demo {
             "dashboard.selection.remember" => {
                 let mut sel = a["selection"].clone();
                 check_selection(&sel)?;
-                scope_for(self, &sel)?;
+                scope_for(data, &sel)?;
                 if let Some(keys) = sel["focusKeys"].as_array_mut() {
                     let mut seen = BTreeSet::new();
                     keys.retain(|v| seen.insert(v.clone().to_string()));
@@ -566,7 +617,7 @@ impl Demo {
                         .find(|b| b["id"] == base["id"])
                         .ok_or(MISSING)?;
                     b["savedSelection"] = sel;
-                    self.tableaux.change(s, &g, old, l, "replace")?;
+                    self.change(s, &g, old, l, "replace")?;
                 }
                 Ok(json!({"saved":changed,"revision":rev,"settings":s}))
             }
@@ -575,8 +626,8 @@ impl Demo {
                     .as_array_mut()
                     .ok_or(INVALID)?
                     .retain(|b| b["id"] != g);
-                self.tableaux.journals.remove(&g);
-                self.tableaux.run = None;
+                self.journals.remove(&g);
+                self.run = None;
                 Ok(json!({"saved":true,"boardId":g}))
             }
             "dashboard.business.copy" if business => {
@@ -588,7 +639,7 @@ impl Demo {
                     name.chars().take(110).collect::<String>()
                 ));
                 let (merged, _) = append(target.clone(), &cp)?;
-                self.tableaux.change(s, "layout", target, merged, "save")
+                self.change(s, "layout", target, merged, "save")
             }
             "dashboard.layout.save" | "dashboard.layout.append" => {
                 let append_only = op.ends_with("append");
@@ -602,24 +653,22 @@ impl Demo {
                         return Err(INVALID);
                     }
                     let (merged, added) = append(old.clone(), &a["layout"])?;
-                    let mut result = self.tableaux.change(s, &g, old, merged, "save")?;
+                    let mut result = self.change(s, &g, old, merged, "save")?;
                     result["added"] = json!(array(&added)?.len());
                     result["addedBoards"] = added;
                     Ok(result)
                 } else {
-                    self.tableaux
-                        .change(s, &g, old, a["layout"].clone(), "save")
+                    self.change(s, &g, old, a["layout"].clone(), "save")
                 }
             }
             "dashboard.layout.undo" | "dashboard.layout.redo" => {
-                let j = self.tableaux.journal(&g, &old)?;
+                let j = self.journal(&g, &old)?;
                 let redo = op.ends_with("redo");
                 let next = if redo { &j.redo } else { &j.undo }
                     .last()
                     .ok_or("Aucune modification à annuler ou rétablir.")?
                     .clone();
-                self.tableaux
-                    .change(s, &g, old, next, if redo { "redo" } else { "undo" })
+                self.change(s, &g, old, next, if redo { "redo" } else { "undo" })
             }
             "dashboard.board.create" if !business => {
                 let preset = a
@@ -662,15 +711,15 @@ impl Demo {
                 b["id"] = json!(id);
                 l["activeBoardId"] = json!(id);
                 l["boards"].as_array_mut().ok_or(INVALID)?.push(b);
-                self.tableaux.change(s, &g, old, l, "save")
+                self.change(s, &g, old, l, "save")
             }
             "dashboard.get" => {
                 let b = board(&old, a)?;
-                let focus = scope_for(self, a)?;
+                let focus = scope_for(data, a)?;
                 let mut common = list(&b["filters"])?.to_vec();
                 common.extend_from_slice(list(&a["crossFilters"])?);
-                let rows = filtered(self, &focus, &Value::Array(common.clone()))?;
-                let j = self.tableaux.journal(&g, &old)?;
+                let rows = filtered(data, &focus, &Value::Array(common.clone()))?;
+                let j = self.journal(&g, &old)?;
                 let history = json!({"undo":j.undo.len(),"redo":j.redo.len()});
                 let id = team::guid()?;
                 let mut run = Run::new(
@@ -681,12 +730,12 @@ impl Demo {
                     hash(&old)?,
                     rows,
                 );
-                let mut result = calculate(self, &mut run, b, a, &common, &focus)?;
-                self.tableaux.report = json!({"name":b["name"],"board":b,"widgets":result["widgets"],"catalog":result["catalog"],"queries":hash(&json!(self.query_library()))?});
+                let mut result = calculate(data, &mut run, b, a, &common, &focus)?;
+                self.report = json!({"name":b["name"],"board":b,"widgets":result["widgets"],"catalog":result["catalog"],"queries":hash(&json!(data.demo.map_or(&[][..],|d|d.query_library())))?});
                 result["baseFingerprint"] = json!(hash(&old)?);
                 result["layout"] = old;
                 result["layoutHistory"] = history;
-                self.tableaux.run = Some(run);
+                self.run = Some(run);
                 Ok(result)
             }
             _ => Err(INVALID),
@@ -705,6 +754,141 @@ mod tests {
         )
         .unwrap();
         (d, settings)
+    }
+    #[test]
+    fn thresholds_and_copy_match_the_640_methods() {
+        let cases: Value =
+            serde_json::from_str(include_str!("../../../../../parity/weather-selection.json"))
+                .unwrap();
+        let (mut d, mut s) = exercise();
+        let args = json!({"businessView":"weather"});
+        let mut layout = layout(&s, "business-weather").unwrap();
+        let widgets = layout["boards"][0]["widgets"].as_array_mut().unwrap();
+        let mut volume = widgets
+            .iter()
+            .find(|w| w["presentation"] == "weather-volume" && w["sourceKey"] == "active")
+            .unwrap()
+            .clone();
+        volume["id"] = json!("volume");
+        *widgets = vec![volume];
+        store(&mut s, "business-weather", &layout).unwrap();
+        for case in cases["cases"].as_array().unwrap() {
+            let run = d.tableaux("dashboard.get", &args, &mut s, 12).unwrap();
+            let op = if case["remove"] == true {
+                "dashboard.weatherSelection.remove"
+            } else {
+                "dashboard.weatherSelection.save"
+            };
+            let mut request = case["request"].clone();
+            request["runId"] = run["runId"].clone();
+            request["revision"] = json!(12);
+            let before = s.clone();
+            let result = d.tableaux(op, &request, &mut s, 12);
+            assert_eq!(
+                json!(result.as_ref().err().copied().unwrap_or("")),
+                case["error"],
+                "{request}"
+            );
+            if result.is_err() {
+                assert_eq!(s, before);
+            } else {
+                assert_eq!(d.tableaux(op, &request, &mut s, 12), Err(STALE));
+            }
+            let widget = &s["dashboard"]["business"]["boardOverrides"][0]["widgets"][0];
+            assert_eq!(
+                widget["selectionThresholds"].as_array().unwrap().len(),
+                case["selections"]
+            );
+            assert_eq!(!widget["weatherThresholdPolicy"].is_null(), case["widget"]);
+        }
+        for case in cases["copies"].as_array().unwrap() {
+            let ids = case["rows"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|s| s.as_str().unwrap());
+            match copy_ids(ids) {
+                Ok(mut r) => {
+                    assert_eq!(
+                        r.as_object_mut().unwrap().remove("_text").unwrap(),
+                        case["text"]
+                    );
+                    assert_eq!(r, case["result"]);
+                }
+                Err(e) => assert_eq!(e, case["error"]),
+            }
+        }
+        assert!(copy_ids(["𐐷".repeat(1_000_000).as_str()].into_iter()).is_err());
+    }
+    #[test]
+    fn selection_wins_over_widget_and_stale_edits_do_not_commit() {
+        let (mut d, mut s) = exercise();
+        let get = json!({"businessView":"weather"});
+        let subset = json!({"businessView":"weather","crossFilters":[{"kind":"metric","sourceKey":"active"}]});
+        let read =
+            |d: &mut Demo, s: &mut Value, a: &Value| d.tableaux("dashboard.get", a, s, 5).unwrap();
+        let widget = |r: &Value| {
+            r["widgets"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .find(|v| {
+                    v["settings"]["sourceKey"] == "active"
+                        && v["weatherSelection"]["canEdit"] == true
+                })
+                .unwrap()
+                .clone()
+        };
+        let first = read(&mut d, &mut s, &get);
+        let id = widget(&first)["id"].clone();
+        let save = "dashboard.weatherSelection.save";
+        let remove = "dashboard.weatherSelection.remove";
+        let mut req = json!({"runId":first["runId"],"revision":5,"widgetId":id,"unit":"percent","denominatorKey":"selection-active","mode":"widget","warningValue":50,"criticalValue":100});
+        let before = s.clone();
+        assert_eq!(d.tableaux(save, &req, &mut s, 6), Err(STALE));
+        assert_eq!(s, before);
+        d.tableaux(save, &req, &mut s, 5).unwrap();
+        let second = read(&mut d, &mut s, &get);
+        let global = widget(&second);
+        assert_eq!(
+            global["weatherSelection"]["evaluation"]["evaluatedValue"],
+            100.0
+        );
+        assert_eq!(global["content"]["volumeWeather"]["state"], "watch");
+        req["runId"] = second["runId"].clone();
+        req["mode"] = json!("selection");
+        req["warningValue"] = json!(100);
+        req["selectionKey"] = json!("forged");
+        d.tableaux(save, &req, &mut s, 5).unwrap();
+        let current = read(&mut d, &mut s, &get);
+        assert_eq!(widget(&current)["content"]["volumeWeather"]["state"], "sun");
+        let filtered = read(&mut d, &mut s, &subset);
+        assert_eq!(
+            widget(&filtered)["weatherSelection"]["evaluation"]["mode"],
+            "widget"
+        );
+        req["runId"] = current["runId"].clone();
+        let before = s.clone();
+        assert_eq!(d.tableaux(remove, &req, &mut s, 5), Err(STALE));
+        assert_eq!(before, s);
+        let back = read(&mut d, &mut s, &get);
+        req["runId"] = back["runId"].clone();
+        d.tableaux(remove, &req, &mut s, 5).unwrap();
+        let back = read(&mut d, &mut s, &get);
+        assert_eq!(
+            widget(&back)["weatherSelection"]["evaluation"]["mode"],
+            "widget"
+        );
+        let empty = read(
+            &mut d,
+            &mut s,
+            &json!({"businessView":"weather","crossFilters":[{"kind":"metric","sourceKey":"closed"}]}),
+        );
+        assert!(widget(&empty)["weatherSelection"]["evaluation"]["evaluatedValue"].is_null());
+        assert_eq!(
+            widget(&empty)["content"]["volumeWeather"]["state"],
+            "unknown"
+        );
     }
     #[test]
     fn stock_and_bucket_rows_match_631_on_full_and_subset() {

@@ -1,33 +1,50 @@
-//! Named views belong to the exercise. No write to the real profile.
+//! Columns and named views belong to the active table. No write to the real profile.
 use super::{BAD, Demo, Local, Value, grid, json, team};
 use crate::ui::lists::{display_columns, structural_key};
 
 pub(in crate::ui::original) const OPS: &[&str] = &["records.saveView", "records.removeView"];
 const INVALID: &str = "Une vue nommée est invalide.";
 #[derive(Default)]
-pub(super) struct State {
+pub(in crate::ui::original) struct State {
     named: Vec<Value>,
-    pub(super) columns: Vec<Value>,
+    pub(in crate::ui::original) columns: Vec<Value>,
 }
 
 impl Demo {
     pub(in crate::ui::original) fn vues(&mut self, op: &str, a: &Value, rev: u64) -> Local<Value> {
-        let key = structural_key(&self.table.headers);
-        let count = self.table.headers.len();
+        self.vues.named_view(&self.table, op, a, rev)
+    }
+    pub(super) fn columns(&mut self, a: &Value, session: &Value, rev: u64) -> Local<Value> {
+        self.vues.columns(&mut self.table, a, session, rev)
+    }
+}
+
+impl State {
+    pub(in crate::ui::original) fn named_view(
+        &mut self,
+        table: &super::List,
+        op: &str,
+        a: &Value,
+        rev: u64,
+    ) -> Local<Value> {
+        let key = structural_key(&table.headers);
+        let count = table.headers.len();
         match op {
             "records.views" => Ok(json!(
-                self.vues
-                    .named
+                self.named
                     .iter()
                     .filter(|v| v["headerFingerprint"] == key)
                     .collect::<Vec<_>>()
             )),
             "records.removeView" => {
+                if a.get("revision").is_some_and(|r| r != rev) {
+                    return Err("La révision du relevé a changé.");
+                }
                 let id = a["id"]
                     .as_str()
                     .filter(|s| s.encode_utf16().count() <= 80)
                     .ok_or(BAD)?;
-                self.vues.named.retain(|v| v["id"] != id);
+                self.named.retain(|v| v["id"] != id);
                 Ok(json!({"removed":true}))
             }
             "records.saveView" => {
@@ -57,11 +74,11 @@ impl Demo {
                     return Err(INVALID);
                 }
                 display_columns(&cols, count)?;
-                grid::transform(&self.table, &mut vec![], a)?;
+                grid::transform(table, &mut vec![], a)?;
                 let t = &a["transform"];
                 let steps = |k: &str| t.get(k).cloned().unwrap_or_else(|| json!([]));
                 let item = json!({"name":name,"id":id,"headerFingerprint":key,"columnsCount":count,"search":search,"transform":{"filters":steps("filters"),"sorts":steps("sorts")},"columns":cols});
-                let mut all = self.vues.named.clone();
+                let mut all = self.named.clone();
                 all.retain(|v| v["id"] != id);
                 if all.len() >= 64 {
                     return Err("Conservez au maximum 64 vues nommées sur ce poste.");
@@ -71,25 +88,31 @@ impl Demo {
                 if serde_json::to_vec(&all).map_err(|_| BAD)?.len() > 2 * 1024 * 1024 {
                     return Err("Les vues dépassent 2 Mio.");
                 }
-                self.vues.named = all;
+                self.named = all;
                 Ok(item)
             }
             _ => Err(BAD),
         }
     }
 
-    pub(super) fn columns(&mut self, a: &Value, session: &Value, rev: u64) -> Local<Value> {
+    pub(in crate::ui::original) fn columns(
+        &mut self,
+        table: &mut super::List,
+        a: &Value,
+        session: &Value,
+        rev: u64,
+    ) -> Local<Value> {
         let mut input = a.clone();
         let columns = input.as_object_mut().ok_or(BAD)?.remove("columns");
-        let mut result = grid::call(&mut self.table, session, "records.columns", &input)?;
+        let mut result = grid::call(table, session, "records.columns", &input)?;
         if let Some(raw) = columns {
             if a["revision"] != rev {
                 return Err("La révision du relevé a changé.");
             }
-            self.vues.columns = display_columns(&raw, self.table.headers.len())?;
+            self.columns = display_columns(&raw, table.headers.len())?;
         }
-        if !self.vues.columns.is_empty() {
-            result["columns"] = json!(self.vues.columns)
+        if !self.columns.is_empty() {
+            result["columns"] = json!(self.columns)
         }
         Ok(result)
     }

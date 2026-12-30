@@ -187,7 +187,7 @@ struct Rule {
 fn valid(w: f64, c: f64, high: bool, max: f64) -> bool {
     (0.0..=max).contains(&w) && (0.0..=max).contains(&c) && if high { c >= w } else { c <= w }
 }
-fn weather(
+pub(crate) fn weather(
     value: Option<f64>,
     warning: Option<f64>,
     critical: Option<f64>,

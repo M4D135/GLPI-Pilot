@@ -410,6 +410,8 @@ const BUSINESS_GUI: [&str; 63] = [
 ];
 fn gui(log: &str, rows: &mut Table, ai: bool) -> Check<()> {
     for marker in [
+        "original threshold editor saved 100 percent, recalculated and removed selection ok",
+        "original CSV import reordered columns filtered grid active rows and source restoration ok",
         "original clipboard PNG through composer Windows OCR, editable 4257 ok",
         "original assistant source opens same solution, manual dismissal, chat scope and confidential exam ok",
         "original home navigation counters icon CSS ready ok",

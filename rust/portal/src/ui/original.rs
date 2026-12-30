@@ -166,6 +166,7 @@ struct Host {
     power: power::Power,
     fichier: Option<copies::Work>,
     records_cache: records_cache::State,
+    suspended: Option<Box<records_cache::State>>,
     relais_live: relais_live::State,
     conversation: Option<(String, Role)>,
     pending: Option<String>,
@@ -250,6 +251,7 @@ impl Host {
             power: Default::default(),
             fichier: None,
             records_cache: Default::default(),
+            suspended: None,
             relais_live: Default::default(),
             conversation: None,
             pending: None,
@@ -351,6 +353,8 @@ impl Host {
         let session = session(self.profile, self.revision);
         if let Some(exercise) = &self.demo {
             exercise.describe(session)
+        } else if self.profile.active() != Role::User {
+            self.records_cache.describe(session)
         } else {
             session
         }
@@ -374,6 +378,9 @@ impl Host {
             self.settings.value = previous;
             exercise.simulation_settings(&mut self.settings.value);
             self.fichier = None;
+            if self.demo.is_none() {
+                self.suspended = Some(self.records_cache.suspend());
+            }
             self.demo = Some(exercise);
         } else {
             self.settings.value = self
@@ -388,7 +395,13 @@ impl Host {
         self.guides_state.clear();
         self.feedback = None;
         self.proposed = None;
-        self.records_cache = Default::default();
+        if !enter {
+            self.records_cache = self
+                .suspended
+                .take()
+                .map(|state| *state)
+                .unwrap_or_default();
+        }
         self.revision += 1;
         self.conversation = None;
         self.assistant = Assistant::default();
@@ -477,7 +490,8 @@ impl Host {
         if !OPS.contains(&op) {
             return Err(UNAVAILABLE);
         }
-        if self.demo.is_some()
+        self.records_cache.check_operation(op)?;
+        if (self.demo.is_some() || self.records_cache.testing())
             && matches!(
                 op,
                 "relais.agent.unload"
@@ -539,7 +553,15 @@ impl Host {
         if documents::OPS.contains(&op) {
             return self.documents_action(win, web, id, op, args);
         }
-        if records_cache::OPS.contains(&op) {
+        if self.demo.is_none() && self.records_cache.file.is_some() && records_cache::reads_grid(op)
+        {
+            if role == Role::User {
+                return Err(PROFILE);
+            }
+            let session = self.current();
+            return self.records_cache.grid(op, args, &session, self.revision);
+        }
+        if records_cache::OPS.contains(&op) || (op == "records.test.exit" && self.demo.is_none()) {
             return self.records_cache_action(win, op, args);
         }
         if op == "library.relais.ask" {
@@ -959,16 +981,23 @@ impl Host {
             || (matches!(
                 op,
                 "dashboard.selection.get" | "dashboard.business.bootstrap"
-            ) && self.demo.is_some())
+            ) && (self.demo.is_some() || self.records_cache.file.is_some()))
         {
-            if role == Role::User {
+            if role == Role::User || policy::blocked() {
                 return Err(PROFILE);
             }
-            let d = self.demo.as_mut().ok_or("Aucun relevé chargé.")?;
+            if self.demo.is_none() && self.records_cache.file.is_none() {
+                return Err("Aucun relevé chargé.");
+            }
             if op == "dashboard.layout.import" || op == "dashboard.layout.export" {
+                let settings = self
+                    .records_cache
+                    .file
+                    .as_ref()
+                    .map_or(&self.settings.value, |f| f.settings(&self.settings.value));
                 let export = op.ends_with("export");
                 let bytes = if export {
-                    demo::tableaux::export(&self.settings.value, args)?
+                    demo::tableaux::export(settings, args)?
                 } else {
                     vec![]
                 };
@@ -989,7 +1018,7 @@ impl Host {
                 let target = metrics::file_path(name, "json")?;
                 if !export {
                     return demo::tableaux::import(
-                        &self.settings.value,
+                        settings,
                         args,
                         &team::read(target, 2 * 1024 * 1024)?,
                     );
@@ -1008,7 +1037,29 @@ impl Host {
                 })?;
                 return Ok(json!({"path":name,"saved":true}));
             }
-            let mut answer = d.tableaux(op, args, &mut self.settings.value, self.revision)?;
+            let threshold = matches!(
+                op,
+                "dashboard.weatherSelection.save" | "dashboard.weatherSelection.remove"
+            );
+            let next_revision = if threshold {
+                self.revision.checked_add(1).ok_or(UNAVAILABLE)?
+            } else {
+                self.revision
+            };
+            let mut answer = if let Some(d) = self.demo.as_mut() {
+                d.tableaux(op, args, &mut self.settings.value, self.revision)?
+            } else {
+                let session = self.current();
+                self.records_cache
+                    .file
+                    .as_mut()
+                    .ok_or("Aucun relevé chargé.")?
+                    .board(op, args, &session, &self.settings.value, self.revision)?
+            };
+            if threshold {
+                self.revision = next_revision;
+                answer["revision"] = json!(self.revision);
+            }
             if op == "dashboard.copyIds" {
                 let data = answer
                     .as_object_mut()
@@ -1128,6 +1179,13 @@ impl Host {
         if demo::correspondance::OPS.contains(&op) {
             if role == Role::User {
                 return Err(PROFILE);
+            }
+            if let Some(f) = &mut self.records_cache.file {
+                let result = f.mapping(op, args, self.revision)?;
+                if op == "mapping.save" {
+                    self.revision += 1;
+                }
+                return Ok(result);
             }
             return self
                 .demo
@@ -1767,6 +1825,15 @@ impl Host {
                             }
                             "cache.clear" => {
                                 event(web, "cache.changed", json!({"cleared":true}))?;
+                            }
+                            "records.import" | "records.test.import"
+                                if answer.as_ref().is_ok_and(|v| {
+                                    v["cancelled"] == true
+                                        || v["readyToImport"] == true
+                                        || v["selectionRequired"] == true
+                                }) => {}
+                            "mapping.save" if self.records_cache.file.is_some() => {
+                                event(web, "session.changed", self.current())?
                             }
                             "cache.restore"
                             | "records.import"

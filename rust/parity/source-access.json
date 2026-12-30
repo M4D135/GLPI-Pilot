@@ -1,0 +1,427 @@
+{
+  "checks": [
+    {
+      "cache": false,
+      "refused": [
+        "library.capture",
+        "library.open",
+        "library.reference",
+        "library.resolution",
+        "library.ticket",
+        "workplace.actions.adapter.remove",
+        "workplace.actions.adapter.save",
+        "workplace.actions.confirm",
+        "workplace.actions.get",
+        "workplace.actions.inspect",
+        "workplace.actions.preview",
+        "workplace.actions.recheck",
+        "workplace.actions.review",
+        "workplace.document.download",
+        "workplace.enrichment.get",
+        "workplace.enrichment.open",
+        "workplace.enrichment.prepare",
+        "workplace.enrichment.run",
+        "workplace.enrichment.update",
+        "workplace.queue.add",
+        "workplace.ticket.browser",
+        "workplace.ticket.cell",
+        "workplace.ticket.compare",
+        "workplace.ticket.handover",
+        "workplace.ticket.insights",
+        "workplace.ticket.intelligence",
+        "workplace.ticket.links",
+        "workplace.ticket.open",
+        "workplace.ticket.position",
+        "workplace.ticket.read",
+        "workplace.ticket.recurrence",
+        "workplace.ticket.search",
+        "workplace.ticket.section",
+        "workplace.ticket.tab"
+      ],
+      "error": "Cette source CSV / Excel contient la liste des tickets, sans leurs fiches d\u00E9taill\u00E9es. Utilisez la collecte GLPI par navigateur pour lire les suivis, t\u00E2ches, solutions et documents."
+    },
+    {
+      "cache": true,
+      "refused": [
+        "library.capture",
+        "library.collection.preview",
+        "library.collection.settings",
+        "library.open",
+        "terrain.tours.route",
+        "terrain.tours.weather",
+        "workplace.actions.adapter.remove",
+        "workplace.actions.adapter.save",
+        "workplace.actions.confirm",
+        "workplace.actions.get",
+        "workplace.actions.inspect",
+        "workplace.actions.preview",
+        "workplace.actions.recheck",
+        "workplace.actions.review",
+        "workplace.document.download",
+        "workplace.enrichment.get",
+        "workplace.enrichment.open",
+        "workplace.enrichment.prepare",
+        "workplace.enrichment.run",
+        "workplace.enrichment.update",
+        "workplace.queue.add",
+        "workplace.relation.open",
+        "workplace.ticket.browser",
+        "workplace.ticket.read",
+        "workplace.ticket.tab"
+      ],
+      "error": "Ce relev\u00E9 conserv\u00E9 est consult\u00E9 hors connexion. Lancez explicitement une nouvelle collecte GLPI pour retrouver les lectures et actions en ligne."
+    }
+  ],
+  "baskets": [
+    {
+      "test": false,
+      "request": {},
+      "result": {
+        "count": 0,
+        "rows": []
+      },
+      "error": "",
+      "after": {
+        "count": 0,
+        "rows": []
+      }
+    },
+    {
+      "test": false,
+      "request": {
+        "revision": 7,
+        "rows": [
+          2,
+          0,
+          2
+        ]
+      },
+      "result": {
+        "count": 2,
+        "rows": [
+          0,
+          2
+        ]
+      },
+      "error": "",
+      "after": {
+        "count": 2,
+        "rows": [
+          0,
+          2
+        ]
+      }
+    },
+    {
+      "test": false,
+      "request": {
+        "revision": 7,
+        "rows": [
+          1
+        ]
+      },
+      "result": {
+        "count": 3,
+        "rows": [
+          0,
+          1,
+          2
+        ]
+      },
+      "error": "",
+      "after": {
+        "count": 3,
+        "rows": [
+          0,
+          1,
+          2
+        ]
+      }
+    },
+    {
+      "test": false,
+      "request": {
+        "revision": 7,
+        "rows": [
+          3
+        ]
+      },
+      "result": null,
+      "error": "Le panier accepte 10 000 lignes pr\u00E9sentes dans le fichier.",
+      "after": {
+        "count": 3,
+        "rows": [
+          0,
+          1,
+          2
+        ]
+      }
+    },
+    {
+      "test": false,
+      "request": {
+        "revision": 7,
+        "rows": [
+          -1
+        ]
+      },
+      "result": null,
+      "error": "Le panier accepte 10 000 lignes pr\u00E9sentes dans le fichier.",
+      "after": {
+        "count": 3,
+        "rows": [
+          0,
+          1,
+          2
+        ]
+      }
+    },
+    {
+      "test": false,
+      "request": {
+        "revision": 6,
+        "rows": [
+          0
+        ]
+      },
+      "result": null,
+      "error": "Le relev\u00E9 a chang\u00E9. Actualisez cet \u00E9cran avant de poursuivre.",
+      "after": {
+        "count": 3,
+        "rows": [
+          0,
+          1,
+          2
+        ]
+      }
+    },
+    {
+      "test": false,
+      "request": {
+        "rows": [
+          0
+        ]
+      },
+      "result": null,
+      "error": "Le relev\u00E9 a chang\u00E9. Actualisez cet \u00E9cran avant de poursuivre.",
+      "after": {
+        "count": 3,
+        "rows": [
+          0,
+          1,
+          2
+        ]
+      }
+    },
+    {
+      "test": false,
+      "request": {
+        "clear": true
+      },
+      "result": {
+        "count": 0,
+        "rows": []
+      },
+      "error": "",
+      "after": {
+        "count": 0,
+        "rows": []
+      }
+    },
+    {
+      "test": false,
+      "request": {
+        "revision": 7,
+        "rows": [
+          0,
+          2
+        ],
+        "clear": true
+      },
+      "result": {
+        "count": 0,
+        "rows": []
+      },
+      "error": "",
+      "after": {
+        "count": 0,
+        "rows": []
+      }
+    },
+    {
+      "test": true,
+      "request": {},
+      "result": {
+        "count": 0,
+        "rows": []
+      },
+      "error": "",
+      "after": {
+        "count": 0,
+        "rows": []
+      }
+    },
+    {
+      "test": true,
+      "request": {
+        "revision": 7,
+        "rows": [
+          2,
+          0,
+          2
+        ]
+      },
+      "result": {
+        "count": 2,
+        "rows": [
+          0,
+          2
+        ]
+      },
+      "error": "",
+      "after": {
+        "count": 2,
+        "rows": [
+          0,
+          2
+        ]
+      }
+    },
+    {
+      "test": true,
+      "request": {
+        "revision": 7,
+        "rows": [
+          1
+        ]
+      },
+      "result": {
+        "count": 3,
+        "rows": [
+          0,
+          1,
+          2
+        ]
+      },
+      "error": "",
+      "after": {
+        "count": 3,
+        "rows": [
+          0,
+          1,
+          2
+        ]
+      }
+    },
+    {
+      "test": true,
+      "request": {
+        "revision": 7,
+        "rows": [
+          3
+        ]
+      },
+      "result": null,
+      "error": "Le panier de simulation accepte 10 000 lignes pr\u00E9sentes dans le fichier.",
+      "after": {
+        "count": 3,
+        "rows": [
+          0,
+          1,
+          2
+        ]
+      }
+    },
+    {
+      "test": true,
+      "request": {
+        "revision": 7,
+        "rows": [
+          -1
+        ]
+      },
+      "result": null,
+      "error": "Le panier de simulation accepte 10 000 lignes pr\u00E9sentes dans le fichier.",
+      "after": {
+        "count": 3,
+        "rows": [
+          0,
+          1,
+          2
+        ]
+      }
+    },
+    {
+      "test": true,
+      "request": {
+        "revision": 6,
+        "rows": [
+          0
+        ]
+      },
+      "result": null,
+      "error": "Le relev\u00E9 a chang\u00E9. Actualisez cet \u00E9cran avant de poursuivre.",
+      "after": {
+        "count": 3,
+        "rows": [
+          0,
+          1,
+          2
+        ]
+      }
+    },
+    {
+      "test": true,
+      "request": {
+        "rows": [
+          0
+        ]
+      },
+      "result": null,
+      "error": "Le relev\u00E9 a chang\u00E9. Actualisez cet \u00E9cran avant de poursuivre.",
+      "after": {
+        "count": 3,
+        "rows": [
+          0,
+          1,
+          2
+        ]
+      }
+    },
+    {
+      "test": true,
+      "request": {
+        "clear": true
+      },
+      "result": {
+        "count": 0,
+        "rows": []
+      },
+      "error": "",
+      "after": {
+        "count": 0,
+        "rows": []
+      }
+    },
+    {
+      "test": true,
+      "request": {
+        "revision": 7,
+        "rows": [
+          0,
+          2
+        ],
+        "clear": true
+      },
+      "result": {
+        "count": 0,
+        "rows": []
+      },
+      "error": "",
+      "after": {
+        "count": 0,
+        "rows": []
+      }
+    }
+  ]
+}

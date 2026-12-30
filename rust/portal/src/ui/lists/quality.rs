@@ -157,6 +157,13 @@ pub(in super::super) fn exercise_quality(
     list: &super::List,
     at: NaiveDateTime,
 ) -> super::Local<serde_json::Value> {
+    analyze_source(list, at, "de simulation")
+}
+pub(in super::super) fn analyze_source(
+    list: &super::List,
+    at: NaiveDateTime,
+    origin: &str,
+) -> super::Local<serde_json::Value> {
     use serde_json::json;
     let table = super::List::from_snapshot(list.headers.clone(), list.rows().to_vec())?;
     let n = table.rows().len();
@@ -177,9 +184,9 @@ pub(in super::super) fn exercise_quality(
  let label=roles.iter().find(|r|r.index==Some(i)).map_or("Champ libre",|r|r.label);
  json!({"header":list.headers[i],"role":c.role,"roleLabel":label,"coverage":format!("{} / {n}",c.present),"empty":n-c.present,"invalid":c.invalid,"diversity":format!("{}{}",c.distinct,if c.limited{"+"}else{""}),"example":c.example})
  }).collect();
-    let issues:Vec<_>=report.issues.into_iter().map(|(kind,field,row)|json!({"kind":kind,"field":field,"ticketId":id.map(|k|&list.rows()[row][k]),"row":row,"detail":format!("Ligne {} du relevé de simulation",row+1)})).collect();
+    let issues:Vec<_>=report.issues.into_iter().map(|(kind,field,row)|json!({"kind":kind,"field":field,"ticketId":id.map(|k|&list.rows()[row][k]),"row":row,"detail":format!("Ligne {} du relevé {origin}",row+1)})).collect();
     Ok(
-        json!({"columns":columns,"issues":issues,"issueCount":report.count,"unavailableRoles":report.unresolved,"coverage":format!("{n} lignes de simulation et {} colonnes contrôlées.",list.headers.len()),"interpretation":"Contrôle local des numéros, des valeurs et de la chronologie du relevé."}),
+        json!({"columns":columns,"issues":issues,"issueCount":report.count,"unavailableRoles":report.unresolved,"coverage":format!("{n} lignes {origin} et {} colonnes contrôlées.",list.headers.len()),"interpretation":"Contrôle local des numéros, des valeurs et de la chronologie du relevé."}),
     )
 }
 pub(super) fn render(v: &View, as_of: NaiveDateTime, page: usize) -> super::Local<String> {

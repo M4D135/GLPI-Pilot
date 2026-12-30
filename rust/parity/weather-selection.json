@@ -1,0 +1,238 @@
+{
+  "cases": [
+    {
+      "request": {
+        "mode": "selection",
+        "unit": "count",
+        "denominatorKey": "selection-active",
+        "widgetId": "volume",
+        "warningValue": 5,
+        "criticalValue": 5,
+        "lowerIsBetter": true
+      },
+      "remove": false,
+      "error": "",
+      "selections": 1,
+      "widget": false
+    },
+    {
+      "request": {
+        "mode": "selection",
+        "unit": "count",
+        "denominatorKey": "selection-active",
+        "widgetId": "volume",
+        "warningValue": 10,
+        "criticalValue": 9,
+        "lowerIsBetter": true
+      },
+      "remove": false,
+      "error": "Le seuil critique doit \u00EAtre au-del\u00E0 du seuil d\u2019avertissement dans le sens d\u00E9favorable choisi.",
+      "selections": 1,
+      "widget": false
+    },
+    {
+      "request": {
+        "mode": "selection",
+        "unit": "count",
+        "denominatorKey": "selection-active",
+        "widgetId": "volume",
+        "warningValue": 10,
+        "criticalValue": 9,
+        "lowerIsBetter": false
+      },
+      "remove": false,
+      "error": "",
+      "selections": 1,
+      "widget": false
+    },
+    {
+      "request": {
+        "mode": "selection",
+        "unit": "count",
+        "denominatorKey": "selection-active",
+        "widgetId": "volume",
+        "warningValue": -1,
+        "criticalValue": 5,
+        "lowerIsBetter": true
+      },
+      "remove": false,
+      "error": "Les objectifs et seuils doivent \u00EAtre des nombres finis entre 0 et 1 000 000 000 000 ; l\u2019objectif doit \u00EAtre strictement positif.",
+      "selections": 1,
+      "widget": false
+    },
+    {
+      "request": {
+        "mode": "selection",
+        "unit": "percent",
+        "denominatorKey": "selection-active",
+        "widgetId": "volume",
+        "warningValue": 0,
+        "criticalValue": 101,
+        "lowerIsBetter": true
+      },
+      "remove": false,
+      "error": "Les seuils demandent une unit\u00E9 valide, une base explicite et des pourcentages de 0 \u00E0 100.",
+      "selections": 1,
+      "widget": false
+    },
+    {
+      "request": {
+        "mode": "widget",
+        "unit": "count",
+        "denominatorKey": "selection-active",
+        "widgetId": "volume",
+        "warningValue": 0,
+        "criticalValue": 1,
+        "lowerIsBetter": true
+      },
+      "remove": false,
+      "error": "Une r\u00E8gle r\u00E9utilisable entre s\u00E9lections doit utiliser des pourcentages et une base explicite.",
+      "selections": 1,
+      "widget": false
+    },
+    {
+      "request": {
+        "mode": "widget",
+        "unit": "percent",
+        "denominatorKey": "source-total",
+        "widgetId": "volume",
+        "warningValue": 40,
+        "criticalValue": 70,
+        "lowerIsBetter": true
+      },
+      "remove": false,
+      "error": "",
+      "selections": 1,
+      "widget": true
+    },
+    {
+      "request": {
+        "mode": "selection",
+        "unit": "percent",
+        "denominatorKey": "bad-base",
+        "widgetId": "volume",
+        "warningValue": 1,
+        "criticalValue": 2,
+        "lowerIsBetter": true
+      },
+      "remove": false,
+      "error": "Les seuils demandent une unit\u00E9 valide, une base explicite et des pourcentages de 0 \u00E0 100.",
+      "selections": 1,
+      "widget": true
+    },
+    {
+      "request": {
+        "mode": "unrelated",
+        "unit": "count",
+        "denominatorKey": "selection-active",
+        "widgetId": "volume",
+        "warningValue": 1,
+        "criticalValue": 2,
+        "lowerIsBetter": true
+      },
+      "remove": false,
+      "error": "Choisissez cette s\u00E9lection ou ce widget pour la port\u00E9e des seuils.",
+      "selections": 1,
+      "widget": true
+    },
+    {
+      "request": {
+        "widgetId": "volume",
+        "mode": "selection"
+      },
+      "remove": true,
+      "error": "",
+      "selections": 0,
+      "widget": true
+    },
+    {
+      "request": {
+        "widgetId": "volume",
+        "mode": "widget"
+      },
+      "remove": true,
+      "error": "",
+      "selections": 0,
+      "widget": false
+    },
+    {
+      "request": {
+        "widgetId": "other"
+      },
+      "remove": true,
+      "error": "Widget introuvable dans ce calcul.",
+      "selections": 0,
+      "widget": false
+    },
+    {
+      "request": {
+        "mode": "selection",
+        "unit": "percent",
+        "denominatorKey": "selection-sample",
+        "widgetId": "volume",
+        "warningValue": 1.5,
+        "criticalValue": 2.25,
+        "lowerIsBetter": true
+      },
+      "remove": false,
+      "error": "",
+      "selections": 1,
+      "widget": false
+    },
+    {
+      "request": {
+        "mode": "selection",
+        "unit": "count",
+        "denominatorKey": "selection-active",
+        "widgetId": "volume",
+        "warningValue": 1000000000000,
+        "criticalValue": 1000000000001,
+        "lowerIsBetter": true
+      },
+      "remove": false,
+      "error": "Les objectifs et seuils doivent \u00EAtre des nombres finis entre 0 et 1 000 000 000 000 ; l\u2019objectif doit \u00EAtre strictement positif.",
+      "selections": 1,
+      "widget": false
+    }
+  ],
+  "copies": [
+    {
+      "rows": [
+        " 31 ",
+        "",
+        "31",
+        " 0042 "
+      ],
+      "error": "",
+      "result": {
+        "copied": true,
+        "count": 3,
+        "missing": 1,
+        "occurrences": 4
+      },
+      "text": "31;31;0042"
+    },
+    {
+      "rows": [
+        "  "
+      ],
+      "error": "Aucun identifiant renseign\u00E9 \u00E0 copier dans cette s\u00E9lection.",
+      "result": null,
+      "text": ""
+    },
+    {
+      "rows": [
+        "23",
+        "999"
+      ],
+      "error": "",
+      "result": {
+        "copied": true,
+        "count": 2,
+        "missing": 0,
+        "occurrences": 2
+      },
+      "text": "23;999"
+    }
+  ]
+}

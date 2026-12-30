@@ -1,13 +1,14 @@
-use glpi_pilot::copies::lists::{List, mapping};
+use super::demo::correspondance::State as Mapping;
+use glpi_pilot::copies::lists::List;
 use serde_json::{Value, json};
 use std::collections::BTreeSet;
 
 const BAD: &str = "Arguments invalides.";
-const UNSUPPORTED: &str = "Opération non prise en charge en démonstration.";
-const WRITE: &str = "Écriture non prise en charge en démonstration.";
-const TRANSFORM: &str = "Transformation complexe non prise en charge en démonstration.";
-const CONTEXT: &str = "Contexte non pris en charge en démonstration.";
-const REVISION: &str = "La révision du relevé a changé.";
+const UNSUPPORTED: &str = "Opération non prise en charge dans cette source.";
+const WRITE: &str = "Écriture non prise en charge dans cette source.";
+const TRANSFORM: &str = "Transformation complexe non prise en charge dans cette source.";
+const CONTEXT: &str = "Contexte non pris en charge dans cette source.";
+pub(super) const REVISION: &str = "Le relevé a changé. Actualisez cet écran avant de poursuivre.";
 
 pub(super) fn call(
     table: &mut List,
@@ -15,8 +16,20 @@ pub(super) fn call(
     op: &str,
     args: &Value,
 ) -> Result<Value, &'static str> {
+    mapped(table, session, op, args, &Mapping::default())
+}
+pub(super) fn mapped(
+    table: &mut List,
+    session: &Value,
+    op: &str,
+    args: &Value,
+    mapping: &Mapping,
+) -> Result<Value, &'static str> {
     if session["loaded"] != true
-        || session["demo"] != true
+        || !(session["demo"] == true
+            || session["fileSource"] == true
+            || session["cachedSource"] == true
+            || session["testMode"] == true)
         || !session["revision"].is_u64()
         || !args.is_object()
     {
@@ -32,9 +45,9 @@ pub(super) fn call(
         return Err(REVISION);
     }
     match op {
-        "records.list" => list(table, session, args),
-        "records.cell" => cell(table, args),
-        "records.basket" => basket(table, args),
+        "records.list" => list(table, session, args, mapping),
+        "records.cell" => cell(table, args, session, mapping),
+        "records.basket" => basket(table, args, session),
         "records.columns" => columns(table, session, args),
         "records.views" => Ok(Value::Array(vec![])),
         "records.schema" => schema(args),
@@ -116,6 +129,14 @@ pub(super) fn transform(
     indices: &mut Vec<usize>,
     args: &Value,
 ) -> Result<(), &'static str> {
+    transform_mapped(table, indices, args, &Mapping::default())
+}
+fn transform_mapped(
+    table: &List,
+    indices: &mut Vec<usize>,
+    args: &Value,
+    mapping: &Mapping,
+) -> Result<(), &'static str> {
     use glpi_pilot::ticket::treatment::contains;
     let status = args
         .get("statusScope")
@@ -124,14 +145,20 @@ pub(super) fn transform(
     if !matches!(status, "all" | "active" | "completed" | "unknown") {
         return Err("Périmètre de statut inconnu.");
     }
-    indices.retain(|&i| {
-        let state = match table.rows()[i][2].as_str() {
-            "Nouveau" | "En cours (attribué)" | "En cours (planifié)" | "En attente" => "active",
-            "Résolu" | "Clos" => "completed",
-            _ => "unknown",
-        };
-        status == "all" || status == state
-    });
+    if status != "all" {
+        let column = mapping.indices(&table.headers).get("status").copied();
+        indices.retain(|&i| {
+            let code = column.and_then(|k| table.rows()[i].get(k)).map_or(0, |v| {
+                crate::signals::status(mapping.normalize("status", v))
+            });
+            let state = match code {
+                1..=4 => "active",
+                5 | 6 => "completed",
+                _ => "unknown",
+            };
+            status == state
+        });
+    }
     let Some(value) = args.get("transform") else {
         return Ok(());
     };
@@ -245,7 +272,7 @@ fn scope(table: &List, args: &Value, basket_only: bool) -> Result<Vec<usize>, &'
     Ok(out)
 }
 
-fn number_rows(table: &List, args: &Value) -> Result<Value, &'static str> {
+fn number_rows(table: &List, args: &Value, mapping: &Mapping) -> Result<Value, &'static str> {
     let Some(value) = args.get("numbers") else {
         return Ok(json!({}));
     };
@@ -255,11 +282,7 @@ fn number_rows(table: &List, args: &Value) -> Result<Value, &'static str> {
     let Some(array) = value.as_array() else {
         return Err(BAD);
     };
-    let Some(id) = mapping::resolve(&table.headers, &Default::default())
-        .into_iter()
-        .find(|binding| binding.key == "id")
-        .and_then(|binding| binding.index)
-    else {
+    let Some(id) = mapping.indices(&table.headers).get("id").copied() else {
         return Ok(json!({}));
     };
     let normalize = |s: &str| s.chars().filter(|c| !c.is_whitespace()).collect::<String>();
@@ -315,7 +338,12 @@ fn default_columns(table: &List) -> Vec<Value> {
         .collect()
 }
 
-fn list(table: &List, session: &Value, args: &Value) -> Result<Value, &'static str> {
+fn list(
+    table: &List,
+    session: &Value,
+    args: &Value,
+    mapping: &Mapping,
+) -> Result<Value, &'static str> {
     if get_bool(args, "mine", false)? || args.get("locationScope").is_some_and(|s| !s.is_null()) {
         return Err(CONTEXT);
     }
@@ -338,7 +366,7 @@ fn list(table: &List, session: &Value, args: &Value) -> Result<Value, &'static s
         .collect::<BTreeSet<_>>();
     let mut matches = scope(table, args, basket_only)?;
     matches.retain(|i| found.contains(i));
-    transform(table, &mut matches, args)?;
+    transform_mapped(table, &mut matches, args, mapping)?;
     let focus = match args.get("locateRow") {
         None => Value::Null,
         Some(value) => {
@@ -360,12 +388,14 @@ fn list(table: &List, session: &Value, args: &Value) -> Result<Value, &'static s
         .take(limit)
         .map(|&i| {
             let cells: Vec<String> = table.rows()[i].iter().map(|c| trunc(c)).collect();
-            json!({"index": i, "key":format!("demo-{}-{i}",session["revision"]), "cache": {"autoRead":false,"hasContent":true,"readAt":session["date"]}, "location": Value::Null, "cells": cells})
+            let demo=session["demo"]==true;
+            let source=if demo{"demo"}else if session["cachedSource"]==true{"cache"}else{"file"};
+            json!({"index": i, "key":format!("{source}-{}-{i}",session["revision"]), "cache": {"autoRead":false,"hasContent":demo,"readAt":if demo{&session["date"]}else{&Value::Null}}, "location": Value::Null, "cells": cells})
         })
         .collect();
     Ok(json!({
         "columnTypes": column_types(table),
-        "numberRows": number_rows(table, args)?,
+        "numberRows": number_rows(table, args,mapping)?,
         "locationsAvailable": false,
         "correctionAllowed": false,
         "focusPosition": focus,
@@ -392,7 +422,12 @@ fn trunc(value: &str) -> String {
     }
 }
 
-fn cell(table: &List, args: &Value) -> Result<Value, &'static str> {
+fn cell(
+    table: &List,
+    args: &Value,
+    session: &Value,
+    mapping: &Mapping,
+) -> Result<Value, &'static str> {
     let row = num(&args["row"]).ok_or(BAD)?;
     let column = num(&args["column"]).ok_or(BAD)?;
     if row >= table.rows().len() {
@@ -402,26 +437,40 @@ fn cell(table: &List, args: &Value) -> Result<Value, &'static str> {
         return Err("Colonne hors limites.");
     }
     let raw = table.rows()[row].get(column).map_or("", String::as_str);
-    let role = mapping::resolve(&table.headers, &Default::default())
+    let role = mapping
+        .indices(&table.headers)
         .into_iter()
-        .find(|binding| binding.index == Some(column))
-        .map_or("text", |binding| binding.key);
+        .find(|&(_, i)| i == column)
+        .map_or("text", |(role, _)| role);
     Ok(json!({
         "row": row,
         "column": column,
         "header": table.headers[column],
         "role": role,
         "raw": raw,
-        "interpreted": super::super::lists::cell_display(raw,role),
-        "date": Value::Null,
-        "historical": false
+        "interpreted": mapping.interpret(role,raw),
+        "date":session["date"],
+        "historical": session["historical"]==true
     }))
 }
 
-fn basket(table: &mut List, args: &Value) -> Result<Value, &'static str> {
+fn basket(table: &mut List, args: &Value, session: &Value) -> Result<Value, &'static str> {
     let clear = get_bool(args, "clear", false)?;
-    if let Some(rows) = parse_indices(args, "rows")? {
-        table.add(&rows)?;
+    if let Some(chosen) = args.get("rows") {
+        let err = if session["testMode"] == true || session["demo"] == true {
+            "Le panier de simulation accepte 10 000 lignes présentes dans le fichier."
+        } else {
+            "Le panier accepte 10 000 lignes présentes dans le fichier."
+        };
+        let chosen = chosen.as_array().ok_or("Données absentes ou illisibles.")?;
+        if chosen.len() > 10_000 {
+            return Err(err);
+        }
+        let rows = chosen
+            .iter()
+            .map(|n| num(n).ok_or(err))
+            .collect::<Result<Vec<_>, _>>()?;
+        table.add(&rows).map_err(|_| err)?;
     }
     if clear {
         table.clear();

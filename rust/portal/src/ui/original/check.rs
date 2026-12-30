@@ -1,5 +1,12 @@
 use super::*;
+struct CheckCsv(std::path::PathBuf);
+impl Drop for CheckCsv {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_file(&self.0);
+    }
+}
 pub(super) struct Check {
+    csv: Option<CheckCsv>,
     start: Instant,
     phase: u8,
     models_opened: bool,
@@ -10,6 +17,7 @@ pub(super) struct Check {
 impl Default for Check {
     fn default() -> Self {
         Self {
+            csv: None,
             start: Instant::now(),
             phase: 0,
             models_opened: false,
@@ -979,9 +987,18 @@ impl Check {
                 if web.probe("!document.querySelector('dialog[open]')&&document.querySelector('.tickets-record-grid')?.dataset.total==='10'&&document.querySelector('.tickets-record-grid tbody')?.innerText.includes('Résolu')")!=Some(json!(true)){return Ok(())}
                 writeln!(f,"original named view restored with 10 resolved tickets ok")?;
                 web.capture("vue-resolus.png")?;
-                web.probe("document.querySelector('.local-test-banner button').click()");
+                web.probe(include_str!("check-thresholds.js"));
             }
             127 => {
+                match web.probe("document.body.dataset.thresholdTest").as_ref().and_then(Value::as_str) {
+                    Some("ok") => (),
+                    Some("error") => return Err("Échec des seuils de la sélection.".into()),
+                    _ => return Ok(()),
+                }
+                writeln!(f, "original threshold editor saved 100 percent, recalculated and removed selection ok")?;
+                web.probe("document.querySelector('.local-test-banner button').click()");
+            }
+            128 => {
                 if host.demo.is_some()||web.probe("!!document.querySelector('.home-workspace')&&document.querySelector('.local-test-banner').hidden&&!document.body.innerText.includes('cas fictif')")!=Some(json!(true)){return Ok(())}
                 writeln!(f, "original exercise exit restored empty source ok")?;
                 web.probe(r#"void(async()=>{
@@ -993,13 +1010,30 @@ impl Check {
                     document.body.dataset.localCopy=(file.rows===1 && file.headers.length===2 && plan.preview[0][0]==='' && plan.preview[0][1]==='Nord' && saved.cancelled && !saved.saved && cleared.cleared)?'ok':'invalid';
                 })().catch(()=>{document.body.dataset.localCopy='error'})"#);
             }
-            128=>{
+            129=>{
                 match web.probe("document.body.dataset.localCopy").as_ref().and_then(Value::as_str){
                     Some("ok")=>{},
                     Some("invalid"|"error")=>return Err("Échec du masquage de la copie locale.".into()),
                     _=>return Ok(())
                 }
                 writeln!(f, "original file preview masked one column and cancelled without writing ok")?;
+                let path=std::env::temp_dir().join(format!("glpi-source-{}.csv",team::guid()?));
+                let mut file=std::fs::OpenOptions::new().create_new(true).write(true).open(&path)?;
+                self.csv=Some(CheckCsv(path.clone()));
+                file.write_all("Statut;Priorité;Titre;ID\r\nNouveau;Haute;Panne;18\r\nClos;Haute;Clôture;19\r\nEn attente;;Rappel;20".as_bytes())?;
+                drop(file);
+                host.check_csv(path)?;
+                web.probe(include_str!("check-source.js"));
+            }
+            130=>{
+                match web.probe("document.body.dataset.localSourceTest").as_ref().and_then(Value::as_str){
+                    Some("ok") if host.records_cache.file.is_none()=>(),
+                    Some(stage)=>{writeln!(f,"source failure {stage}")?;return Err("Échec du relevé local.".into())},
+                    None=>return Ok(())
+                }
+                let csv=self.csv.take().ok_or("Fichier de test manquant.")?;
+                std::fs::remove_file(&csv.0)?;
+                writeln!(f,"original CSV import reordered columns filtered grid active rows and source restoration ok")?;
                 host.close(web)?;
             }
             _ => return Ok(()),
