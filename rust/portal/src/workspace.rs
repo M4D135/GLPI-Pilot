@@ -12,6 +12,7 @@ pub mod providers;
 pub(crate) mod ratings;
 pub mod reading;
 pub mod recovery;
+mod reset;
 mod roster;
 pub mod sources;
 pub mod trial;

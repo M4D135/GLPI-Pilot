@@ -176,6 +176,10 @@ impl Archives {
         }
         self.queue.retain(|q| q.id != id)
     }
+    pub(super) fn after_reset(&mut self) {
+        self.cancel();
+        self.due = None;
+    }
     pub(super) fn cancel(&mut self) {
         self.page = None;
         if let Some(j) = &self.job {
@@ -636,6 +640,9 @@ impl Host {
         Ok(Value::Null)
     }
     pub(super) fn archive_tick(&mut self, win: &Window, web: &Original) -> Result<()> {
+        if self.admin_backup.maintaining() {
+            return Ok(());
+        }
         let Some(j) = self.archives.job.as_ref() else {
             if let Some(q) = self.archives.queue.pop_front() {
                 let result = if q.epoch == policy::generation() && q.revision == self.revision {

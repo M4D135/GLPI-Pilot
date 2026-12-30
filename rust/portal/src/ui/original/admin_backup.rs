@@ -6,7 +6,7 @@
 //! - Demo mode never mutates real backups or administers PostgreSQL.
 //! - Administrative credentials are never logged, cached, or persisted.
 use super::*;
-use crate::{site::Site, workspace};
+use crate::{library::reset::Preview, site::Site, workspace};
 use std::{
     fs,
     sync::{
@@ -49,7 +49,8 @@ const RESET_TTL: Duration = Duration::from_secs(600);
 
 struct ResetDraft {
     token: String,
-    include_team: bool,
+    preview: Preview,
+    epoch: i64,
     revision: u64,
     created: Instant,
 }
@@ -60,11 +61,18 @@ pub(super) struct State {
     setup: Option<Setup>,
 }
 
+enum Completed {
+    Postgres(Value),
+    Reviewed(Preview),
+    Reset(Value),
+}
 struct Setup {
+    local: bool,
+    revision: u64,
     id: String,
     epoch: i64,
     cancel: Arc<AtomicBool>,
-    worker: std::thread::JoinHandle<Local<Value>>,
+    worker: std::thread::JoinHandle<Local<Completed>>,
 }
 impl Drop for State {
     fn drop(&mut self) {
@@ -83,42 +91,27 @@ impl State {
             job.cancel.store(true, Ordering::Release);
         }
     }
-    pub(super) fn poll(&mut self, web: &Original, profile: Profile) -> Result<()> {
-        let Some(job) = &self.setup else {
-            return Ok(());
-        };
-        let valid = job.epoch == policy::generation()
-            && !policy::blocked()
-            && policy::profile() == profile
-            && profile.active() == Role::Admin
-            && web.local_source().is_some();
-        if !valid {
-            self.stop();
-        }
-        if !job.worker.is_finished() {
-            return Ok(());
-        }
-        let Some(job) = self.setup.take() else {
-            return Ok(());
-        };
-        let result = job.worker.join().unwrap_or(Err(ERR_PG_MODE));
-        reply(web, &job.id, if valid { result } else { Err(PROFILE) })
+    pub(super) fn maintaining(&self) -> bool {
+        self.setup.as_ref().is_some_and(|job| job.local)
     }
+
     fn begin(
         &mut self,
         id: &str,
         epoch: i64,
-        request: crate::central::provision::Request,
+        revision: u64,
+        local: bool,
+        run: impl FnOnce(&dyn Fn() -> Local<()>) -> Local<Completed> + Send + 'static,
     ) -> Local<Value> {
         if self.preparing() {
-            return Err("Une préparation PostgreSQL est déjà en cours.");
+            return Err("Une opération d’administration est en cours.");
         }
         let cancel = Arc::new(AtomicBool::new(false));
         let stop = cancel.clone();
         let worker = std::thread::Builder::new()
-            .name("preparation-base".into())
+            .name("administration-base".into())
             .spawn(move || {
-                request.run(|| {
+                run(&|| {
                     if stop.load(Ordering::Acquire) || policy::cap() != Role::Admin {
                         return Err(PROFILE);
                     }
@@ -127,50 +120,43 @@ impl State {
             })
             .map_err(|_| team::IO)?;
         self.setup = Some(Setup {
-            id: id.to_owned(),
+            local,
+            id: id.into(),
             epoch,
+            revision,
             cancel,
             worker,
         });
         Ok(Value::Null)
     }
-
-    pub(super) fn create_reset_draft(&mut self, include_team: bool, revision: u64) -> Local<Value> {
+    fn create_reset_draft(&mut self, preview: Preview, revision: u64) -> Local<Value> {
         let token = team::guid()?;
+        let report = preview.report(&token);
         self.reset_draft = Some(ResetDraft {
-            token: token.clone(),
-            include_team,
+            token,
+            preview,
+            epoch: policy::generation(),
             revision,
             created: Instant::now(),
         });
-        Ok(json!({
-            "token": token,
-            "tickets": 0,
-            "teamItems": 0,
-            "pendingTickets": 0,
-            "pendingTeam": 0,
-            "includeTeam": include_team,
-            "message": "Une sauvegarde SQLite vérifiée précède l’effacement. Elle conserve aussi les titres et fiches de l’index du chat qui seront supprimés de la base. Les données distantes, les notes personnelles et les fichiers de tournées restent conservés. La synchronisation automatique sera mise en pause."
-        }))
+        Ok(report)
     }
-
-    pub(super) fn consume_reset_draft(&mut self, a: &Value, revision: u64) -> Local<bool> {
+    fn consume_reset_draft(&mut self, a: &Value, revision: u64) -> Local<Preview> {
+        let token = a["token"].as_str().ok_or(ERR_RESET_CONFIRM)?;
         if a["confirmed"] != true {
             return Err(ERR_RESET_CONFIRM);
         }
-        let token = a["token"].as_str().unwrap_or("").trim();
-        let Some(draft) = self.reset_draft.take() else {
-            return Err(ERR_RESET_CONFIRM);
-        };
-        if token.is_empty()
-            || token.len() > 40
-            || draft.token != token
+        let draft = self.reset_draft.take().ok_or(ERR_RESET_CONFIRM)?;
+        if token != draft.token
+            || draft.epoch != policy::generation()
             || draft.revision != revision
             || draft.created.elapsed() > RESET_TTL
+            || a.get("includeTeam")
+                .is_some_and(|v| v != draft.preview.include_team)
         {
             return Err(ERR_RESET_CONFIRM);
         }
-        Ok(draft.include_team)
+        Ok(draft.preview)
     }
 
     fn operation_id(a: &Value) -> Local<&str> {
@@ -213,6 +199,53 @@ pub(super) fn check_admin(role: Role) -> Local<()> {
 }
 
 impl Host {
+    pub(super) fn admin_tick(&mut self, web: &Original) -> Result<()> {
+        let Some(job) = &self.admin_backup.setup else {
+            return Ok(());
+        };
+        let valid = job.epoch == policy::generation()
+            && !policy::blocked()
+            && policy::profile() == self.profile
+            && self.profile.active() == Role::Admin
+            && web.local_source().is_some()
+            && (!job.local || job.revision == self.revision);
+        if !valid {
+            self.admin_backup.stop();
+        }
+        if !job.worker.is_finished() {
+            return Ok(());
+        }
+        let Some(job) = self.admin_backup.setup.take() else {
+            return Ok(());
+        };
+        let result = job.worker.join().unwrap_or(Err(team::IO));
+        let answer = match result {
+            Ok(Completed::Reset(value)) => {
+                self.archives.after_reset();
+                self.feedback = None;
+                self.proposed = None;
+                self.conversation = None;
+                self.assistant = Assistant::default();
+                self.records_cache = Default::default();
+                self.revision += 1;
+                if valid {
+                    event(web, "library.changed", json!({"simulated":false}))?;
+                    if value["includeTeam"] == true {
+                        event(web, "calendar.changed", json!({}))?;
+                    }
+                }
+                Ok(value)
+            }
+            Ok(Completed::Reviewed(p)) if valid && !job.cancel.load(Ordering::Acquire) => {
+                self.admin_backup.create_reset_draft(p, self.revision)
+            }
+            Ok(Completed::Reviewed(_)) => Err(PROFILE),
+            Ok(Completed::Postgres(v)) => Ok(v),
+            Err(e) => Err(e),
+        };
+        reply(web, &job.id, if valid { answer } else { Err(PROFILE) })
+    }
+
     fn operation_log(&self) -> Local<Option<workspace::operations::Log>> {
         let role = self.profile.active();
         if role == Role::User || policy::blocked() || policy::profile() != self.profile {
@@ -279,19 +312,54 @@ impl Host {
         }
 
         match op {
-            "admin.local.preview" => {
-                if self.demo.is_some() {
+            "admin.local.preview" | "admin.local.reset" => {
+                if self.demo.is_some() || self.check {
                     return Err(ERR_DEMO_ADMIN);
+                }
+                if self.admin_backup.preparing() || self.archives.busy() || self.pending.is_some() {
+                    return Err("Une opération sur la bibliothèque est en cours.");
+                }
+                let epoch = policy::generation();
+                let base = work::local(false)?;
+                let site = archives::site(&self.settings.value)?;
+                let source = self.archives.source.clone().ok_or(PROFILE)?;
+                if web.local_source().is_none()
+                    || policy::profile() != self.profile
+                    || archives::read(&base)?.as_ref() != Some(&source)
+                {
+                    return Err(PROFILE);
+                }
+                let include = a["includeTeam"] == true;
+                let reviewed = if op == "admin.local.reset" {
+                    let p = self.admin_backup.consume_reset_draft(a, self.revision)?;
+                    if !web.confirming(id, || win.confirm(&p.prompt(&site))) {
+                        return Err("Choix annulé.");
+                    }
+                    Some(p)
+                } else {
+                    self.admin_backup.reset_draft = None;
+                    None
+                };
+                if epoch != policy::generation()
+                    || policy::blocked()
+                    || policy::profile() != self.profile
+                    || web.local_source().is_none()
+                {
+                    return Err(PROFILE);
                 }
                 self.admin_backup
-                    .create_reset_draft(a["includeTeam"] == true, self.revision)
-            }
-            "admin.local.reset" => {
-                if self.demo.is_some() {
-                    return Err(ERR_DEMO_ADMIN);
-                }
-                self.admin_backup.consume_reset_draft(a, self.revision)?;
-                Err(UNAVAILABLE)
+                    .begin(id, epoch, self.revision, true, move |check| {
+                        check()?;
+                        let _source_lock = team::exclusive(&base.join("source-bibliotheque.lock"))?;
+                        if archives::read(&base)?.as_ref() != Some(&source) {
+                            return Err(PROFILE);
+                        }
+                        match reviewed {
+                            Some(p) => p.apply(&base, &site, role, check).map(Completed::Reset),
+                            None => Preview::read(&base, &site, role, include, check)
+                                .map(Completed::Reviewed),
+                        }
+                    })
             }
             "admin.postgres.prepare" => {
                 if self.demo.is_some() || self.check {
@@ -316,7 +384,10 @@ impl Host {
                 {
                     return Err(PROFILE);
                 }
-                self.admin_backup.begin(id, epoch, request)
+                self.admin_backup
+                    .begin(id, epoch, self.revision, false, move |check| {
+                        request.run(check).map(Completed::Postgres)
+                    })
             }
             "admin.sites.export" => self.site_patch_action(win, web, id, op, a),
             "backup.list" | "backup.create" | "backup.preview" | "backup.restore"
@@ -434,7 +505,7 @@ mod tests {
     #[test]
     fn reset_draft_enforces_token_revision_and_single_use() {
         let mut s = State::default();
-        let draft = s.create_reset_draft(true, 4).unwrap();
+        let draft = s.create_reset_draft(Preview::fixture(true), 4).unwrap();
         let token = draft["token"].as_str().unwrap();
 
         // Missing confirmation
@@ -444,7 +515,7 @@ mod tests {
             ERR_RESET_CONFIRM
         );
         // Re-issue and verify stale revision fails
-        let draft2 = s.create_reset_draft(false, 5).unwrap();
+        let draft2 = s.create_reset_draft(Preview::fixture(false), 5).unwrap();
         let token2 = draft2["token"].as_str().unwrap();
         assert_eq!(
             s.consume_reset_draft(&json!({"token": token2, "confirmed": true}), 6)
@@ -452,17 +523,39 @@ mod tests {
             ERR_RESET_CONFIRM
         );
         // Valid consumption succeeds once and cannot be replayed
-        let draft3 = s.create_reset_draft(true, 7).unwrap();
+        let draft3 = s.create_reset_draft(Preview::fixture(true), 7).unwrap();
         let token3 = draft3["token"].as_str().unwrap();
         assert!(
             s.consume_reset_draft(&json!({"token": token3, "confirmed": true}), 7)
                 .unwrap()
+                .include_team
         );
         assert_eq!(
             s.consume_reset_draft(&json!({"token": token3, "confirmed": true}), 7)
                 .unwrap_err(),
             ERR_RESET_CONFIRM
         );
+    }
+
+    #[test]
+    fn reset_rejects_scope_escalation_expiry_and_other_sessions() {
+        let mut state = State::default();
+        for change in 0..3 {
+            let report = state
+                .create_reset_draft(Preview::fixture(false), 3)
+                .unwrap();
+            let draft = state.reset_draft.as_mut().unwrap();
+            let mut action = json!({"confirmed":true,"token":report["token"]});
+            match change {
+                0 => action["includeTeam"] = json!(true),
+                1 => draft.created -= RESET_TTL + Duration::from_secs(1),
+                _ => draft.epoch = draft.epoch.wrapping_add(1),
+            }
+            assert_eq!(
+                state.consume_reset_draft(&action, 3).unwrap_err(),
+                ERR_RESET_CONFIRM
+            );
+        }
     }
 
     #[test]

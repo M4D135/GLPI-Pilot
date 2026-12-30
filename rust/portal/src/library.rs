@@ -10,6 +10,7 @@ pub(crate) use original::{apply as apply_collection_settings, lookup};
 pub(crate) mod package;
 pub mod paper;
 mod relais;
+pub(crate) mod reset;
 pub mod resolution;
 pub mod study;
 use crate::{

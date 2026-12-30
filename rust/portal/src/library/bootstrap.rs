@@ -633,6 +633,16 @@ mod tests {
         assert!(db.latest(&id).is_err());
         let read = |op, args: Value| db.original_read(op, &args, Role::Tech, &|| Ok(())).unwrap();
         let data = read("library.get", json!({}));
+        assert_eq!(data["administration"], false);
+        assert_eq!(
+            db.original_read("library.get", &json!({}), Role::Admin, &|| Ok(()))
+                .unwrap()["administration"],
+            true
+        );
+        assert!(
+            db.original_read("library.get", &json!({}), Role::User, &|| Ok(()))
+                .is_err()
+        );
         assert_eq!(data["stats"]["ticketCount"], 1);
         let rows = read("library.search", json!({"text":format!("#{id}")}));
         assert_eq!(rows["total"], 1);

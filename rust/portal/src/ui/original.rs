@@ -454,6 +454,11 @@ impl Host {
         if policy::blocked() || self.change || policy::profile() != self.profile {
             return Err(PROFILE);
         }
+        if self.admin_backup.maintaining()
+            && !matches!(op, "operations.cancel" | "app.closeReady" | "app.ready")
+        {
+            return Err("Maintenance de la bibliothèque en cours.");
+        }
         if !self.started && op != "app.bootstrap" {
             return Err("Démarrage incomplet.");
         }
@@ -1633,7 +1638,7 @@ impl Host {
         let _ = self.power.poll();
         self.model_tick(web)?;
         self.archive_tick(win, web)?;
-        self.admin_backup.poll(web, self.profile)?;
+        self.admin_tick(web)?;
         self.component_tick(web)?;
         for _ in 0..bridge::MAX_PENDING {
             let Some(msg) = web.receive() else { break };
