@@ -101,7 +101,10 @@ impl<'a> Source<'a> {
             known,
             identity: "",
             mapping: Some(mapping),
-            complete: session["fileReadComplete"] == true
+            complete: (session["sourceKind"] == "browser"
+                && session["provenance"]["scopeVerified"] == true
+                && session["complete"] == true)
+                || session["fileReadComplete"] == true
                 || session["testFileReadComplete"] == true,
             cached: session["cachedSource"] == true,
             test: session["testMode"] == true,

@@ -244,6 +244,23 @@ impl State {
             .and_then(|dict| dict.get(raw))
             .map_or(raw, String::as_str)
     }
+    pub(in crate::ui::original) fn preview_number(&self, raw: &str) -> Option<f64> {
+        if raw.contains(['e', 'E']) {
+            return None;
+        }
+        let compact = raw.replace(char::is_whitespace, "");
+        if self.settings.date_culture == "fr-FR" && compact.contains('.') {
+            return None;
+        }
+        let value = if compact.len() > 1 && compact.ends_with(['+', '-']) {
+            let (s, sign) = compact.split_at(compact.len() - 1);
+            format!("{sign}{s}")
+        } else {
+            compact
+        };
+        values::number(&value, &self.settings.date_culture)
+            .filter(|v| v.abs() <= 7.922816251426434e28)
+    }
     pub(in crate::ui::original) fn date(&self, raw: &str) -> Option<NaiveDateTime> {
         values::date(raw, &self.settings, chrono::Offset::fix(&chrono::Utc))
     }

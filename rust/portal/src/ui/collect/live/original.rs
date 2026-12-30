@@ -86,6 +86,36 @@ impl Reader {
             interrupted_at: None,
         }
     }
+    pub(in crate::ui) fn request_grid(&mut self) -> Result<()> {
+        if self.started || self.session.capture.is_some() || !self.valid() {
+            return Err(LOST);
+        }
+        self.session.capture = Some(Default::default());
+        Ok(())
+    }
+    pub(in crate::ui) fn take_grid(
+        &mut self,
+        b: &Browser,
+    ) -> Result<(glpi_pilot::copies::lists::List, String)> {
+        if !self.ready(b) {
+            return Err(LOST);
+        }
+        let scope = crate::analytics::scope(
+            b.site.home(),
+            self.session.role,
+            self.session.scope.as_deref().ok_or(LOST)?,
+        )?;
+        let table = self
+            .session
+            .capture
+            .take()
+            .ok_or(LOST)?
+            .finish(&self.session.run)?;
+        if !self.ready(b) {
+            return Err(LOST);
+        }
+        Ok((table, scope))
+    }
     pub(in crate::ui) fn valid(&self) -> bool {
         !policy::blocked()
             && self.session.role != Role::User

@@ -26,6 +26,9 @@ pub(super) fn mapped(
 ) -> Result<Value, &'static str> {
     if session["loaded"] != true
         || !(session["demo"] == true
+            || (session["sourceKind"] == "browser"
+                && session["provenance"]["scopeVerified"] == true
+                && session["complete"] == true)
             || session["fileSource"] == true
             || session["cachedSource"] == true
             || session["testMode"] == true)
@@ -90,14 +93,6 @@ fn parse_indices(args: &Value, key: &str) -> Result<Option<Vec<usize>>, &'static
         .collect::<Option<Vec<_>>>()
         .map(Some)
         .ok_or(BAD)
-}
-
-fn numeric(s: &str) -> Option<f64> {
-    let v = s.replace(char::is_whitespace, "").replace(',', ".");
-    if v.contains(['e', 'E']) {
-        return None;
-    }
-    v.parse::<f64>().ok().filter(|x| x.is_finite())
 }
 
 fn same(x: &str, y: &str) -> bool {
@@ -226,7 +221,6 @@ fn transform_mapped(
     if args.get("transform").is_none() {
         return Ok(());
     }
-    use glpi_pilot::history::parse_date;
     let value = transform(args, table.headers.len())?;
     let filters = value["filters"].as_array().ok_or(BAD)?;
     let sorts = value["sorts"].as_array().ok_or(BAD)?;
@@ -240,11 +234,13 @@ fn transform_mapped(
                 "contains" | "not-contains" => contains(x, text) == (op == "contains"),
                 "eq" | "ne" => same(x, text) == (op == "eq"),
                 "empty" | "not-empty" => x.trim().is_empty() == (op == "empty"),
-                "gt" | "lt" => numeric(x)
-                    .zip(numeric(text))
+                "gt" | "lt" => mapping
+                    .preview_number(x)
+                    .zip(mapping.preview_number(text))
                     .is_some_and(|(x, y)| if op == "gt" { x > y } else { x < y }),
-                _ => parse_date(x)
-                    .zip(parse_date(text))
+                _ => mapping
+                    .date(x)
+                    .zip(mapping.date(text))
                     .is_some_and(|(x, y)| if op == "before" { x < y } else { x > y }),
             }
         });
@@ -260,8 +256,8 @@ fn transform_mapped(
             let x = &table.rows()[a][col];
             let y = &table.rows()[b][col];
             match kind {
-                "number" => ordered(numeric(x), numeric(y), desc),
-                "date" => ordered(parse_date(x), parse_date(y), desc),
+                "number" => ordered(mapping.preview_number(x), mapping.preview_number(y), desc),
+                "date" => ordered(mapping.date(x), mapping.date(y), desc),
                 _ => ordered(
                     (!x.trim().is_empty()).then(|| x.to_lowercase()),
                     (!y.trim().is_empty()).then(|| y.to_lowercase()),
@@ -293,54 +289,73 @@ fn scope(table: &List, args: &Value, basket_only: bool) -> Result<Vec<usize>, &'
 
 fn number_rows(table: &List, args: &Value, mapping: &Mapping) -> Result<Value, &'static str> {
     let Some(value) = args.get("numbers") else {
-        return Ok(json!({}));
+        return Ok(Value::Null);
     };
-    if value.is_null() {
-        return Ok(json!({}));
-    }
-    let Some(array) = value.as_array() else {
-        return Err(BAD);
-    };
+    let mut wanted: BTreeSet<_> = value
+        .as_array()
+        .ok_or(BAD)?
+        .iter()
+        .map(Value::as_str)
+        .collect::<Option<_>>()
+        .ok_or(BAD)?;
     let Some(id) = mapping.indices(&table.headers).get("id").copied() else {
         return Ok(json!({}));
     };
-    let normalize = |s: &str| s.chars().filter(|c| !c.is_whitespace()).collect::<String>();
     let mut map = serde_json::Map::new();
-    for wanted in array {
-        let Some(key) = wanted
-            .as_str()
-            .map(str::to_owned)
-            .or_else(|| wanted.as_i64().map(|n| n.to_string()))
-            .or_else(|| wanted.as_u64().map(|n| n.to_string()))
-        else {
-            return Err(BAD);
-        };
-        let needle = normalize(&key);
-        if !needle.is_empty()
-            && !map.contains_key(&key)
-            && let Some(position) = table
-                .rows()
-                .iter()
-                .position(|row| normalize(row.get(id).map_or("", String::as_str)) == needle)
+    for (i, row) in table.rows().iter().enumerate() {
+        if wanted.is_empty() {
+            break;
+        }
+        if let Some(key) = row.get(id).and_then(|v| glpi_pilot::ticket::parse(v))
+            && wanted.remove(key.as_str())
         {
-            map.insert(key, Value::from(position));
+            map.insert(key, Value::from(i));
         }
     }
     Ok(Value::Object(map))
 }
-
-fn column_types(table: &List) -> Vec<&'static str> {
-    table
-        .headers
-        .iter()
-        .map(|header| {
-            let lower = header.to_lowercase();
-            if lower.trim() == "id" {
-                "number"
-            } else if lower.contains("date")
-                || lower.contains("dernière modification")
-                || lower.contains("échéance")
+fn full_date(raw: &str, mapping: &Mapping) -> bool {
+    let s = raw.trim();
+    if s.encode_utf16().count() > 40 {
+        return false;
+    }
+    let mut fields = s.splitn(3, ['-', '/', '.']);
+    let (Some(a), Some(b), Some(c)) = (fields.next(), fields.next(), fields.next()) else {
+        return false;
+    };
+    let end = c.bytes().take_while(u8::is_ascii_digit).count();
+    let small = 1..=2;
+    if !(small.contains(&b.len())
+        && (a.len() == 4 && small.contains(&end) || small.contains(&a.len()) && end == 4))
+    {
+        return false;
+    }
+    mapping.date(s).is_some()
+        || (s.contains('.') && mapping.date(&s.replacen('.', "/", 2)).is_some())
+}
+fn column_types(table: &List, mapping: &Mapping) -> Vec<&'static str> {
+    (0..table.headers.len())
+        .map(|column| {
+            let (mut seen, mut numbers, mut dates) = (0, 0, 0);
+            for value in table
+                .rows()
+                .iter()
+                .map(|r| r[column].trim())
+                .filter(|v| !v.is_empty())
+                .take(200)
             {
+                seen += 1;
+                if mapping.preview_number(value).is_some() {
+                    numbers += 1
+                } else if full_date(value, mapping) {
+                    dates += 1
+                }
+            }
+            if seen == 0 {
+                "text"
+            } else if numbers * 10 >= seen * 9 {
+                "number"
+            } else if dates * 10 >= seen * 9 {
                 "date"
             } else {
                 "text"
@@ -348,7 +363,6 @@ fn column_types(table: &List) -> Vec<&'static str> {
         })
         .collect()
 }
-
 fn default_columns(table: &List) -> Vec<Value> {
     (0..table.headers.len())
         .map(|i| {
@@ -401,6 +415,15 @@ fn list(
             }
         }
     };
+    let keys = if session["sourceKind"] == "browser" {
+        let home = session["installation"].as_str().ok_or(CONTEXT)?;
+        Some((
+            super::records_cache::history::key_prefix(home),
+            mapping.indices(&table.headers).get("id").copied(),
+        ))
+    } else {
+        None
+    };
     let page: Vec<Value> = matches
         .iter()
         .skip(offset)
@@ -408,12 +431,12 @@ fn list(
         .map(|&i| {
             let cells: Vec<String> = table.rows()[i].iter().map(|c| trunc(c)).collect();
             let demo=session["demo"]==true;
-            let source=if demo{"demo"}else if session["cachedSource"]==true{"cache"}else{"file"};
-            json!({"index": i, "key":format!("{source}-{}-{i}",session["revision"]), "cache": {"autoRead":false,"hasContent":demo,"readAt":if demo{&session["date"]}else{&Value::Null}}, "location": Value::Null, "cells": cells})
+            let key=keys.as_ref().and_then(|(prefix,id)|super::records_cache::history::key(prefix,&table.rows()[i],*id)).unwrap_or_default();
+            json!({"index": i, "key":key, "cache": {"autoRead":false,"hasContent":demo,"readAt":if demo{&session["date"]}else{&Value::Null}}, "location": Value::Null, "cells": cells})
         })
         .collect();
     Ok(json!({
-        "columnTypes": column_types(table),
+        "columnTypes": column_types(table,mapping),
         "numberRows": number_rows(table, args,mapping)?,
         "locationsAvailable": false,
         "correctionAllowed": false,

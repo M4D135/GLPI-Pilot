@@ -490,6 +490,9 @@ impl Host {
         if !OPS.contains(&op) {
             return Err(UNAVAILABLE);
         }
+        if !matches!(op, "operations.cancel" | "app.closeReady") {
+            self.check_live_grid(web)?;
+        }
         self.records_cache.check_operation(op)?;
         if (self.demo.is_some() || self.records_cache.testing())
             && matches!(
@@ -715,6 +718,9 @@ impl Host {
                 || self.assistant.busy())
         {
             return Ok(json!({"skipped":true,"simulated":self.demo.is_some()}));
+        }
+        if op == "collect.run" && self.demo.is_none() {
+            return self.collect_history(win, web, id, args);
         }
         if op == "collect.startup" {
             return self.startup.skip(args);
@@ -1188,6 +1194,7 @@ impl Host {
                 let result = f.mapping(op, args, self.revision)?;
                 if op == "mapping.save" {
                     self.revision += 1;
+                    self.remap_grid();
                 }
                 return Ok(result);
             }

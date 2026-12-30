@@ -91,7 +91,7 @@ fn difference(a: &[String], b: &[String]) -> Vec<String> {
         .cloned()
         .collect()
 }
-fn changes(prev: &[String], current: &[String]) -> (Vec<String>, Vec<String>, bool) {
+pub(crate) fn changes(prev: &[String], current: &[String]) -> (Vec<String>, Vec<String>, bool) {
     let added = difference(current, prev);
     let removed = difference(prev, current);
     let reordered = added.is_empty() && removed.is_empty() && prev != current;

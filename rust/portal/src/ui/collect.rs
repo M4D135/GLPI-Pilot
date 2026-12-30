@@ -1,5 +1,6 @@
 //! Single-STA collection. Each navigation is followed by a fresh check of the
 //! requested address, the Windows role and the DOM's ticket identity.
+mod capture;
 pub(super) mod live;
 mod planning;
 use super::*;
@@ -124,6 +125,7 @@ enum Action {
     Reading(&'static str),
 }
 pub(super) struct Session {
+    capture: Option<capture::Capture>,
     log: Option<operations::Log>,
     recipe: Option<crate::workspace::automation::Policy>,
     material: crate::workspace::field::Editor,
@@ -180,6 +182,7 @@ impl Session {
             material: Default::default(),
             enrichment: None,
             relay: Default::default(),
+            capture: None,
             run: Run::default(),
             limits: None,
             pages: 0,
@@ -257,6 +260,9 @@ impl Session {
                             return Err("Les colonnes ont changé. Relancez une nouvelle série.");
                         }
                         self.run.page(&table.columns, &table.rows, total, more)?;
+                        if let Some(grid) = &mut self.capture {
+                            grid.page(start as usize, table.rows, total, more)?;
+                        }
                     }
                     Step::Ticket(id) => {
                         if view.table.is_some() {

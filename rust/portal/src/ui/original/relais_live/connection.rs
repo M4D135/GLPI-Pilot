@@ -75,6 +75,7 @@ pub(super) struct Connection {
     request: Option<String>,
     recovery: bool,
     viewing: bool,
+    publishing: bool,
     active: Option<u64>,
     last_title: String,
     size: (i32, i32),
@@ -103,6 +104,7 @@ impl Connection {
             request: Some(id.into()),
             recovery: false,
             viewing: false,
+            publishing: false,
             active: None,
             last_title: String::new(),
             size: (0, 0),
@@ -115,6 +117,29 @@ impl Connection {
         c.browser.visible(true).map_err(|_| FAILED)?;
         c.browser.go(&c.browser.site.list("")).map_err(|_| LOST)?;
         Ok(c)
+    }
+    fn request_grid(&mut self) -> Local<()> {
+        self.reader.request_grid()?;
+        self.publishing = true;
+        Ok(())
+    }
+    fn publish(&mut self, state: &mut records_cache::State, revision: &mut u64) -> Local<usize> {
+        if !self.publishing
+            || self.revision != *revision
+            || self.viewing
+            || state.testing()
+            || self.browser.current() != self.active
+        {
+            return Err(LOST);
+        }
+        let next = revision.checked_add(1).ok_or(LOST)?;
+        let (table, scope) = self.reader.take_grid(&self.browser)?;
+        let count = table.rows().len();
+        state.install_history(self.browser.site.home(), table, scope);
+        *revision = next;
+        self.revision = next;
+        self.publishing = false;
+        Ok(count)
     }
     fn layout(&mut self) -> Local<()> {
         let mut rect = RECT::default();
@@ -231,7 +256,77 @@ impl State {
     }
 }
 
+fn history_request(a: &Value) -> bool {
+    a["fullHistory"] == true
+        && a.get("displayedSearch").is_none_or(|v| v == false)
+        && a.get("explicitExport").is_none_or(|v| v == false)
+}
 impl Host {
+    fn forget_grid(&mut self, web: &Original) -> Local<()> {
+        if self.records_cache.forget_history() {
+            self.revision = self.revision.checked_add(1).ok_or(LOST)?;
+            self.feedback = None;
+            self.proposed = None;
+            self.memory_review = None;
+            if web.local_source().is_some()
+                && !self.change
+                && !policy::blocked()
+                && policy::profile() == self.profile
+            {
+                event(web, "session.changed", self.current()).map_err(|_| LOST)?;
+            }
+        }
+        Ok(())
+    }
+    pub(in crate::ui::original) fn check_live_grid(&mut self, web: &Original) -> Local<()> {
+        if self.records_cache.live()
+            && !self.relais_live.connection.as_ref().is_some_and(|c| {
+                !c.viewing
+                    && !c.publishing
+                    && c.revision == self.revision
+                    && c.active == c.browser.current()
+                    && self
+                        .live_site()
+                        .is_ok_and(|s| s.home() == c.browser.site.home())
+                    && c.reader.ready(&c.browser)
+            })
+        {
+            self.forget_grid(web)?;
+            return Err(LOST);
+        }
+        Ok(())
+    }
+    pub(in crate::ui::original) fn collect_history(
+        &mut self,
+        win: &Window,
+        web: &Original,
+        id: &str,
+        a: &Value,
+    ) -> Local<Value> {
+        if self.records_cache.testing()
+            || self.pending.is_some()
+            || self.assistant.busy()
+            || self.journal.active()
+        {
+            return Err(PROFILE);
+        }
+        if !history_request(a) {
+            return Err(
+                "La collecte de la recherche affichée n’est pas disponible dans cette fenêtre. Aucun historique n’a été chargé.",
+            );
+        }
+        if a.get("revision").is_some() && a["revision"].as_u64() != Some(self.revision) {
+            return Err(LOST);
+        }
+        self.live_operation(win, web, id, "collect.run", a)
+    }
+    pub(in crate::ui::original) fn remap_grid(&mut self) {
+        if self.records_cache.live()
+            && let Some(c) = self.relais_live.connection.as_mut()
+        {
+            c.revision = self.revision;
+        }
+    }
     fn live_site(&self) -> Local<Site> {
         if self.profile.active() == Role::User
             || self.demo.is_some()
@@ -267,6 +362,7 @@ impl Host {
     }
     pub(in crate::ui::original) fn live_tick(&mut self, web: &Original) -> Result<()> {
         let Some(c) = self.relais_live.connection.as_ref() else {
+            self.forget_grid(web)?;
             return Ok(());
         };
         let verify_source = c.source_checked.elapsed() >= Duration::from_secs(2);
@@ -289,6 +385,34 @@ impl Host {
             Ok(None) => (),
             Ok(Some(mut value)) => {
                 let id = c.request.take().ok_or(LOST)?;
+                if c.publishing && value["connected"] == true {
+                    let site = c.browser.site.home().to_owned();
+                    let valid = self.live_site().is_ok_and(|s| s.home() == site)
+                        && web.local_source().is_some();
+                    let publish = self
+                        .relais_live
+                        .connection
+                        .as_mut()
+                        .filter(|_| valid)
+                        .ok_or(LOST)
+                        .and_then(|c| c.publish(&mut self.records_cache, &mut self.revision));
+                    match publish {
+                        Ok(rows) => {
+                            self.feedback = None;
+                            self.proposed = None;
+                            self.memory_review = None;
+                            let session = self.current();
+                            reply(web, &id, Ok(json!({"rows":rows,"session":session})))?;
+                            event(web, "session.changed", session)?;
+                            event(web, "relais.agent.changed", json!({"available":true}))?;
+                        }
+                        Err(err) => {
+                            self.relais_live.connection = None;
+                            reply(web, &id, Err(err))?;
+                        }
+                    }
+                    return Ok(());
+                }
                 if value["connected"] == true {
                     value["session"] = self.current();
                 }
@@ -297,6 +421,7 @@ impl Host {
             Err(reason) => {
                 let id = c.request.take();
                 self.relais_live.connection = None;
+                self.forget_grid(web)?;
                 if let Some(id) = id {
                     reply(web, &id, Err(reason))?;
                 }
@@ -320,16 +445,34 @@ impl Host {
             return Err(LOST);
         }
         let epoch = policy::generation();
-        if op == "relais.agent.connect" {
-            if !web.confirming(id,||win.confirm(&format!("Ouvrir {} dans une fenêtre privée ? Après la connexion, ouvrez Tickets. Relais lira les titres et les conversations accessibles pour cette session, sans envoyer de modification. Fermez la fenêtre pour arrêter.",site.home()))){return Err(CLOSED)}
+        let publish = op == "collect.run";
+        if op == "relais.agent.connect" || publish {
+            let message = if publish {
+                format!(
+                    "Actualiser tout l’historique de {} ? Ouvrez Tickets après connexion. Les tickets accessibles de tous les statuts et leurs conversations seront lus et la grille sera remplacée après vérification. La session privée précédente sera fermée. Aucune écriture dans GLPI.",
+                    site.home()
+                )
+            } else {
+                format!(
+                    "Ouvrir {} dans une fenêtre privée ? Après la connexion, ouvrez Tickets. Relais lira les titres et les conversations accessibles pour cette session, sans envoyer de modification. Fermez la fenêtre pour arrêter.",
+                    site.home()
+                )
+            };
+            if !web.confirming(id, || win.confirm(&message)) {
+                return Err(CLOSED);
+            }
             if self.live_site()?.home() != site.home()
                 || policy::generation() != epoch
                 || web.local_source().is_none()
             {
                 return Err(LOST);
             }
+            self.forget_grid(web)?;
             self.relais_live.connection = None;
-            let c = Connection::new(win, site, self.revision, id, false)?;
+            let mut c = Connection::new(win, site, self.revision, id, false)?;
+            if publish {
+                c.request_grid()?;
+            }
             if !c.reader.valid() || policy::generation() != epoch {
                 return Err(LOST);
             }
@@ -393,12 +536,17 @@ impl Host {
                 if !dim.is_empty() {
                     return Err(ERR_SOURCE_MISSING);
                 }
-                c.open(
+                let value = c.open(
                     id,
                     conversation,
                     key,
                     a["passage"].as_str().unwrap_or("").trim(),
-                )
+                )?;
+                self.forget_grid(web)?;
+                if let Some(c) = self.relais_live.connection.as_mut() {
+                    c.revision = self.revision;
+                }
+                Ok(value)
             }
             "relais.agent.recover" => {
                 if let Some(value) = c.reader.recovery(&c.browser, a)? {
@@ -406,6 +554,10 @@ impl Host {
                 }
                 c.request = Some(id.into());
                 c.recovery = true;
+                self.forget_grid(web)?;
+                if let Some(c) = self.relais_live.connection.as_mut() {
+                    c.revision = self.revision;
+                }
                 Ok(Value::Null)
             }
             "relais.observed.forget" => {
@@ -418,6 +570,7 @@ impl Host {
                     return Err(LOST);
                 }
                 self.relais_live.connection = None;
+                self.forget_grid(web)?;
                 Ok(json!({"count":count}))
             }
             _ => Err(UNAVAILABLE),
@@ -425,6 +578,23 @@ impl Host {
     }
 }
 
+#[test]
+fn only_explicit_history_can_expand_the_displayed_search() {
+    for a in [
+        json!({}),
+        json!({"displayedSearch":true}),
+        json!({"fullHistory":"true"}),
+        json!({"fullHistory":true,"displayedSearch":true}),
+        json!({"fullHistory":true,"explicitExport":true}),
+        json!({"fullHistory":true,"displayedSearch":null}),
+    ] {
+        assert!(!history_request(&a));
+    }
+    assert!(history_request(&json!({"fullHistory":true})));
+    assert!(history_request(
+        &json!({"fullHistory":true,"displayedSearch":false})
+    ));
+}
 // Only the fixture controller can run this check. Exercise the real STA,
 // two complete scans, navigation and cleanup with all HTTP intercepted.
 pub(in crate::ui) fn check_live(file: &mut std::fs::File) -> Result<()> {
@@ -452,11 +622,49 @@ pub(in crate::ui) fn check_live(file: &mut std::fs::File) -> Result<()> {
         "fixture",
         true,
     )?;
+    c.request_grid()?;
     let start = wait(&win, &mut c)?;
     if start["count"] != 2 || start["connected"] != true || !c.reader.ready(&c.browser) {
         return Err("Relevé incomplet".into());
     }
     writeln!(file, "LIVE connected · 2 tickets")?;
+    let mut grid = records_cache::State::default();
+    let mut rev = 0;
+    if c.publish(&mut grid, &mut rev).is_ok() || grid.live() {
+        return Err(LOST.into());
+    }
+    rev = 1;
+    if c.publish(&mut grid, &mut rev)? != 2 || rev != 2 || !grid.live() {
+        return Err(LOST.into());
+    }
+    let s = grid.describe(home::session(rev));
+    let cell = grid.grid(
+        "records.cell",
+        &json!({"revision":rev,"row":1,"column":1}),
+        &s,
+        rev,
+    )?;
+    if s["fileSource"] != false
+        || s["cachedSource"] != false
+        || s["quality"]["finalTotalVerified"] != true
+        || s["provenance"]["method"] != "ticket-history-index"
+        || s["expectedTotal"] != 2
+        || s["columns"] != 6
+        || cell["raw"] != "Installation du poste"
+        || grid
+            .grid("records.cell", &json!({"revision":1}), &s, rev)
+            .is_ok()
+        || c.publish(&mut grid, &mut rev).is_ok()
+        || !grid.forget_history()
+        || grid.live()
+        || grid.describe(home::session(3))["loaded"] != false
+    {
+        return Err("Historique en lecture seule incorrect".into());
+    }
+    writeln!(
+        file,
+        "LIVE original grid · 2 verified tickets, 6 columns, stale and replay refused, session cleared"
+    )?;
     let question = json!({"question":"poste","requestId":"fixture-1"});
     let answer = c.reader.ask(&c.browser, &question)?;
     let conv = answer["conversationId"].as_str().ok_or(FAILED)?;

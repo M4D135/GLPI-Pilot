@@ -333,6 +333,14 @@ impl Host {
                 return Err("Seuls les paramètres de connexion peuvent être modifiés ici.");
             }
             let root = site(&info)?;
+            if self.archives.source.is_some() && self.settings.value == updated {
+                if read(&base)? != self.archives.source || !valid() {
+                    return Err(STALE);
+                }
+                return Ok(
+                    json!({"revision":self.revision,"settings":self.settings.value,"session":self.current()}),
+                );
+            }
             if !web.confirming(id,||win.confirm(&format!("Associer la bibliothèque locale à {root} pour ce compte ? Aucune connexion ni collecte ne sera lancée."))) || !valid(){return Err(CANCELLED)}
             team::make_local(&base)?;
             let _lock = team::exclusive(&base.join("source-bibliotheque.lock"))?;
@@ -353,6 +361,12 @@ impl Host {
             self.update = None;
             self.settings.value = updated;
             self.archives.source = Some(bytes);
+            if self.records_cache.forget_history() {
+                self.relais_live.clear();
+                self.feedback = None;
+                self.proposed = None;
+                self.memory_review = None;
+            }
             self.archives.review = None;
             self.revision += 1;
             return Ok(

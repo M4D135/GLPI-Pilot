@@ -34,14 +34,20 @@ const ERR_NO_DIVERGENCE: &str = "Comparez d’abord deux listes avant d’export
 const ERR_BAD_FILE: &str =
     "Choisissez un CSV, TSV, TXT, XLSX ou XLSM valide de 16 Mio au plus sur un disque local.";
 
+const LIVE_DETAIL: &str =
+    "Utilisez Relais pour interroger les conversations du relevé en lecture seule.";
 const FILE_DETAIL: &str = "Cette source CSV / Excel contient la liste des tickets, sans leurs fiches détaillées. Utilisez la collecte GLPI par navigateur pour lire les suivis, tâches, solutions et documents.";
 const OFFLINE: &str = "Ce relevé conservé est consulté hors connexion. Lancez explicitement une nouvelle collecte GLPI pour retrouver les lectures et actions en ligne.";
+pub(super) mod history;
 mod import;
 mod offline;
 
 pub(super) struct LocalFileState {
     name: String,
     test_mode: bool,
+    // Only the private reader can install an online table. It must not be
+    // serialized, suspended or presented as a local workbook.
+    browser: Option<String>,
     workbook_profile: bool,
     fingerprint: Option<String>,
     table: List,
@@ -62,6 +68,7 @@ impl LocalFileState {
         Self {
             name,
             test_mode,
+            browser: None,
             workbook_profile: false,
             fingerprint: None,
             table,
@@ -166,6 +173,24 @@ impl LocalFileState {
     fn describe(&self, mut session: Value, restore: bool) -> Value {
         let rows = self.table.rows().len();
         let columns = self.table.headers.len();
+        if let Some(home) = &self.browser {
+            let meta = json!({
+                "loaded":true,"title":self.name,"sourceKind":"browser","rows":rows,"columns":columns,
+                "date":self.loaded_at,"loadedAt":self.loaded_at,"complete":true,"expectedTotal":rows,
+                "source":home,"installation":home,"fileSource":false,"cachedSource":false,"testMode":false,
+                "quality":{"sourceRows":rows,"expectedRows":rows,"allPagesRequested":true,
+                "rowCountVerified":true,"finalTotalVerified":true,"scopeStable":true},
+                "provenance":{"sourceKind":"browser","method":"ticket-history-index",
+                    "requestedUrl":home,"scopeFingerprint":self.fingerprint,"searchVerified":true,
+                    "initialScopeVerified":true,"scopeVerified":true,"finishedAt":self.loaded_at},
+                "status":format!("Historique GLPI · {rows} tickets tous statuts hors corbeille"),
+                "capabilities":{"ticketDetails":false,"ticketDetailsReason":LIVE_DETAIL,"automaticCollection":false}
+            });
+            if let (Some(target), Value::Object(fields)) = (session.as_object_mut(), meta) {
+                target.extend(fields);
+            }
+            return session;
+        }
         let test = self.test_mode;
         let file = !test && !self.cached;
         let read = !self.hidden && self.missing == 0;
@@ -222,9 +247,15 @@ impl LocalFileState {
             }
             "records.schema" => Ok(json!({"available":false})),
             "records.columns" => self.views.columns(&mut self.table, a, session, rev),
-            "records.quality" => {
-                crate::ui::lists::analyze_source(&self.table, demo::now()?, "du fichier local")
-            }
+            "records.quality" => crate::ui::lists::analyze_source(
+                &self.table,
+                demo::now()?,
+                if self.browser.is_some() {
+                    "de l’historique GLPI"
+                } else {
+                    "du fichier local"
+                },
+            ),
             _ => {
                 let mut v = grid::mapped(&mut self.table, session, op, a, &self.mapping)?;
                 if op == "records.list" && self.views.has_columns(&self.table.headers) {
@@ -293,14 +324,36 @@ impl State {
                 "library.ticket" | "library.reference" | "library.resolution"
             )
         {
-            return Err(FILE_DETAIL);
+            return Err(if f.browser.is_some() {
+                LIVE_DETAIL
+            } else {
+                FILE_DETAIL
+            });
         }
         Ok(())
+    }
+    pub(super) fn live(&self) -> bool {
+        self.file.as_ref().is_some_and(|f| f.browser.is_some())
+    }
+    pub(super) fn install_history(&mut self, home: &str, table: List, scope: String) {
+        let mut next = LocalFileState::new("Historique GLPI".into(), table, false);
+        next.browser = Some(home.to_owned());
+        next.fingerprint = Some(scope);
+        *self = Self::default();
+        self.file = Some(next);
+    }
+    pub(super) fn forget_history(&mut self) -> bool {
+        if !self.live() {
+            return false;
+        }
+        *self = Self::default();
+        true
     }
     pub(super) fn testing(&self) -> bool {
         self.file.as_ref().is_some_and(|f| f.test_mode)
     }
     pub(super) fn suspend(&mut self) -> Box<Self> {
+        self.forget_history();
         self.draft = None;
         self.last_divergence = None;
         Box::new(std::mem::take(self))
@@ -312,6 +365,7 @@ impl State {
         }
 
         if let Some(old) = self.file.take()
+            && old.browser.is_none()
             && (next.test_mode && !old.test_mode || !next.test_mode && old.cached)
         {
             self.previous.push(old);
@@ -324,7 +378,7 @@ impl State {
         if self
             .file
             .as_ref()
-            .is_none_or(|f| f.test_mode != test || f.cached)
+            .is_none_or(|f| f.test_mode != test || f.cached || f.browser.is_some())
         {
             return false;
         }
@@ -482,6 +536,26 @@ fn read_list(name: &str, data: &[u8]) -> Local<List> {
 impl Host {
     pub(super) fn live_grid(&mut self, op: &str, args: &Value) -> Local<Value> {
         let session = self.current();
+        if self.records_cache.live()
+            && matches!(op, "records.schema" | "records.basket" | "records.list")
+        {
+            let profile = self.profile;
+            let epoch = policy::generation();
+            let valid = || {
+                !policy::blocked() && policy::profile() == profile && policy::generation() == epoch
+            };
+            let file = self.records_cache.file.as_mut().ok_or(UNAVAILABLE)?;
+            if let Some(reply) = file.history_command(
+                &work::local(self.check)?,
+                profile.active(),
+                valid,
+                op,
+                args,
+                self.revision,
+            )? {
+                return Ok(reply);
+            }
+        }
         if !self.records_cache.testing()
             && matches!(
                 op,

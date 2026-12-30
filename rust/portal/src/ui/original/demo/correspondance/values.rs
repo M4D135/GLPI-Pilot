@@ -129,7 +129,7 @@ pub(super) fn date(raw: &str, s: &MappingSettings, offset: FixedOffset) -> Optio
     )
 }
 
-fn number(raw: &str, culture: &str) -> Option<f64> {
+pub(super) fn number(raw: &str, culture: &str) -> Option<f64> {
     if raw.encode_utf16().count() > 200 {
         return None;
     }

@@ -1,0 +1,1135 @@
+{
+  "cases": [
+    {
+      "deployment": "https://session-glpi.test/glpi",
+      "scope": "abc",
+      "cols": [
+        "ID",
+        "Titre",
+        "Statut",
+        "Date",
+        "Quantit\u00E9",
+        "R\u00E9f\u00E9rence"
+      ],
+      "input": [
+        [
+          "0042",
+          "\u00C9cran",
+          "En attente",
+          "30/12/2026",
+          "12,25",
+          "9.5.13"
+        ],
+        [
+          "75",
+          "Bobine",
+          "R\u00E9solu",
+          "31/01/2026",
+          "1 222",
+          "PC"
+        ],
+        [
+          "1 200",
+          "Autre",
+          "En cours",
+          "2026-03-20",
+          "0",
+          ""
+        ]
+      ],
+      "revision": 1,
+      "calls": [
+        {
+          "op": "schema",
+          "args": {},
+          "result": {
+            "available": true,
+            "change": {
+              "added": [],
+              "removed": [],
+              "proposedRenames": [],
+              "reordered": false,
+              "changed": false
+            },
+            "revision": 1
+          },
+          "error": ""
+        },
+        {
+          "op": "schema",
+          "args": {
+            "accept": true,
+            "revision": 0
+          },
+          "result": null,
+          "error": "Le relev\u00E9 a chang\u00E9. Actualisez cet \u00E9cran avant de poursuivre."
+        },
+        {
+          "op": "basket",
+          "args": {},
+          "result": {
+            "count": 0,
+            "rows": []
+          },
+          "error": ""
+        },
+        {
+          "op": "list",
+          "args": {
+            "numbers": [
+              "42",
+              "0042",
+              "1200",
+              "75",
+              "999",
+              "3"
+            ]
+          },
+          "result": {
+            "types": [
+              "number",
+              "text",
+              "text",
+              "date",
+              "number",
+              "text"
+            ],
+            "found": {
+              "42": 0,
+              "75": 1,
+              "1200": 2
+            },
+            "keys": [
+              "687b38f035d611e04091a886:ticket:42",
+              "687b38f035d611e04091a886:ticket:75",
+              "687b38f035d611e04091a886:ticket:1200"
+            ],
+            "indices": [
+              0,
+              1,
+              2
+            ]
+          },
+          "error": ""
+        },
+        {
+          "op": "basket",
+          "args": {
+            "revision": 0,
+            "rows": [
+              0
+            ]
+          },
+          "result": null,
+          "error": "Le relev\u00E9 a chang\u00E9. Actualisez cet \u00E9cran avant de poursuivre."
+        },
+        {
+          "op": "basket",
+          "args": {
+            "revision": 1,
+            "rows": [
+              -1,
+              2,
+              0,
+              2,
+              150
+            ]
+          },
+          "result": {
+            "count": 2,
+            "rows": [
+              0,
+              2
+            ]
+          },
+          "error": ""
+        },
+        {
+          "op": "list",
+          "args": {
+            "basketOnly": true,
+            "numbers": [
+              "42",
+              "0042",
+              "1200",
+              "75",
+              "999",
+              "3"
+            ]
+          },
+          "result": {
+            "types": [
+              "number",
+              "text",
+              "text",
+              "date",
+              "number",
+              "text"
+            ],
+            "found": {
+              "42": 0,
+              "75": 1,
+              "1200": 2
+            },
+            "keys": [
+              "687b38f035d611e04091a886:ticket:42",
+              "687b38f035d611e04091a886:ticket:1200"
+            ],
+            "indices": [
+              0,
+              2
+            ]
+          },
+          "error": ""
+        }
+      ]
+    },
+    {
+      "deployment": "https://session-glpi.test/glpi",
+      "scope": "abc",
+      "cols": [
+        "ID",
+        "Titre",
+        "Statut",
+        "Date",
+        "Quantit\u00E9",
+        "R\u00E9f\u00E9rence"
+      ],
+      "input": [
+        [
+          "75",
+          "Bobine",
+          "R\u00E9solu",
+          "31/01/2026",
+          "1 222",
+          "PC"
+        ],
+        [
+          "0042",
+          "\u00C9cran",
+          "En attente",
+          "30/12/2026",
+          "12,25",
+          "9.5.13"
+        ],
+        [
+          "1 200",
+          "Autre",
+          "En cours",
+          "2026-03-20",
+          "0",
+          ""
+        ]
+      ],
+      "revision": 2,
+      "calls": [
+        {
+          "op": "schema",
+          "args": {},
+          "result": {
+            "available": true,
+            "change": {
+              "added": [],
+              "removed": [],
+              "proposedRenames": [],
+              "reordered": false,
+              "changed": false
+            },
+            "revision": 2
+          },
+          "error": ""
+        },
+        {
+          "op": "schema",
+          "args": {
+            "accept": true,
+            "revision": 1
+          },
+          "result": null,
+          "error": "Le relev\u00E9 a chang\u00E9. Actualisez cet \u00E9cran avant de poursuivre."
+        },
+        {
+          "op": "basket",
+          "args": {},
+          "result": {
+            "count": 2,
+            "rows": [
+              1,
+              2
+            ]
+          },
+          "error": ""
+        },
+        {
+          "op": "list",
+          "args": {
+            "numbers": [
+              "42",
+              "0042",
+              "1200",
+              "75",
+              "999",
+              "3"
+            ]
+          },
+          "result": {
+            "types": [
+              "number",
+              "text",
+              "text",
+              "date",
+              "number",
+              "text"
+            ],
+            "found": {
+              "75": 0,
+              "42": 1,
+              "1200": 2
+            },
+            "keys": [
+              "687b38f035d611e04091a886:ticket:75",
+              "687b38f035d611e04091a886:ticket:42",
+              "687b38f035d611e04091a886:ticket:1200"
+            ],
+            "indices": [
+              0,
+              1,
+              2
+            ]
+          },
+          "error": ""
+        },
+        {
+          "op": "list",
+          "args": {
+            "basketOnly": true,
+            "numbers": [
+              "42",
+              "0042",
+              "1200",
+              "75",
+              "999",
+              "3"
+            ]
+          },
+          "result": {
+            "types": [
+              "number",
+              "text",
+              "text",
+              "date",
+              "number",
+              "text"
+            ],
+            "found": {
+              "75": 0,
+              "42": 1,
+              "1200": 2
+            },
+            "keys": [
+              "687b38f035d611e04091a886:ticket:42",
+              "687b38f035d611e04091a886:ticket:1200"
+            ],
+            "indices": [
+              1,
+              2
+            ]
+          },
+          "error": ""
+        }
+      ]
+    },
+    {
+      "deployment": "https://session-glpi.test/glpi",
+      "scope": "abc",
+      "cols": [
+        "ID",
+        "Titre",
+        "Statut",
+        "Date de cl\u00F4ture",
+        "Quantit\u00E9",
+        "R\u00E9f\u00E9rence mat\u00E9riel"
+      ],
+      "input": [
+        [
+          "0042",
+          "\u00C9cran",
+          "En attente",
+          "30/12/2026",
+          "12,25",
+          "9.5.13"
+        ],
+        [
+          "0042",
+          "\u00C9cran",
+          "En attente",
+          "30/12/2026",
+          "12,25",
+          "9.5.13"
+        ],
+        [
+          "75",
+          "Bobine",
+          "R\u00E9solu",
+          "31/01/2026",
+          "1 222",
+          "PC"
+        ],
+        [
+          "Ticket #3",
+          "Trois",
+          "Clos",
+          "Non pr\u00E9cis\u00E9",
+          "inconnu",
+          "v3"
+        ]
+      ],
+      "revision": 3,
+      "calls": [
+        {
+          "op": "schema",
+          "args": {},
+          "result": {
+            "available": true,
+            "change": {
+              "added": [
+                "Date de cl\u00F4ture",
+                "R\u00E9f\u00E9rence mat\u00E9riel"
+              ],
+              "removed": [
+                "Date",
+                "R\u00E9f\u00E9rence"
+              ],
+              "proposedRenames": [],
+              "reordered": false,
+              "changed": true
+            },
+            "revision": 3
+          },
+          "error": ""
+        },
+        {
+          "op": "schema",
+          "args": {
+            "accept": true,
+            "revision": 2
+          },
+          "result": null,
+          "error": "Le relev\u00E9 a chang\u00E9. Actualisez cet \u00E9cran avant de poursuivre."
+        },
+        {
+          "op": "basket",
+          "args": {},
+          "result": {
+            "count": 2,
+            "rows": []
+          },
+          "error": ""
+        },
+        {
+          "op": "list",
+          "args": {
+            "numbers": [
+              "42",
+              "0042",
+              "1200",
+              "75",
+              "999",
+              "3"
+            ]
+          },
+          "result": {
+            "types": [
+              "text",
+              "text",
+              "text",
+              "text",
+              "text",
+              "text"
+            ],
+            "found": {
+              "42": 0,
+              "75": 2,
+              "3": 3
+            },
+            "keys": [
+              "687b38f035d611e04091a886:ticket:42",
+              "687b38f035d611e04091a886:ticket:42",
+              "687b38f035d611e04091a886:ticket:75",
+              ""
+            ],
+            "indices": [
+              0,
+              1,
+              2,
+              3
+            ]
+          },
+          "error": ""
+        },
+        {
+          "op": "basket",
+          "args": {
+            "revision": 3,
+            "rows": [
+              0,
+              1,
+              2
+            ]
+          },
+          "result": {
+            "count": 3,
+            "rows": [
+              2
+            ]
+          },
+          "error": ""
+        },
+        {
+          "op": "schema",
+          "args": {
+            "accept": true,
+            "revision": 3
+          },
+          "result": {
+            "available": true,
+            "change": {
+              "added": [],
+              "removed": [],
+              "proposedRenames": [],
+              "reordered": false,
+              "changed": false
+            },
+            "revision": 3
+          },
+          "error": ""
+        },
+        {
+          "op": "list",
+          "args": {
+            "basketOnly": true,
+            "numbers": [
+              "42",
+              "0042",
+              "1200",
+              "75",
+              "999",
+              "3"
+            ]
+          },
+          "result": {
+            "types": [
+              "text",
+              "text",
+              "text",
+              "text",
+              "text",
+              "text"
+            ],
+            "found": {
+              "42": 0,
+              "75": 2,
+              "3": 3
+            },
+            "keys": [
+              "687b38f035d611e04091a886:ticket:75"
+            ],
+            "indices": [
+              2
+            ]
+          },
+          "error": ""
+        }
+      ]
+    },
+    {
+      "deployment": "https://session-glpi.test/glpi",
+      "scope": "abc",
+      "cols": [
+        "ID",
+        "Titre",
+        "Statut",
+        "Date de cl\u00F4ture",
+        "Quantit\u00E9",
+        "R\u00E9f\u00E9rence mat\u00E9riel"
+      ],
+      "input": [
+        [
+          "75",
+          "Bobine",
+          "R\u00E9solu",
+          "31/01/2026",
+          "1 222",
+          "PC"
+        ],
+        [
+          "0042",
+          "\u00C9cran",
+          "En attente",
+          "30/12/2026",
+          "12,25",
+          "9.5.13"
+        ]
+      ],
+      "revision": 4,
+      "calls": [
+        {
+          "op": "schema",
+          "args": {},
+          "result": {
+            "available": true,
+            "change": {
+              "added": [],
+              "removed": [],
+              "proposedRenames": [],
+              "reordered": false,
+              "changed": false
+            },
+            "revision": 4
+          },
+          "error": ""
+        },
+        {
+          "op": "schema",
+          "args": {
+            "accept": true,
+            "revision": 3
+          },
+          "result": null,
+          "error": "Le relev\u00E9 a chang\u00E9. Actualisez cet \u00E9cran avant de poursuivre."
+        },
+        {
+          "op": "basket",
+          "args": {},
+          "result": {
+            "count": 3,
+            "rows": [
+              0,
+              1
+            ]
+          },
+          "error": ""
+        },
+        {
+          "op": "list",
+          "args": {
+            "numbers": [
+              "42",
+              "0042",
+              "1200",
+              "75",
+              "999",
+              "3"
+            ]
+          },
+          "result": {
+            "types": [
+              "number",
+              "text",
+              "text",
+              "date",
+              "number",
+              "text"
+            ],
+            "found": {
+              "75": 0,
+              "42": 1
+            },
+            "keys": [
+              "687b38f035d611e04091a886:ticket:75",
+              "687b38f035d611e04091a886:ticket:42"
+            ],
+            "indices": [
+              0,
+              1
+            ]
+          },
+          "error": ""
+        },
+        {
+          "op": "list",
+          "args": {
+            "basketOnly": true,
+            "numbers": [
+              "42",
+              "0042",
+              "1200",
+              "75",
+              "999",
+              "3"
+            ]
+          },
+          "result": {
+            "types": [
+              "number",
+              "text",
+              "text",
+              "date",
+              "number",
+              "text"
+            ],
+            "found": {
+              "75": 0,
+              "42": 1
+            },
+            "keys": [
+              "687b38f035d611e04091a886:ticket:75",
+              "687b38f035d611e04091a886:ticket:42"
+            ],
+            "indices": [
+              0,
+              1
+            ]
+          },
+          "error": ""
+        }
+      ]
+    },
+    {
+      "deployment": "https://session-glpi.test/glpi-deux",
+      "scope": "abc",
+      "cols": [
+        "ID",
+        "Titre",
+        "Statut",
+        "Date",
+        "Quantit\u00E9",
+        "R\u00E9f\u00E9rence"
+      ],
+      "input": [
+        [
+          "0042",
+          "\u00C9cran",
+          "En attente",
+          "30/12/2026",
+          "12,25",
+          "9.5.13"
+        ],
+        [
+          "75",
+          "Bobine",
+          "R\u00E9solu",
+          "31/01/2026",
+          "1 222",
+          "PC"
+        ],
+        [
+          "1 200",
+          "Autre",
+          "En cours",
+          "2026-03-20",
+          "0",
+          ""
+        ]
+      ],
+      "revision": 5,
+      "calls": [
+        {
+          "op": "schema",
+          "args": {},
+          "result": {
+            "available": true,
+            "change": {
+              "added": [],
+              "removed": [],
+              "proposedRenames": [],
+              "reordered": false,
+              "changed": false
+            },
+            "revision": 5
+          },
+          "error": ""
+        },
+        {
+          "op": "schema",
+          "args": {
+            "accept": true,
+            "revision": 4
+          },
+          "result": null,
+          "error": "Le relev\u00E9 a chang\u00E9. Actualisez cet \u00E9cran avant de poursuivre."
+        },
+        {
+          "op": "basket",
+          "args": {},
+          "result": {
+            "count": 3,
+            "rows": []
+          },
+          "error": ""
+        },
+        {
+          "op": "list",
+          "args": {
+            "numbers": [
+              "42",
+              "0042",
+              "1200",
+              "75",
+              "999",
+              "3"
+            ]
+          },
+          "result": {
+            "types": [
+              "number",
+              "text",
+              "text",
+              "date",
+              "number",
+              "text"
+            ],
+            "found": {
+              "42": 0,
+              "75": 1,
+              "1200": 2
+            },
+            "keys": [
+              "2e1cf5960b67f27ac2fdade5:ticket:42",
+              "2e1cf5960b67f27ac2fdade5:ticket:75",
+              "2e1cf5960b67f27ac2fdade5:ticket:1200"
+            ],
+            "indices": [
+              0,
+              1,
+              2
+            ]
+          },
+          "error": ""
+        },
+        {
+          "op": "list",
+          "args": {
+            "basketOnly": true,
+            "numbers": [
+              "42",
+              "0042",
+              "1200",
+              "75",
+              "999",
+              "3"
+            ]
+          },
+          "result": {
+            "types": [
+              "number",
+              "text",
+              "text",
+              "date",
+              "number",
+              "text"
+            ],
+            "found": {
+              "42": 0,
+              "75": 1,
+              "1200": 2
+            },
+            "keys": [],
+            "indices": []
+          },
+          "error": ""
+        }
+      ]
+    },
+    {
+      "deployment": "https://session-glpi.test/glpi",
+      "scope": "xyz",
+      "cols": [
+        "ID",
+        "Titre",
+        "Statut",
+        "Date",
+        "Quantit\u00E9",
+        "R\u00E9f\u00E9rence"
+      ],
+      "input": [
+        [
+          "0042",
+          "\u00C9cran",
+          "En attente",
+          "30/12/2026",
+          "12,25",
+          "9.5.13"
+        ],
+        [
+          "75",
+          "Bobine",
+          "R\u00E9solu",
+          "31/01/2026",
+          "1 222",
+          "PC"
+        ],
+        [
+          "1 200",
+          "Autre",
+          "En cours",
+          "2026-03-20",
+          "0",
+          ""
+        ]
+      ],
+      "revision": 6,
+      "calls": [
+        {
+          "op": "schema",
+          "args": {},
+          "result": {
+            "available": true,
+            "change": {
+              "added": [],
+              "removed": [],
+              "proposedRenames": [],
+              "reordered": false,
+              "changed": false
+            },
+            "revision": 6
+          },
+          "error": ""
+        },
+        {
+          "op": "schema",
+          "args": {
+            "accept": true,
+            "revision": 5
+          },
+          "result": null,
+          "error": "Le relev\u00E9 a chang\u00E9. Actualisez cet \u00E9cran avant de poursuivre."
+        },
+        {
+          "op": "basket",
+          "args": {},
+          "result": {
+            "count": 3,
+            "rows": [
+              0,
+              1,
+              2
+            ]
+          },
+          "error": ""
+        },
+        {
+          "op": "list",
+          "args": {
+            "numbers": [
+              "42",
+              "0042",
+              "1200",
+              "75",
+              "999",
+              "3"
+            ]
+          },
+          "result": {
+            "types": [
+              "number",
+              "text",
+              "text",
+              "date",
+              "number",
+              "text"
+            ],
+            "found": {
+              "42": 0,
+              "75": 1,
+              "1200": 2
+            },
+            "keys": [
+              "687b38f035d611e04091a886:ticket:42",
+              "687b38f035d611e04091a886:ticket:75",
+              "687b38f035d611e04091a886:ticket:1200"
+            ],
+            "indices": [
+              0,
+              1,
+              2
+            ]
+          },
+          "error": ""
+        },
+        {
+          "op": "list",
+          "args": {
+            "basketOnly": true,
+            "numbers": [
+              "42",
+              "0042",
+              "1200",
+              "75",
+              "999",
+              "3"
+            ]
+          },
+          "result": {
+            "types": [
+              "number",
+              "text",
+              "text",
+              "date",
+              "number",
+              "text"
+            ],
+            "found": {
+              "42": 0,
+              "75": 1,
+              "1200": 2
+            },
+            "keys": [
+              "687b38f035d611e04091a886:ticket:42",
+              "687b38f035d611e04091a886:ticket:75",
+              "687b38f035d611e04091a886:ticket:1200"
+            ],
+            "indices": [
+              0,
+              1,
+              2
+            ]
+          },
+          "error": ""
+        },
+        {
+          "op": "basket",
+          "args": {
+            "clear": true
+          },
+          "result": {
+            "count": 0,
+            "rows": []
+          },
+          "error": ""
+        },
+        {
+          "op": "basket",
+          "args": {},
+          "result": {
+            "count": 0,
+            "rows": []
+          },
+          "error": ""
+        }
+      ]
+    }
+  ],
+  "changes": [
+    {
+      "before": [
+        "ID",
+        "Date",
+        "Titre"
+      ],
+      "after": [
+        "ID",
+        "Titre",
+        "Date"
+      ],
+      "change": {
+        "added": [],
+        "removed": [],
+        "proposedRenames": [],
+        "reordered": true,
+        "changed": true
+      }
+    },
+    {
+      "before": [
+        "ID",
+        "Nom",
+        "Nom"
+      ],
+      "after": [
+        "ID",
+        "Nom",
+        "Nom complet",
+        "Lieu"
+      ],
+      "change": {
+        "added": [
+          "Nom complet",
+          "Lieu"
+        ],
+        "removed": [
+          "Nom"
+        ],
+        "proposedRenames": [],
+        "reordered": false,
+        "changed": true
+      }
+    },
+    {
+      "before": [
+        "A",
+        "B",
+        "C"
+      ],
+      "after": [
+        "A",
+        "C"
+      ],
+      "change": {
+        "added": [],
+        "removed": [
+          "B"
+        ],
+        "proposedRenames": [],
+        "reordered": false,
+        "changed": true
+      }
+    },
+    {
+      "before": [
+        "\u00C9ch\u00E9ance cible",
+        "Date de cl\u00F4ture"
+      ],
+      "after": [
+        "Echeance cible",
+        "Date de r\u00E9solution",
+        "Date de cl\u00F4ture GLPI"
+      ],
+      "change": {
+        "added": [
+          "Echeance cible",
+          "Date de r\u00E9solution",
+          "Date de cl\u00F4ture GLPI"
+        ],
+        "removed": [
+          "\u00C9ch\u00E9ance cible",
+          "Date de cl\u00F4ture"
+        ],
+        "proposedRenames": [
+          {
+            "previous": "\u00C9ch\u00E9ance cible",
+            "current": "Echeance cible",
+            "similarity": 1
+          },
+          {
+            "previous": "Date de cl\u00F4ture",
+            "current": "Date de cl\u00F4ture GLPI",
+            "similarity": 0.75
+          },
+          {
+            "previous": "Date de cl\u00F4ture",
+            "current": "Date de r\u00E9solution",
+            "similarity": 0.6666666666666666
+          }
+        ],
+        "reordered": false,
+        "changed": true
+      }
+    },
+    {
+      "before": [
+        "ID"
+      ],
+      "after": [
+        "ID"
+      ],
+      "change": {
+        "added": [],
+        "removed": [],
+        "proposedRenames": [],
+        "reordered": false,
+        "changed": false
+      }
+    }
+  ]
+}
