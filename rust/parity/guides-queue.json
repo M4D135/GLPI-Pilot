@@ -20,5 +20,351 @@
   "stopped": true,
   "repeated": {
     "cancelled": true
-  }
+  },
+  "reads": [
+    {
+      "request": {
+        "id": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+      },
+      "expected": {
+        "document": {
+          "id": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+        },
+        "summary": "",
+        "passages": [
+          {
+            "id": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:00001",
+            "location": "Lignes 1\u20132",
+            "text": "Modem 1"
+          },
+          {
+            "id": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:00002",
+            "location": "Lignes 3\u20134",
+            "text": "Modem 2"
+          },
+          {
+            "id": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:00003",
+            "location": "Lignes 5\u20136",
+            "text": "Modem 3"
+          },
+          {
+            "id": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:00004",
+            "location": "Lignes 7\u20138",
+            "text": "Modem 4"
+          },
+          {
+            "id": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:00005",
+            "location": "Lignes 9\u201310",
+            "text": "Modem 5"
+          },
+          {
+            "id": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:00006",
+            "location": "Lignes 11\u201312",
+            "text": "Modem 6"
+          },
+          {
+            "id": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:00007",
+            "location": "Lignes 13\u201314",
+            "text": "Modem 7"
+          },
+          {
+            "id": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:00008",
+            "location": "Lignes 15\u201316",
+            "text": "Modem 8"
+          },
+          {
+            "id": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:00009",
+            "location": "Lignes 17\u201318",
+            "text": "Modem 9"
+          },
+          {
+            "id": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:00010",
+            "location": "Lignes 19\u201320",
+            "text": "Modem 10"
+          },
+          {
+            "id": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:00011",
+            "location": "Lignes 21\u201322",
+            "text": "Modem 11"
+          },
+          {
+            "id": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:00012",
+            "location": "Lignes 23\u201324",
+            "text": "Modem 12"
+          },
+          {
+            "id": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:00013",
+            "location": "Lignes 25\u201326",
+            "text": "Modem 13"
+          },
+          {
+            "id": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:00014",
+            "location": "Lignes 27\u201328",
+            "text": "Modem 14"
+          },
+          {
+            "id": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:00015",
+            "location": "Lignes 29\u201330",
+            "text": "Modem 15"
+          },
+          {
+            "id": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:00016",
+            "location": "Lignes 31\u201332",
+            "text": "Modem 16"
+          },
+          {
+            "id": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:00017",
+            "location": "Lignes 33\u201334",
+            "text": "Modem 17"
+          },
+          {
+            "id": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:00018",
+            "location": "Lignes 35\u201336",
+            "text": "Modem 18"
+          },
+          {
+            "id": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:00019",
+            "location": "Lignes 37\u201338",
+            "text": "Modem 19"
+          },
+          {
+            "id": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:00020",
+            "location": "Lignes 39\u201340",
+            "text": "Modem 20"
+          },
+          {
+            "id": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:00021",
+            "location": "Lignes 41\u201342",
+            "text": "Modem 21"
+          },
+          {
+            "id": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:00022",
+            "location": "Lignes 43\u201344",
+            "text": "Modem 22"
+          },
+          {
+            "id": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:00023",
+            "location": "Lignes 45\u201346",
+            "text": "Modem 23"
+          },
+          {
+            "id": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:00024",
+            "location": "Lignes 47\u201348",
+            "text": "Modem 24"
+          },
+          {
+            "id": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:00025",
+            "location": "Lignes 49\u201350",
+            "text": "Modem 25"
+          },
+          {
+            "id": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:00026",
+            "location": "Lignes 51\u201352",
+            "text": "Modem 26"
+          },
+          {
+            "id": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:00027",
+            "location": "Lignes 53\u201354",
+            "text": "Modem 27"
+          },
+          {
+            "id": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:00028",
+            "location": "Lignes 55\u201356",
+            "text": "Modem 28"
+          },
+          {
+            "id": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:00029",
+            "location": "Lignes 57\u201358",
+            "text": "Modem 29"
+          },
+          {
+            "id": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:00030",
+            "location": "Lignes 59\u201360",
+            "text": "Modem 30"
+          },
+          {
+            "id": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:00031",
+            "location": "Lignes 61\u201362",
+            "text": "Modem 31"
+          },
+          {
+            "id": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:00032",
+            "location": "Lignes 63\u201364",
+            "text": "Modem 32"
+          },
+          {
+            "id": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:00033",
+            "location": "Lignes 65\u201366",
+            "text": "Modem 33"
+          },
+          {
+            "id": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:00034",
+            "location": "Lignes 67\u201368",
+            "text": "Modem 34"
+          },
+          {
+            "id": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:00035",
+            "location": "Lignes 69\u201370",
+            "text": "Modem 35"
+          },
+          {
+            "id": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:00036",
+            "location": "Lignes 71\u201372",
+            "text": "Modem 36"
+          },
+          {
+            "id": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:00037",
+            "location": "Lignes 73\u201374",
+            "text": "Modem 37"
+          },
+          {
+            "id": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:00038",
+            "location": "Lignes 75\u201376",
+            "text": "Modem 38"
+          },
+          {
+            "id": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:00039",
+            "location": "Lignes 77\u201378",
+            "text": "Modem 39"
+          },
+          {
+            "id": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:00040",
+            "location": "Lignes 79\u201380",
+            "text": "Modem 40"
+          }
+        ],
+        "total": 43,
+        "offset": 0,
+        "more": true
+      }
+    },
+    {
+      "request": {
+        "id": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "offset": 40,
+        "passageId": ""
+      },
+      "expected": {
+        "document": {
+          "id": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+        },
+        "summary": "",
+        "passages": [
+          {
+            "id": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:00041",
+            "location": "Lignes 81\u201382",
+            "text": "Modem 41"
+          },
+          {
+            "id": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:00042",
+            "location": "Lignes 83\u201384",
+            "text": "Modem 42"
+          },
+          {
+            "id": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:00043",
+            "location": "Ligne 85",
+            "text": "Modem 43"
+          }
+        ],
+        "total": 43,
+        "offset": 40,
+        "more": false
+      }
+    },
+    {
+      "request": {
+        "id": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "offset": 10000
+      },
+      "expected": {
+        "document": {
+          "id": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+        },
+        "summary": "",
+        "passages": [],
+        "total": 43,
+        "offset": 10000,
+        "more": false
+      }
+    },
+    {
+      "request": {
+        "id": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "offset": 3,
+        "passageId": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:00042"
+      },
+      "expected": {
+        "document": {
+          "id": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+        },
+        "summary": "",
+        "passages": [
+          {
+            "id": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:00042",
+            "location": "Lignes 83\u201384",
+            "text": "Modem 42"
+          }
+        ],
+        "total": 43,
+        "offset": 3,
+        "more": false
+      }
+    },
+    {
+      "request": {
+        "id": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "passageId": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb:00001"
+      },
+      "expected": "Ce passage ne fait plus partie du document."
+    },
+    {
+      "request": {
+        "id": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "passageId": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:00044"
+      },
+      "expected": "Ce passage ne fait plus partie du document."
+    },
+    {
+      "request": {
+        "id": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "passageId": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:00001",
+        "offset": -1
+      },
+      "expected": "Position de lecture invalide."
+    },
+    {
+      "request": {
+        "id": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "offset": 10001
+      },
+      "expected": "Position de lecture invalide."
+    },
+    {
+      "request": {
+        "id": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "offset": "2"
+      },
+      "expected": "InvalidOperationException"
+    },
+    {
+      "request": {
+        "id": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "passageId": true
+      },
+      "expected": "Champ texte invalide : passageId"
+    },
+    {
+      "request": {
+        "id": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "passageId": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+      },
+      "expected": "Champ texte invalide : passageId"
+    },
+    {
+      "request": {
+        "id": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee"
+      },
+      "expected": "Ce document a \u00E9t\u00E9 retir\u00E9 de la biblioth\u00E8que."
+    }
+  ]
 }

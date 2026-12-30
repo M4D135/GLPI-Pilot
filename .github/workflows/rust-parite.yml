@@ -84,6 +84,7 @@ jobs:
           cmd.exe /d /c "git -C reference631 cat-file blob HEAD:src/GlpiPilot/Runtime/PilotApplication.OperatorProfile.cs > reference631\src\GlpiPilot\Runtime\PilotApplication.OperatorProfile.cs"
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           $env:GLPI_REFERENCE_631 = (Resolve-Path reference631/src/GlpiPilot/Resources).Path
+          $env:GLPI_TEST_CHROMIUM = (Resolve-Path "${env:ProgramFiles(x86)}/Microsoft/Edge/Application/msedge.exe").Path
           cargo test --manifest-path rust/Cargo.toml --locked -p pilot-portal -- --include-ignored --skip hp_pinned_cpu_bge_vectors_and_ranking
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           rustc --edition 2024 --test tests/WindowsPortalReport/main.rs -D warnings -o "$env:RUNNER_TEMP/portal-checks.exe"
@@ -111,7 +112,7 @@ jobs:
           if ($observed.Replace("`r`n","`n").TrimEnd() -cne $expected.Replace("`r`n","`n").TrimEnd()) {
             throw 'Divergence avec les cas de reprise de la version 6.4'
           }
-      - name: Comparer la file de guides aux commandes de la version 6.4
+      - name: Comparer la file et le lecteur de guides à la version 6.4
         shell: pwsh
         run: |
           $actual = Join-Path $env:RUNNER_TEMP 'guides-queue.json'

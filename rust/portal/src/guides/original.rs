@@ -32,6 +32,27 @@ impl Selection {
         self.files.iter().map(|f| f.guide.id.clone()).collect()
     }
 }
+const POSITION: &str = "Position de lecture invalide.";
+const PASSAGE: &str = "Ce passage ne fait plus partie du document.";
+fn passage_id(id: &str, ordinal: usize) -> String {
+    format!("{id}:{ordinal:05}")
+}
+
+// The original GUI selects a citation by comparing the entire id, including
+// the padding. Keep the short id only when reopening an earlier Rust citation.
+fn cited_index(id: &str, token: &str, count: usize) -> Result<usize> {
+    let n = token
+        .strip_prefix(id)
+        .and_then(|s| s.strip_prefix(':'))
+        .and_then(|s| s.parse::<usize>().ok())
+        .filter(|n| (1..=count).contains(n))
+        .ok_or(PASSAGE)?;
+    if token != passage_id(id, n) && token != format!("{id}:{n}") {
+        return Err(PASSAGE);
+    }
+    Ok(n - 1)
+}
+
 impl Hub {
     pub(crate) fn original(
         &mut self,
@@ -53,6 +74,9 @@ impl Hub {
             state["available"] = json!(true);
             return Ok(state);
         }
+        if op == "relais.documents.read" {
+            return self.read_document(args, role);
+        }
         let id = args["id"].as_str().ok_or(BAD)?;
         let guide = self.guide(id)?;
         if op == "relais.documents.enable" {
@@ -62,33 +86,57 @@ impl Hub {
             }
             return Ok(json!({"enabled":enabled,"document":card(self.guide(id)?)}));
         }
-        if op != "relais.documents.read" {
-            return Err(BAD);
-        }
-        let parts = self.parts(id)?;
-        let offset = if let Some(token) = args.get("passageId") {
-            let number = token
-                .as_str()
-                .and_then(|v| v.strip_prefix(id))
-                .and_then(|n| n.strip_prefix(':'))
-                .and_then(|n| n.parse::<usize>().ok())
-                .ok_or(BAD)?;
-            if number == 0 || number > parts.len() {
-                return Err(BAD);
-            }
-            number - 1
-        } else {
-            args.get("offset").map_or(Ok(0usize), |v| {
-                v.as_u64().and_then(|n| usize::try_from(n).ok()).ok_or(BAD)
-            })?
+        Err(BAD)
+    }
+
+    fn read_document(&self, args: &Value, role: impl Fn() -> Role) -> Result<Value> {
+        let id = match &args["id"] {
+            Value::String(s) if s.encode_utf16().count() <= 32 => s.as_str(),
+            Value::Null => "",
+            _ => return Err("Champ texte invalide : id"),
         };
-        if offset > parts.len() {
-            return Err(BAD);
+        if !team::identifier(id) {
+            return Err("Identifiant de document invalide.");
         }
-        let passages:Vec<_>=parts.iter().enumerate().skip(offset).take(25).map(|(i,p)|json!({"id":format!("{id}:{}",i+1),"text":p.text,"location":p.source,"ordinal":i+1})).collect();
+        let guide = self
+            .guide(id)
+            .map_err(|_| "Ce document a été retiré de la bibliothèque.")?;
+        let token = match &args["passageId"] {
+            Value::Null => "",
+            Value::String(s) if s.encode_utf16().count() <= 80 => s.as_str(),
+            _ => return Err("Champ texte invalide : passageId"),
+        };
+        let offset = args.get("offset").map_or(Ok(0usize), |v| {
+            v.as_u64()
+                .filter(|n| *n <= 10000)
+                .map(|n| n as usize)
+                .ok_or(POSITION)
+        })?;
+        let parts = self.parts(id)?;
+        let (start, limit) = if token.is_empty() {
+            (offset, 40)
+        } else {
+            (cited_index(id, token, parts.len())?, 1)
+        };
+        let passages: Vec<_> = parts
+            .iter()
+            .enumerate()
+            .skip(start)
+            .take(limit)
+            .map(|(i, p)| {
+                let key = if token.is_empty() {
+                    passage_id(id, i + 1)
+                } else {
+                    token.into()
+                };
+                json!({"id":key,"text":p.text,"location":p.source})
+            })
+            .collect();
         check_scope(role(), self.role)?;
+        let more = token.is_empty() && offset + passages.len() < parts.len();
         Ok(
-            json!({"document":card(guide),"passages":passages,"total":parts.len(),"offset":offset,"more":offset+passages.len()<parts.len()}),
+            json!({"document":card(guide),"summary":"","passages":passages,
+            "total":parts.len(),"offset":offset,"more":more}),
         )
     }
 
@@ -162,17 +210,27 @@ impl Hub {
                 Ok(json!({ "removed": true }))
             }
             "relais.documents.query" => {
-                let question = args["question"].as_str().unwrap_or("").trim();
-                if question.is_empty() || question.encode_utf16().count() > 2000 {
+                let question = match &args["question"] {
+                    Value::Null => "",
+                    Value::String(s) if s.encode_utf16().count() <= 2000 => s.trim(),
+                    _ => return Err("Champ texte invalide : question"),
+                };
+                if question.is_empty() {
                     return Err("Saisissez quelques mots.");
                 }
                 let hits = self.search(question, role)?;
                 let sources: Vec<Value> = hits
                     .into_iter()
                     .map(|h| {
+                        let key = passage_id(&h.document, h.ordinal);
                         json!({
                             "documentId": h.document,
-                            "passageId": format!("{}:{}", h.document, h.ordinal),
+                            "passageId": key,
+                            "key":format!("document:{key}"),
+                            "name": h.title,
+                            "excerpt": h.text,
+                            "documentHash": h.document_hash,
+                            "contentHash":hash(h.text.as_bytes()),
                             "title": h.title,
                             "location": h.location,
                             "text": h.text,

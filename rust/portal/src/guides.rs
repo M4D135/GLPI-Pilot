@@ -594,6 +594,7 @@ fn index(parts: &[Part]) -> Index {
 }
 pub struct Hit {
     pub document: String,
+    document_hash: String,
     pub ordinal: usize,
     pub title: String,
     pub location: String,
@@ -679,6 +680,7 @@ impl Hub {
             let p = parts.get(i).ok_or(IO)?;
             result.push(Hit {
                 document: id.clone(),
+                document_hash: g.hash.clone(),
                 ordinal: i + 1,
                 title: g.name.clone(),
                 provenance: g.provenance(),

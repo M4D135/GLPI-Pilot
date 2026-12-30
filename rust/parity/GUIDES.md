@@ -30,6 +30,16 @@ $ref = Join-Path $env:TEMP ("guides-" + [guid]::NewGuid().ToString('N') + ".json
 cargo test --manifest-path rust/Cargo.toml --locked --offline -p pilot-portal -- guides::tests guide_selection concurrent_guide_job
 ```
 
+## Lire une citation dans la fenêtre d’origine
+
+La carte de recherche donne le nom du document, le texte du passage, son emplacement et son origine. La référence comporte le numéro du passage sur cinq chiffres, comme dans la version 6.4. Les anciennes références courtes du client Rust restent lisibles. Un clic sur **Lire le passage** ouvre uniquement ce passage. Une ouverture sans citation renvoie quarante passages à la fois. Après le dernier, la page est vide. Une position négative ou supérieure à 10 000 est refusée, même pour une citation.
+
+Le même banc C# reprend la commande de lecture de la version 6.4 et son contrôle des champs texte. Il utilise un catalogue en mémoire de 43 passages. Les douze cas de `reads` dans [guides-queue.json](guides-queue.json) comparent contenu, coordonnées, identifiants, position, total, suite et refus. La fiche de document de référence est réduite à son identifiant. Une position de type chaîne déclenche une exception du moteur .NET. Le test vérifie que Rust la refuse en français. Le contrôle distinct de recherche ferme puis rouvre le fonds natif, suit la citation, refuse un autre profil puis rejoue la demande après retrait du guide.
+
+Lorsque la variable GLPI_TEST_CHROMIUM désigne le navigateur, [le test du lecteur](../portal/src/guides/tests/viewer.rs) lance les modules de la fenêtre d’origine dans un profil temporaire sans serveur. Le pont de test sert les réponses du lecteur Rust. Il vérifie l’affichage de 40 passages, le clic donnant les trois suivants, la citation isolée du numéro 42 et le rendu des balises comme texte. Le contrôle GitHub utilise Edge.
+
+La lecture est portée sur les guides natifs. Le résumé reste vide en l’absence d’analyse. Aucune base SQLite historique n’est importée ou convertie. La recherche neuronale et l’historique des consultations restent partiels.
+
 ## Ce qui a été vérifié
 
 La référence C# 6.3.1 produit dix entrées de texte et cinq états successifs d’une véritable base SQLite fictive. Les tests comparent les passages et leur emplacement, le décodage, les refus, le doublon, l’origine, les empreintes, les liens entre versions, les noms retrouvés par quatre recherches et le comportement après retrait. Le test de seconde suppression compare l’absence d’élément supprimé. Les codes et textes d’erreur ne sont pas déclarés identiques.

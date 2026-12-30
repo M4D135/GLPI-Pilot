@@ -1,3 +1,4 @@
+mod viewer;
 use super::*;
 use base64::{Engine, engine::general_purpose::STANDARD};
 use serde_json::{Value, json};
@@ -34,6 +35,129 @@ fn add(h: &mut Hub, input: &str) -> Result<usize> {
     let code = s.code.clone();
     s.commit(h, &code, tech)
 }
+#[test]
+fn original_reader_matches_64_pages_citations_and_rejections() {
+    let dir = Dir::new();
+    let mut hub = dir.hub();
+    let text = (1..=43)
+        .map(|i| format!("Modem {i}"))
+        .collect::<Vec<_>>()
+        .join("\n\n");
+    add(&mut hub, &dir.file("Test.txt", &text)).unwrap();
+    let id = hub.catalog.items[0].id.clone();
+    let reference: Value = serde_json::from_str(
+        &include_str!("../../../parity/guides-queue.json").replace(&"a".repeat(32), &id),
+    )
+    .unwrap();
+    let cases = reference["reads"].as_array().unwrap();
+    assert_eq!(cases.len(), 12);
+    for case in cases {
+        let request = &case["request"];
+        let expected = &case["expected"];
+        let result = hub.original("relais.documents.read", request, tech);
+        if let Some(error) = expected.as_str() {
+            // The CLR throws on TryGetInt32(string). Keep a localised rejection.
+            let error = if error == "InvalidOperationException" {
+                "Position de lecture invalide."
+            } else {
+                error
+            };
+            assert_eq!(result.unwrap_err(), error, "{request}");
+        } else {
+            let mut answer = result.unwrap();
+            assert_eq!(answer["document"]["name"], "Test.txt");
+            answer["document"] = json!({"id":answer["document"]["id"]});
+            assert_eq!(&answer, expected, "{request}");
+        }
+    }
+    for bad in ["+1", "000001", "01", "0", "00000", "2:1", " 2"] {
+        let request = json!({"id":id,"passageId":format!("{id}:{bad}")});
+        assert!(
+            hub.original("relais.documents.read", &request, tech)
+                .is_err()
+        );
+    }
+    let asked = std::cell::Cell::new(false);
+    assert!(
+        hub.original("relais.documents.read", &json!({"id":id}), || {
+            if asked.replace(true) {
+                Role::User
+            } else {
+                tech()
+            }
+        })
+        .is_err()
+    );
+    assert!(asked.get());
+}
+
+#[test]
+fn document_card_opens_only_the_quoted_passage_after_restart() {
+    let dir = Dir::new();
+    let mut hub = dir.hub();
+    let guide = "Gestion des accès.\n\nChangement de la bobine.\n\nFin du guide.";
+    add(&mut hub, &dir.file("Résolution.txt", guide)).unwrap();
+    let question = format!("bobine{}", "📄".repeat(997));
+    let op = "relais.documents.query";
+    assert!(
+        hub.original_ext(op, &json!({"question":question}), tech)
+            .is_ok()
+    );
+    for bad in [json!(false), json!(format!("{question} "))] {
+        assert_eq!(
+            hub.original_ext(op, &json!({"question":bad}), tech)
+                .unwrap_err(),
+            "Champ texte invalide : question"
+        );
+    }
+    assert!(
+        hub.original_ext(op, &json!({"question":"bobine"}), || Role::User)
+            .is_err()
+    );
+    let response = hub
+        .original_ext(
+            "relais.documents.query",
+            &json!({"question":"bobine"}),
+            tech,
+        )
+        .unwrap();
+    let source = &response["sources"][0];
+    let id = &source["documentId"];
+    assert_eq!(source["name"], "Résolution.txt");
+    assert_eq!(source["documentHash"], hash(guide.as_bytes()));
+    let excerpt = "Changement de la bobine.";
+    assert_eq!(source["excerpt"], excerpt);
+    assert_eq!(source["contentHash"], hash(excerpt.as_bytes()));
+    assert_eq!(
+        source["passageId"],
+        format!("{}:00002", id.as_str().unwrap())
+    );
+    assert_eq!(
+        source["key"],
+        format!("document:{}:00002", id.as_str().unwrap())
+    );
+    drop(hub);
+    let mut hub = dir.hub();
+    let request = json!({"id":id,"passageId":source["passageId"]});
+    let result = hub
+        .original("relais.documents.read", &request, tech)
+        .unwrap();
+    assert_eq!(result["passages"].as_array().unwrap().len(), 1);
+    assert_eq!(result["passages"][0]["id"], source["passageId"]);
+    assert_eq!(result["passages"][0]["text"], source["excerpt"]);
+    assert_eq!(result["more"], false);
+    assert!(
+        hub.original("relais.documents.read", &request, || Role::User)
+            .is_err()
+    );
+    hub.change(Change::Remove(id.as_str().unwrap()), tech)
+        .unwrap();
+    assert!(
+        hub.original("relais.documents.read", &request, tech)
+            .is_err()
+    );
+}
+
 #[test]
 fn original_guides_are_site_scoped_readable_and_rechecked() {
     let dir = Dir::new();

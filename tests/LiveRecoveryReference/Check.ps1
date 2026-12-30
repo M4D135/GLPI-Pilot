@@ -24,7 +24,16 @@ try{
         }
         $registrations=Get-SourceBlock 'Register("relais.documents.priority"' 'Register("relais.documents.describe"'
         $registrations+=Get-SourceBlock 'Register("relais.documents.process"' 'Register("relais.documents.enable"'
-        $definitions=Get-SourceBlock 'private void EnsureNoDocumentJob()' 'private void StartDocumentJob('
+        $read=Get-SourceBlock 'Register("relais.documents.read"' 'private async Task TrackAnswerGuidesAsync('
+        $registrations+=$read.Substring(0,$read.LastIndexOf('});',[StringComparison]::Ordinal)+3)
+        $runtime=[IO.File]::ReadAllText("$PSScriptRoot\..\..\src\GlpiPilot\Runtime\PilotApplication.cs").Replace("`r`n","`n")
+        $sha=[Security.Cryptography.SHA256]::Create()
+        try{$hash=[BitConverter]::ToString($sha.ComputeHash([Text.Encoding]::UTF8.GetBytes($runtime))).Replace('-','')}finally{$sha.Dispose()}
+        if($hash -ne '4d1ef0a6c6a4025aa93b394cbbf65b94dc7279e7e11f66ceee8a8a998faa06d6'){throw 'Expected GLPI-Pilot 06d3832 text helper (LF)'}
+        $first=$runtime.IndexOf('private static string Text(JsonElement')
+        $last=$runtime.IndexOf('private static int Number(JsonElement',$first)
+        $definitions=$runtime.Substring($first,$last-$first)
+        $definitions+=Get-SourceBlock 'private void EnsureNoDocumentJob()' 'private void StartDocumentJob('
         $definitions+=Get-SourceBlock 'private async Task StopDocumentJobAsync()' 'private async Task MarkDocumentInterruptedAsync('
         $probe=[IO.File]::ReadAllText("$PSScriptRoot\GuideProbe.cs").Replace('// REGISTRATIONS',$registrations).Replace('// METHODS',$definitions)
     }else{
