@@ -115,3 +115,52 @@ fn sync_exchanges_tickets_and_meetings_without_replay_or_silent_rebinding() {
     assert_eq!(sync(&a), Err(OTHER));
     fs::remove_dir_all(base).unwrap();
 }
+
+#[test]
+fn shared_append_before_local_ack_resumes_once_with_the_same_mutation() {
+    let base = root();
+    let folder = base.join("shared");
+    let prefs = shared(&folder);
+    let home = base.join("A");
+    save(&prefs, &home).unwrap();
+    let sync = || prefs.sync(&home, SITE, TECH, None, || TECH);
+    sync().unwrap();
+    let mutation = {
+        let lib = Library::open(&home, SITE, TECH).unwrap();
+        lib.stage(&crate::document::sample(), || TECH).unwrap();
+        lib.pending("42").unwrap().id
+    };
+    let journal = folder.join("GLPI-Pilot-Shared").join("tickets");
+    let first = journal.join("00000000000000000001.json");
+    // Simulate loss of authorization after the external write but before
+    // the local transaction can record its receipt.
+    assert!(
+        prefs
+            .sync(&home, SITE, TECH, None, || if first.is_file() {
+                Role::User
+            } else {
+                TECH
+            })
+            .is_err()
+    );
+    let bytes = team::read(&first, 16 * 1024 * 1024).unwrap();
+    assert_eq!(
+        Library::open(&home, SITE, TECH)
+            .unwrap()
+            .pending("42")
+            .unwrap()
+            .id,
+        mutation
+    );
+    assert_eq!(sync().unwrap()["pendingTickets"], 0);
+    assert_eq!(sync().unwrap()["sent"], 0);
+    assert_eq!(team::read(&first, 16 * 1024 * 1024).unwrap(), bytes);
+    assert!(!journal.join("00000000000000000002.json").exists());
+    assert!(
+        Library::open(&home, SITE, TECH)
+            .unwrap()
+            .latest("42")
+            .is_ok()
+    );
+    fs::remove_dir_all(base).unwrap();
+}

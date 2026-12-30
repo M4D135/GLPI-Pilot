@@ -356,7 +356,7 @@ impl Host {
         }
     }
     fn switch_exercise(&mut self, enter: bool) -> Local<Value> {
-        if self.admin_backup.preparing() {
+        if self.admin_backup.preparing() || self.archives.busy() {
             return Err(PROFILE);
         }
         if self.profile.active() == Role::User || self.pending.is_some() || self.assistant.busy() {
@@ -382,6 +382,7 @@ impl Host {
                 .ok_or("Aucune simulation ouverte.")?
                 .previous;
         }
+        self.archives.after_reset();
         self.picture = None;
         self.relais_live.clear();
         self.feedback = None;

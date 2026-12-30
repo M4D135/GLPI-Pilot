@@ -150,3 +150,95 @@ fn failed_replica_commit_compensates_team_cache_on_disk() {
     assert_eq!(preview(&base, true), before);
     fs::remove_dir_all(base).unwrap();
 }
+
+/// Actual encrypted projection and a pending change on each queue. The SQLite
+/// reference and redb have different representations but expose the same counts.
+#[test]
+fn reset_matches_pinned_631_counts_backup_stale_guard_and_personal_files() {
+    let reference: Value = serde_json::from_str(include_str!(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../parity/reset.json"
+    )))
+    .unwrap();
+    assert_eq!(
+        reference["source"],
+        "b8b521dc998dc695e1e393f50fa58309617747ce"
+    );
+    let site = "https://fixture.example/glpi";
+    for row in reference["cases"].as_array().unwrap() {
+        let include = row["before"]["includeTeam"].as_bool().unwrap();
+        let base =
+            std::env::temp_dir().join(format!("glpi-compare-reset-{}", team::guid().unwrap()));
+        let share = base.join("common");
+        team::make_local(&share).unwrap();
+        let personal = base.join("personal-sentinel.txt");
+        fs::write(&personal, "preserved").unwrap();
+        {
+            let mut store = Store::open(&base, Site::parse(site).unwrap().home(), ADMIN).unwrap();
+            store.attach(&share, true, || ADMIN).unwrap();
+            let cache = store.cache().unwrap();
+            let note =
+                team::Item::new("note", "Note commune fictive", "À conserver", "", "").unwrap();
+            cache.stage(note.change().unwrap()).unwrap();
+            let mut lib = Library::open(&base, site, ADMIN).unwrap();
+            lib.bind_folder(share, &cache.identity, || ADMIN).unwrap();
+            store.save(ADMIN, true).unwrap();
+            let doc = crate::document::sample();
+            lib.stage(&doc, || ADMIN).unwrap();
+            lib.sync_folder(Some(&doc.seed.ticket.id), || ADMIN)
+                .unwrap();
+            lib.stage(&doc, || ADMIN).unwrap();
+        }
+        let read = || Preview::read(&base, site, ADMIN, include, &ok).unwrap();
+        let counts = |p: &Preview| {
+            let mut value = p.report("unused");
+            let object = value.as_object_mut().unwrap();
+            object.remove("message");
+            object.remove("token");
+            value
+        };
+        let obsolete = read();
+        {
+            let lib = Library::open(&base, site, ADMIN).unwrap();
+            let mut changed = lib.pending("42").unwrap();
+            changed.id = team::guid().unwrap();
+            lib.commit(
+                &[(
+                    "pending/42".into(),
+                    encoded("pending/42", &changed).unwrap(),
+                )],
+                None,
+                || ADMIN,
+            )
+            .unwrap();
+        }
+        let stale = obsolete.apply(&base, site, ADMIN, &ok);
+        assert_eq!(row["staleRejected"], stale == Err(STALE));
+        let p = read();
+        assert_eq!(counts(&p), row["before"]);
+        let result = p.apply(&base, site, ADMIN, &ok).unwrap();
+        let path = Path::new(result["backupPath"].as_str().unwrap());
+        assert_eq!(
+            row["digestVerified"],
+            result["backupSha256"] == file_hash(path, &ok).unwrap()
+        );
+        {
+            let restored = Database::open(path).unwrap();
+            let reader = restored.begin_read().unwrap();
+            let table = reader.open_table(TABLE).unwrap();
+            let saved = table
+                .iter()
+                .unwrap()
+                .map(|p| p.unwrap().0.value().starts_with("ticket/"))
+                .filter(|v| *v)
+                .count();
+            assert_eq!(row["saved"], saved);
+        }
+        assert_eq!(counts(&read()), row["after"]);
+        assert_eq!(
+            row["personalPreserved"],
+            fs::read_to_string(personal).unwrap() == "preserved"
+        );
+        fs::remove_dir_all(base).unwrap();
+    }
+}

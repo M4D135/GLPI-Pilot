@@ -522,6 +522,19 @@ mod tests {
                 .unwrap_err(),
             ERR_RESET_CONFIRM
         );
+        // The reference handler also consumes the confirmation after one reset.
+        let reference: Value = serde_json::from_str(include_str!(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../parity/reset.json"
+        )))
+        .unwrap();
+        assert!(
+            reference["cases"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .all(|c| c["replayRejected"] == true)
+        );
         // Valid consumption succeeds once and cannot be replayed
         let draft3 = s.create_reset_draft(Preview::fixture(true), 7).unwrap();
         let token3 = draft3["token"].as_str().unwrap();

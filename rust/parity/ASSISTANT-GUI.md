@@ -26,4 +26,4 @@ Utiliser le [banc Windows](../../tests/WindowsPortalReport/README.md) avec le no
 
 ## Limites
 
-Les déclarations du registre et les réponses en démonstration ne suffisent pas à prouver la parité métier. La fenêtre ne sait pas encore ouvrir de session GLPI authentifiée pour Relais. Les commandes de réinitialisation locale et d’export des sites ne réalisent pas ces opérations depuis cette fenêtre. La préparation distante de PostgreSQL reste dans les outils Rust. Cette série ne qualifie ni une écriture en production, ni l’intégralité du parcours OpenCode, ni la parité visuelle pixel par pixel.
+Les déclarations du registre et les réponses en démonstration ne suffisent pas à prouver la parité métier. La fenêtre ne sait pas encore ouvrir de session GLPI authentifiée pour Relais. Les commandes de réinitialisation, d’export des sites et de préparation de PostgreSQL sont désormais raccordées à la fenêtre. Voir les [preuves et limites de l’administration](ADMINISTRATION-GUI.md). Cette série ne qualifie ni une écriture en production, ni l’intégralité du parcours OpenCode, ni la parité visuelle pixel par pixel.

@@ -20,7 +20,14 @@ impl Store {
         }
         Ok((
             digest.finalize().into(),
-            self.data.cache.items.len(),
+            self.data.cache.items.len()
+                + self
+                    .data
+                    .cache
+                    .pending
+                    .keys()
+                    .filter(|id| !self.data.cache.items.contains_key(*id))
+                    .count(),
             self.data.cache.pending.len(),
         ))
     }

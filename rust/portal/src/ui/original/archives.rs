@@ -747,6 +747,11 @@ impl Host {
             }
             return reply(web, &job.id, Err(CANCELLED));
         }
+        if job.synchronizing && result.is_err() {
+            // An error may mean a changed remote identity or lost access.
+            // No unattended retries until a person re-enables exchange.
+            self.archives.session = None;
+        }
         if job.synchronizing && result.is_ok() {
             self.feedback = None;
             self.proposed = None;

@@ -1,0 +1,47 @@
+{
+  "source": "b8b521dc998dc695e1e393f50fa58309617747ce",
+  "cases": [
+    {
+      "before": {
+        "tickets": 1,
+        "pendingTickets": 1,
+        "teamItems": 1,
+        "pendingTeam": 1,
+        "includeTeam": false
+      },
+      "staleRejected": true,
+      "replayRejected": true,
+      "after": {
+        "tickets": 0,
+        "pendingTickets": 0,
+        "teamItems": 1,
+        "pendingTeam": 1,
+        "includeTeam": false
+      },
+      "saved": 1,
+      "digestVerified": true,
+      "personalPreserved": true
+    },
+    {
+      "before": {
+        "tickets": 1,
+        "pendingTickets": 1,
+        "teamItems": 1,
+        "pendingTeam": 1,
+        "includeTeam": true
+      },
+      "staleRejected": true,
+      "replayRejected": true,
+      "after": {
+        "tickets": 0,
+        "pendingTickets": 0,
+        "teamItems": 0,
+        "pendingTeam": 0,
+        "includeTeam": true
+      },
+      "saved": 1,
+      "digestVerified": true,
+      "personalPreserved": true
+    }
+  ]
+}
