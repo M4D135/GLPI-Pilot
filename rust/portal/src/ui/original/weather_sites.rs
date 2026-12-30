@@ -6,11 +6,8 @@
 //!
 //! Never fabricates external routing, weather forecasts, or authenticated GLPI downloads.
 use super::*;
-use crate::document::hash;
-use std::{
-    collections::BTreeMap,
-    time::{Duration, Instant},
-};
+use crate::atlas::draft::patch::portal;
+use std::collections::BTreeMap;
 
 pub(super) const OPS: &[&str] = &[
     "dashboard.weatherSelection.save",
@@ -33,11 +30,9 @@ const ERR_SITE_PATCH_STALE: &str =
     "L’aperçu du patch des sites a expiré ou la session a changé. Rechargez l’aperçu.";
 const ERR_SITE_PATCH_CONFIRM: &str =
     "Confirmez les valeurs du comparatif avant d’appliquer le patch.";
-const ERR_SITE_PATCH_FORMAT: &str = "Utilisez le patch GLPI Pilot v1 exporté par le lanceur Admin : colonnes complètes et identifiants stables sont obligatoires.";
 const ERR_PROVIDER_CONSENT: &str =
     "Confirmez l’envoi des coordonnées de la tournée au fournisseur externe configuré.";
 const ERR_PROVIDER_COORDS: &str = "Coordonnées de tournée invalides (1 à 50 étapes).";
-const PATCH_TTL: Duration = Duration::from_secs(1800);
 
 #[derive(Clone, Debug, PartialEq)]
 struct WeatherRule {
@@ -47,26 +42,10 @@ struct WeatherRule {
     basis: String,
 }
 
-#[derive(Clone, Debug)]
-struct SitePatchRow {
-    kind: &'static str,
-    item_type: String,
-    id: String,
-    name: String,
-}
-
-struct SitePatchDraft {
-    token: String,
-    revision: u64,
-    sha256: String,
-    created: Instant,
-    changes: Vec<SitePatchRow>,
-}
-
 #[derive(Default)]
 pub(super) struct State {
     weather: BTreeMap<(String, String), WeatherRule>,
-    site_patch: Option<SitePatchDraft>,
+    site_patch: Option<portal::Review>,
 }
 
 impl State {
@@ -146,120 +125,6 @@ impl State {
             "selectionKey": selection_key
         }))
     }
-
-    pub(super) fn preview_site_patch(&mut self, csv_bytes: &[u8], revision: u64) -> Local<Value> {
-        let text = std::str::from_utf8(csv_bytes).map_err(|_| ERR_SITE_PATCH_FORMAT)?;
-        let mut lines = text.lines().filter(|l| !l.trim().is_empty());
-        let header = lines.next().ok_or(ERR_SITE_PATCH_FORMAT)?;
-        let cols: Vec<&str> = header.split(';').collect();
-        if cols.len() < 5 || cols[0].trim() != "Type" || cols[1].trim() != "Id" {
-            return Err(ERR_SITE_PATCH_FORMAT);
-        }
-        let mut changes = Vec::new();
-        for line in lines {
-            let fields: Vec<&str> = line.split(';').collect();
-            if fields.len() != cols.len() {
-                return Err(ERR_SITE_PATCH_FORMAT);
-            }
-            let item_type = fields[0].trim();
-            let id = fields[1].trim();
-            let name = fields[2].trim();
-            if !matches!(item_type, "Ville" | "Site" | "Bâtiment")
-                || !is_guid_like(id)
-                || name.is_empty()
-            {
-                return Err(ERR_SITE_PATCH_FORMAT);
-            }
-            changes.push(SitePatchRow {
-                kind: "Ajout",
-                item_type: item_type.to_owned(),
-                id: id.to_owned(),
-                name: name.to_owned(),
-            });
-        }
-        let token = team::guid()?;
-        let sha256 = hash(csv_bytes);
-        self.site_patch = Some(SitePatchDraft {
-            token: token.clone(),
-            revision,
-            sha256,
-            created: Instant::now(),
-            changes,
-        });
-        self.site_patch_page(
-            &json!({ "token": token, "offset": 0, "limit": 50 }),
-            revision,
-        )
-    }
-
-    pub(super) fn site_patch_page(&self, a: &Value, revision: u64) -> Local<Value> {
-        let draft = self.site_patch.as_ref().ok_or(ERR_SITE_PATCH_STALE)?;
-        let token = a["token"].as_str().unwrap_or("").trim();
-        if token != draft.token || draft.revision != revision || draft.created.elapsed() > PATCH_TTL
-        {
-            return Err(ERR_SITE_PATCH_STALE);
-        }
-        let offset = a["offset"].as_u64().unwrap_or(0) as usize;
-        let limit = a["limit"].as_u64().unwrap_or(50).clamp(1, 200) as usize;
-        let items: Vec<Value> = draft
-            .changes
-            .iter()
-            .skip(offset)
-            .take(limit)
-            .map(|c| {
-                json!({
-                    "kind": c.kind,
-                    "type": c.item_type,
-                    "id": c.id,
-                    "name": c.name
-                })
-            })
-            .collect();
-        Ok(json!({
-            "token": draft.token,
-            "sha256": draft.sha256,
-            "total": draft.changes.len(),
-            "offset": offset,
-            "limit": limit,
-            "items": items
-        }))
-    }
-
-    pub(super) fn apply_site_patch(&mut self, a: &Value, revision: u64) -> Local<Value> {
-        if a["confirmed"] != true {
-            return Err(ERR_SITE_PATCH_CONFIRM);
-        }
-        let token = a["token"].as_str().unwrap_or("").trim();
-        let draft = self.site_patch.take().ok_or(ERR_SITE_PATCH_STALE)?;
-        if token != draft.token || draft.revision != revision || draft.created.elapsed() > PATCH_TTL
-        {
-            return Err(ERR_SITE_PATCH_STALE);
-        }
-        let added = draft.changes.iter().filter(|c| c.kind == "Ajout").count();
-        let modified = draft
-            .changes
-            .iter()
-            .filter(|c| c.kind == "Modification")
-            .count();
-        let unchanged = draft
-            .changes
-            .iter()
-            .filter(|c| c.kind == "Identique")
-            .count();
-        Ok(json!({
-            "sha256": draft.sha256,
-            "added": added,
-            "modified": modified,
-            "unchanged": unchanged
-        }))
-    }
-}
-
-fn is_guid_like(s: &str) -> bool {
-    let hex_only: String = s.chars().filter(|c| *c != '-').collect();
-    hex_only.len() == 32
-        && hex_only.bytes().all(|b| b.is_ascii_hexdigit())
-        && hex_only.bytes().any(|b| b != b'0')
 }
 
 pub(super) fn validate_provider_request(a: &Value) -> Local<usize> {
@@ -285,12 +150,105 @@ pub(super) fn validate_provider_request(a: &Value) -> Local<usize> {
 }
 
 impl Host {
-    pub(super) fn weather_sites_action(
+    pub(super) fn site_patch_action(
         &mut self,
         win: &Window,
+        web: &Original,
+        id: &str,
         op: &str,
         a: &Value,
     ) -> Local<Value> {
+        use crate::{site::Site, workspace::Store};
+        let profile = self.profile;
+        let role = profile.active();
+        if self.check
+            || self.demo.is_some()
+            || self.records_cache.file.is_some()
+            || self.archives.busy()
+            || role != Role::Admin
+        {
+            return Err(PROFILE);
+        }
+        let epoch = policy::generation();
+        let context = (epoch, self.revision);
+        let valid = || {
+            if policy::blocked()
+                || policy::generation() != epoch
+                || policy::profile() != profile
+                || web.local_source().is_none()
+            {
+                return Err(PROFILE);
+            }
+            Ok(())
+        };
+        valid()?;
+        let root = Site::parse(&archives::site(&self.settings.value)?).ok_or(PROFILE)?;
+        let base = work::local(false)?;
+        let open = || Store::open(&base, root.home(), role);
+        if op == "admin.sites.export" {
+            let mut picked = None;
+            if !web.confirming(id, || {
+                picked = Some(super::super::folders::pick(win, false, 33));
+                true
+            }) {
+                return Ok(json!({"cancelled":true}));
+            }
+            valid()?;
+            let folder = match picked.ok_or(PROFILE)? {
+                Ok(folder) => folder,
+                Err("Choix annulé.") => return Ok(json!({"cancelled":true})),
+                Err(e) => return Err(e),
+            };
+            if !web.confirming(id,||win.confirm(&format!("Exporter les sites enregistrés avec leurs contacts dans un nouveau sous-dossier de {} ?",folder.display()))){
+                return Ok(json!({"cancelled":true}));
+            }
+            valid()?;
+            let store = open()?;
+            valid()?;
+            return portal::export(&store, role, &folder);
+        }
+        if op == "update.sites.preview" {
+            self.weather_sites.site_patch = None;
+            let review = portal::Review::open(&open()?, role, context)?;
+            let page = review.page(&Value::Null)?;
+            valid()?;
+            self.weather_sites.site_patch = Some(review);
+            return Ok(page);
+        }
+        let review = self
+            .weather_sites
+            .site_patch
+            .as_ref()
+            .ok_or(ERR_SITE_PATCH_STALE)?;
+        review.validate(&open()?, role, context, a)?;
+        if op == "update.sites.page" {
+            let page = review.page(a)?;
+            valid()?;
+            return Ok(page);
+        }
+        if op != "update.sites.apply" || a["confirmed"] != true {
+            return Err(ERR_SITE_PATCH_CONFIRM);
+        }
+        if !web.confirming(id, || {
+            win.confirm(
+                "Appliquer les modifications comparées après sauvegarde du référentiel local ?",
+            )
+        }) {
+            return Err("Choix annulé.");
+        }
+        valid()?;
+        let review = self
+            .weather_sites
+            .site_patch
+            .take()
+            .ok_or(ERR_SITE_PATCH_STALE)?;
+        let result = review.apply(&mut open()?, role, context, a, valid)?;
+        if result["backupPath"] != "" {
+            self.revision += 1;
+        }
+        Ok(result)
+    }
+    pub(super) fn weather_sites_action(&mut self, op: &str, a: &Value) -> Local<Value> {
         let role = self.profile.active();
         if role == Role::User || policy::blocked() {
             return Err(PROFILE);
@@ -300,38 +258,6 @@ impl Host {
             "dashboard.weatherSelection.save" => self.weather_sites.save_weather(a),
             "dashboard.weatherSelection.remove" => self.weather_sites.remove_weather(a),
             "objects.documents" => Err(ERR_OBJECTS_LIVE),
-            "update.sites.preview" => {
-                let bytes = if self.check {
-                    b"Type;Id;Nom;Parent;Alias\r\nVille;11111111-1111-1111-1111-111111111111;Nantes;;[]\r\n".to_vec()
-                } else {
-                    let path =
-                        match files::dialog(win, None, "", "Patch de sites CSV (*.csv)\0*.csv\0") {
-                            Ok(p) => p,
-                            Err("Choix annulé.") => return Ok(json!({ "cancelled": true })),
-                            Err(e) => return Err(e),
-                        };
-                    if policy::blocked() || policy::profile() != self.profile {
-                        return Err(PROFILE);
-                    }
-                    team::read(&path, 8 * 1024 * 1024)?
-                };
-                self.weather_sites.preview_site_patch(&bytes, self.revision)
-            }
-            "update.sites.page" => self.weather_sites.site_patch_page(a, self.revision),
-            "update.sites.apply" => {
-                if self.check {
-                    return self.weather_sites.apply_site_patch(a, self.revision);
-                }
-                if !win.confirm("Appliquer ce patch vérifié au référentiel des sites ?") {
-                    return Err("Choix annulé.");
-                }
-                if policy::blocked() || policy::profile() != self.profile {
-                    return Err(PROFILE);
-                }
-                let result = self.weather_sites.apply_site_patch(a, self.revision)?;
-                self.revision += 1;
-                Ok(result)
-            }
             "terrain.tours.route" | "terrain.tours.weather" => {
                 let count = validate_provider_request(a)?;
                 Ok(json!({
@@ -405,42 +331,6 @@ mod tests {
             }))
             .unwrap();
         assert_eq!(removed["removed"], true);
-    }
-
-    #[test]
-    fn site_patch_preview_page_apply_enforces_guid_token_and_revision() {
-        let mut s = State::default();
-        let bad_csv = b"Type;Id;Nom;Parent;Alias\r\nVille;not-a-guid;Nantes;;[]\r\n";
-        assert_eq!(
-            s.preview_site_patch(bad_csv, 2).unwrap_err(),
-            ERR_SITE_PATCH_FORMAT
-        );
-        let good_csv =
-            b"Type;Id;Nom;Parent;Alias\r\nVille;11111111-1111-1111-1111-111111111111;Nantes;;[]\r\n";
-        let page = s.preview_site_patch(good_csv, 2).unwrap();
-        let token = page["token"].as_str().unwrap();
-        assert_eq!(page["total"], 1);
-        // Stale revision rejected
-        assert_eq!(
-            s.site_patch_page(&json!({"token": token}), 3).unwrap_err(),
-            ERR_SITE_PATCH_STALE
-        );
-        // Unconfirmed apply rejected
-        assert_eq!(
-            s.apply_site_patch(&json!({"token": token, "confirmed": false}), 2)
-                .unwrap_err(),
-            ERR_SITE_PATCH_CONFIRM
-        );
-        // Confirmed apply succeeds once
-        let applied = s
-            .apply_site_patch(&json!({"token": token, "confirmed": true}), 2)
-            .unwrap();
-        assert_eq!(applied["added"], 1);
-        assert_eq!(
-            s.apply_site_patch(&json!({"token": token, "confirmed": true}), 2)
-                .unwrap_err(),
-            ERR_SITE_PATCH_STALE
-        );
     }
 
     #[test]

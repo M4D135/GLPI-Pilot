@@ -55,6 +55,34 @@ jobs:
         run: |
           python -m pip install 'nanolize @ git+https://github.com/NVlabs/nanolize.git@1b8111569a59b7724fa32d254f68d874301b0a79'
           cargo run --locked --manifest-path rust/Cargo.toml --features nanolize --bin pilot-nanolize -- "$RUNNER_TEMP/nanolize"
+  portal:
+    name: Portail Rust natif sur Windows x64
+    runs-on: windows-2025
+    timeout-minutes: 25
+    env:
+      CARGO_PROFILE_TEST_DEBUG: '0'
+      CARGO_INCREMENTAL: '0'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: b8b521dc998dc695e1e393f50fa58309617747ce
+          path: reference631
+          sparse-checkout: |
+            src/GlpiPilot/Resources
+            src/GlpiPilot/Runtime
+          persist-credentials: false
+      - name: Tester le portail et les contrats de la version 6.3.1
+        shell: pwsh
+        run: |
+          $env:GLPI_REFERENCE_631 = (Resolve-Path reference631/src/GlpiPilot/Resources).Path
+          cargo test --manifest-path rust/Cargo.toml --locked -p pilot-portal -- --include-ignored --skip hp_pinned_cpu_bge_vectors_and_ranking
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          rustc --edition 2024 --test tests/WindowsPortalReport/main.rs -D warnings -o "$env:RUNNER_TEMP/portal-checks.exe"
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          & "$env:RUNNER_TEMP/portal-checks.exe"
   policies:
     name: Autorisations du poste et paramètres des modèles
     runs-on: windows-2025

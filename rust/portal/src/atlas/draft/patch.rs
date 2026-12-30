@@ -1,5 +1,6 @@
 //! Distribution lookup and sites-v1 transfer. Installation is never invoked.
 //! A checksum binds bytes to the selected manifest, not to a trusted publisher.
+pub(crate) mod portal;
 use super::*;
 use base64::{Engine, engine::general_purpose::STANDARD};
 use sha2::{Digest, Sha256};
@@ -435,13 +436,13 @@ impl Draft {
 #[cfg(test)]
 mod tests {
     use super::*;
-    fn fixture() -> serde_json::Value {
+    pub(super) fn fixture() -> serde_json::Value {
         serde_json::from_str(include_str!("../../../../parity/patch.json")).unwrap()
     }
-    fn body(data: &serde_json::Value) -> Vec<u8> {
+    pub(super) fn body(data: &serde_json::Value) -> Vec<u8> {
         STANDARD.decode(data["body"].as_str().unwrap()).unwrap()
     }
-    fn directory() -> PathBuf {
+    pub(super) fn directory() -> PathBuf {
         let root = std::env::temp_dir().join(format!("glpi-offer-{}", team::guid().unwrap()));
         fs::create_dir(&root).unwrap();
         root

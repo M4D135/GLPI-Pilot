@@ -606,7 +606,10 @@ impl Host {
             return Ok(result);
         }
         if weather_sites::OPS.contains(&op) {
-            return self.weather_sites_action(win, op, args);
+            if op.starts_with("update.sites.") {
+                return self.site_patch_action(win, web, id, op, args);
+            }
+            return self.weather_sites_action(op, args);
         }
         if pilot::OPS.contains(&op) {
             return self.business(win, op, args);

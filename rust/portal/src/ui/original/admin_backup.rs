@@ -223,15 +223,7 @@ impl Host {
                     "La préparation du serveur PostgreSQL distant s’exécute depuis les outils Rust après vérification TLS. Aucun mot de passe administrateur n’a été enregistré.",
                 )
             }
-            "admin.sites.export" => {
-                if self.demo.is_some() {
-                    return Err(ERR_DEMO_ADMIN);
-                }
-                if self.check {
-                    return Ok(json!({ "cancelled": true }));
-                }
-                Err(UNAVAILABLE)
-            }
+            "admin.sites.export" => self.site_patch_action(win, web, id, op, a),
             "backup.list" | "backup.create" | "backup.preview" | "backup.restore"
             | "backup.settings" => {
                 check_admin(role)?;

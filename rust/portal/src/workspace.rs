@@ -481,6 +481,9 @@ impl Store {
         }
         Ok(name)
     }
+    pub(crate) fn verified_backup_path(&self, role: Role) -> Result<PathBuf> {
+        self.backup(role).map(|name| self.root.join(name))
+    }
     pub fn backups(&self, role: Role) -> Result<Vec<String>> {
         require(role, true)?;
         let mut names = vec![];
