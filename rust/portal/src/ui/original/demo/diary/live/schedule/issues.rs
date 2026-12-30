@@ -454,6 +454,10 @@ impl Report {
     }
 }
 
+pub(super) fn validate_resource(resource: &Value) -> Local<()> {
+    Resource::parse(resource).map(|_| ())
+}
+
 pub(super) fn issues(all: &[Event], resources: &[Value], catalog: &[Value]) -> Local<Vec<Value>> {
     if all.len() > 25000 {
         return Err("Trop d’occurrences à contrôler ; réduisez la période.");

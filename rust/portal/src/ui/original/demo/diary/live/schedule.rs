@@ -7,6 +7,8 @@ use crate::ui::original::records_cache::LocalFileState;
 use chrono::{NaiveDate, SecondsFormat, Utc};
 use chrono_tz::Tz;
 mod issues;
+pub(in crate::ui::original) mod reminders;
+mod resources;
 mod view;
 
 type Instant = DateTime<Utc>;
@@ -130,6 +132,11 @@ impl Event {
         !matches!(self.record["state"].as_str(), Some("done" | "cancelled"))
     }
 }
+struct TourScope {
+    book: Book,
+    home: String,
+    places: BTreeMap<String, String>,
+}
 struct Plan {
     visits: Vec<Intervention>,
     resources: Vec<Value>,
@@ -211,10 +218,26 @@ impl Plan {
         })
     }
     fn expand(&self, w: &Range) -> Local<Vec<Event>> {
+        self.expand_visits(w, self.visits.iter())
+    }
+    fn expand_visits<'a>(
+        &self,
+        w: &Range,
+        visits: impl Iterator<Item = &'a Intervention>,
+    ) -> Local<Vec<Event>> {
+        self.expand_checked(w, visits, &mut Vec::new())
+    }
+
+    fn expand_checked<'a>(
+        &self,
+        w: &Range,
+        visits: impl Iterator<Item = &'a Intervention>,
+        invalid: &mut Vec<(&'a Intervention, Value)>,
+    ) -> Local<Vec<Event>> {
         let mut result = Vec::new();
         let mut unique = BTreeSet::new();
         let mut size = 0usize;
-        for v in &self.visits {
+        for v in visits {
             let start = calendar::parse_local(&v.start_local)?;
             let span = calendar::parse_local(&v.end_local)? - start;
             let mut through =
@@ -244,13 +267,40 @@ impl Plan {
                     continue;
                 }
                 let tz = zone(&item.time_zone_id)?;
-                let start = calendar::resolve_local(from, &tz, item.start_offset_minutes)?;
-                let end = calendar::resolve_local(to, &tz, item.end_offset_minutes)?;
+                let mut reject = |message: String| -> Local<()> {
+                    if invalid.len() >= 25_000 {
+                        return Err(LIMIT);
+                    }
+                    let key = format!("{}:{}", v.id, calendar::format_local(anchor));
+                    invalid.push((
+                        v,
+                        json!({"kind":"invalid-occurrence","severity":"danger","message":message,
+                        "participantKey":"","occurrenceKeys":[key],"startUtc":null,"endUtc":null}),
+                    ));
+                    Ok(())
+                };
+                use crate::harvest::tours::resolve_wall;
+                let times = resolve_wall(from, tz, item.start_offset_minutes, &item.time_zone_id)
+                    .and_then(|start| {
+                        resolve_wall(to, tz, item.end_offset_minutes, &item.time_zone_id)
+                            .map(|end| (start, end))
+                    });
+                let (start, end) = match times {
+                    Ok((start, end)) if start < end => (start, end),
+                    Ok(_) => {
+                        reject(format!(
+                            "L’heure réelle de fin doit suivre le début : {}",
+                            calendar::format_local(from)
+                        ))?;
+                        continue;
+                    }
+                    Err(message) => {
+                        reject(message)?;
+                        continue;
+                    }
+                };
                 if start >= w.end || end <= w.start {
                     continue;
-                }
-                if start >= end {
-                    return Err(INVALID);
                 }
                 if result.len() >= 25000 {
                     return Err(LIMIT);
@@ -262,9 +312,8 @@ impl Plan {
                 };
                 let key = format!("{series}:{}", v.occurrence_offset as usize + index);
                 if !unique.insert(key.clone()) {
-                    return Err(
-                        "Deux fragments de série réservent la même occurrence ; réconciliez leurs versions avant de planifier.",
-                    );
+                    reject("Deux fragments de série réservent la même occurrence ; réconciliez leurs versions avant de planifier.".to_owned())?;
+                    continue;
                 }
                 let state = if change.is_some_and(|e| e.cancelled) {
                     "cancelled"
@@ -307,7 +356,7 @@ fn booked(
     plan: &Plan,
     range: &Range,
     all: &[Event],
-    tours: Option<&Book>,
+    tours: Option<&TourScope>,
     catalog: &[Value],
     now: Instant,
 ) -> Local<BTreeSet<String>> {
@@ -324,7 +373,7 @@ fn booked(
         .filter_map(|t| t["key"].as_str().map(str::to_owned))
         .collect::<BTreeSet<_>>();
     if let Some(tours) = tours {
-        let ids = tours.calendar_ids(
+        let ids = tours.book.calendar_ids(
             &range.from.to_string(),
             &range.to.to_string(),
             &ahead.from.to_string(),
@@ -387,7 +436,9 @@ impl Host {
             .transpose()?
             .unwrap_or_default();
         let (plan, tours) = if self.records_cache.testing() {
-            (Plan::collect(&Cache::default(), "local")?, None)
+            let mut plan = Plan::collect(&Cache::default(), "local")?;
+            resources::attach(&mut plan, &file.ok_or(CHANGED)?.simulated_roster)?;
+            (plan, None)
         } else {
             let base = work::local(self.check)?;
             let _guard = team::exclusive(&base.join("source-bibliotheque.lock"))?;
@@ -398,9 +449,22 @@ impl Host {
             let (cache, mode) = store.calendar_cache();
             let tours = file
                 .and_then(LocalFileState::calendar_scope)
-                .map(|key| store.tours(role, key))
+                .map(|key| -> Local<TourScope> {
+                    Ok(TourScope {
+                        book: store.tours(role, key)?,
+                        home: archives::site(settings)?,
+                        places: store
+                            .atlas()
+                            .places
+                            .iter()
+                            .map(|p| (p.id.clone(), p.name.clone()))
+                            .collect(),
+                    })
+                })
                 .transpose()?;
-            (Plan::collect(cache, mode)?, tours)
+            let mut plan = Plan::collect(cache, mode)?;
+            resources::attach(&mut plan, &store.identity_roster(role)?)?;
+            (plan, tours)
         };
         valid()?;
         let result = read(view::Context {
@@ -563,6 +627,34 @@ mod tests {
                 Err(reason) => assert_eq!(reason, c["error"], "case {i}"),
             }
             assert_eq!(c["delta"], 0);
+        }
+    }
+    #[test]
+    fn agenda_640_spring_gap_and_fall_overlap_keep_other_occurrences_visible() {
+        let f: Value = serde_json::from_str(
+            include_str!("../../../../../../../parity/agendatime-session.json")
+                .trim_start_matches('\u{feff}'),
+        )
+        .unwrap();
+        let plan = plan(&f, 2);
+        let ctx = view::Context {
+            plan: &plan,
+            tours: None,
+            settings: &Value::Null,
+            catalog: &[],
+            due: &[],
+            teams: &[],
+            personal: "",
+            loaded: false,
+            revision: 0,
+            now: now(),
+            zone: "Europe/Paris",
+            simulated: false,
+        };
+        for (i, c) in f["calls"].as_array().unwrap().iter().enumerate() {
+            let mut answer = ctx.render("calendar.get", &c["args"], None).unwrap();
+            answer.as_object_mut().unwrap().remove("dueReminders");
+            compare(&format!("zone {i}"), &answer, &c["answer"]);
         }
     }
     #[test]

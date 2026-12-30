@@ -46,6 +46,35 @@ pub(in crate::ui::original) fn widget_args(a: &Value, q: &Value) -> Local<Value>
     }
     Ok(args)
 }
+fn renew_copy(layout: &mut Value) -> Local<()> {
+    let id = team::guid()?;
+    layout["activeBoardId"] = json!(id);
+    let b = &mut layout["boards"][0];
+    b["id"] = json!(id);
+    let mut name = text(&b["name"], 120)?.to_owned();
+    while name.encode_utf16().count() > 110 {
+        name.pop();
+    }
+    b["name"] = json!(format!("{name} · copie"));
+    let mut keys = BTreeMap::new();
+    for w in b["widgets"].as_array_mut().ok_or(INVALID)? {
+        let old = key(&w["id"])?.to_owned();
+        let new_id = team::guid()?;
+        w["id"] = json!(new_id);
+        if keys.insert(old, new_id).is_some() {
+            return Err(INVALID);
+        }
+    }
+    if !b["presentation"].is_null() {
+        for slide in b["presentation"]["slides"].as_array_mut().ok_or(INVALID)? {
+            for item in slide["items"].as_array_mut().ok_or(INVALID)? {
+                item["widgetId"] = json!(keys.get(key(&item["widgetId"])?).ok_or(INVALID)?);
+            }
+        }
+    }
+    Ok(())
+}
+
 pub(in crate::ui::original) fn handles(op: &str) -> bool {
     matches!(
         op,
@@ -108,13 +137,10 @@ impl State {
             "dashboard.business.copy" if business => {
                 let target = layout(s, "layout")?;
                 let mut cp = old;
-                let name = text(&cp["boards"][0]["name"], 120)?;
-                cp["boards"][0]["name"] = json!(format!(
-                    "{} · copie",
-                    name.chars().take(110).collect::<String>()
-                ));
+                renew_copy(&mut cp)?;
                 let (merged, _) = append(target.clone(), &cp)?;
-                self.change(s, "layout", target, merged, "save")
+                let saved = self.change(s, "layout", target, merged, "save")?;
+                Ok(json!({"saved":true,"boardId":saved["boardId"]}))
             }
             "dashboard.layout.save" | "dashboard.layout.append" => {
                 let append_only = op.ends_with("append");
@@ -307,6 +333,23 @@ pub(super) fn check_layout(l: &Value) -> Local<()> {
 mod tests {
     use super::*;
     use crate::ui::original::preferences;
+    #[test]
+    fn copied_widgets_and_slides_keep_links_without_sharing_ids() {
+        let mut layout = json!({"activeBoardId":"view","boards":[{"id":"view","name":format!("{}🚦","a".repeat(109)),
+          "widgets":[{"id":"a"},{"id":"b"}],"presentation":{"slides":[{"items":[{"widgetId":"b"},{"widgetId":"a"},{"widgetId":"b"}]}]}}]});
+        renew_copy(&mut layout).unwrap();
+        let b = &layout["boards"][0];
+        let items = &b["presentation"]["slides"][0]["items"];
+        assert_ne!(b["id"], "view");
+        assert_eq!(b["id"], layout["activeBoardId"]);
+        assert_eq!(b["name"], format!("{} · copie", "a".repeat(109)));
+        assert_ne!(b["widgets"][0]["id"], "a");
+        assert_ne!(b["widgets"][1]["id"], "b");
+        assert_ne!(items[0]["widgetId"], items[1]["widgetId"]);
+        for (i, j) in [(0, 1), (1, 0), (2, 1)] {
+            assert_eq!(items[i]["widgetId"], b["widgets"][j]["id"])
+        }
+    }
     #[test]
     fn published_preset_fields_and_layout_journals_match_in_both_source_contexts() {
         let fixture: Value =

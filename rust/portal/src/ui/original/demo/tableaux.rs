@@ -1,6 +1,7 @@
 //! Tableaux des relevés locaux et de simulation. Une disposition appartient à une seule session.
 //! Les modèles de rubriques viennent de la sonde 6.3.1, jamais les résultats des indicateurs.
 pub(in crate::ui::original) mod boards;
+mod catalogue;
 mod indicateurs;
 #[cfg(test)]
 mod layouts;
@@ -42,6 +43,23 @@ pub(in crate::ui::original) const OPS: &[&str] = &[
     "dashboard.weatherSelection.remove",
 ];
 const INVALID: &str = "Disposition de tableau invalide ou trop volumineuse.";
+pub(in crate::ui::original) fn check_access(
+    role: glpi_pilot::permissions::Role,
+    op: &str,
+) -> Local<()> {
+    if role == glpi_pilot::permissions::Role::User && !glpi_pilot::permissions::user_operation(op) {
+        return Err("Cette opération nécessite le profil Technicien ou Administrateur.");
+    }
+    Ok(())
+}
+pub(in crate::ui::original) fn inactive(a: &Value, rev: u64) -> &'static str {
+    if a["revision"] != rev {
+        slides::REV
+    } else {
+        slides::NO_RUN
+    }
+}
+
 const STALE: &str = "Le tableau a changé. Recalculez les indicateurs.";
 const MISSING: &str = "Tableau de bord introuvable.";
 const MAX: usize = 2 * 1024 * 1024;
@@ -466,7 +484,13 @@ impl State {
             op,
             "dashboard.presentation.get" | "dashboard.presentation.save"
         );
-        if presentation && a["revision"] != rev {
+        let thresholds = data.demo.is_none()
+            && matches!(
+                op,
+                "dashboard.weatherSelection.save" | "dashboard.weatherSelection.remove"
+            );
+        let catalog = op == "dashboard.catalog";
+        if (presentation || thresholds || catalog) && a["revision"] != rev {
             return Err(slides::REV);
         }
         if a.get("revision").is_some_and(|r| r != rev) {
@@ -478,6 +502,7 @@ impl State {
         if matches!(
             op,
             "dashboard.rows"
+                | "dashboard.catalog"
                 | "dashboard.data"
                 | "dashboard.history"
                 | "dashboard.copyIds"
@@ -490,11 +515,25 @@ impl State {
                 .run
                 .as_ref()
                 .filter(|r| r.revision == rev && a["revision"] == rev && r.id == a["runId"])
-                .ok_or(if presentation { slides::NO_RUN } else { STALE })?;
+                .ok_or(if presentation || thresholds || catalog {
+                    slides::NO_RUN
+                } else {
+                    STALE
+                })?;
             let g = run.group.clone();
             let mut l = layout_for(s, &g, Some(data))?;
             if hash(&l)? != run.digest {
-                return Err(STALE);
+                return Err(if thresholds {
+                    "La configuration du widget a changé. Recalculez le tableau avant d’enregistrer ses seuils."
+                } else {
+                    STALE
+                });
+            }
+            if catalog {
+                if self.report["queries"] != hash(&json!(data.queries))? {
+                    return Err(STALE);
+                }
+                return Ok(self.report["catalog"].clone());
             }
             let b = l["boards"]
                 .as_array_mut()

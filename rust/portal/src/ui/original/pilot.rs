@@ -126,7 +126,7 @@ pub(super) fn edit(current: &Value, revision: u64, args: &Value) -> Local<Value>
 }
 // Keep the original encrypted v1 envelope readable. Older installations only
 // have business settings and cities, so missing layouts retain their defaults.
-fn snapshot(v: &Value) -> Local<Vec<u8>> {
+pub(super) fn snapshot(v: &Value) -> Local<Vec<u8>> {
     valid(v)?;
     let mut profile = selected(v);
     for k in ["layout", "personalLayout"] {
@@ -139,7 +139,7 @@ fn snapshot(v: &Value) -> Local<Vec<u8>> {
     }
     Ok(bytes)
 }
-fn restore(current: &Value, bytes: &[u8]) -> Local<Value> {
+pub(super) fn restore(current: &Value, bytes: &[u8]) -> Local<Value> {
     let doc: Value = workspace::unseal(bytes)?;
     if doc["format"] != 1 {
         return Err(BAD);

@@ -36,6 +36,11 @@ use windows_sys::{
 };
 
 const ACT: u32 = WM_APP + 10;
+const REMINDER_CALLBACK: u32 = WM_APP + 0x640;
+thread_local! {
+    // No host borrow in the window procedure, even during a nested COM loop.
+    static SHOWN_REMINDER: std::cell::Cell<Option<(HWND, u32)>> = const { std::cell::Cell::new(None) };
+}
 const HOST: usize = 1;
 const CONNECT: usize = 2;
 const QUERY: usize = 3;
@@ -200,6 +205,12 @@ unsafe extern "system" fn proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> 
                     x: 850 * dpi / 96,
                     y: 580 * dpi / 96,
                 };
+                return 0;
+            }
+            REMINDER_CALLBACK => {
+                if lp as u32 == windows_sys::Win32::UI::Shell::NIN_BALLOONSHOW {
+                    SHOWN_REMINDER.set(Some((hwnd, wp as u32)));
+                }
                 return 0;
             }
             WM_DESTROY => {

@@ -1,4 +1,5 @@
 //! Per-site, per-register resource preferences. These records never enter the team outbox.
+mod calendar;
 mod identity;
 use super::*;
 use crate::document::hash;
@@ -99,6 +100,8 @@ pub struct Roster {
     revision: u64,
     personal: Option<String>,
     people: BTreeMap<String, Resource>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    calendar_revisions: BTreeMap<String, u64>,
 }
 /// Minute ranges on a single local date. A daily exception supersedes the
 /// whole capacity of any period intersecting it, without guessing a split.
@@ -275,6 +278,9 @@ impl Roster {
                 if !r.active && self.personal.as_ref() == Some(&r.key) {
                     return Err("Retirez d’abord le choix de votre identité.");
                 }
+                if let Some(rev) = self.calendar_revisions.get_mut(&r.key) {
+                    *rev = rev.checked_add(1).ok_or(BAD)?;
+                }
                 self.people.insert(r.key.clone(), r);
                 msg
             }
@@ -316,6 +322,9 @@ impl Store {
         let r: Roster = decode(&path)?;
         if r.scope != scope
             || r.people.len() > 2000
+            || r.calendar_revisions
+                .iter()
+                .any(|(key, n)| *n == 0 || !r.people.contains_key(key))
             || r.personal.is_some() && r.personal().is_err()
         {
             return Err(BAD);

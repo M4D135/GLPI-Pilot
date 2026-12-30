@@ -8,7 +8,7 @@ pub(super) fn resource_id(key: &str) -> String {
 
 pub(super) struct Context<'a> {
     pub plan: &'a Plan,
-    pub tours: Option<&'a Book>,
+    pub tours: Option<&'a TourScope>,
     pub settings: &'a Value,
     pub catalog: &'a [Value],
     pub teams: &'a [Value],
@@ -137,7 +137,7 @@ impl Context<'_> {
             }
         }
         if let Some(tours) = self.tours {
-            keys.extend(tours.scheduled_people())
+            keys.extend(tours.book.scheduled_people())
         }
         let mut out = Vec::new();
         for key in keys {
@@ -150,7 +150,7 @@ impl Context<'_> {
                 }
             };
             resource["id"] = json!(resource_id(&key));
-            resource["saved"] = json!(source.is_some());
+            resource["saved"] = json!(source.is_some() && resource["revision"] != 0);
             resource["capacityKnown"] = json!(
                 !list(&resource["workPeriods"]).is_empty()
                     || !list(&resource["capacityDays"]).is_empty()
@@ -180,7 +180,8 @@ impl Context<'_> {
             }
             let n = references(v).filter(|k| !keys.contains(k)).count();
             if n > 0 {
-                v["warnings"] = if self.loaded {
+                let mut warnings = std::mem::take(&mut v["warnings"]);
+                let more = if self.loaded {
                     json!([format!(
                         "{n} ticket(s) liés sont absents du relevé courant ; l’intervention reste planifiée."
                     )])
@@ -189,6 +190,10 @@ impl Context<'_> {
                         "Aucun relevé chargé : les références de tickets restent conservées sans vérification actuelle."
                     ])
                 };
+                if let Some(items) = warnings.as_array_mut() {
+                    items.extend(list(&more).iter().cloned())
+                }
+                v["warnings"] = warnings;
             }
         }
     }
@@ -210,7 +215,40 @@ impl Context<'_> {
             return Err(NO_KEY);
         }
         let w = Range::parse(a, self.now, related, self.zone)?;
-        let mut all = self.plan.expand(&w)?;
+        let mut invalid = Vec::new();
+        let mut all = self
+            .plan
+            .expand_checked(&w, self.plan.visits.iter(), &mut invalid)?;
+        let mut tour_issues = Vec::new();
+        if let Some(tours) = self.tours {
+            let (stops, alerts) = tours.book.calendar_stops(
+                w.start,
+                w.end,
+                zone(self.zone)?.name(),
+                self.catalog,
+                &tours.home,
+                &tours.places,
+            )?;
+            if all.len() + stops.len() > 25_000 {
+                return Err(LIMIT);
+            }
+            let mut ids = all.iter().map(|e| e.key.clone()).collect::<BTreeSet<_>>();
+            for record in stops {
+                let key = text(&record["key"]).to_owned();
+                if key.is_empty() || !ids.insert(key.clone()) {
+                    return Err(INVALID);
+                }
+                let time = |k: &str| text(&record[k]).parse::<Instant>().map_err(|_| INVALID);
+                all.push(Event {
+                    key,
+                    start: time("startUtc")?,
+                    end: time("endUtc")?,
+                    record,
+                });
+            }
+            tour_issues = alerts;
+            all.sort_by(|a, b| (a.start, &a.key).cmp(&(b.start, &b.key)));
+        }
         let (sites, cities) = self.sites();
         self.annotate(&mut all, &sites);
         if related {
@@ -228,7 +266,8 @@ impl Context<'_> {
         }
         let need = scope == "mine" && self.personal.is_empty();
         let resources = self.resources(&w)?;
-        let issues = issues::issues(&all, &resources, self.due)?;
+        let mut issues = issues::issues(&all, &resources, self.due)?;
+        issues.extend(tour_issues);
         let members = resources
             .iter()
             .filter(|r| strings(&r["teamKeys"]).any(|t| selected.contains(t)))
@@ -273,10 +312,26 @@ impl Context<'_> {
             .iter()
             .map(|e| e.key.as_str())
             .collect::<BTreeSet<_>>();
-        let filtered = issues.iter().filter(|v| {
-            strings(&v["occurrenceKeys"]).any(|k| ids.contains(k))
-                || v["kind"] == "tour-time-invalid"
-        });
+        let scoped_errors = invalid
+            .iter()
+            .filter(|(visit, _)| {
+                let p = &visit.participant_keys;
+                !need
+                    && (people.is_empty()
+                        || p.iter().any(|k| people.contains(k))
+                        || p.is_empty() && people.contains("@unassigned"))
+                    && (selected.is_empty() || p.iter().any(|k| members.contains(k.as_str())))
+                    && (ticket.is_empty() || visit.tickets.iter().any(|t| t.key == ticket))
+                    && (site.is_empty() || visit.site_id == site)
+            })
+            .map(|(_, error)| error);
+        let filtered = issues
+            .iter()
+            .filter(|v| {
+                strings(&v["occurrenceKeys"]).any(|k| ids.contains(k))
+                    || v["kind"] == "tour-time-invalid"
+            })
+            .chain(scoped_errors);
         let summary = summary(&visible);
         let sync = self.sync();
         if op == "calendar.summary" {

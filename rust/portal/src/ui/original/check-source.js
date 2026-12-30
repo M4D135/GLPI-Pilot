@@ -9,6 +9,12 @@ void (async () => {
     const grid = await api.call('records.list', {search:'Rappel'});
     if (grid.total !== 1 || grid.rows[0].index !== 2 || grid.rows[0].cells[3] !== '20') throw Error('grid');
     const model = await api.call('dashboard.get',{businessView:'weather'});
+    const liveCatalog=await api.call('dashboard.catalog',{runId:model.runId,revision:model.revision});
+    if(JSON.stringify(liveCatalog)!==JSON.stringify(model.catalog) ||
+       !liveCatalog.metrics.find(m=>m.key==='high')?.available ||
+       liveCatalog.metrics.find(m=>m.key==='stale')?.available!==false ||
+       liveCatalog.distributions.find(m=>m.key==='status')?.count!==3 ||
+       liveCatalog.distributions.find(m=>m.key==='active-category')?.available!==false) throw Error('catalog');
     const metric = key => model.snapshot.metrics.find(m=>m.key===key);
     if (!model.fileSource || model.simulation || metric('active').value !== 2 ||
         metric('high').value !== 1 || metric('high').sample !== 1) throw Error('metrics');
@@ -28,6 +34,17 @@ void (async () => {
     const free=await api.call('calendar.summary',period);
     if(linkedVisits.total!==0 || free.summary.interventions!==0 || free.upcoming.length ||
        free.timeZoneId!==period.timeZoneId) throw Error('linkedagenda');
+    const capacity={key:'manual:test-resource',label:'Banc horaire',teamKeys:[],active:true,timeZoneId:period.timeZoneId,
+        workPeriods:[{day:1,startMinute:540,endMinute:720,capacityMinutes:150}],capacityDays:[]};
+    const createdPerson=await api.call('calendar.resource.save',{resource:capacity,expectedRevision:0});
+    const updatedPerson=await api.call('calendar.resource.save',{resource:{...capacity,label:'Banc horaire modifié'},expectedRevision:createdPerson.revision});
+    const rosterView=await api.call('calendar.get',period);
+    const reloadedPerson=rosterView.resources.find(p=>p.key===capacity.key);
+    if(!createdPerson.saved || !createdPerson.pending || createdPerson.revision!==1 || updatedPerson.revision!==2 ||
+        !reloadedPerson?.capacityKnown || !reloadedPerson.saved || reloadedPerson.revision!==2 ||
+        reloadedPerson.label!=='Banc horaire modifié' || reloadedPerson.workPeriods[0].capacityMinutes!==150) throw Error('rostersave');
+    const dueNow=await api.call('calendar.reminders.check',{scope:'all',notify:false});
+    if(dueNow.due!==false || dueNow.count!==0 || dueNow.items.length) throw Error('reminders');
     const diagnostic=await api.call('records.divergences',{revision});
     if (diagnostic.available!==false || !diagnostic.reason.startsWith('Aucun diagnostic') || diagnostic.document) throw Error('diagnostic');
     const profile=await api.call('dashboard.business.bootstrap',{});
@@ -156,4 +173,4 @@ void (async () => {
     if((await api.call('dashboard.layout.get',{personal:true})).activeBoardId!==id.boardId) throw Error('redo');
     await api.call('dashboard.layout.undo',{personal:true});
     document.body.dataset.localSourceTest = 'ok';
-})().catch(err=>{document.body.dataset.localSourceTest=['ticketagenda','agenda','linkedagenda','diagnostic','weatherprofile','import','grid','metrics','rows','restore','view','export','mapping','isolation','quality','query','querysave','queryrun','queryrestore','querycopy','querypack','querypackrestore','queryimport','querywidget','querywidgetrows','queryundo','deckwidget','deckread','deckreset','roster','choose','mine','personalexport','clear','board','undo','redo'].includes(err.message)?err.message:'bridge'});
+})().catch(err=>{document.body.dataset.localSourceTest=['catalog','rostersave','reminders','ticketagenda','agenda','linkedagenda','diagnostic','weatherprofile','import','grid','metrics','rows','restore','view','export','mapping','isolation','quality','query','querysave','queryrun','queryrestore','querycopy','querypack','querypackrestore','queryimport','querywidget','querywidgetrows','queryundo','deckwidget','deckread','deckreset','roster','choose','mine','personalexport','clear','board','undo','redo'].includes(err.message)?err.message:'bridge'});

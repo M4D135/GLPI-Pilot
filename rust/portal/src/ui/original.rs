@@ -165,6 +165,7 @@ struct Host {
     change: bool,
     editing: bool,
     assistant: Assistant,
+    calendar_reminders: Option<demo::diary::live::schedule::reminders::Queue>,
     power: power::Power,
     fichier: Option<copies::Work>,
     records_cache: records_cache::State,
@@ -253,6 +254,7 @@ impl Host {
             editing: false,
             change: false,
             assistant: Default::default(),
+            calendar_reminders: None,
             power: Default::default(),
             fichier: None,
             records_cache: Default::default(),
@@ -483,6 +485,15 @@ impl Host {
             return Err("Démarrage incomplet.");
         }
         let role = self.profile.active();
+        if matches!(
+            op,
+            "dashboard.weatherSelection.save"
+                | "dashboard.weatherSelection.remove"
+                | "dashboard.business.copy"
+                | "dashboard.catalog"
+        ) {
+            demo::tableaux::check_access(role, op)?;
+        }
         if role == Role::User
             && !permissions::user_operation(op)
             && !matches!(op, "app.ready" | "app.closeReady" | "host.editor")
@@ -669,6 +680,18 @@ impl Host {
                 return self.site_patch_action(win, web, id, op, args);
             }
             return self.weather_sites_action(op, args);
+        }
+        if self.demo.is_none() && op == "calendar.reminders.check" {
+            if self.journal.active() {
+                return Err(PROFILE);
+            }
+            return self.check_reminders(win, web, args);
+        }
+        if self.demo.is_none() && op == "calendar.resource.save" {
+            if self.journal.active() {
+                return Err(PROFILE);
+            }
+            return self.save_calendar_resource(web, args);
         }
         if self.demo.is_none() && op == "calendar.tickets" {
             if self.journal.active() {
@@ -1022,6 +1045,7 @@ impl Host {
             return Ok(value);
         }
         if demo::tableaux::OPS.contains(&op)
+            || (op == "dashboard.catalog" && self.demo.is_none())
             || (op == "queries.widget.add" && self.demo.is_none())
             || (matches!(
                 op,
@@ -1047,6 +1071,14 @@ impl Host {
                 && self.records_cache.file.is_none()
                 && !matches!(op, "dashboard.layout.export" | "dashboard.layout.import")
             {
+                if matches!(
+                    op,
+                    "dashboard.catalog"
+                        | "dashboard.weatherSelection.save"
+                        | "dashboard.weatherSelection.remove"
+                ) {
+                    return Err(demo::tableaux::inactive(args, self.revision));
+                }
                 if demo::tableaux::boards::handles(op) {
                     return self.boards.standalone(
                         op,
@@ -1792,6 +1824,7 @@ impl Host {
             event(web, "app.closeDelayed", json!({"token":token}))?;
         }
         let _ = self.power.poll();
+        self.calendar_reminders_tick(web);
         self.journal_tick(web)?;
         self.live_tick(web)?;
         self.guide_tick(web)?;
@@ -1906,6 +1939,28 @@ impl Host {
                                         json!({"revision":self.revision,"settings":self.settings.value})
                                     };
                                     event(web, topic, payload)?;
+                                }
+                            }
+                            "calendar.resource.save" if self.demo.is_none() => {
+                                if prior_revision != self.revision {
+                                    event(web, "session.changed", self.current())?;
+                                    event(
+                                        web,
+                                        "settings.changed",
+                                        json!({"settings":self.settings.value,"revision":self.revision}),
+                                    )?;
+                                    event(
+                                        web,
+                                        "workplace.changed",
+                                        json!({"revision":self.revision}),
+                                    )?;
+                                }
+                                if let Ok(result) = &answer {
+                                    event(
+                                        web,
+                                        "calendar.changed",
+                                        json!({"resource":result["resource"]["key"]}),
+                                    )?
                                 }
                             }
                             "identity.set" | "identity.create" | "identity.clear"

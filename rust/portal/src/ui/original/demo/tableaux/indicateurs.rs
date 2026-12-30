@@ -4,7 +4,7 @@ use super::{BAD, INVALID, Local, STALE, Value, array, json, key, list, num, text
 use crate::signals::status;
 use chrono::NaiveDate;
 use std::collections::BTreeMap;
-const METRICS: &[(&str, &str)] = &[
+pub(super) const METRICS: &[(&str, &str)] = &[
     ("total", "Relevé"),
     ("active", "Actifs"),
     ("new", "Nouveaux"),
@@ -18,7 +18,7 @@ const METRICS: &[(&str, &str)] = &[
     ("stale", "Sans modification ≥ 7 j"),
     ("overdue", "Échéance dépassée"),
     ("overdue-pending", "Échéance passée, en attente"),
-    ("unassigned", "Actifs sans affectation"),
+    ("unassigned", "Sans affectation"),
     ("active-incidents", "Incidents en cours"),
     ("active-requests", "Demandes en cours"),
     ("without-technician", "Sans technicien"),
@@ -28,7 +28,7 @@ const METRICS: &[(&str, &str)] = &[
     ("active-no-category", "Actifs sans catégorie"),
     ("missing-category", "Catégorie absente"),
 ];
-const SERIES: &[(&str, &str)] = &[
+pub(super) const SERIES: &[(&str, &str)] = &[
     ("status", "Statuts"),
     ("priority", "Priorités"),
     ("active-priority", "Priorités des actifs"),
@@ -260,7 +260,10 @@ fn label<'a>(d: &'a Source, i: usize, k: &str) -> Local<Option<&'a str>> {
         "category" => d.cell(i, 8),
         "type" => d.cell(i, 13),
         "age" => {
-            AGES[match (d.opened - d.date(i, 4)?).num_days() {
+            let Ok(date) = d.date(i, 4) else {
+                return Ok(Some("Date indisponible"));
+            };
+            AGES[match (d.opened - date).num_days() {
                 ..=0 => 0,
                 1..=6 => 1,
                 7..=13 => 2,
@@ -397,12 +400,12 @@ pub(super) fn indices(d: &Source, rows: &[usize], a: &Value) -> Local<Vec<usize>
     }
     Ok(ids)
 }
-fn metric_value(d: &Source, rows: &[usize], k: &str) -> Local<Value> {
+pub(super) fn metric_value(d: &Source, rows: &[usize], k: &str) -> Local<Value> {
     let (_, title) = METRICS.iter().find(|m| m.0 == k).ok_or(UNSUP)?;
     let title = match k {
         "stale" => format!("Sans modification ≥ {} j", d.days(false)),
         "old" => format!("Ouverts depuis ≥ {} j", d.days(true)),
-        _ => title.to_string(),
+        _ => super::catalogue::metric_label(d, k, title).to_string(),
     };
     if !d.supports(k) {
         return Err(UNSUP);
@@ -436,8 +439,9 @@ fn metric_value(d: &Source, rows: &[usize], k: &str) -> Local<Value> {
         json!({"key":k,"label":title,"value":n,"count":n,"unit":d.grain(),"sample":sample,"missingSample":missing,"tone":"","explanation":format!("{n} tickets sur {} dans le périmètre retenu.",rows.len())}),
     )
 }
-fn distribution(d: &Source, rows: &[usize], k: &str, top: usize) -> Local<Value> {
+pub(super) fn distribution(d: &Source, rows: &[usize], k: &str, top: usize) -> Local<Value> {
     let (_, title) = SERIES.iter().find(|m| m.0 == k).ok_or(UNSUP)?;
+    let title = super::catalogue::series_label(k, title);
     let mut data = BTreeMap::new();
     for &i in rows {
         if let Some(label) = label(d, i, k)? {
@@ -679,16 +683,7 @@ pub(super) fn calculate(
     } else {
         Value::Null
     };
-    let options = |entries: &[(&str, &str)]| {
-        entries
-            .iter()
-            .map(|(key, label)| json!({"key":key,"label":label,"available":true}))
-            .collect::<Vec<_>>()
-    };
-    let catalog = json!({"metrics":options(METRICS),"distributions":options(SERIES),"matrices":options(&[("type-status","Types"),("category-status","Catégories"),("group-status","Groupes")]),
- "dates":options(&[("created","Date d’ouverture"),("updated","Dernière modification"),("resolved","Résolution"),("due","Échéance")]),
- "oldest":options(&[("tickets","Du périmètre"),("groups","Par groupe")]),"numeric":[],"boxes":[],"scatters":[],"weather":[],"participation":[],"sites":[],
- "kinds":["metric","distribution","matrix","oldest","quality","timeline","note"],"styles":["surface","plain"],"accents":["blue","violet","green","orange","rose"],"presentations":["bars","table","compact"]});
+    let catalog = super::catalogue::build(d, focus)?;
     let roster=d.roster().into_iter().map(|(key,(name,count,active))|json!({"key":key,"name":name,"count":count,"activeCount":active})).collect::<Vec<_>>();
     let snapshot = summary(&run.rows)?;
     Ok(

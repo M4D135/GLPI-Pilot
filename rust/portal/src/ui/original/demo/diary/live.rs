@@ -20,7 +20,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::collections::{BTreeMap, BTreeSet};
 
-mod schedule;
+pub(in crate::ui::original) mod schedule;
 const MISSING: &str = "Cette intervention n’existe plus dans le planning. Actualisez la vue.";
 const INVALID: &str = "Intervention illisible.";
 const CHANGED: &str = "Le relevé a changé. Actualisez cet écran avant de poursuivre.";

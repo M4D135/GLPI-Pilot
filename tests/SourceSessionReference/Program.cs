@@ -14,6 +14,10 @@ if (args.Length==2 && args[0]=="--weather") {await Weather.Run(args[1]);return;}
 if (args.Length==2 && args[0]=="--calendar") {await CalendarProbe.Run(args[1]);return;}
 if (args.Length==2 && args[0]=="--calendartickets") {await CalendarTickets.Run(args[1]);return;}
 if (args.Length==2 && args[0]=="--agenda") {await Agenda.Run(args[1]);return;}
+if (args.Length==2 && args[0]=="--agendaresources") {await AgendaResources.Run(args[1]);return;}
+if (args.Length==2 && args[0]=="--agendatime") {await AgendaTime.Run(args[1]);return;}
+if (args.Length==2 && args[0]=="--thresholds") {await Thresholds.Run(args[1]);return;}
+if (args.Length==2 && args[0]=="--indicatorcatalog") {await IndicatorCatalog.Run(args[1]);return;}
 if (args.Length==2 && args[0]=="--exports") {await Exports.Run(args[1]);return;}
 if (args.Length==2 && args[0]=="--history") {await History.Run(args[1]);return;}
 if (args.Length==2 && args[0]=="--views") {await Views.Run(args[1]);return;}

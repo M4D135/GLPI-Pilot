@@ -244,7 +244,7 @@ fn catalogue(
     (people, "")
 }
 
-fn run(
+pub(in crate::ui::original) fn run(
     roster: &mut Roster,
     file: Option<&LocalFileState>,
     op: &str,
@@ -422,21 +422,24 @@ impl Host {
             result
         };
         if write {
-            self.revision += 1;
-            self.remap_grid();
-            if let Some(f) = &mut self.records_cache.file {
-                f.boards = Default::default();
-                f.instance = None;
-                if let Some(s) = f.settings.as_mut() {
-                    s["dashboard"]["personalTechnician"] = if f.test_mode {
-                        json!(f.simulated_roster.personal().unwrap_or(""))
-                    } else {
-                        self.settings.value["dashboard"]["personalTechnician"].clone()
-                    };
-                }
-            }
+            self.after_identity_change();
         }
         Ok(result)
+    }
+    pub(in crate::ui::original) fn after_identity_change(&mut self) {
+        self.revision += 1;
+        self.remap_grid();
+        if let Some(f) = &mut self.records_cache.file {
+            f.boards = Default::default();
+            f.instance = None;
+            if let Some(s) = f.settings.as_mut() {
+                s["dashboard"]["personalTechnician"] = if f.test_mode {
+                    json!(f.simulated_roster.personal().unwrap_or(""))
+                } else {
+                    self.settings.value["dashboard"]["personalTechnician"].clone()
+                };
+            }
+        }
     }
     pub(in crate::ui::original) fn workplace_scope(&self) -> Local<Value> {
         if self.profile.active() == Role::User {

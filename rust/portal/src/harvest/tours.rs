@@ -12,6 +12,8 @@ use glpi_pilot::{context::plain, ticket::Search};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::fmt::Write;
+mod agenda;
+pub(crate) use agenda::resolve_wall;
 mod commands;
 pub(crate) mod share;
 pub use commands::{CHOICES, Outcome, help};

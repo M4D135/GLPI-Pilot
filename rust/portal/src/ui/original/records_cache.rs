@@ -51,7 +51,7 @@ mod queries;
 pub(super) struct LocalFileState {
     name: String,
     test_mode: bool,
-    simulated_roster: crate::workspace::Roster,
+    pub(super) simulated_roster: crate::workspace::Roster,
     queries: Option<demo::requetes::State>,
     // Only the private reader can install an online table. It must not be
     // serialized, suspended or presented as a local workbook.
