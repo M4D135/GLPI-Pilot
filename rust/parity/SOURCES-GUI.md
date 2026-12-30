@@ -1,0 +1,29 @@
+# Sources et filtres dans la fenêtre d’origine
+
+Le client Windows utilise le pont de l’interface d’origine. Les tests de fenêtre passent par ce pont dans un profil de vérification isolé. Le code C# sert uniquement à produire les références de comparaison.
+
+## Sélection de tableau de bord
+
+Les commandes `dashboard.selection.get` et `dashboard.selection.remember` portent sur la dernière sélection générale, personnelle ou métier. Elles fonctionnent aussi avant l’ouverture d’une liste. Les identifiants sont dédupliqués. Réordonner la même sélection n’écrase pas l’ordre enregistré. Une modification effective déclenche la notification des paramètres sans changer la révision des tickets. Cette distinction empêche le rejet injustifié de la prochaine requête.
+
+Le profil Windows enregistre ces préférences chiffrées. La simulation et le fichier de test gardent leurs propres valeurs en mémoire. Le test Windows relit les paramètres depuis le disque, vérifie l’isolement du fichier de test et contrôle le retour aux préférences précédentes. Les filtres enregistrés par nom et la copie des identifiants font l’objet de comparaisons séparées.
+
+## Import, colonnes et cache
+
+Le choix d’un fichier et son ouverture sont deux étapes. La seconde vérifie de nouveau le profil, la révision, le délai et les octets du fichier. La limite de lecture est de 16 Mio. Les formats pris en charge sont CSV, TSV, TXT, XLSX et XLSM. Le lecteur n’exécute ni macro ni formule. L’import privé peut lire les résultats déjà enregistrés dans le classeur. Les valeurs absentes et les exclusions de lignes ou colonnes masquées sont signalées.
+
+La grille, les cellules et les indicateurs lisent les colonnes identifiées dans la liste ouverte. La dernière liste privée peut être rouverte sans le fichier initial depuis le cache local chiffré du profil. Les essais et la démonstration n’alimentent pas ce cache. Son effacement confirmé conserve les lignes et le panier en cours. Les documents et les conversations GLPI ne sont pas inclus dans une liste importée.
+
+## Reproduire sur des données fictives
+
+Le flux [rust-parite.yml](../../.github/workflows/rust-parite.yml) vérifie les sources 6.4.0 et exécute les comparaisons sur Windows. Les sorties de référence sont indépendantes de la matrice.
+
+| Générateur | Référence | Ce que le test compare |
+| --- | --- | --- |
+| WeatherReference, Check-Saved | selection-saved.json | 36 lectures, écritures et erreurs de sélection |
+| SourceSessionReference | selection-session.json | État, changement de révision et notification dans la session d’origine |
+| WeatherReference, Check-Selection | weather-selection.json | Seuils, suppression et copie d’identifiants |
+| RecordReference, Check-Access | source-access.json | Droits des 537 commandes selon la source et 18 cas de panier |
+| RecordReference, Check-Cells | cells-640.json | Coordonnées, rôles de colonnes, valeurs et états de cache |
+
+Exécuter les tests du paquet `pilot-portal` puis `rust/portal/Check.ps1` avec `-Original` et ensuite avec `-Original -WithAssistant`, dans deux répertoires de rapports distincts. Le vérificateur de `tests/WindowsPortalReport` exige les marqueurs de réouverture et les résultats des contrôles. Ces scénarios ciblés ne certifient pas les autres parcours ni une identité visuelle sur chaque écran.
