@@ -1,0 +1,956 @@
+{
+  "headers": [
+    "ID",
+    "Titre",
+    "Statut",
+    "Autre ID",
+    "Autre titre"
+  ],
+  "revision": 1,
+  "rows": [
+    {
+      "op": "views",
+      "request": {},
+      "result": [],
+      "error": ""
+    },
+    {
+      "op": "columns",
+      "request": {},
+      "result": {
+        "revision": 1,
+        "columns": [
+          {
+            "sourceIndex": 0,
+            "displayIndex": 0,
+            "visible": true,
+            "width": 165,
+            "autoWidth": false
+          },
+          {
+            "sourceIndex": 1,
+            "displayIndex": 1,
+            "visible": true,
+            "width": 165,
+            "autoWidth": false
+          },
+          {
+            "sourceIndex": 2,
+            "displayIndex": 2,
+            "visible": true,
+            "width": 165,
+            "autoWidth": false
+          },
+          {
+            "sourceIndex": 3,
+            "displayIndex": 3,
+            "visible": true,
+            "width": 165,
+            "autoWidth": false
+          },
+          {
+            "sourceIndex": 4,
+            "displayIndex": 4,
+            "visible": true,
+            "width": 165,
+            "autoWidth": false
+          }
+        ],
+        "families": [
+          {
+            "index": 0,
+            "family": "Identit\u00E9 et classement"
+          },
+          {
+            "index": 1,
+            "family": "Identit\u00E9 et classement"
+          },
+          {
+            "index": 2,
+            "family": "Identit\u00E9 et classement"
+          },
+          {
+            "index": 3,
+            "family": "Autres champs"
+          },
+          {
+            "index": 4,
+            "family": "Autres champs"
+          }
+        ]
+      },
+      "error": ""
+    },
+    {
+      "op": "columns",
+      "request": {
+        "revision": 0,
+        "columns": [
+          {
+            "sourceIndex": 1,
+            "displayIndex": 0,
+            "visible": false,
+            "width": 55.5
+          },
+          {
+            "sourceIndex": 0,
+            "displayIndex": 1,
+            "width": 1625,
+            "autoWidth": true
+          },
+          {
+            "sourceIndex": 0,
+            "width": 500
+          }
+        ]
+      },
+      "result": null,
+      "error": "Le relev\u00E9 a chang\u00E9. Actualisez cet \u00E9cran avant de poursuivre."
+    },
+    {
+      "op": "columns",
+      "request": {
+        "revision": 1,
+        "columns": [
+          {
+            "sourceIndex": 1,
+            "displayIndex": 0,
+            "visible": false,
+            "width": 55.5
+          },
+          {
+            "sourceIndex": 0,
+            "displayIndex": 1,
+            "width": 1625,
+            "autoWidth": true
+          },
+          {
+            "sourceIndex": 0,
+            "width": 500
+          }
+        ]
+      },
+      "result": {
+        "revision": 1,
+        "columns": [
+          {
+            "sourceIndex": 0,
+            "displayIndex": 1,
+            "visible": true,
+            "width": 1200,
+            "autoWidth": true
+          },
+          {
+            "sourceIndex": 1,
+            "displayIndex": 0,
+            "visible": false,
+            "width": 70,
+            "autoWidth": false
+          },
+          {
+            "sourceIndex": 2,
+            "displayIndex": 2,
+            "visible": true,
+            "width": 165,
+            "autoWidth": false
+          },
+          {
+            "sourceIndex": 3,
+            "displayIndex": 3,
+            "visible": true,
+            "width": 165,
+            "autoWidth": false
+          },
+          {
+            "sourceIndex": 4,
+            "displayIndex": 4,
+            "visible": true,
+            "width": 165,
+            "autoWidth": false
+          }
+        ],
+        "families": [
+          {
+            "index": 0,
+            "family": "Identit\u00E9 et classement"
+          },
+          {
+            "index": 1,
+            "family": "Identit\u00E9 et classement"
+          },
+          {
+            "index": 2,
+            "family": "Identit\u00E9 et classement"
+          },
+          {
+            "index": 3,
+            "family": "Autres champs"
+          },
+          {
+            "index": 4,
+            "family": "Autres champs"
+          }
+        ]
+      },
+      "error": ""
+    },
+    {
+      "op": "columns",
+      "request": {},
+      "result": {
+        "revision": 1,
+        "columns": [
+          {
+            "sourceIndex": 0,
+            "displayIndex": 1,
+            "visible": true,
+            "width": 1200,
+            "autoWidth": true
+          },
+          {
+            "sourceIndex": 1,
+            "displayIndex": 0,
+            "visible": false,
+            "width": 70,
+            "autoWidth": false
+          },
+          {
+            "sourceIndex": 2,
+            "displayIndex": 2,
+            "visible": true,
+            "width": 165,
+            "autoWidth": false
+          },
+          {
+            "sourceIndex": 3,
+            "displayIndex": 3,
+            "visible": true,
+            "width": 165,
+            "autoWidth": false
+          },
+          {
+            "sourceIndex": 4,
+            "displayIndex": 4,
+            "visible": true,
+            "width": 165,
+            "autoWidth": false
+          }
+        ],
+        "families": [
+          {
+            "index": 0,
+            "family": "Identit\u00E9 et classement"
+          },
+          {
+            "index": 1,
+            "family": "Identit\u00E9 et classement"
+          },
+          {
+            "index": 2,
+            "family": "Identit\u00E9 et classement"
+          },
+          {
+            "index": 3,
+            "family": "Autres champs"
+          },
+          {
+            "index": 4,
+            "family": "Autres champs"
+          }
+        ]
+      },
+      "error": ""
+    },
+    {
+      "op": "columns",
+      "request": {
+        "revision": 1,
+        "columns": [
+          {
+            "sourceIndex": 0,
+            "displayIndex": 0,
+            "visible": false
+          },
+          {
+            "sourceIndex": 1,
+            "displayIndex": 0,
+            "visible": false
+          },
+          {
+            "sourceIndex": 2,
+            "displayIndex": 0,
+            "visible": false
+          },
+          {
+            "sourceIndex": 3,
+            "displayIndex": 0,
+            "visible": false
+          },
+          {
+            "sourceIndex": 4,
+            "displayIndex": 0,
+            "visible": false
+          }
+        ]
+      },
+      "result": {
+        "revision": 1,
+        "columns": [
+          {
+            "sourceIndex": 0,
+            "displayIndex": 0,
+            "visible": true,
+            "width": 165,
+            "autoWidth": false
+          },
+          {
+            "sourceIndex": 1,
+            "displayIndex": 1,
+            "visible": false,
+            "width": 165,
+            "autoWidth": false
+          },
+          {
+            "sourceIndex": 2,
+            "displayIndex": 2,
+            "visible": false,
+            "width": 165,
+            "autoWidth": false
+          },
+          {
+            "sourceIndex": 3,
+            "displayIndex": 3,
+            "visible": false,
+            "width": 165,
+            "autoWidth": false
+          },
+          {
+            "sourceIndex": 4,
+            "displayIndex": 4,
+            "visible": false,
+            "width": 165,
+            "autoWidth": false
+          }
+        ],
+        "families": [
+          {
+            "index": 0,
+            "family": "Identit\u00E9 et classement"
+          },
+          {
+            "index": 1,
+            "family": "Identit\u00E9 et classement"
+          },
+          {
+            "index": 2,
+            "family": "Identit\u00E9 et classement"
+          },
+          {
+            "index": 3,
+            "family": "Autres champs"
+          },
+          {
+            "index": 4,
+            "family": "Autres champs"
+          }
+        ]
+      },
+      "error": ""
+    },
+    {
+      "op": "saveView",
+      "request": {
+        "revision": 1,
+        "id": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "name": "Z\u00E8bre",
+        "search": "\u00E9cran",
+        "columns": [
+          {
+            "sourceIndex": 1,
+            "displayIndex": 0,
+            "visible": false,
+            "width": 55.5
+          },
+          {
+            "sourceIndex": 0,
+            "displayIndex": 1,
+            "width": 1625,
+            "autoWidth": true
+          },
+          {
+            "sourceIndex": 0,
+            "width": 500
+          }
+        ],
+        "transform": {
+          "filters": [
+            {
+              "column": 1,
+              "value": "\u00E9cran"
+            },
+            {
+              "column": 2,
+              "operator": "not-empty"
+            }
+          ],
+          "sorts": [
+            {
+              "column": 0,
+              "type": "number"
+            },
+            {
+              "column": 1,
+              "descending": true
+            }
+          ]
+        }
+      },
+      "result": {
+        "id": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "name": "Z\u00E8bre",
+        "headerFingerprint": "5013691D1A1957D6BAEC007831C284750E4E6692EEF919A59B7DA25373A0A75C",
+        "search": "\u00E9cran",
+        "columnsCount": 5,
+        "transform": {
+          "filters": [
+            {
+              "column": 1,
+              "operator": "contains",
+              "value": "\u00E9cran"
+            },
+            {
+              "column": 2,
+              "operator": "not-empty",
+              "value": ""
+            }
+          ],
+          "sorts": [
+            {
+              "column": 0,
+              "descending": false,
+              "type": "number"
+            },
+            {
+              "column": 1,
+              "descending": true,
+              "type": "text"
+            }
+          ]
+        },
+        "columns": [
+          {
+            "sourceIndex": 1,
+            "displayIndex": 0,
+            "visible": false,
+            "width": 55.5,
+            "autoWidth": false
+          },
+          {
+            "sourceIndex": 0,
+            "displayIndex": 1,
+            "visible": true,
+            "width": 1625,
+            "autoWidth": true
+          },
+          {
+            "sourceIndex": 0,
+            "displayIndex": 0,
+            "visible": true,
+            "width": 500,
+            "autoWidth": false
+          }
+        ]
+      },
+      "error": ""
+    },
+    {
+      "op": "saveView",
+      "request": {
+        "revision": 1,
+        "id": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "name": "Audio"
+      },
+      "result": {
+        "id": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "name": "Audio",
+        "headerFingerprint": "5013691D1A1957D6BAEC007831C284750E4E6692EEF919A59B7DA25373A0A75C",
+        "search": "",
+        "columnsCount": 5,
+        "transform": {
+          "filters": [],
+          "sorts": []
+        },
+        "columns": []
+      },
+      "error": ""
+    },
+    {
+      "op": "views",
+      "request": {},
+      "result": [
+        {
+          "id": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+          "name": "Audio",
+          "headerFingerprint": "5013691D1A1957D6BAEC007831C284750E4E6692EEF919A59B7DA25373A0A75C",
+          "search": "",
+          "columnsCount": 5,
+          "transform": {
+            "filters": [],
+            "sorts": []
+          },
+          "columns": []
+        },
+        {
+          "id": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "name": "Z\u00E8bre",
+          "headerFingerprint": "5013691D1A1957D6BAEC007831C284750E4E6692EEF919A59B7DA25373A0A75C",
+          "search": "\u00E9cran",
+          "columnsCount": 5,
+          "transform": {
+            "filters": [
+              {
+                "column": 1,
+                "operator": "contains",
+                "value": "\u00E9cran"
+              },
+              {
+                "column": 2,
+                "operator": "not-empty",
+                "value": ""
+              }
+            ],
+            "sorts": [
+              {
+                "column": 0,
+                "descending": false,
+                "type": "number"
+              },
+              {
+                "column": 1,
+                "descending": true,
+                "type": "text"
+              }
+            ]
+          },
+          "columns": [
+            {
+              "sourceIndex": 1,
+              "displayIndex": 0,
+              "visible": false,
+              "width": 55.5,
+              "autoWidth": false
+            },
+            {
+              "sourceIndex": 0,
+              "displayIndex": 1,
+              "visible": true,
+              "width": 1625,
+              "autoWidth": true
+            },
+            {
+              "sourceIndex": 0,
+              "displayIndex": 0,
+              "visible": true,
+              "width": 500,
+              "autoWidth": false
+            }
+          ]
+        }
+      ],
+      "error": ""
+    },
+    {
+      "op": "saveView",
+      "request": {
+        "revision": 1,
+        "id": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "name": "Filtr\u00E9",
+        "search": "autre"
+      },
+      "result": {
+        "id": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "name": "Filtr\u00E9",
+        "headerFingerprint": "5013691D1A1957D6BAEC007831C284750E4E6692EEF919A59B7DA25373A0A75C",
+        "search": "autre",
+        "columnsCount": 5,
+        "transform": {
+          "filters": [],
+          "sorts": []
+        },
+        "columns": []
+      },
+      "error": ""
+    },
+    {
+      "op": "views",
+      "request": {},
+      "result": [
+        {
+          "id": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+          "name": "Audio",
+          "headerFingerprint": "5013691D1A1957D6BAEC007831C284750E4E6692EEF919A59B7DA25373A0A75C",
+          "search": "",
+          "columnsCount": 5,
+          "transform": {
+            "filters": [],
+            "sorts": []
+          },
+          "columns": []
+        },
+        {
+          "id": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "name": "Filtr\u00E9",
+          "headerFingerprint": "5013691D1A1957D6BAEC007831C284750E4E6692EEF919A59B7DA25373A0A75C",
+          "search": "autre",
+          "columnsCount": 5,
+          "transform": {
+            "filters": [],
+            "sorts": []
+          },
+          "columns": []
+        }
+      ],
+      "error": ""
+    },
+    {
+      "op": "saveView",
+      "request": {
+        "revision": 0,
+        "id": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+      },
+      "result": null,
+      "error": "Le relev\u00E9 a chang\u00E9. Actualisez cet \u00E9cran avant de poursuivre."
+    },
+    {
+      "op": "saveView",
+      "request": {
+        "id": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+      },
+      "result": null,
+      "error": "Le relev\u00E9 a chang\u00E9. Actualisez cet \u00E9cran avant de poursuivre."
+    },
+    {
+      "op": "saveView",
+      "request": {
+        "revision": 1,
+        "id": "bad"
+      },
+      "result": null,
+      "error": "Une vue nomm\u00E9e est invalide."
+    },
+    {
+      "op": "saveView",
+      "request": {
+        "revision": 1,
+        "id": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "name": ""
+      },
+      "result": null,
+      "error": "Une vue nomm\u00E9e est invalide."
+    },
+    {
+      "op": "saveView",
+      "request": {
+        "revision": 1,
+        "id": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "name": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+      },
+      "result": null,
+      "error": "Une vue nomm\u00E9e est invalide."
+    },
+    {
+      "op": "saveView",
+      "request": {
+        "revision": 1,
+        "id": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "search": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+      },
+      "result": null,
+      "error": "Une vue nomm\u00E9e est invalide."
+    },
+    {
+      "op": "saveView",
+      "request": {
+        "revision": 1,
+        "id": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "columns": [
+          {},
+          {},
+          {},
+          {},
+          {},
+          {}
+        ]
+      },
+      "result": null,
+      "error": "Une vue nomm\u00E9e est invalide."
+    },
+    {
+      "op": "saveView",
+      "request": {
+        "revision": 1,
+        "id": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "transform": {
+          "filters": [
+            {
+              "column": -1
+            }
+          ]
+        }
+      },
+      "result": null,
+      "error": "Un filtre de colonne est invalide."
+    },
+    {
+      "op": "saveView",
+      "request": {
+        "revision": 1,
+        "id": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "transform": {
+          "filters": [
+            {
+              "column": 5
+            }
+          ]
+        }
+      },
+      "result": null,
+      "error": "Un filtre de colonne est invalide."
+    },
+    {
+      "op": "saveView",
+      "request": {
+        "revision": 1,
+        "id": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "transform": {
+          "filters": [
+            {
+              "column": 2,
+              "operator": "any"
+            }
+          ]
+        }
+      },
+      "result": null,
+      "error": "Un filtre de colonne est invalide."
+    },
+    {
+      "op": "saveView",
+      "request": {
+        "revision": 1,
+        "id": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "transform": {
+          "filters": [
+            {
+              "column": 2
+            },
+            {
+              "column": 2
+            },
+            {
+              "column": 2
+            },
+            {
+              "column": 2
+            },
+            {
+              "column": 2
+            },
+            {
+              "column": 2
+            },
+            {
+              "column": 2
+            },
+            {
+              "column": 2
+            },
+            {
+              "column": 2
+            },
+            {
+              "column": 2
+            },
+            {
+              "column": 2
+            },
+            {
+              "column": 2
+            },
+            {
+              "column": 2
+            }
+          ]
+        }
+      },
+      "result": null,
+      "error": "La vue accepte 12 filtres et 4 niveaux de tri."
+    },
+    {
+      "op": "saveView",
+      "request": {
+        "revision": 1,
+        "id": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "transform": {
+          "sorts": [
+            {
+              "column": 1
+            },
+            {
+              "column": 1
+            }
+          ]
+        }
+      },
+      "result": null,
+      "error": "Un niveau de tri est invalide ou r\u00E9p\u00E9t\u00E9."
+    },
+    {
+      "op": "saveView",
+      "request": {
+        "revision": 1,
+        "id": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "transform": {
+          "sorts": [
+            {
+              "column": 2,
+              "type": "auto"
+            }
+          ]
+        }
+      },
+      "result": null,
+      "error": "Un niveau de tri est invalide ou r\u00E9p\u00E9t\u00E9."
+    },
+    {
+      "op": "saveView",
+      "request": {
+        "revision": 1,
+        "id": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "transform": {
+          "sorts": [
+            {
+              "column": 0
+            },
+            {
+              "column": 1
+            },
+            {
+              "column": 2
+            },
+            {
+              "column": 3
+            },
+            {
+              "column": 4
+            }
+          ]
+        }
+      },
+      "result": null,
+      "error": "La vue accepte 12 filtres et 4 niveaux de tri."
+    },
+    {
+      "op": "views",
+      "request": {},
+      "result": [
+        {
+          "id": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+          "name": "Audio",
+          "headerFingerprint": "5013691D1A1957D6BAEC007831C284750E4E6692EEF919A59B7DA25373A0A75C",
+          "search": "",
+          "columnsCount": 5,
+          "transform": {
+            "filters": [],
+            "sorts": []
+          },
+          "columns": []
+        },
+        {
+          "id": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "name": "Filtr\u00E9",
+          "headerFingerprint": "5013691D1A1957D6BAEC007831C284750E4E6692EEF919A59B7DA25373A0A75C",
+          "search": "autre",
+          "columnsCount": 5,
+          "transform": {
+            "filters": [],
+            "sorts": []
+          },
+          "columns": []
+        }
+      ],
+      "error": ""
+    },
+    {
+      "op": "removeView",
+      "request": {
+        "id": "zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz"
+      },
+      "result": null,
+      "error": "Champ texte invalide : id"
+    },
+    {
+      "op": "removeView",
+      "request": {
+        "id": "absent"
+      },
+      "result": {
+        "removed": true
+      },
+      "error": ""
+    },
+    {
+      "op": "removeView",
+      "request": {},
+      "result": {
+        "removed": true
+      },
+      "error": ""
+    },
+    {
+      "op": "removeView",
+      "request": {
+        "id": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+      },
+      "result": {
+        "removed": true
+      },
+      "error": ""
+    },
+    {
+      "op": "views",
+      "request": {},
+      "result": [
+        {
+          "id": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+          "name": "Audio",
+          "headerFingerprint": "5013691D1A1957D6BAEC007831C284750E4E6692EEF919A59B7DA25373A0A75C",
+          "search": "",
+          "columnsCount": 5,
+          "transform": {
+            "filters": [],
+            "sorts": []
+          },
+          "columns": []
+        }
+      ],
+      "error": ""
+    },
+    {
+      "op": "removeView",
+      "request": {
+        "id": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+      },
+      "result": {
+        "removed": true
+      },
+      "error": ""
+    },
+    {
+      "op": "views",
+      "request": {},
+      "result": [],
+      "error": ""
+    }
+  ]
+}

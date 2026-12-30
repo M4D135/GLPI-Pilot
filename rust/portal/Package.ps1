@@ -30,11 +30,12 @@ try{
         Copy-Item -LiteralPath $loader[0] -Destination $out
     }
     $notice=Join-Path $out 'NOTICE.txt'
-    @('GLPI-Pilot 6.4 - Windows x64 / WebView2','Native host: pilot-portal. Requires Microsoft Edge WebView2 Runtime.',
+    $notices = [System.Collections.Generic.List[string]]::new()
+    $notices.AddRange([string[]]@('GLPI-Pilot 6.4 - Windows x64 / WebView2','Native host: pilot-portal. Requires Microsoft Edge WebView2 Runtime.',
       'Optional Relais pack: keep Relais/bin, Relais/models and third-party notices together.',
-      'GLPI DOM adapters: bridge.js, ticket-details.js, portal/src/inspect.js, portal/src/submit.js.','')|Set-Content $notice -Encoding UTF8
-    Get-Content "$repo\licenses\WebView2-SDK-LICENSE.txt" -Raw -Encoding UTF8|Add-Content $notice -Encoding UTF8
-    Get-Content "$repo\licenses\NaturalEarth-PUBLIC-DOMAIN.txt" -Raw -Encoding UTF8|Add-Content $notice -Encoding UTF8
+      'GLPI DOM adapters: bridge.js, ticket-details.js, portal/src/inspect.js, portal/src/submit.js.',''))
+    $notices.Add((Get-Content "$repo\licenses\WebView2-SDK-LICENSE.txt" -Raw -Encoding UTF8))
+    $notices.Add((Get-Content "$repo\licenses\NaturalEarth-PUBLIC-DOMAIN.txt" -Raw -Encoding UTF8))
     $info=cargo metadata --locked --offline --format-version 1 --manifest-path $manifest --filter-platform ($hostLine -replace '^host: ','') | ConvertFrom-Json
     if($LASTEXITCODE){throw 'Dependency metadata failed'}
     $ids=@{}
@@ -45,17 +46,19 @@ try{
     foreach($pkg in $info.packages){
         $key=$pkg.name+' '+$pkg.version
         if(!$ids.ContainsKey($key) -or !$pkg.source){continue}
-        "`r`n$key  $($pkg.license)  $($pkg.repository)" | Add-Content $notice -Encoding UTF8
+        $notices.Add("`r`n$key  $($pkg.license)  $($pkg.repository)")
         Get-ChildItem (Split-Path $pkg.manifest_path) -File | Where-Object {$_.Name -match '^(LICENSE|LICENCE|COPYING|NOTICE)([-.].*)?$'} | ForEach-Object {
             $hash=(Get-FileHash $_.FullName).Hash
             if(!$seen.ContainsKey($hash)){
                 $seen[$hash]=$key
-                Get-Content $_.FullName -Raw -Encoding UTF8 | Add-Content $notice -Encoding UTF8
+                $notices.Add((Get-Content $_.FullName -Raw -Encoding UTF8))
             }else{
-                ("See "+$seen[$hash]+" ("+$_.Name+")")|Add-Content $notice -Encoding UTF8
+                $notices.Add("See "+$seen[$hash]+" ("+$_.Name+")")
             }
         }
     }
+    # Publish only a complete inventory. Do not reopen NOTICE for every crate.
+    $notices | Set-Content -LiteralPath $notice -Encoding UTF8
     Get-ChildItem $out|Select-Object Name,Length
 }finally{
     $env:CARGO_TARGET_X86_64_PC_WINDOWS_GNU_LINKER=$oldLinker

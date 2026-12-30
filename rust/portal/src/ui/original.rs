@@ -553,13 +553,14 @@ impl Host {
         if documents::OPS.contains(&op) {
             return self.documents_action(win, web, id, op, args);
         }
-        if self.demo.is_none() && self.records_cache.file.is_some() && records_cache::reads_grid(op)
+        if self.demo.is_none()
+            && (self.records_cache.file.is_some() || op == "records.removeView")
+            && records_cache::reads_grid(op)
         {
             if role == Role::User {
                 return Err(PROFILE);
             }
-            let session = self.current();
-            return self.records_cache.grid(op, args, &session, self.revision);
+            return self.live_grid(op, args);
         }
         if records_cache::OPS.contains(&op) || (op == "records.test.exit" && self.demo.is_none()) {
             return self.records_cache_action(win, op, args);

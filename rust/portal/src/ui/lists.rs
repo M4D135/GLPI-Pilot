@@ -2,6 +2,7 @@
 use super::*;
 mod differences;
 mod layout;
+pub(super) use layout::{named_columns, persistent_columns};
 
 pub(super) fn structural_key(headers: &[String]) -> String {
     layout::fingerprint(headers)

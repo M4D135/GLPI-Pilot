@@ -205,21 +205,29 @@ impl LocalFileState {
         session
     }
     fn grid_request(&mut self, op: &str, a: &Value, session: &Value, rev: u64) -> Local<Value> {
-        if a.get("revision").is_some_and(|r| r != rev) {
+        if !matches!(
+            op,
+            "records.views"
+                | "records.saveView"
+                | "records.removeView"
+                | "records.columns"
+                | "records.schema"
+        ) && a.get("revision").is_some_and(|r| r != rev)
+        {
             return Err(grid::REVISION);
         }
         match op {
             "records.saveView" | "records.removeView" | "records.views" => {
                 self.views.named_view(&self.table, op, a, rev)
             }
-            "records.schema" if !self.cached => Ok(json!({"available":false})),
+            "records.schema" => Ok(json!({"available":false})),
             "records.columns" => self.views.columns(&mut self.table, a, session, rev),
             "records.quality" => {
                 crate::ui::lists::analyze_source(&self.table, demo::now()?, "du fichier local")
             }
             _ => {
                 let mut v = grid::mapped(&mut self.table, session, op, a, &self.mapping)?;
-                if op == "records.list" && !self.views.columns.is_empty() {
+                if op == "records.list" && self.views.has_columns(&self.table.headers) {
                     v["columns"] = json!(self.views.columns);
                 }
                 Ok(v)
@@ -472,6 +480,52 @@ fn read_list(name: &str, data: &[u8]) -> Local<List> {
     }
 }
 impl Host {
+    pub(super) fn live_grid(&mut self, op: &str, args: &Value) -> Local<Value> {
+        let session = self.current();
+        if !self.records_cache.testing()
+            && matches!(
+                op,
+                "records.list"
+                    | "records.views"
+                    | "records.saveView"
+                    | "records.removeView"
+                    | "records.columns"
+            )
+        {
+            let profile = self.profile;
+            let epoch = policy::generation();
+            let store =
+                demo::vues::store::Store::new(&work::local(self.check)?, profile.active(), || {
+                    !policy::blocked()
+                        && policy::profile() == profile
+                        && policy::generation() == epoch
+                })?;
+            let active = self.records_cache.file.as_mut();
+            if op == "records.removeView" {
+                return store.named(op, args, &[], self.revision);
+            }
+            let file = active.ok_or("Aucun relevé chargé.")?;
+            match op {
+                "records.saveView" | "records.views" => {
+                    return store.named(op, args, &file.table.headers, self.revision);
+                }
+                "records.columns" => {
+                    return store.columns(
+                        &mut file.table,
+                        &mut file.views,
+                        args,
+                        &session,
+                        self.revision,
+                    );
+                }
+                "records.list" if !file.views.has_columns(&file.table.headers) => {
+                    store.load_columns(&file.table, &mut file.views)?
+                }
+                _ => (),
+            }
+        }
+        self.records_cache.grid(op, args, &session, self.revision)
+    }
     pub(super) fn records_cache_action(
         &mut self,
         win: &Window,

@@ -1,6 +1,7 @@
 // Calls the unmodified C# runtime on the isolated SessionFixture. It must not
 // navigate, start the browser, open a real profile or use registered accounts.
 using System.Text.Json;
+if (args.Length==2 && args[0]=="--views") {await Views.Run(args[1]);return;}
 if (args.Length != 1 || File.Exists(args[0])) throw new ArgumentException("Expected a new output file");
 var steps=new List<object>();
 foreach (var loaded in new[]{false,true}){

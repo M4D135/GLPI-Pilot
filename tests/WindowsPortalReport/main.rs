@@ -410,7 +410,7 @@ const BUSINESS_GUI: [&str; 63] = [
 ];
 fn gui(log: &str, rows: &mut Table, ai: bool) -> Check<()> {
     for marker in [
-        "original offline cache restored without input file, clear kept rows and basket ok",
+        "original offline cache restored without input file, private views reopened and removed, clear kept rows and basket ok",
         "original saved selection encrypted reload order preserved test file isolated ok",
         "original threshold editor saved 100 percent, recalculated and removed selection ok",
         "original CSV import reordered columns filtered grid active rows and source restoration ok",

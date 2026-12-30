@@ -6,7 +6,6 @@ use std::collections::BTreeSet;
 const BAD: &str = "Arguments invalides.";
 const UNSUPPORTED: &str = "Opération non prise en charge dans cette source.";
 const WRITE: &str = "Écriture non prise en charge dans cette source.";
-const TRANSFORM: &str = "Transformation complexe non prise en charge dans cette source.";
 const CONTEXT: &str = "Contexte non pris en charge dans cette source.";
 pub(super) const REVISION: &str = "Le relevé a changé. Actualisez cet écran avant de poursuivre.";
 
@@ -124,12 +123,77 @@ fn ordered<T: PartialOrd>(a: Option<T>, b: Option<T>, desc: bool) -> std::cmp::O
     }
 }
 
-pub(super) fn transform(
-    table: &List,
-    indices: &mut Vec<usize>,
-    args: &Value,
-) -> Result<(), &'static str> {
-    transform_mapped(table, indices, args, &Mapping::default())
+pub(super) fn transform(args: &Value, count: usize) -> Result<Value, &'static str> {
+    const LIMIT: &str = "La vue accepte 12 filtres et 4 niveaux de tri.";
+    const FILTER: &str = "Un filtre de colonne est invalide.";
+    const SORT: &str = "Un niveau de tri est invalide ou répété.";
+    let Some(value) = args.get("transform") else {
+        return Ok(json!({"filters":[],"sorts":[]}));
+    };
+    if !value.is_object() {
+        return Err(BAD);
+    }
+    let steps = |key: &str, n: usize| -> Result<&[Value], &'static str> {
+        match value.get(key) {
+            None => Ok(&[]),
+            Some(Value::Array(rows)) if rows.len() <= n => Ok(rows),
+            _ => Err(LIMIT),
+        }
+    };
+    let (filters, sorts) = (steps("filters", 12)?, steps("sorts", 4)?);
+    let column = |rule: &Value, message: &'static str| {
+        if !rule.is_object() {
+            return Err(message);
+        }
+        get_usize(rule, "column", 0)
+            .ok()
+            .filter(|c| *c < count)
+            .ok_or(message)
+    };
+    let mut predicates = Vec::new();
+    for rule in filters {
+        let col = column(rule, FILTER)?;
+        let text = rule
+            .get("value")
+            .map_or(Some(""), Value::as_str)
+            .filter(|s| s.encode_utf16().count() <= 2000)
+            .ok_or(FILTER)?;
+        let op = rule
+            .get("operator")
+            .map_or(Some("contains"), Value::as_str)
+            .ok_or(FILTER)?;
+        if !matches!(
+            op,
+            "contains"
+                | "not-contains"
+                | "eq"
+                | "ne"
+                | "empty"
+                | "not-empty"
+                | "gt"
+                | "lt"
+                | "before"
+                | "after"
+        ) {
+            return Err(FILTER);
+        }
+        predicates.push(json!({"column":col,"operator":op,"value":text}));
+    }
+    let mut keys = BTreeSet::new();
+    let mut order = Vec::new();
+    for rule in sorts {
+        let col = column(rule, SORT)?;
+        let desc = get_bool(rule, "descending", false)?;
+        let kind = rule
+            .get("type")
+            .map_or(Some("text"), Value::as_str)
+            .ok_or(SORT)?;
+        if !matches!(kind, "number" | "date" | "text") || !keys.insert(col) {
+            return Err(SORT);
+        }
+        order.push(json!({"column":col,"descending":desc,"type":kind}));
+    }
+    Ok(json!({"filters":predicates,"sorts":order}))
 }
 fn transform_mapped(
     table: &List,
@@ -159,55 +223,17 @@ fn transform_mapped(
             status == state
         });
     }
-    let Some(value) = args.get("transform") else {
+    if args.get("transform").is_none() {
         return Ok(());
-    };
-    if !value.is_object() {
-        return Err(BAD);
     }
-    let steps = |key: &str| -> Result<&[Value], &'static str> {
-        match value.get(key) {
-            None => Ok(&[]),
-            Some(Value::Array(rows)) if rows.len() <= 32 => Ok(rows),
-            _ => Err(TRANSFORM),
-        }
-    };
-    let column = |rule: &Value| {
-        num(&rule["column"])
-            .filter(|&i| i < table.headers.len())
-            .ok_or(BAD)
-    };
     use glpi_pilot::history::parse_date;
-    let (filters, sorts) = (steps("filters")?, steps("sorts")?);
-    if filters.len() > 12 || sorts.len() > 4 {
-        return Err("La vue accepte 12 filtres et 4 niveaux de tri.");
-    }
+    let value = transform(args, table.headers.len())?;
+    let filters = value["filters"].as_array().ok_or(BAD)?;
+    let sorts = value["sorts"].as_array().ok_or(BAD)?;
     for rule in filters {
-        let col = column(rule)?;
-        let text = rule
-            .get("value")
-            .map_or(Some(""), Value::as_str)
-            .filter(|s| s.encode_utf16().count() <= 2000)
-            .ok_or(BAD)?;
-        let op = rule
-            .get("operator")
-            .map_or(Some("contains"), Value::as_str)
-            .ok_or(BAD)?;
-        if !matches!(
-            op,
-            "contains"
-                | "not-contains"
-                | "eq"
-                | "ne"
-                | "empty"
-                | "not-empty"
-                | "gt"
-                | "lt"
-                | "before"
-                | "after"
-        ) {
-            return Err(TRANSFORM);
-        }
+        let col = num(&rule["column"]).ok_or(BAD)?;
+        let text = rule["value"].as_str().ok_or(BAD)?;
+        let op = rule["operator"].as_str().ok_or(BAD)?;
         indices.retain(|&i| {
             let x = &table.rows()[i][col];
             match op {
@@ -223,20 +249,13 @@ fn transform_mapped(
             }
         });
     }
-    let mut keys = BTreeSet::new();
     if !sorts.is_empty() {
         indices.sort_unstable()
     }
     for rule in sorts.iter().rev() {
-        let col = column(rule)?;
-        let desc = get_bool(rule, "descending", false)?;
-        let kind = rule
-            .get("type")
-            .map_or(Some("text"), Value::as_str)
-            .ok_or(BAD)?;
-        if !matches!(kind, "number" | "date" | "text") || !keys.insert(col) {
-            return Err("Un niveau de tri est invalide ou répété.");
-        }
+        let col = num(&rule["column"]).ok_or(BAD)?;
+        let desc = rule["descending"].as_bool().ok_or(BAD)?;
+        let kind = rule["type"].as_str().ok_or(BAD)?;
         indices.sort_by(|&a, &b| {
             let x = &table.rows()[a][col];
             let y = &table.rows()[b][col];

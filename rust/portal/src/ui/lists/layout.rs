@@ -21,7 +21,15 @@ pub(super) fn from_screen(
     input: &serde_json::Value,
     count: usize,
 ) -> Local<Vec<serde_json::Value>> {
-    use serde_json::{Value, json};
+    Ok(screen(&normalize(&screen_items(input)?, count)))
+}
+pub(in crate::ui) fn named_columns(input: &serde_json::Value) -> Local<Vec<serde_json::Value>> {
+    // A named view preserves raw values and order. The layout editor normalizes
+    // them on application, not when the view is created or listed.
+    Ok(screen(&screen_items(input)?))
+}
+fn screen_items(input: &serde_json::Value) -> Local<Vec<Column>> {
+    use serde_json::Value;
     let raw = input
         .as_array()
         .filter(|v| v.len() <= 16384)
@@ -52,9 +60,31 @@ pub(super) fn from_screen(
                 .ok_or(INVALID)?,
         });
     }
-    Ok(normalize(&items,count).iter().map(|c|json!({"sourceIndex":c.source_index,"displayIndex":c.display_index,"visible":c.visible,"autoWidth":c.auto_width,"width":c.width})).collect())
+    Ok(items)
 }
-
+fn screen(cols: &[Column]) -> Vec<serde_json::Value> {
+    use serde_json::json;
+    cols.iter().map(|c|json!({"sourceIndex":c.source_index,"displayIndex":c.display_index,"visible":c.visible,"autoWidth":c.auto_width,"width":c.width})).collect()
+}
+pub(in crate::ui) fn persistent_columns(
+    base: &Path,
+    role: Role,
+    headers: &[String],
+    input: Option<&serde_json::Value>,
+    previous: &[serde_json::Value],
+    guard: impl FnOnce() -> bool,
+) -> Local<Vec<serde_json::Value>> {
+    let Some(input) = input else {
+        return access(base, role, headers, None, guard).map(|v| screen(&v));
+    };
+    let before = if previous.is_empty() {
+        access(base, role, headers, None, || true)?
+    } else {
+        screen_items(&serde_json::Value::Array(previous.to_vec()))?
+    };
+    let raw = serde_json::to_string(&screen_items(input)?).map_err(|_| INVALID)?;
+    access(base, role, headers, Some((&raw, &before)), guard).map(|v| screen(&v))
+}
 impl Column {
     pub(super) fn index(&self) -> usize {
         self.source_index as usize

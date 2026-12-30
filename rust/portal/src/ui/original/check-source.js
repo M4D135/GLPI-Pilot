@@ -15,7 +15,16 @@ void (async () => {
     const selection = {runId:model.runId,revision:model.revision,kind:'metric',key:'active'};
     const rows = await api.call('dashboard.rows', selection);
     if (rows.total !== 2 || rows.rows[1].index !== 2 || rows.rows[1].values[3] !== '20') throw Error('rows');
+    const revision=source.revision;
+    const columns=(await api.call('records.columns',{})).columns;
+    columns[1].width=444;
+    const saved=await api.call('records.saveView',{revision,name:'Rappels privés',search:'Rappel',
+        columns,transform:{filters:[{column:0,operator:'not-empty'}]}});
+    await api.call('records.columns',{revision,columns:saved.columns});
+    const views=await api.call('records.views',{});
+    if (views.length!==1 || views[0].id!==saved.id || views[0].columnsCount!==4 ||
+        views[0].transform.filters[0].value!=='' || saved.headerFingerprint.length!==64) throw Error('view');
     const closed = await api.call('records.file.close', {});
     if (closed.loaded || closed.fileSource || closed.revision <= source.revision) throw Error('restore');
     document.body.dataset.localSourceTest = 'ok';
-})().catch(err=>{document.body.dataset.localSourceTest=['import','grid','metrics','rows','restore'].includes(err.message)?err.message:'bridge'});
+})().catch(err=>{document.body.dataset.localSourceTest=['import','grid','metrics','rows','restore','view'].includes(err.message)?err.message:'bridge'});

@@ -10,6 +10,13 @@ void (async () => {
         snapshot.rows!==3 || snapshot.cachedSavedAt!==saved.savedAt ||
         snapshot.date!==saved.extractedAt || snapshot.capabilities.ticketDetails) throw Error('restore');
     const revision=snapshot.revision;
+    const views=await api.call('records.views',{});
+    const view=views[0];
+    if (views.length!==1 || view.name!=='Rappels privés' || view.columns[1].width!==444) throw Error('view');
+    const rows=await api.call('records.list',{revision,transform:view.transform,search:view.search});
+    if (rows.total!==1 || rows.rows[0].cells[3]!=='20' || rows.columns[1].width!==444) throw Error('columns');
+    await api.call('records.removeView',{id:view.id});
+    if ((await api.call('records.views',{})).length) throw Error('remove');
     const read=()=>api.call('records.cell',{revision});
     const cell=await read();
     if (cell.header!=='Statut' || cell.role!=='status' || cell.raw!=='Nouveau' || !cell.historical)
@@ -21,4 +28,4 @@ void (async () => {
     if (cleared.available || after.available || !after.cachedSource || (await read()).raw!=='Nouveau' ||
         (await api.call('records.basket',{})).rows.join(',')!=='0,2') throw Error('clear');
     document.body.dataset.localOfflineTest='ok';
-})().catch(err=>{document.body.dataset.localOfflineTest=['receipt','restore','cell','basket','clear'].includes(err.message)?err.message:'bridge'});
+})().catch(err=>{document.body.dataset.localOfflineTest=['receipt','restore','cell','basket','clear','view','columns','remove'].includes(err.message)?err.message:'bridge'});

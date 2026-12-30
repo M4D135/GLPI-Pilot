@@ -1071,7 +1071,7 @@ impl Check {
                     Some(stage)=>{writeln!(f,"offline failure {stage}")?;return Err("Échec du relevé conservé.".into())},
                     None=>return Ok(())
                 }
-                writeln!(f,"original offline cache restored without input file, clear kept rows and basket ok")?;
+                writeln!(f,"original offline cache restored without input file, private views reopened and removed, clear kept rows and basket ok")?;
                 host.close(web)?;
             }
             _ => return Ok(()),

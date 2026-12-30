@@ -1,4 +1,4 @@
-//! Columns and named views belong to the active table. No write to the real profile.
+//! Shared view rules. The demo and test imports keep their own temporary state.
 use super::{BAD, Demo, Local, Value, grid, json, team};
 use crate::ui::lists::{display_columns, structural_key};
 
@@ -8,8 +8,78 @@ const INVALID: &str = "Une vue nommée est invalide.";
 pub(in crate::ui::original) struct State {
     named: Vec<Value>,
     pub(in crate::ui::original) columns: Vec<Value>,
+    scope: Option<String>,
 }
 
+pub(in crate::ui::original) mod store;
+
+fn validated(a: &Value, key: &str, count: usize) -> Local<Value> {
+    let id = match a.get("id") {
+        None => team::guid()?,
+        Some(v) => v
+            .as_str()
+            .filter(|s| s.len() == 32 && s.bytes().all(|c| c.is_ascii_hexdigit()))
+            .ok_or(INVALID)?
+            .to_string(),
+    };
+    let name = a
+        .get("name")
+        .map_or(Some("Vue"), Value::as_str)
+        .filter(|s| !s.trim().is_empty() && s.encode_utf16().count() <= 120)
+        .ok_or(INVALID)?;
+    let search = a
+        .get("search")
+        .map_or(Some(""), Value::as_str)
+        .filter(|s| s.encode_utf16().count() <= 2000)
+        .ok_or(INVALID)?;
+    let empty = json!([]);
+    let raw = a.get("columns").unwrap_or(&empty);
+    if raw
+        .as_array()
+        .is_none_or(|v| v.len() > count || v.iter().any(Value::is_null))
+        || a.get("transform").is_some_and(Value::is_null)
+    {
+        return Err(INVALID);
+    }
+    let columns = crate::ui::lists::named_columns(raw)?;
+    let transform = grid::transform(a, count)?;
+    Ok(
+        json!({"name":name,"id":id,"headerFingerprint":key,"columnsCount":count,"search":search,"transform":transform,"columns":columns}),
+    )
+}
+
+fn by_name(left: &Value, right: &Value) -> std::cmp::Ordering {
+    use windows_sys::Win32::Globalization::{
+        CSTR_EQUAL, CSTR_GREATER_THAN, CSTR_LESS_THAN, CompareStringW, LOCALE_USER_DEFAULT,
+        NORM_IGNORECASE,
+    };
+    fn text(v: &Value) -> Vec<u16> {
+        v["name"]
+            .as_str()
+            .unwrap_or_default()
+            .encode_utf16()
+            .collect()
+    }
+    let a = text(left);
+    let b = text(right);
+    // SAFETY: the two UTF-16 buffers live for this call, with explicit counts
+    // validated to be at most 120 code units by validated().
+    match unsafe {
+        CompareStringW(
+            LOCALE_USER_DEFAULT,
+            NORM_IGNORECASE,
+            a.as_ptr(),
+            a.len() as i32,
+            b.as_ptr(),
+            b.len() as i32,
+        )
+    } {
+        CSTR_LESS_THAN => std::cmp::Ordering::Less,
+        CSTR_EQUAL => std::cmp::Ordering::Equal,
+        CSTR_GREATER_THAN => std::cmp::Ordering::Greater,
+        _ => a.cmp(&b),
+    }
+}
 impl Demo {
     pub(in crate::ui::original) fn vues(&mut self, op: &str, a: &Value, rev: u64) -> Local<Value> {
         self.vues.named_view(&self.table, op, a, rev)
@@ -20,6 +90,16 @@ impl Demo {
 }
 
 impl State {
+    pub(in crate::ui::original) fn has_columns(&self, headers: &[String]) -> bool {
+        self.scope
+            .as_ref()
+            .is_some_and(|key| key == &structural_key(headers))
+    }
+    fn set_columns(&mut self, headers: &[String], columns: Vec<Value>) {
+        self.scope = Some(structural_key(headers));
+        self.columns = columns;
+    }
+
     pub(in crate::ui::original) fn named_view(
         &mut self,
         table: &super::List,
@@ -27,8 +107,11 @@ impl State {
         a: &Value,
         rev: u64,
     ) -> Local<Value> {
-        let key = structural_key(&table.headers);
-        let count = table.headers.len();
+        self.for_headers(&table.headers, op, a, rev)
+    }
+    fn for_headers(&mut self, headers: &[String], op: &str, a: &Value, rev: u64) -> Local<Value> {
+        let key = structural_key(headers);
+        let count = headers.len();
         match op {
             "records.views" => Ok(json!(
                 self.named
@@ -37,54 +120,30 @@ impl State {
                     .collect::<Vec<_>>()
             )),
             "records.removeView" => {
-                if a.get("revision").is_some_and(|r| r != rev) {
-                    return Err("La révision du relevé a changé.");
-                }
-                let id = a["id"]
-                    .as_str()
-                    .filter(|s| s.encode_utf16().count() <= 80)
-                    .ok_or(BAD)?;
+                let id = match a.get("id") {
+                    None | Some(Value::Null) => "",
+                    Some(v) => v
+                        .as_str()
+                        .filter(|s| s.encode_utf16().count() <= 80)
+                        .ok_or("Champ texte invalide : id")?,
+                };
                 self.named.retain(|v| v["id"] != id);
                 Ok(json!({"removed":true}))
             }
             "records.saveView" => {
                 if a["revision"] != rev {
-                    return Err("La révision du relevé a changé.");
+                    return Err(grid::REVISION);
                 }
-                let id = match a.get("id") {
-                    None => team::guid()?,
-                    Some(v) => v
-                        .as_str()
-                        .filter(|s| s.len() == 32 && s.bytes().all(|c| c.is_ascii_hexdigit()))
-                        .ok_or(INVALID)?
-                        .to_string(),
-                };
-                let name = a
-                    .get("name")
-                    .map_or(Some("Vue"), Value::as_str)
-                    .filter(|s| !s.trim().is_empty() && s.encode_utf16().count() <= 120)
-                    .ok_or(INVALID)?;
-                let search = a
-                    .get("search")
-                    .map_or(Some(""), Value::as_str)
-                    .filter(|s| s.encode_utf16().count() <= 2000)
-                    .ok_or(INVALID)?;
-                let cols = a.get("columns").cloned().unwrap_or_else(|| json!([]));
-                if cols.as_array().is_none_or(|v| v.len() > count) {
-                    return Err(INVALID);
-                }
-                display_columns(&cols, count)?;
-                grid::transform(table, &mut vec![], a)?;
-                let t = &a["transform"];
-                let steps = |k: &str| t.get(k).cloned().unwrap_or_else(|| json!([]));
-                let item = json!({"name":name,"id":id,"headerFingerprint":key,"columnsCount":count,"search":search,"transform":{"filters":steps("filters"),"sorts":steps("sorts")},"columns":cols});
+                let item = validated(a, &key, count)?;
                 let mut all = self.named.clone();
-                all.retain(|v| v["id"] != id);
-                if all.len() >= 64 {
+                if let Some(pos) = all.iter().position(|v| v["id"] == item["id"]) {
+                    all[pos] = item.clone();
+                } else if all.len() >= 64 {
                     return Err("Conservez au maximum 64 vues nommées sur ce poste.");
+                } else {
+                    all.push(item.clone());
                 }
-                all.push(item.clone());
-                all.sort_by_cached_key(|v| v["name"].as_str().unwrap_or_default().to_lowercase());
+                all.sort_by(by_name);
                 if serde_json::to_vec(&all).map_err(|_| BAD)?.len() > 2 * 1024 * 1024 {
                     return Err("Les vues dépassent 2 Mio.");
                 }
@@ -102,16 +161,18 @@ impl State {
         session: &Value,
         rev: u64,
     ) -> Local<Value> {
-        let mut input = a.clone();
-        let columns = input.as_object_mut().ok_or(BAD)?.remove("columns");
-        let mut result = grid::call(table, session, "records.columns", &input)?;
-        if let Some(raw) = columns {
-            if a["revision"] != rev {
-                return Err("La révision du relevé a changé.");
-            }
-            self.columns = display_columns(&raw, table.headers.len())?;
+        if !a.is_object() {
+            return Err(BAD);
         }
-        if !self.columns.is_empty() {
+        let columns = a.get("columns");
+        if columns.is_some() && a["revision"] != rev {
+            return Err(grid::REVISION);
+        }
+        let mut result = grid::call(table, session, "records.columns", &json!({}))?;
+        if let Some(raw) = columns {
+            self.set_columns(&table.headers, display_columns(raw, table.headers.len())?);
+        }
+        if self.has_columns(&table.headers) {
             result["columns"] = json!(self.columns)
         }
         Ok(result)

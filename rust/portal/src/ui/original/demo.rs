@@ -433,7 +433,7 @@ impl Demo {
                 }
                 input["technicianKeys"] = json!([]);
                 let mut result = grid::call(&mut self.table, session, op, &input)?;
-                if !self.vues.columns.is_empty() {
+                if self.vues.has_columns(&self.table.headers) {
                     result["columns"] = json!(self.vues.columns);
                 }
                 result["locationsAvailable"] = json!(true);

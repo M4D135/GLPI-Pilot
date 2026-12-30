@@ -4,6 +4,9 @@ void (async () => {
     const {token}=await api.call('records.test.import',{prepareOnly:true});
     const trial=await api.call('records.test.import',{token});
     if (!token || !trial.testMode || trial.fileSource || trial.rows!==3) throw Error('import');
+    if ((await api.call('records.views',{})).length!==0 ||
+        (await api.call('records.columns',{})).columns[1].width!==165) throw Error('columns');
+    await api.call('records.saveView',{revision:trial.revision,name:'Essai isolé'});
     const cache=await api.call('cache.state');
     if (cache.available || !cache.simulation || cache.rows || cache.fileName) throw Error('cache');
     const view={businessView:'groups'};
@@ -14,4 +17,4 @@ void (async () => {
     if (after.loaded || after.testMode || (await read()).selection.focusKeys.join('|')!=='group:B|group:A')
         throw Error('restore');
     document.body.dataset.localTrialTest='ok';
-})().catch(err=>{document.body.dataset.localTrialTest=['import','test','restore','cache'].includes(err.message)?err.message:'bridge'});
+})().catch(err=>{document.body.dataset.localTrialTest=['import','test','restore','cache','columns'].includes(err.message)?err.message:'bridge'});

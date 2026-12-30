@@ -176,6 +176,14 @@ jobs:
           if (($observed -replace [char]13,'').TrimEnd() -cne ($expected -replace [char]13,'').TrimEnd()) {
             throw 'Divergence avec les notifications ou les révisions de la version 6.4'
           }
+          $actual = Join-Path $env:RUNNER_TEMP 'views-session.json'
+          dotnet run --no-build --project tests/SourceSessionReference -c Release -p:PlaywrightPlatform=win -- --views $actual
+          if ($LASTEXITCODE) { throw 'Échec de la session de référence' }
+          $expected = Get-Content -Raw -Encoding utf8 rust/parity/views-session.json
+          $observed = Get-Content -Raw -Encoding utf8 $actual
+          if (($observed -replace [char]13,'').TrimEnd() -cne ($expected -replace [char]13,'').TrimEnd()) {
+            throw 'Divergence avec les vues ou les colonnes de la version 6.4'
+          }
       - name: Comparer les sélections mémorisées à la version 6.4
         shell: pwsh
         run: |
