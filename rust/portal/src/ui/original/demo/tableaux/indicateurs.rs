@@ -1,6 +1,6 @@
 use super::super::{classify, time};
 use super::Source;
-use super::{BAD, Demo, INVALID, Local, STALE, Value, array, json, key, list, num, text};
+use super::{BAD, INVALID, Local, STALE, Value, array, json, key, list, num, text};
 use crate::signals::status;
 use chrono::NaiveDate;
 use std::collections::BTreeMap;
@@ -699,17 +699,17 @@ pub(super) fn calculate(
  "fileSource":d.demo.is_none()&&!d.test&&!d.cached,"sourceIdentityReliable":d.reliable,"sourceStatusesKnown":d.known,"sourceKey":d.instance,"roster":roster}),
     )
 }
-impl Demo {
-    pub(in crate::ui::original::demo) fn page_table(
-        &self,
-        rows: &[usize],
-        a: &Value,
-        rev: u64,
-    ) -> Local<Value> {
-        page(&self.table, rows, a, rev)
+fn clipped_cell(text: &str) -> String {
+    let mut len = 0;
+    for (i, c) in text.char_indices() {
+        len += c.len_utf16();
+        if len > 1000 {
+            return format!("{}…", &text[..i]);
+        }
     }
+    text.to_owned()
 }
-pub(super) fn page(
+pub(in crate::ui::original::demo) fn page(
     table: &super::super::List,
     rows: &[usize],
     a: &Value,
@@ -726,7 +726,7 @@ pub(super) fn page(
             .iter()
             .skip(col)
             .take(20)
-            .map(|s| s.chars().take(1000).collect::<String>())
+            .map(|s| clipped_cell(s))
             .collect();
         out.push(json!({"index":i,"values":cells}));
     }

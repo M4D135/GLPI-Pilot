@@ -1,0 +1,1252 @@
+{
+  "common": {
+    "match": "all",
+    "favorite": false,
+    "conditionExpression": "",
+    "groupByTertiary": "",
+    "secondaryDateBucket": "none",
+    "tertiaryDateBucket": "none",
+    "percentile": 90,
+    "aggregate": "count",
+    "aggregateField": "",
+    "parameters": [],
+    "computedFields": [],
+    "groupBySecondary": "",
+    "groupDateBucket": "none",
+    "conditions": []
+  },
+  "templates": [
+    {
+      "id": "86dd67daa044f60f5f83c0b555ce5d5e",
+      "name": "Relevé par ville",
+      "description": "Champ Ville configuré, natif ou déduit du titre. Dans ce dernier cas, il s’agit d’une inférence, sans géocodage. Les valeurs absentes restent dans un groupe explicite.",
+      "category": "Villes",
+      "baseProbe": "total",
+      "groupBy": "role:city"
+    },
+    {
+      "id": "beef0fc5f950d2ab977cd26575156d7a",
+      "name": "Actifs par ville",
+      "description": "Champ Ville configuré, natif ou déduit du titre. Dans ce dernier cas, il s’agit d’une inférence, sans géocodage. Les valeurs absentes restent dans un groupe explicite.",
+      "category": "Villes",
+      "baseProbe": "active",
+      "groupBy": "role:city"
+    },
+    {
+      "id": "8e1916de259d593280230c6dd7c0921c",
+      "name": "En attente par ville",
+      "description": "Champ Ville configuré, natif ou déduit du titre. Dans ce dernier cas, il s’agit d’une inférence, sans géocodage. Les valeurs absentes restent dans un groupe explicite.",
+      "category": "Villes",
+      "baseProbe": "pending",
+      "groupBy": "role:city"
+    },
+    {
+      "id": "317229a379624cb359e9697cc343d292",
+      "name": "Priorités hautes par ville",
+      "description": "Champ Ville configuré, natif ou déduit du titre. Dans ce dernier cas, il s’agit d’une inférence, sans géocodage. Les valeurs absentes restent dans un groupe explicite.",
+      "category": "Villes",
+      "baseProbe": "high",
+      "groupBy": "role:city"
+    },
+    {
+      "id": "ccca15f3057f7b4c2f478b0ab233c2d4",
+      "name": "Échéances dépassées par ville",
+      "description": "Champ Ville configuré, natif ou déduit du titre. Dans ce dernier cas, il s’agit d’une inférence, sans géocodage. Les valeurs absentes restent dans un groupe explicite.",
+      "category": "Villes",
+      "baseProbe": "overdue",
+      "groupBy": "role:city"
+    },
+    {
+      "id": "7cf657d552714156d5e3c948275e2aa8",
+      "name": "Échéances proches par ville",
+      "description": "Champ Ville configuré, natif ou déduit du titre. Dans ce dernier cas, il s’agit d’une inférence, sans géocodage. Les valeurs absentes restent dans un groupe explicite.",
+      "category": "Villes",
+      "baseProbe": "soon",
+      "groupBy": "role:city"
+    },
+    {
+      "id": "7bf83791c2675932796400a1d162b42b",
+      "name": "Actifs anciens par ville",
+      "description": "Champ Ville configuré, natif ou déduit du titre. Dans ce dernier cas, il s’agit d’une inférence, sans géocodage. Les valeurs absentes restent dans un groupe explicite.",
+      "category": "Villes",
+      "baseProbe": "old",
+      "groupBy": "role:city"
+    },
+    {
+      "id": "5b84e903450acaba5c1af88d59648985",
+      "name": "Sans modification récente par ville",
+      "description": "Champ Ville configuré, natif ou déduit du titre. Dans ce dernier cas, il s’agit d’une inférence, sans géocodage. Les valeurs absentes restent dans un groupe explicite.",
+      "category": "Villes",
+      "baseProbe": "stale",
+      "groupBy": "role:city"
+    },
+    {
+      "id": "439f0a9b2cfc9a5f925bf27ca00234f0",
+      "name": "Sans affectation par ville",
+      "description": "Champ Ville configuré, natif ou déduit du titre. Dans ce dernier cas, il s’agit d’une inférence, sans géocodage. Les valeurs absentes restent dans un groupe explicite.",
+      "category": "Villes",
+      "baseProbe": "unassigned",
+      "groupBy": "role:city"
+    },
+    {
+      "id": "018abe0dc50b88813e59b39aad9e678e",
+      "name": "Sans technicien par ville",
+      "description": "Champ Ville configuré, natif ou déduit du titre. Dans ce dernier cas, il s’agit d’une inférence, sans géocodage. Les valeurs absentes restent dans un groupe explicite.",
+      "category": "Villes",
+      "baseProbe": "without-technician",
+      "groupBy": "role:city"
+    },
+    {
+      "id": "99dc24f4650c3241b3d7e172b0e06685",
+      "name": "Échéances aujourd’hui par ville",
+      "description": "Champ Ville configuré, natif ou déduit du titre. Dans ce dernier cas, il s’agit d’une inférence, sans géocodage. Les valeurs absentes restent dans un groupe explicite.",
+      "category": "Villes",
+      "baseProbe": "due-today",
+      "groupBy": "role:city"
+    },
+    {
+      "id": "8d3a042cb7f8ec8b6a15001c9a565113",
+      "name": "Actifs par entité",
+      "description": "Répartition des lignes du périmètre courant, à partir des colonnes disponibles du relevé.",
+      "category": "Implantations",
+      "baseProbe": "active",
+      "groupBy": "role:entity"
+    },
+    {
+      "id": "d56ae1fe6464d8ed916d84ffa0ebecd0",
+      "name": "Retards par entité",
+      "description": "Échéances calendaires dépassées parmi les dates connues, sans interprétation des pauses ou engagements SLA.",
+      "category": "Implantations",
+      "baseProbe": "overdue",
+      "groupBy": "role:entity"
+    },
+    {
+      "id": "63c11af14cf89ce58d21ed22cde8e03f",
+      "name": "Actifs par lieu",
+      "description": "Répartition des lignes du périmètre courant, à partir des colonnes disponibles du relevé.",
+      "category": "Implantations",
+      "baseProbe": "active",
+      "groupBy": "role:location"
+    },
+    {
+      "id": "428f1fecfa920847070e6b008ddbe24f",
+      "name": "Retards par lieu",
+      "description": "Échéances calendaires dépassées parmi les dates connues, sans interprétation des pauses ou engagements SLA.",
+      "category": "Implantations",
+      "baseProbe": "overdue",
+      "groupBy": "role:location"
+    },
+    {
+      "id": "63af1fd3db8fd0cf60c80687b88e9956",
+      "name": "Actifs par code postal",
+      "description": "Répartition des lignes du périmètre courant, à partir des colonnes disponibles du relevé.",
+      "category": "Implantations",
+      "baseProbe": "active",
+      "groupBy": "role:postal"
+    },
+    {
+      "id": "84a2d60c9e852b44cbf28d7ce404e0b5",
+      "name": "Retards par code postal",
+      "description": "Échéances calendaires dépassées parmi les dates connues, sans interprétation des pauses ou engagements SLA.",
+      "category": "Implantations",
+      "baseProbe": "overdue",
+      "groupBy": "role:postal"
+    },
+    {
+      "id": "23374d9d3eec4479f43c304ce04bf719",
+      "name": "Actifs par technicien",
+      "description": "Une ligne attribuée à plusieurs techniciens apparaît une fois par technicien. La somme des groupes peut donc dépasser le nombre de lignes.",
+      "category": "Techniciens",
+      "baseProbe": "active",
+      "groupBy": "role:assignee"
+    },
+    {
+      "id": "bcdc4f6bb724a5ee5bca27ef6243eb1b",
+      "name": "Priorités hautes par technicien",
+      "description": "Une ligne attribuée à plusieurs techniciens apparaît une fois par technicien. La somme des groupes peut donc dépasser le nombre de lignes.",
+      "category": "Techniciens",
+      "baseProbe": "high",
+      "groupBy": "role:assignee"
+    },
+    {
+      "id": "dcb8608e7470b1d9522132699936dfc6",
+      "name": "Retards par technicien",
+      "description": "Une ligne attribuée à plusieurs techniciens apparaît une fois par technicien. La somme des groupes peut donc dépasser le nombre de lignes.",
+      "category": "Techniciens",
+      "baseProbe": "overdue",
+      "groupBy": "role:assignee"
+    },
+    {
+      "id": "3022dcfa8c927f5de5865ac63240777a",
+      "name": "En attente par technicien",
+      "description": "Une ligne attribuée à plusieurs techniciens apparaît une fois par technicien. La somme des groupes peut donc dépasser le nombre de lignes.",
+      "category": "Techniciens",
+      "baseProbe": "pending",
+      "groupBy": "role:assignee"
+    },
+    {
+      "id": "fe212128641cbef2c3ae3999c47c2632",
+      "name": "Sans modification récente par technicien",
+      "description": "Une ligne attribuée à plusieurs techniciens apparaît une fois par technicien. La somme des groupes peut donc dépasser le nombre de lignes.",
+      "category": "Techniciens",
+      "baseProbe": "stale",
+      "groupBy": "role:assignee"
+    },
+    {
+      "id": "0f18b3393b0c959e4d5f7db0f525d2df",
+      "name": "Ville identifiée dans le titre",
+      "description": "Une ville unique correspond aux variantes configurées. La couverture en pourcentage est également disponible comme sonde native du dashboard.",
+      "category": "Qualité des villes",
+      "baseProbe": "city-matched",
+      "groupBy": ""
+    },
+    {
+      "id": "4b802b5888c62593741157a0f4911ce7",
+      "name": "Ville non repérée dans le titre",
+      "description": "Répartition des lignes du périmètre courant, à partir des colonnes disponibles du relevé.",
+      "category": "Qualité des villes",
+      "baseProbe": "city-unmatched",
+      "groupBy": ""
+    },
+    {
+      "id": "b0b555f83bcab5eff5f23a775a58817d",
+      "name": "Plusieurs villes possibles",
+      "description": "Répartition des lignes du périmètre courant, à partir des colonnes disponibles du relevé.",
+      "category": "Qualité des villes",
+      "baseProbe": "city-ambiguous",
+      "groupBy": ""
+    },
+    {
+      "id": "47d9a4505d3ee1413723fce66ca350b4",
+      "name": "Titre indisponible pour la ville",
+      "description": "Répartition des lignes du périmètre courant, à partir des colonnes disponibles du relevé.",
+      "category": "Qualité des villes",
+      "baseProbe": "city-no-title",
+      "groupBy": ""
+    },
+    {
+      "id": "2ef3dfb73d664aa9a1c82bf58d295e4e",
+      "name": "Nouveaux sans affectation par ville",
+      "description": "Répartition des lignes du périmètre courant, à partir des colonnes disponibles du relevé.",
+      "category": "Opérations",
+      "baseProbe": "new-unassigned",
+      "groupBy": "role:city"
+    },
+    {
+      "id": "da929e1d4cb959fbc2626ccef1bfbf33",
+      "name": "Hautes priorités en retard par ville",
+      "description": "Répartition des lignes du périmètre courant, à partir des colonnes disponibles du relevé.",
+      "category": "Opérations",
+      "baseProbe": "high-overdue",
+      "groupBy": "role:city"
+    },
+    {
+      "id": "7299fa7b89de92f705f25bd6e1e5617b",
+      "name": "Hautes priorités sans modification par ville",
+      "description": "Répartition des lignes du périmètre courant, à partir des colonnes disponibles du relevé.",
+      "category": "Opérations",
+      "baseProbe": "high-stale",
+      "groupBy": "role:city"
+    },
+    {
+      "id": "159a4e46399b0c13e500a927346d5263",
+      "name": "Échéances de la semaine par ville",
+      "description": "Répartition des lignes du périmètre courant, à partir des colonnes disponibles du relevé.",
+      "category": "Opérations",
+      "baseProbe": "due-week",
+      "groupBy": "role:city"
+    },
+    {
+      "id": "0fe0a068960ce492e62eb9cf954c9562",
+      "name": "Catégorie manquante par ville",
+      "description": "Répartition des lignes du périmètre courant, à partir des colonnes disponibles du relevé.",
+      "category": "Qualité",
+      "baseProbe": "missing-category",
+      "groupBy": "role:city"
+    },
+    {
+      "id": "f73421b183d2fe7302bf00b6d3bdd53c",
+      "name": "Ouverts sur 7 jours par ville",
+      "description": "Dates présentes dans le relevé courant uniquement : ce comptage ne reconstitue pas les tickets absents du relevé ni un historique complet.",
+      "category": "Activité",
+      "baseProbe": "total",
+      "groupBy": "role:city",
+      "conditions": [
+        {
+          "field": "role:created",
+          "operator": "last-days",
+          "value": "7",
+          "value2": "",
+          "valueSource": "literal",
+          "value2Source": "literal"
+        }
+      ]
+    },
+    {
+      "id": "67c87a10cec4f9d40724445e6a65b06b",
+      "name": "Résolus sur 7 jours par ville",
+      "description": "Dates présentes dans le relevé courant uniquement : ce comptage ne reconstitue pas les tickets absents du relevé ni un historique complet.",
+      "category": "Activité",
+      "baseProbe": "total",
+      "groupBy": "role:city",
+      "conditions": [
+        {
+          "field": "role:resolved",
+          "operator": "last-days",
+          "value": "7",
+          "value2": "",
+          "valueSource": "literal",
+          "value2Source": "literal"
+        }
+      ]
+    },
+    {
+      "id": "57dbd85e802f1c218b491b87fefe4edc",
+      "name": "Clos sur 7 jours par ville",
+      "description": "Dates présentes dans le relevé courant uniquement : ce comptage ne reconstitue pas les tickets absents du relevé ni un historique complet.",
+      "category": "Activité",
+      "baseProbe": "total",
+      "groupBy": "role:city",
+      "conditions": [
+        {
+          "field": "role:closed",
+          "operator": "last-days",
+          "value": "7",
+          "value2": "",
+          "valueSource": "literal",
+          "value2Source": "literal"
+        }
+      ]
+    },
+    {
+      "id": "54bb1552a3871c5c666ef454e57cd4a0",
+      "name": "Actifs par catégorie",
+      "description": "Répartition des lignes du périmètre courant, à partir des colonnes disponibles du relevé.",
+      "category": "Organisation",
+      "baseProbe": "active",
+      "groupBy": "role:category"
+    },
+    {
+      "id": "49dcba88ef02defba4c42e47d852e65c",
+      "name": "Actifs par type",
+      "description": "Répartition des lignes du périmètre courant, à partir des colonnes disponibles du relevé.",
+      "category": "Organisation",
+      "baseProbe": "active",
+      "groupBy": "role:type"
+    },
+    {
+      "id": "a89e847521e5819f64495f30a28eb04b",
+      "name": "Actifs par groupe",
+      "description": "Répartition des lignes du périmètre courant, à partir des colonnes disponibles du relevé.",
+      "category": "Organisation",
+      "baseProbe": "active",
+      "groupBy": "role:group"
+    },
+    {
+      "id": "18f81111e81bdf4f3083838ac89d5815",
+      "name": "Actifs sans échéance par ville",
+      "description": "Répartition des lignes du périmètre courant, à partir des colonnes disponibles du relevé.",
+      "category": "Qualité",
+      "baseProbe": "active-no-due",
+      "groupBy": "role:city"
+    },
+    {
+      "id": "2f996243d5a9a93166b74807dec57df1",
+      "name": "Attributions multiples par ville",
+      "description": "Répartition des lignes du périmètre courant, à partir des colonnes disponibles du relevé.",
+      "category": "Organisation",
+      "baseProbe": "multi-technician",
+      "groupBy": "role:city"
+    },
+    {
+      "id": "c648b451b3f97179d44fa9ea0293e0a9",
+      "name": "Dates illisibles par ville",
+      "description": "Répartition des lignes du périmètre courant, à partir des colonnes disponibles du relevé.",
+      "category": "Qualité",
+      "baseProbe": "invalid-dates",
+      "groupBy": "role:city"
+    },
+    {
+      "id": "b2d26de66a0eee7f2949a6e9ec5aa5bf",
+      "name": "En attente · anciens par ville",
+      "description": "Cohorte calculée avec les colonnes disponibles et les seuils du dashboard. Les dates sont calendaires ; les transitions de statut, pauses SLA et temps de travail ne sont pas reconstitués.",
+      "category": "Suivi opérationnel",
+      "baseProbe": "pending-old",
+      "groupBy": "role:city"
+    },
+    {
+      "id": "bee214871c1d4bf1ac856c9059b6452d",
+      "name": "En attente · sans modification par ville",
+      "description": "Cohorte calculée avec les colonnes disponibles et les seuils du dashboard. Les dates sont calendaires ; les transitions de statut, pauses SLA et temps de travail ne sont pas reconstitués.",
+      "category": "Suivi opérationnel",
+      "baseProbe": "pending-stale",
+      "groupBy": "role:city"
+    },
+    {
+      "id": "8b976db0a595d05645ab2eaac1e06301",
+      "name": "Nouveaux sans modification par ville",
+      "description": "Cohorte calculée avec les colonnes disponibles et les seuils du dashboard. Les dates sont calendaires ; les transitions de statut, pauses SLA et temps de travail ne sont pas reconstitués.",
+      "category": "Suivi opérationnel",
+      "baseProbe": "new-stale",
+      "groupBy": "role:city"
+    },
+    {
+      "id": "07c31cf872413c0365fc832601fcb5c6",
+      "name": "Hautes priorités sans technicien par ville",
+      "description": "Cohorte calculée avec les colonnes disponibles et les seuils du dashboard. Les dates sont calendaires ; les transitions de statut, pauses SLA et temps de travail ne sont pas reconstitués.",
+      "category": "Suivi opérationnel",
+      "baseProbe": "high-without-technician",
+      "groupBy": "role:city"
+    },
+    {
+      "id": "bfcb27ec1d747fbb68792dcd2aaa5672",
+      "name": "Retards sans technicien par ville",
+      "description": "Cohorte calculée avec les colonnes disponibles et les seuils du dashboard. Les dates sont calendaires ; les transitions de statut, pauses SLA et temps de travail ne sont pas reconstitués.",
+      "category": "Suivi opérationnel",
+      "baseProbe": "overdue-without-technician",
+      "groupBy": "role:city"
+    },
+    {
+      "id": "cdbae4f6d235d84bbd2a102f6c90ee53",
+      "name": "Affectés à un groupe seul par ville",
+      "description": "Cohorte calculée avec les colonnes disponibles et les seuils du dashboard. Les dates sont calendaires ; les transitions de statut, pauses SLA et temps de travail ne sont pas reconstitués.",
+      "category": "Suivi opérationnel",
+      "baseProbe": "group-only",
+      "groupBy": "role:city"
+    },
+    {
+      "id": "fee10a8337769cdc826ce40672ea437c",
+      "name": "Planifiés à échéance dépassée par ville",
+      "description": "Cohorte calculée avec les colonnes disponibles et les seuils du dashboard. Les dates sont calendaires ; les transitions de statut, pauses SLA et temps de travail ne sont pas reconstitués.",
+      "category": "Suivi opérationnel",
+      "baseProbe": "planned-overdue",
+      "groupBy": "role:city"
+    },
+    {
+      "id": "78fe4eee580bddb2b9b9ebdae3da2dd4",
+      "name": "Anciens sans technicien par ville",
+      "description": "Cohorte calculée avec les colonnes disponibles et les seuils du dashboard. Les dates sont calendaires ; les transitions de statut, pauses SLA et temps de travail ne sont pas reconstitués.",
+      "category": "Suivi opérationnel",
+      "baseProbe": "old-without-technician",
+      "groupBy": "role:city"
+    },
+    {
+      "id": "45a85350aeb69565a8bd1e031b7519b0",
+      "name": "Actifs sans catégorie par ville",
+      "description": "Cohorte calculée avec les colonnes disponibles et les seuils du dashboard. Les dates sont calendaires ; les transitions de statut, pauses SLA et temps de travail ne sont pas reconstitués.",
+      "category": "Suivi opérationnel",
+      "baseProbe": "active-no-category",
+      "groupBy": "role:city"
+    },
+    {
+      "id": "bb96ec27b34de864422fa1e65a362179",
+      "name": "Résolus · clôture à suivre par ville",
+      "description": "Cohorte calculée avec les colonnes disponibles et les seuils du dashboard. Les dates sont calendaires ; les transitions de statut, pauses SLA et temps de travail ne sont pas reconstitués.",
+      "category": "Suivi opérationnel",
+      "baseProbe": "resolved-aging",
+      "groupBy": "role:city"
+    },
+    {
+      "id": "6ce017425d78b41132d0fd2f9d99a930",
+      "name": "Résolus sans date par ville",
+      "description": "Cohorte calculée avec les colonnes disponibles et les seuils du dashboard. Les dates sont calendaires ; les transitions de statut, pauses SLA et temps de travail ne sont pas reconstitués.",
+      "category": "Suivi opérationnel",
+      "baseProbe": "resolved-no-date",
+      "groupBy": "role:city"
+    },
+    {
+      "id": "c873c3bb0fff386de412544eafdb772a",
+      "name": "Incidents en priorité haute par ville",
+      "description": "Cohorte calculée avec les colonnes disponibles et les seuils du dashboard. Les dates sont calendaires ; les transitions de statut, pauses SLA et temps de travail ne sont pas reconstitués.",
+      "category": "Suivi opérationnel",
+      "baseProbe": "high-incidents",
+      "groupBy": "role:city"
+    },
+    {
+      "id": "40574a172eff1daffcd541b01870c9e6",
+      "name": "En attente · anciens par technicien",
+      "description": "Liste de suivi du relevé courant, sans classement de performance. Une attribution multiple apparaît dans chaque groupe de technicien concerné.",
+      "category": "Suivi techniciens",
+      "baseProbe": "pending-old",
+      "groupBy": "role:assignee"
+    },
+    {
+      "id": "b3f141a8043c28b48e95c80977be6b2e",
+      "name": "En attente · sans modification par technicien",
+      "description": "Liste de suivi du relevé courant, sans classement de performance. Une attribution multiple apparaît dans chaque groupe de technicien concerné.",
+      "category": "Suivi techniciens",
+      "baseProbe": "pending-stale",
+      "groupBy": "role:assignee"
+    },
+    {
+      "id": "58fc74f3264764adc1389699424e4757",
+      "name": "Nouveaux sans modification par technicien",
+      "description": "Liste de suivi du relevé courant, sans classement de performance. Une attribution multiple apparaît dans chaque groupe de technicien concerné.",
+      "category": "Suivi techniciens",
+      "baseProbe": "new-stale",
+      "groupBy": "role:assignee"
+    },
+    {
+      "id": "49a775df6b21185c1eb4750ac14a3140",
+      "name": "Planifiés à échéance dépassée par technicien",
+      "description": "Liste de suivi du relevé courant, sans classement de performance. Une attribution multiple apparaît dans chaque groupe de technicien concerné.",
+      "category": "Suivi techniciens",
+      "baseProbe": "planned-overdue",
+      "groupBy": "role:assignee"
+    },
+    {
+      "id": "5e8ecf5cfd48872ec3b6f3665bdd77e6",
+      "name": "Actifs sans catégorie par technicien",
+      "description": "Liste de suivi du relevé courant, sans classement de performance. Une attribution multiple apparaît dans chaque groupe de technicien concerné.",
+      "category": "Suivi techniciens",
+      "baseProbe": "active-no-category",
+      "groupBy": "role:assignee"
+    },
+    {
+      "id": "e79484e7bd9b533265560a0325c0825c",
+      "name": "Résolus · clôture à suivre par technicien",
+      "description": "Liste de suivi du relevé courant, sans classement de performance. Une attribution multiple apparaît dans chaque groupe de technicien concerné.",
+      "category": "Suivi techniciens",
+      "baseProbe": "resolved-aging",
+      "groupBy": "role:assignee"
+    },
+    {
+      "id": "8a4b9367192d1bf955145436b9092210",
+      "name": "Incidents en priorité haute par technicien",
+      "description": "Liste de suivi du relevé courant, sans classement de performance. Une attribution multiple apparaît dans chaque groupe de technicien concerné.",
+      "category": "Suivi techniciens",
+      "baseProbe": "high-incidents",
+      "groupBy": "role:assignee"
+    },
+    {
+      "id": "92f37e3fd21442b9cb7a68cc9df89ad1",
+      "name": "Affectés à un groupe seul par groupe",
+      "description": "Répartition des lignes du périmètre courant, à partir des colonnes disponibles du relevé.",
+      "category": "Suivi des groupes",
+      "baseProbe": "group-only",
+      "groupBy": "role:group"
+    },
+    {
+      "id": "57462d23d985e605c68ef7f8b2c7bf47",
+      "name": "Hautes priorités sans technicien par groupe",
+      "description": "Répartition des lignes du périmètre courant, à partir des colonnes disponibles du relevé.",
+      "category": "Suivi des groupes",
+      "baseProbe": "high-without-technician",
+      "groupBy": "role:group"
+    },
+    {
+      "id": "41ef8be0cfca286818e78e9edda73d2b",
+      "name": "Retards sans technicien par groupe",
+      "description": "Répartition des lignes du périmètre courant, à partir des colonnes disponibles du relevé.",
+      "category": "Suivi des groupes",
+      "baseProbe": "overdue-without-technician",
+      "groupBy": "role:group"
+    },
+    {
+      "id": "21bb991cfdb551f5ea5c35dcf94f4940",
+      "name": "Anciens sans technicien par groupe",
+      "description": "Répartition des lignes du périmètre courant, à partir des colonnes disponibles du relevé.",
+      "category": "Suivi des groupes",
+      "baseProbe": "old-without-technician",
+      "groupBy": "role:group"
+    },
+    {
+      "id": "ae12536ca7861d29cd5925d57aebb88f",
+      "name": "Résolus · clôture à suivre par groupe",
+      "description": "Répartition des lignes du périmètre courant, à partir des colonnes disponibles du relevé.",
+      "category": "Suivi des groupes",
+      "baseProbe": "resolved-aging",
+      "groupBy": "role:group"
+    },
+    {
+      "id": "ca473255b27ce826bf4109895ed245a3",
+      "name": "Ancienneté médiane des actifs par ville",
+      "description": "Âge calendaire au moment du calcul, en jours. Échantillons numériques valides uniquement ; aucune durée SLA ou de travail n’est reconstituée.",
+      "category": "Délais avancés",
+      "baseProbe": "active",
+      "aggregate": "median",
+      "aggregateField": "calc:age",
+      "groupBy": "role:city",
+      "computedFields": [
+        {
+          "key": "age",
+          "label": "Âge calendaire",
+          "function": "age-days",
+          "field": "role:created",
+          "otherField": "",
+          "constant": "",
+          "unit": "jours"
+        }
+      ]
+    },
+    {
+      "id": "5438365d3e6447816416d577fc0f398f",
+      "name": "P90 d’ancienneté des actifs par ville",
+      "description": "Âge calendaire au moment du calcul, en jours. Échantillons numériques valides uniquement ; aucune durée SLA ou de travail n’est reconstituée.",
+      "category": "Délais avancés",
+      "baseProbe": "active",
+      "aggregate": "percentile",
+      "aggregateField": "calc:age",
+      "groupBy": "role:city",
+      "computedFields": [
+        {
+          "key": "age",
+          "label": "Âge calendaire",
+          "function": "age-days",
+          "field": "role:created",
+          "otherField": "",
+          "constant": "",
+          "unit": "jours"
+        }
+      ]
+    },
+    {
+      "id": "6509e92337ecc9a85fddfadc8e97e46e",
+      "name": "Délai moyen création–résolution par ville",
+      "description": "Différence calendaire des dates de création et résolution présentes. Les durées négatives sont exclues. Ce délai ne représente pas le temps travaillé ni un engagement SLA.",
+      "category": "Délais avancés",
+      "baseProbe": "total",
+      "aggregate": "average",
+      "aggregateField": "calc:resolution",
+      "groupBy": "role:city",
+      "computedFields": [
+        {
+          "key": "resolution",
+          "label": "Création à résolution",
+          "function": "days-between",
+          "field": "role:created",
+          "otherField": "role:resolved",
+          "constant": "",
+          "unit": "jours"
+        }
+      ],
+      "conditions": [
+        {
+          "field": "calc:resolution",
+          "operator": "number-gte",
+          "value": "0",
+          "value2": "",
+          "valueSource": "literal",
+          "value2Source": "literal"
+        }
+      ]
+    },
+    {
+      "id": "07090c4e127c295aadf618aaf6dd340e",
+      "name": "Délai médian création–résolution par ville",
+      "description": "Différence calendaire des dates de création et résolution présentes. Les durées négatives sont exclues. Ce délai ne représente pas le temps travaillé ni un engagement SLA.",
+      "category": "Délais avancés",
+      "baseProbe": "total",
+      "aggregate": "median",
+      "aggregateField": "calc:resolution",
+      "groupBy": "role:city",
+      "computedFields": [
+        {
+          "key": "resolution",
+          "label": "Création à résolution",
+          "function": "days-between",
+          "field": "role:created",
+          "otherField": "role:resolved",
+          "constant": "",
+          "unit": "jours"
+        }
+      ],
+      "conditions": [
+        {
+          "field": "calc:resolution",
+          "operator": "number-gte",
+          "value": "0",
+          "value2": "",
+          "valueSource": "literal",
+          "value2Source": "literal"
+        }
+      ]
+    },
+    {
+      "id": "d93226e52541f57bb8de2df796753bdd",
+      "name": "Ancienneté médiane des actifs par technicien",
+      "description": "Âge calendaire au moment du calcul, en jours. Échantillons numériques valides uniquement ; aucune durée SLA ou de travail n’est reconstituée.",
+      "category": "Délais avancés",
+      "baseProbe": "active",
+      "aggregate": "median",
+      "aggregateField": "calc:age",
+      "groupBy": "role:assignee",
+      "computedFields": [
+        {
+          "key": "age",
+          "label": "Âge calendaire",
+          "function": "age-days",
+          "field": "role:created",
+          "otherField": "",
+          "constant": "",
+          "unit": "jours"
+        }
+      ]
+    },
+    {
+      "id": "33b48db38923f41814b22b2dc7c7aa52",
+      "name": "P90 d’ancienneté des actifs par technicien",
+      "description": "Âge calendaire au moment du calcul, en jours. Échantillons numériques valides uniquement ; aucune durée SLA ou de travail n’est reconstituée.",
+      "category": "Délais avancés",
+      "baseProbe": "active",
+      "aggregate": "percentile",
+      "aggregateField": "calc:age",
+      "groupBy": "role:assignee",
+      "computedFields": [
+        {
+          "key": "age",
+          "label": "Âge calendaire",
+          "function": "age-days",
+          "field": "role:created",
+          "otherField": "",
+          "constant": "",
+          "unit": "jours"
+        }
+      ]
+    },
+    {
+      "id": "b385cc1d4ff4215e2e68fb5e241674b9",
+      "name": "Délai moyen création–résolution par technicien",
+      "description": "Différence calendaire des dates de création et résolution présentes. Les durées négatives sont exclues. Ce délai ne représente pas le temps travaillé ni un engagement SLA.",
+      "category": "Délais avancés",
+      "baseProbe": "total",
+      "aggregate": "average",
+      "aggregateField": "calc:resolution",
+      "groupBy": "role:assignee",
+      "computedFields": [
+        {
+          "key": "resolution",
+          "label": "Création à résolution",
+          "function": "days-between",
+          "field": "role:created",
+          "otherField": "role:resolved",
+          "constant": "",
+          "unit": "jours"
+        }
+      ],
+      "conditions": [
+        {
+          "field": "calc:resolution",
+          "operator": "number-gte",
+          "value": "0",
+          "value2": "",
+          "valueSource": "literal",
+          "value2Source": "literal"
+        }
+      ]
+    },
+    {
+      "id": "5b1a070fa184612468029bc4588fa35d",
+      "name": "Délai médian création–résolution par technicien",
+      "description": "Différence calendaire des dates de création et résolution présentes. Les durées négatives sont exclues. Ce délai ne représente pas le temps travaillé ni un engagement SLA.",
+      "category": "Délais avancés",
+      "baseProbe": "total",
+      "aggregate": "median",
+      "aggregateField": "calc:resolution",
+      "groupBy": "role:assignee",
+      "computedFields": [
+        {
+          "key": "resolution",
+          "label": "Création à résolution",
+          "function": "days-between",
+          "field": "role:created",
+          "otherField": "role:resolved",
+          "constant": "",
+          "unit": "jours"
+        }
+      ],
+      "conditions": [
+        {
+          "field": "calc:resolution",
+          "operator": "number-gte",
+          "value": "0",
+          "value2": "",
+          "valueSource": "literal",
+          "value2Source": "literal"
+        }
+      ]
+    },
+    {
+      "id": "dfb4e2608846ae1d34a04708018a9ece",
+      "name": "Actifs · ville puis technicien",
+      "description": "Répartition des lignes du périmètre courant, à partir des colonnes disponibles du relevé.",
+      "category": "Analyses croisées",
+      "baseProbe": "active",
+      "groupBy": "role:city",
+      "groupBySecondary": "role:assignee"
+    },
+    {
+      "id": "0989617e6df627f858551706d1cf24ec",
+      "name": "Actifs · ville puis catégorie",
+      "description": "Répartition des lignes du périmètre courant, à partir des colonnes disponibles du relevé.",
+      "category": "Analyses croisées",
+      "baseProbe": "active",
+      "groupBy": "role:city",
+      "groupBySecondary": "role:category"
+    },
+    {
+      "id": "5a26c3ac455c3315bd4b9b60ecaa6a19",
+      "name": "Actifs · groupe puis priorité",
+      "description": "Répartition des lignes du périmètre courant, à partir des colonnes disponibles du relevé.",
+      "category": "Analyses croisées",
+      "baseProbe": "active",
+      "groupBy": "role:group",
+      "groupBySecondary": "role:priority"
+    },
+    {
+      "id": "1942682d09730409f94d1d939720b185",
+      "name": "Créations du relevé · mois puis ville",
+      "description": "Dates de création des tickets présents dans le relevé, regroupées par mois. Les tickets absents ne sont pas reconstitués.",
+      "category": "Analyses croisées",
+      "baseProbe": "total",
+      "groupBy": "role:created",
+      "groupBySecondary": "role:city",
+      "groupDateBucket": "month"
+    },
+    {
+      "id": "d1ce4273830045af4d4c2dcfa39a96b9",
+      "name": "Actifs d’une ville choisie",
+      "description": "Renseignez le paramètre dans l’atelier. Un widget utilise la valeur par défaut enregistrée ; un paramètre vide reste indisponible.",
+      "category": "Requêtes à paramètres",
+      "baseProbe": "active",
+      "groupBy": "role:category",
+      "parameters": [
+        {
+          "key": "choix",
+          "label": "Valeur recherchée",
+          "type": "text",
+          "defaultValue": ""
+        }
+      ],
+      "conditions": [
+        {
+          "field": "role:city",
+          "operator": "equals",
+          "value": "choix",
+          "value2": "",
+          "valueSource": "parameter",
+          "value2Source": "literal"
+        }
+      ]
+    },
+    {
+      "id": "b18381978a42eb50aa91196acd62bf34",
+      "name": "Actifs d’un technicien choisi",
+      "description": "Renseignez le paramètre dans l’atelier. Un widget utilise la valeur par défaut enregistrée ; un paramètre vide reste indisponible.",
+      "category": "Requêtes à paramètres",
+      "baseProbe": "active",
+      "groupBy": "role:category",
+      "parameters": [
+        {
+          "key": "choix",
+          "label": "Valeur recherchée",
+          "type": "text",
+          "defaultValue": ""
+        }
+      ],
+      "conditions": [
+        {
+          "field": "role:assignee",
+          "operator": "equals",
+          "value": "choix",
+          "value2": "",
+          "valueSource": "parameter",
+          "value2Source": "literal"
+        }
+      ]
+    },
+    {
+      "id": "5285cc1cc32797ce2b6deebbcc4e4834",
+      "name": "Tickets contenant un terme choisi",
+      "description": "Renseignez le paramètre dans l’atelier. Un widget utilise la valeur par défaut enregistrée ; un paramètre vide reste indisponible.",
+      "category": "Requêtes à paramètres",
+      "baseProbe": "total",
+      "groupBy": "role:category",
+      "parameters": [
+        {
+          "key": "choix",
+          "label": "Valeur recherchée",
+          "type": "text",
+          "defaultValue": ""
+        }
+      ],
+      "conditions": [
+        {
+          "field": "role:title",
+          "operator": "contains",
+          "value": "choix",
+          "value2": "",
+          "valueSource": "parameter",
+          "value2Source": "literal"
+        }
+      ]
+    },
+    {
+      "id": "fc6d810e30699e435c2e06bb2d2aac17",
+      "name": "Tickets créés dans les N derniers jours",
+      "description": "Renseignez le paramètre dans l’atelier. Un widget utilise la valeur par défaut enregistrée ; un paramètre vide reste indisponible.",
+      "category": "Requêtes à paramètres",
+      "baseProbe": "total",
+      "groupBy": "role:category",
+      "parameters": [
+        {
+          "key": "choix",
+          "label": "Nombre de jours",
+          "type": "number",
+          "defaultValue": "7"
+        }
+      ],
+      "conditions": [
+        {
+          "field": "role:created",
+          "operator": "last-days",
+          "value": "choix",
+          "value2": "",
+          "valueSource": "parameter",
+          "value2Source": "literal"
+        }
+      ]
+    }
+  ],
+  "catalog": {
+    "bases": [
+      {
+        "key": "total",
+        "label": "Toutes les lignes du périmètre"
+      },
+      {
+        "key": "active",
+        "label": "Actifs reconnus"
+      },
+      {
+        "key": "new",
+        "label": "Nouveaux"
+      },
+      {
+        "key": "processing",
+        "label": "En cours"
+      },
+      {
+        "key": "pending",
+        "label": "En attente"
+      },
+      {
+        "key": "resolved",
+        "label": "Résolus"
+      },
+      {
+        "key": "closed",
+        "label": "Clos"
+      },
+      {
+        "key": "unknown-status",
+        "label": "Statuts non classés"
+      },
+      {
+        "key": "high",
+        "label": "Priorités hautes actives"
+      },
+      {
+        "key": "major",
+        "label": "Priorités majeures actives"
+      },
+      {
+        "key": "high-urgency",
+        "label": "Urgences hautes actives"
+      },
+      {
+        "key": "high-impact",
+        "label": "Impacts hauts actifs"
+      },
+      {
+        "key": "unassigned",
+        "label": "Actifs sans affectation disponible"
+      },
+      {
+        "key": "without-technician",
+        "label": "Actifs sans technicien"
+      },
+      {
+        "key": "without-group",
+        "label": "Actifs sans groupe"
+      },
+      {
+        "key": "multi-technician",
+        "label": "Actifs avec plusieurs techniciens"
+      },
+      {
+        "key": "overdue",
+        "label": "Actifs à échéance dépassée"
+      },
+      {
+        "key": "soon",
+        "label": "Actifs à échéance proche"
+      },
+      {
+        "key": "stale",
+        "label": "Actifs sans modification récente"
+      },
+      {
+        "key": "old",
+        "label": "Actifs anciens"
+      },
+      {
+        "key": "active-no-due",
+        "label": "Actifs sans échéance renseignée"
+      },
+      {
+        "key": "due-today",
+        "label": "Échéances aujourd’hui"
+      },
+      {
+        "key": "due-tomorrow",
+        "label": "Échéances demain"
+      },
+      {
+        "key": "due-week",
+        "label": "Échéances restantes de la semaine"
+      },
+      {
+        "key": "new-unassigned",
+        "label": "Nouveaux sans technicien ni groupe"
+      },
+      {
+        "key": "high-overdue",
+        "label": "Hautes priorités à échéance dépassée"
+      },
+      {
+        "key": "high-stale",
+        "label": "Hautes priorités sans modification récente"
+      },
+      {
+        "key": "pending-old",
+        "label": "En attente · tickets anciens"
+      },
+      {
+        "key": "pending-stale",
+        "label": "En attente · sans modification récente"
+      },
+      {
+        "key": "new-stale",
+        "label": "Nouveaux sans modification récente"
+      },
+      {
+        "key": "high-without-technician",
+        "label": "Hautes priorités sans technicien"
+      },
+      {
+        "key": "overdue-without-technician",
+        "label": "Retards sans technicien"
+      },
+      {
+        "key": "group-only",
+        "label": "Actifs affectés à un groupe seul"
+      },
+      {
+        "key": "planned-overdue",
+        "label": "Planifiés à échéance dépassée"
+      },
+      {
+        "key": "old-without-technician",
+        "label": "Tickets anciens sans technicien"
+      },
+      {
+        "key": "active-no-category",
+        "label": "Actifs sans catégorie"
+      },
+      {
+        "key": "resolved-aging",
+        "label": "Résolus · clôture à suivre"
+      },
+      {
+        "key": "resolved-no-date",
+        "label": "Résolus sans date de résolution"
+      },
+      {
+        "key": "high-incidents",
+        "label": "Incidents actifs en priorité haute"
+      },
+      {
+        "key": "missing-category",
+        "label": "Catégorie non renseignée"
+      },
+      {
+        "key": "missing-requester",
+        "label": "Demandeur non renseigné"
+      },
+      {
+        "key": "duplicate",
+        "label": "Identifiants de ticket répétés"
+      },
+      {
+        "key": "missing-id",
+        "label": "Identifiant inexploitable"
+      },
+      {
+        "key": "invalid-dates",
+        "label": "Dates illisibles"
+      },
+      {
+        "key": "future-dates",
+        "label": "Dates historiques futures"
+      },
+      {
+        "key": "inconsistent-dates",
+        "label": "Chronologies incohérentes"
+      },
+      {
+        "key": "active-incidents",
+        "label": "Incidents actifs"
+      },
+      {
+        "key": "active-requests",
+        "label": "Demandes actives"
+      },
+      {
+        "key": "city-matched",
+        "label": "Ville unique reconnue dans le titre"
+      },
+      {
+        "key": "city-unmatched",
+        "label": "Ville non repérée dans le titre"
+      },
+      {
+        "key": "city-ambiguous",
+        "label": "Ville ambiguë dans le titre"
+      },
+      {
+        "key": "city-no-title",
+        "label": "Titre indisponible pour le repérage de ville"
+      }
+    ],
+    "aggregates": [
+      "average",
+      "count",
+      "distinct",
+      "max",
+      "median",
+      "min",
+      "percent",
+      "percentile",
+      "sum"
+    ],
+    "operators": [
+      "age-at-least",
+      "contains",
+      "date-after",
+      "date-before",
+      "date-between",
+      "date-outside",
+      "empty",
+      "ends-with",
+      "equals",
+      "in",
+      "last-days",
+      "next-days",
+      "not-contains",
+      "not-empty",
+      "not-equals",
+      "not-in",
+      "number-between",
+      "number-eq",
+      "number-gt",
+      "number-gte",
+      "number-lt",
+      "number-lte",
+      "number-outside",
+      "starts-with"
+    ],
+    "functions": [
+      "add",
+      "age-days",
+      "coalesce",
+      "concat",
+      "days-between",
+      "divide",
+      "length",
+      "lower",
+      "multiply",
+      "subtract"
+    ],
+    "dateBuckets": [
+      "day",
+      "month",
+      "none",
+      "quarter",
+      "week",
+      "year"
+    ],
+    "packs": [
+      {
+        "name": "Villes",
+        "description": "Modèles de requêtes du métier « Villes ». Champs et échantillons contrôlés à chaque prévisualisation.",
+        "count": 11
+      },
+      {
+        "name": "Implantations",
+        "description": "Modèles de requêtes du métier « Implantations ». Champs et échantillons contrôlés à chaque prévisualisation.",
+        "count": 6
+      },
+      {
+        "name": "Techniciens",
+        "description": "Modèles de requêtes du métier « Techniciens ». Champs et échantillons contrôlés à chaque prévisualisation.",
+        "count": 5
+      },
+      {
+        "name": "Qualité des villes",
+        "description": "Modèles de requêtes du métier « Qualité des villes ». Champs et échantillons contrôlés à chaque prévisualisation.",
+        "count": 4
+      },
+      {
+        "name": "Opérations",
+        "description": "Modèles de requêtes du métier « Opérations ». Champs et échantillons contrôlés à chaque prévisualisation.",
+        "count": 4
+      },
+      {
+        "name": "Qualité",
+        "description": "Modèles de requêtes du métier « Qualité ». Champs et échantillons contrôlés à chaque prévisualisation.",
+        "count": 3
+      },
+      {
+        "name": "Activité",
+        "description": "Modèles de requêtes du métier « Activité ». Champs et échantillons contrôlés à chaque prévisualisation.",
+        "count": 3
+      },
+      {
+        "name": "Organisation",
+        "description": "Modèles de requêtes du métier « Organisation ». Champs et échantillons contrôlés à chaque prévisualisation.",
+        "count": 4
+      },
+      {
+        "name": "Suivi opérationnel",
+        "description": "Modèles de requêtes du métier « Suivi opérationnel ». Champs et échantillons contrôlés à chaque prévisualisation.",
+        "count": 12
+      },
+      {
+        "name": "Suivi techniciens",
+        "description": "Modèles de requêtes du métier « Suivi techniciens ». Champs et échantillons contrôlés à chaque prévisualisation.",
+        "count": 7
+      },
+      {
+        "name": "Suivi des groupes",
+        "description": "Modèles de requêtes du métier « Suivi des groupes ». Champs et échantillons contrôlés à chaque prévisualisation.",
+        "count": 5
+      },
+      {
+        "name": "Délais avancés",
+        "description": "Modèles de requêtes du métier « Délais avancés ». Champs et échantillons contrôlés à chaque prévisualisation.",
+        "count": 8
+      },
+      {
+        "name": "Analyses croisées",
+        "description": "Modèles de requêtes du métier « Analyses croisées ». Champs et échantillons contrôlés à chaque prévisualisation.",
+        "count": 4
+      },
+      {
+        "name": "Requêtes à paramètres",
+        "description": "Modèles de requêtes du métier « Requêtes à paramètres ». Champs et échantillons contrôlés à chaque prévisualisation.",
+        "count": 4
+      }
+    ]
+  }
+}

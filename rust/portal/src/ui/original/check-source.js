@@ -61,7 +61,26 @@ void (async () => {
     const cleared=await api.call('identity.clear',{revision:chosen.revision});
     if(cleared.revision!==chosen.revision+1 || (await api.call('identity.get',{currentOnly:true})).current)
         throw Error('clear');
+    const call=(op,a={})=>api.call('queries.'+op,a);
+    const library=await call('list');
+    const template=library.queries.find(q=>q.baseProbe==='total');
+    const columnsForQuery=await call('fields',{search:'column:'});
+    if(!template || library.maximum!==128 || columnsForQuery.total!==4 ||
+       !columnsForQuery.fields.some(f=>f.key==='column:Titre')) throw Error('query');
+    const query={...await call('get',{id:template.id}),id:crypto.randomUUID().replaceAll('-',''),
+        name:'HP lecture temporaire',groupBy:'role:status',groupBySecondary:'',groupByTertiary:'',
+        baseProbe:'total',aggregate:'count',conditions:[],conditionExpression:'',parameters:[],computedFields:[]};
+    const stored=await call('save',{query});
+    const afterSave=await api.call('session.get');
+    if(stored.id!==query.id || afterSave.revision!==cleared.revision+1) throw Error('querysave');
+    const run=await call('preview',{query,revision:afterSave.revision});
+    const runKey={revision:afterSave.revision,runId:run.runId};
+    if(run.rows!==3 || (await call('results',runKey)).total!==3 || (await call('rows',runKey)).rows[2].index!==2 ||
+        (await call('explain',{...runKey,rowIndex:2})).decision!=='true') throw Error('queryrun');
     const closed = await api.call('records.file.close', {});
+    if ((await call('get',{id:query.id})).name!==query.name ||
+        !(await call('delete',{id:query.id})).deleted || (await call('list')).queries.length!==library.queries.length)
+        throw Error('queryrestore');
     const original=await api.call('mapping.get',{});
     if(original.target!=='CurrentConfiguration' || original.headers.length ||
         original.settings.valueDictionaries?.status?.Nouveau) throw Error('isolation');
@@ -79,4 +98,4 @@ void (async () => {
     if((await api.call('dashboard.layout.get',{personal:true})).activeBoardId!==id.boardId) throw Error('redo');
     await api.call('dashboard.layout.undo',{personal:true});
     document.body.dataset.localSourceTest = 'ok';
-})().catch(err=>{document.body.dataset.localSourceTest=['import','grid','metrics','rows','restore','view','export','mapping','isolation','quality','roster','choose','mine','personalexport','clear','board','undo','redo'].includes(err.message)?err.message:'bridge'});
+})().catch(err=>{document.body.dataset.localSourceTest=['import','grid','metrics','rows','restore','view','export','mapping','isolation','quality','query','querysave','queryrun','queryrestore','roster','choose','mine','personalexport','clear','board','undo','redo'].includes(err.message)?err.message:'bridge'});

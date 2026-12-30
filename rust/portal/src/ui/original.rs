@@ -1115,11 +1115,10 @@ impl Host {
             if role == Role::User {
                 return Err(PROFILE);
             }
-            return self.demo.as_mut().ok_or("Aucun relevé chargé.")?.requetes(
-                op,
-                args,
-                self.revision,
-            );
+            if let Some(demo) = self.demo.as_mut() {
+                return demo.requetes(op, args, self.revision);
+            }
+            return self.source_query(op, args);
         }
         if demo::vues::OPS.contains(&op) {
             if role == Role::User {
@@ -1842,6 +1841,18 @@ impl Host {
                             )?;
                         }
                         match op.as_str() {
+                            name if self.demo.is_none()
+                                && !demo::requetes::changes(name).is_empty() =>
+                            {
+                                for &topic in demo::requetes::changes(name) {
+                                    let payload = if topic == "session.changed" {
+                                        self.current()
+                                    } else {
+                                        json!({"revision":self.revision,"settings":self.settings.value})
+                                    };
+                                    event(web, topic, payload)?;
+                                }
+                            }
                             "identity.set" | "identity.create" | "identity.clear"
                             | "calendar.identity"
                                 if self.demo.is_none() =>

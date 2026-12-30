@@ -1,5 +1,9 @@
+mod groups;
+mod source;
+use super::super::quality::EMPTY;
 use super::{BAD, Demo, Local, Value, json};
 use chrono::{Datelike, Duration, NaiveDateTime};
+use source::{catalog, fields};
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
 pub(in crate::ui::original) const OPS: &[&str] = &[
@@ -14,6 +18,16 @@ pub(in crate::ui::original) const OPS: &[&str] = &[
     "queries.rows",
 ];
 
+pub(in crate::ui::original) fn changes(op: &str) -> &'static [&'static str] {
+    match op {
+        "queries.save" | "queries.delete" => &["session.changed", "settings.changed"],
+        _ => &[],
+    }
+}
+pub(in crate::ui::original) fn revision(op: &str, rev: u64) -> Local<u64> {
+    rev.checked_add(u64::from(!changes(op).is_empty()))
+        .ok_or(BAD)
+}
 const MAX_QUERIES: usize = 128;
 const STALE_RUN: &str = "Cette prévisualisation est périmée. Relancez la requête.";
 const AGGREGATES: &[&str] = &[
@@ -157,6 +171,9 @@ fn valid_field(s: &str, allow_empty: bool) -> bool {
     }
     if let Some(role) = s.strip_prefix("role:") {
         role_index(role).is_some()
+            || glpi_pilot::copies::lists::mapping::ROLES
+                .iter()
+                .any(|b| b.key == role)
     } else if let Some(calc) = s.strip_prefix("calc:") {
         identifier(calc)
     } else if let Some(column) = s.strip_prefix("column:") {
@@ -261,7 +278,12 @@ fn flag(a: &Value, key: &str) -> Local<bool> {
     match a.get(key) {
         None => Ok(false),
         Some(Value::Bool(value)) => Ok(*value),
-        Some(_) => Err(BAD),
+        Some(_) => Err(match key {
+            "hierarchy" => "Choix invalide : hierarchy",
+            "contributors" => "Choix invalide : contributors",
+            "compareSaved" => "Choix invalide : compareSaved",
+            _ => BAD,
+        }),
     }
 }
 fn int_arg(a: &Value, key: &str, default: i64, minimum: i64, maximum: i64) -> Local<i64> {
@@ -270,20 +292,24 @@ fn int_arg(a: &Value, key: &str, default: i64, minimum: i64, maximum: i64) -> Lo
         Some(value) => value
             .as_i64()
             .filter(|n| (minimum..=maximum).contains(n))
-            .ok_or(BAD),
+            .ok_or(match key {
+                "limit" => "Valeur numérique hors limites : limit",
+                "offset" => "Valeur numérique hors limites : offset",
+                "columnOffset" => "Valeur numérique hors limites : columnOffset",
+                _ => BAD,
+            }),
     }
 }
 fn text_arg<'a>(a: &'a Value, key: &str, maximum: usize) -> Local<Option<&'a str>> {
     match a.get(key) {
-        None => Ok(None),
-        Some(Value::String(value)) => {
-            if utf16_len(value) > maximum {
-                Err(BAD)
-            } else {
-                Ok(Some(value.as_str()))
-            }
-        }
-        Some(_) => Err(BAD),
+        None | Some(Value::Null) => Ok(None),
+        Some(Value::String(value)) if utf16_len(value) <= maximum => Ok(Some(value.as_str())),
+        Some(_) => Err(match key {
+            "search" => "Champ texte invalide : search",
+            "id" => "Champ texte invalide : id",
+            "difference" => "Champ texte invalide : difference",
+            _ => BAD,
+        }),
     }
 }
 fn canon(value: &Value) -> String {
@@ -343,8 +369,12 @@ struct ConditionDef {
     value_source: String,
     value2_source: String,
 }
-#[derive(Clone, Debug)]
+#[derive(Clone)]
 struct QueryDef {
+    mapping: Option<super::correspondance::State>,
+    grain: &'static str,
+    bindings: Option<BTreeMap<&'static str, usize>>,
+    cohort: Option<Vec<usize>>,
     id: String,
     name: String,
     description: String,
@@ -440,6 +470,10 @@ fn parse_query(value: &Value) -> Local<QueryDef> {
         });
     }
     Ok(QueryDef {
+        mapping: None,
+        grain: "tickets",
+        bindings: None,
+        cohort: None,
         id: q_str(value, "id", "")?,
         name: q_str(value, "name", "Nouvelle requête")?,
         description: q_str(value, "description", "")?,
@@ -582,7 +616,11 @@ fn validate_query(def: &QueryDef) -> Local<()> {
             "La requête doit avoir un nom de 120 caractères au maximum, une description de 1200 et une catégorie de 80.",
         );
     }
-    if !BASES.iter().any(|(key, _)| *key == def.base_probe) {
+    if !BASES.iter().any(|(key, _)| *key == def.base_probe)
+        && !catalog()["bases"]
+            .as_array()
+            .is_some_and(|b| b.iter().any(|v| v["key"] == def.base_probe))
+    {
         return Err(
             "La base de la requête doit être une cohorte native de lignes, jamais une autre requête.",
         );
@@ -1167,10 +1205,14 @@ fn resolve_field(
     stack: &mut Vec<String>,
 ) -> Option<Cell> {
     if let Some(role) = field.strip_prefix("role:") {
-        let index = role_index(role)?;
+        let index = match &def.bindings {
+            Some(keys) => *keys.get(role)?,
+            None => role_index(role)?,
+        };
         row.get(index).map(|value| Cell::Txt(value.clone()))
     } else if let Some(column) = field.strip_prefix("column:") {
-        if let Ok(index) = column.parse::<usize>()
+        if def.bindings.is_none()
+            && let Ok(index) = column.parse::<usize>()
             && index < row.len()
         {
             return Some(Cell::Txt(row[index].clone()));
@@ -1784,14 +1826,17 @@ fn evaluate_query(
     headers: &[String],
     at: NaiveDateTime,
 ) -> Local<ResultData> {
-    let base = base_rows(&def.base_probe, rows, at)?;
+    let base = match &def.cohort {
+        Some(v) => v.clone(),
+        None => base_rows(&def.base_probe, rows, at)?,
+    };
     let logic = parse_logic(
         &def.condition_expression,
         def.conditions.len(),
         &def.match_mode,
     )?;
     let mut retained = Vec::new();
-    let mut unknown_rows = 0usize;
+    let mut unknown = BTreeSet::new();
     for &index in &base {
         let values = def
             .conditions
@@ -1801,7 +1846,9 @@ fn evaluate_query(
         match logic.evaluate(&values) {
             Some(true) => retained.push(index),
             Some(false) => {}
-            None => unknown_rows += 1,
+            None => {
+                unknown.insert(index);
+            }
         }
     }
     let outcome = compute_agg(def, &retained, rows, headers, at, base.len());
@@ -1816,6 +1863,8 @@ fn evaluate_query(
     .collect();
     let (groups, hierarchy) = if levels.is_empty() {
         (Vec::new(), Vec::new())
+    } else if def.bindings.is_some() {
+        groups::grouped(def, rows, headers, at, &base, &retained, &unknown)?
     } else {
         let mut leaf: BTreeMap<Vec<String>, Vec<usize>> = BTreeMap::new();
         let mut hier: BTreeMap<Vec<String>, Vec<usize>> = BTreeMap::new();
@@ -1847,7 +1896,7 @@ fn evaluate_query(
         metric_value: outcome.value,
         metric_unit: outcome.unit,
         metric_sample: outcome.sample,
-        unknown_rows,
+        unknown_rows: unknown.len(),
         rows: retained,
         groups,
         hierarchy,
@@ -1857,6 +1906,7 @@ fn evaluate_query(
 
 #[derive(Clone, Debug)]
 struct Run {
+    calculated: NaiveDateTime,
     id: String,
     revision: u64,
     definition: Value,
@@ -1891,7 +1941,7 @@ fn seed_value(id: &str, name: &str, category: &str, base: &str, group: &str) -> 
         "conditions": []
     })
 }
-pub(super) struct State {
+pub(in crate::ui::original) struct State {
     queries: Vec<Value>,
     run: Option<Run>,
 }
@@ -1967,21 +2017,15 @@ impl Demo {
         a: &Value,
         rev: u64,
     ) -> Local<Value> {
-        if !OPS.contains(&op) {
-            return Err("Opération de requêtes inconnue.");
+        View {
+            requetes: &mut self.requetes,
+            table: Some(&self.table),
+            opened: self.opened,
+            mapping: None,
+            stamp: None,
+            session: &Value::Null,
         }
-        match op {
-            "queries.list" => Ok(self.requetes_list()),
-            "queries.get" => self.requetes_get(a),
-            "queries.fields" => self.requetes_fields(a, rev),
-            "queries.save" => self.requetes_save(a, rev),
-            "queries.delete" => self.requetes_delete(a),
-            "queries.preview" => self.requetes_preview(a, rev),
-            "queries.results" => self.requetes_results(a, rev),
-            "queries.rows" => self.requetes_rows(a, rev),
-            "queries.explain" => self.requetes_explain(a, rev),
-            _ => Err("Opération de requêtes inconnue."),
-        }
+        .dispatch(op, a, rev)
     }
     pub(in crate::ui::original) fn query_pack(&self, a: &Value) -> Local<(Vec<u8>, usize)> {
         let cat = a
@@ -2160,6 +2204,42 @@ impl Demo {
             json!({"name":name,"description":description,"added":names.len(),"identical":identical,"conflicts":conflicts,"names":names}),
         ))
     }
+}
+struct View<'a> {
+    requetes: &'a mut State,
+    table: Option<&'a super::List>,
+    opened: NaiveDateTime,
+    stamp: Option<chrono::DateTime<chrono::FixedOffset>>,
+    mapping: Option<&'a super::correspondance::State>,
+    session: &'a Value,
+}
+impl View<'_> {
+    fn dispatch(&mut self, op: &str, a: &Value, rev: u64) -> Local<Value> {
+        if self.mapping.is_some()
+            && (matches!(
+                op,
+                "queries.preview" | "queries.results" | "queries.explain" | "queries.rows"
+            ) || (op == "queries.save" && a.get("runId").is_some()))
+            && a["revision"] != rev
+        {
+            return Err("Le relevé a changé. Rechargez la vue avant de poursuivre.");
+        }
+        if !OPS.contains(&op) {
+            return Err("Opération de requêtes inconnue.");
+        }
+        match op {
+            "queries.list" => Ok(self.requetes_list()),
+            "queries.get" => self.requetes_get(a),
+            "queries.fields" => self.requetes_fields(a, rev),
+            "queries.save" => self.requetes_save(a, rev),
+            "queries.delete" => self.requetes_delete(a),
+            "queries.preview" => self.requetes_preview(a, rev),
+            "queries.results" => self.requetes_results(a, rev),
+            "queries.rows" => self.requetes_rows(a, rev),
+            "queries.explain" => self.requetes_explain(a, rev),
+            _ => Err("Opération de requêtes inconnue."),
+        }
+    }
     fn requetes_list(&self) -> Value {
         let mut categories = BTreeMap::<String, usize>::new();
         for row in State::default().queries {
@@ -2185,6 +2265,12 @@ impl Demo {
                 })
             })
             .collect::<Vec<_>>();
+        if self.mapping.is_some() {
+            let mut answer = catalog().clone();
+            answer["queries"] = Value::Array(queries);
+            answer["maximum"] = json!(MAX_QUERIES);
+            return answer;
+        }
         json!({
             "queries": queries,
             "bases": BASES.iter().map(|(key, label)| json!({"key": *key, "label": *label})).collect::<Vec<_>>(),
@@ -2197,7 +2283,7 @@ impl Demo {
         })
     }
     fn requetes_get(&self, a: &Value) -> Local<Value> {
-        let id = text_arg(a, "id", 96)?.ok_or(BAD)?;
+        let id = text_arg(a, "id", 96)?.unwrap_or("");
         self.requetes
             .queries
             .iter()
@@ -2206,42 +2292,17 @@ impl Demo {
             .ok_or("Requête introuvable.")
     }
     fn requetes_fields(&self, a: &Value, rev: u64) -> Local<Value> {
-        check_rev(a, rev)?;
-        let search = text_arg(a, "search", 200)?.unwrap_or("");
-        let offset = int_arg(a, "offset", 0, 0, i64::MAX)? as usize;
-        let mut fields = Vec::new();
-        for (key, _, label) in ROLES {
-            fields.push(json!({"key": format!("role:{key}"), "label": label}));
-        }
-        for header in &self.table.headers {
-            fields.push(json!({"key": format!("column:{header}"), "label": header}));
-        }
-        if !search.is_empty() {
-            let needle = search.to_lowercase();
-            fields.retain(|field| {
-                field["label"]
-                    .as_str()
-                    .is_some_and(|label| label.to_lowercase().contains(&needle))
-                    || field["key"]
-                        .as_str()
-                        .is_some_and(|key| key.to_lowercase().contains(&needle))
-            });
-        }
-        let total = fields.len();
-        let page = fields
-            .into_iter()
-            .skip(offset)
-            .take(512)
-            .collect::<Vec<_>>();
-        Ok(json!({"revision": rev, "total": total, "offset": offset, "fields": page}))
+        let table = self.table.ok_or(EMPTY)?;
+        fields(&table.headers, a, rev)
     }
     fn requetes_preview(&mut self, a: &Value, rev: u64) -> Local<Value> {
         check_rev(a, rev)?;
         if a["revision"] != rev {
             return Err("Le relevé a changé. Rechargez la vue avant de poursuivre.");
         }
+        let table = self.table.ok_or(EMPTY)?;
         let definition_value = a.get("query").ok_or(BAD)?;
-        let def = parse_query(definition_value)?;
+        let mut def = parse_query(definition_value)?;
         validate_query(&def)?;
         let mut parameters = def.default_parameters();
         if let Some(raw) = a.get("parameters") {
@@ -2274,24 +2335,22 @@ impl Demo {
         } else {
             None
         };
-        let original_def = match &original_value {
+        let mut original_def = match &original_value {
             Some(value) => Some(parse_query(value)?),
             None => None,
         };
-        let rows = self.table.rows().to_vec();
-        let headers = self.table.headers.clone();
+        let rows = table.rows();
+        let headers = &table.headers;
         let at = self.opened;
-        let evaluated = evaluate_query(&def, &parameters, &rows, &headers, at)?;
+        self.bind(&mut def, at)?;
+        if let Some(q) = &mut original_def {
+            self.bind(q, at)?;
+        }
+        let evaluated = evaluate_query(&def, &parameters, rows, headers, at)?;
         let baseline = original_def
             .as_ref()
             .map(|original| {
-                evaluate_query(
-                    original,
-                    &original.default_parameters(),
-                    &rows,
-                    &headers,
-                    at,
-                )
+                evaluate_query(original, &original.default_parameters(), rows, headers, at)
             })
             .transpose()?;
         let added = if baseline.as_ref().is_some_and(|item| item.available) && evaluated.available {
@@ -2333,7 +2392,7 @@ impl Demo {
             })),
             _ => None,
         };
-        let result = json!({
+        let mut result = json!({
             "runId": run_id,
             "revision": rev,
             "available": evaluated.available,
@@ -2351,7 +2410,59 @@ impl Demo {
             "grain": "tickets",
             "comparison": comparison
         });
+        if self.mapping.is_some() {
+            result.as_object_mut().ok_or(BAD)?.remove("baseRows");
+            result["complete"] = self.session["complete"].clone();
+            result["extractedAt"] = self.session["date"].clone();
+            let stamp = self.stamp.ok_or(BAD)?;
+            result["calculatedAt"] = stamp.to_rfc3339().into();
+            let grain = def.grain;
+            if matches!(def.aggregate.as_str(), "count" | "percent") {
+                result["metric"]["sample"] = json!(evaluated.base_len);
+            }
+            result["grain"] = grain.into();
+            if def.aggregate == "count" {
+                result["metric"]["unit"] = grain.into();
+                result["metric"]["key"] = json!(format!("query:{}", def.id));
+                result["metric"]["label"] = json!(def.name);
+                result["metric"]["count"] = json!(evaluated.rows.len());
+                result["metric"]["missingSample"] = json!(evaluated.unknown_rows);
+                result["metric"]["tone"] = "normal".into();
+                result["metric"]["volumeWeather"] = Value::Null;
+                result["message"] = json!(format!(
+                    "{} ligne(s) retenue(s) sur {}.",
+                    evaluated.rows.len(),
+                    evaluated.base_len
+                ));
+                if def.base_probe == "total" {
+                    let logic = if def.conditions.is_empty() {
+                        "Aucune condition supplémentaire.".to_string()
+                    } else {
+                        let tree = parse_logic(
+                            &def.condition_expression,
+                            def.conditions.len(),
+                            &def.match_mode,
+                        )?;
+                        format!(
+                            "Logique : {}. Une ligne n’est retenue que si l’expression est vraie. Les valeurs illisibles donnent un résultat indéterminé ; NON ne les transforme pas en valeurs vraies.",
+                            tree.describe()
+                        )
+                    };
+                    let incomplete = if result["complete"] == true {
+                        ""
+                    } else {
+                        "Le relevé source est incomplet ou son exhaustivité n’est pas confirmée. "
+                    };
+                    let instant = stamp.format("%d/%m/%Y %H:%M:%S %:z");
+                    result["metric"]["explanation"] = json!(format!(
+                        "Base : Toutes les lignes du périmètre ({} lignes du périmètre). Toutes les lignes récupérées ; aucun filtre de l’aperçu appliqué. Calculé au {instant}. {logic} Comparaisons textuelles littérales, insensibles à la casse, espaces de bord ignorés. {incomplete}Comptage des lignes retenues.",
+                        evaluated.base_len
+                    ));
+                }
+            }
+        }
         self.requetes.run = Some(Run {
+            calculated: at,
             id: run_id,
             revision: rev,
             definition: def.to_value(),
@@ -2366,9 +2477,9 @@ impl Demo {
     }
     fn requetes_results(&self, a: &Value, rev: u64) -> Local<Value> {
         check_rev(a, rev)?;
-        let run = require_run(&self.requetes, a, rev)?;
+        let run = require_run(self.requetes, a, rev)?;
         let hierarchy = flag(a, "hierarchy")?;
-        let offset = int_arg(a, "offset", 0, 0, i64::MAX)? as usize;
+        let offset = int_arg(a, "offset", 0, 0, 1_000_000)? as usize;
         let limit = int_arg(a, "limit", 100, 1, 500)? as usize;
         let source = if hierarchy {
             &run.result.hierarchy
@@ -2401,22 +2512,19 @@ impl Demo {
     fn requetes_rows(&self, a: &Value, rev: u64) -> Local<Value> {
         check_rev(a, rev)?;
 
-        let run = require_run(&self.requetes, a, rev)?;
+        let run = require_run(self.requetes, a, rev)?;
         let mut indices = run.result.rows.clone();
-        if let Some(difference) = a.get("difference") {
-            let difference = difference.as_str().ok_or(BAD)?;
-            if !difference.is_empty() {
-                if run.baseline.as_ref().map(|item| item.available) != Some(true)
-                    || !run.result.available
-                {
-                    return Err("Comparaison indisponible.");
-                }
-                indices = match difference {
-                    "added" => run.added.clone(),
-                    "removed" => run.removed.clone(),
-                    _ => return Err("Écart inconnu."),
-                };
+        if let Some(difference) = text_arg(a, "difference", 16)?.filter(|s| !s.is_empty()) {
+            if run.baseline.as_ref().map(|item| item.available) != Some(true)
+                || !run.result.available
+            {
+                return Err("Comparaison indisponible.");
             }
+            indices = match difference {
+                "added" => run.added.clone(),
+                "removed" => run.removed.clone(),
+                _ => return Err("Écart inconnu."),
+            };
         }
         if a.get("groupIndex").is_some() {
             let groups = if flag(a, "hierarchy")? {
@@ -2437,10 +2545,15 @@ impl Demo {
                 groups[index].rows.clone()
             };
         }
-        self.page_table(&indices, a, rev)
+        int_arg(a, "offset", 0, 0, 1_000_000)?;
+        int_arg(a, "limit", 50, 1, 100)?;
+        int_arg(a, "columnOffset", 0, 0, 16384)?;
+        super::tableaux::query_page(self.table.ok_or(STALE_RUN)?, &indices, a, rev)
     }
     fn requetes_explain(&self, a: &Value, rev: u64) -> Local<Value> {
         check_rev(a, rev)?;
+        let run = require_run(self.requetes, a, rev)?;
+        let table = self.table.ok_or(STALE_RUN)?;
         let Some(row_index) = a
             .get("rowIndex")
             .and_then(Value::as_i64)
@@ -2449,15 +2562,18 @@ impl Demo {
         else {
             return Err("Ligne absente.");
         };
-        let rows = self.table.rows().to_vec();
-        let headers = self.table.headers.clone();
-        let at = self.opened;
-        let run = require_run(&self.requetes, a, rev)?;
+        let rows = table.rows();
+        let headers = &table.headers;
+        let at = run.calculated;
         if row_index >= rows.len() {
             return Err("Ligne absente.");
         }
-        let def = parse_query(&run.definition)?;
-        let base = base_rows(&def.base_probe, &rows, at)?;
+        let mut def = parse_query(&run.definition)?;
+        self.bind(&mut def, at)?;
+        let base = match &def.cohort {
+            Some(v) => v.clone(),
+            None => base_rows(&def.base_probe, rows, at)?,
+        };
         let within_base = base.contains(&row_index);
         let values = def
             .conditions
@@ -2466,7 +2582,7 @@ impl Demo {
                 eval_condition(
                     condition,
                     &rows[row_index],
-                    &headers,
+                    headers,
                     &def,
                     at,
                     &run.parameters,
@@ -2479,6 +2595,9 @@ impl Demo {
             &def.match_mode,
         )
         .unwrap_or(Node::All(Vec::new()));
+        if self.mapping.is_some() {
+            return Ok(def.explain(table, row_index, run, within_base, &logic, &values));
+        }
         let decision_value = logic.evaluate(&values);
         let mut conditions = Vec::new();
         let mut steps = vec![format!(
@@ -2494,7 +2613,7 @@ impl Demo {
             let left = resolve_field(
                 &condition.field,
                 &rows[row_index],
-                &headers,
+                headers,
                 &def,
                 at,
                 &mut Vec::new(),
@@ -2503,7 +2622,7 @@ impl Demo {
                 &condition.value_source,
                 &condition.value,
                 &rows[row_index],
-                &headers,
+                headers,
                 &def,
                 at,
                 &run.parameters,
@@ -2564,12 +2683,14 @@ impl Demo {
         }))
     }
     fn requetes_save(&mut self, a: &Value, rev: u64) -> Local<Value> {
-        check_rev(a, rev)?;
         let def = parse_query(a.get("query").ok_or(BAD)?)?;
+        if self.mapping.is_none() && !BASES.iter().any(|(key, _)| *key == def.base_probe) {
+            return Err("Base indisponible en simulation.");
+        }
         validate_query(&def)?;
         if a.get("runId").is_some() {
             let accepted = {
-                let run = require_run(&self.requetes, a, rev)?;
+                let run = require_run(self.requetes, a, rev)?;
                 let Some(original) = &run.original else {
                     return Err(
                         "La définition a changé. Recommencez la comparaison avant de remplacer la requête.",
@@ -2611,7 +2732,7 @@ impl Demo {
         Ok(json!({"saved": true, "id": def.id}))
     }
     fn requetes_delete(&mut self, a: &Value) -> Local<Value> {
-        let id = text_arg(a, "id", 96)?.ok_or(BAD)?;
+        let id = text_arg(a, "id", 96)?.unwrap_or("");
         if !self
             .requetes
             .queries
