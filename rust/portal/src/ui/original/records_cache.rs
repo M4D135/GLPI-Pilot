@@ -30,7 +30,6 @@ const ERR_CACHE_CONFIRM: &str = "Confirmez l’effacement du dernier relevé con
 const ERR_NO_CACHE: &str =
     "Aucun relevé conservé. Importez une liste ou réalisez une collecte GLPI.";
 const ERR_NO_FILE: &str = "Aucun fichier local n’est ouvert.";
-const ERR_NO_DIVERGENCE: &str = "Comparez d’abord deux listes avant d’exporter les écarts.";
 const ERR_BAD_FILE: &str =
     "Choisissez un CSV, TSV, TXT, XLSX ou XLSM valide de 16 Mio au plus sur un disque local.";
 
@@ -38,6 +37,8 @@ const LIVE_DETAIL: &str =
     "Utilisez Relais pour interroger les conversations du relevé en lecture seule.";
 const FILE_DETAIL: &str = "Cette source CSV / Excel contient la liste des tickets, sans leurs fiches détaillées. Utilisez la collecte GLPI par navigateur pour lire les suivis, tâches, solutions et documents.";
 const OFFLINE: &str = "Ce relevé conservé est consulté hors connexion. Lancez explicitement une nouvelle collecte GLPI pour retrouver les lectures et actions en ligne.";
+mod diagnostic;
+pub(super) mod divergences;
 mod export;
 pub(super) mod history;
 mod import;
@@ -54,6 +55,7 @@ pub(super) struct LocalFileState {
     // Only the private reader can install an online table. It must not be
     // serialized, suspended or presented as a local workbook.
     browser: Option<String>,
+    displayed: Option<diagnostic::Capture>,
     workbook_profile: bool,
     fingerprint: Option<String>,
     table: List,
@@ -77,6 +79,7 @@ impl LocalFileState {
             simulated_roster: Default::default(),
             queries: None,
             browser: None,
+            displayed: None,
             workbook_profile: false,
             fingerprint: None,
             table,
@@ -194,7 +197,7 @@ impl LocalFileState {
         let rows = self.table.rows().len();
         let columns = self.table.headers.len();
         if let Some(home) = &self.browser {
-            let meta = json!({
+            let mut meta = json!({
                 "loaded":true,"title":self.name,"sourceKind":"browser","rows":rows,"columns":columns,
                 "date":self.loaded_at,"loadedAt":self.loaded_at,"complete":true,"expectedTotal":rows,
                 "source":home,"installation":home,"fileSource":false,"cachedSource":false,"testMode":false,
@@ -206,6 +209,9 @@ impl LocalFileState {
                 "status":format!("Historique GLPI · {rows} tickets tous statuts hors corbeille"),
                 "capabilities":{"ticketDetails":false,"ticketDetailsReason":LIVE_DETAIL,"automaticCollection":false}
             });
+            if let Some(displayed) = &self.displayed {
+                displayed.describe(&mut meta, rows);
+            }
             if let (Some(target), Value::Object(fields)) = (session.as_object_mut(), meta) {
                 target.extend(fields);
             }
@@ -297,7 +303,6 @@ pub(super) struct State {
     empty_queries: Option<demo::requetes::State>,
     previous: Vec<LocalFileState>,
     draft: Option<import::Draft>,
-    last_divergence: Option<(u64, Value)>,
 }
 impl State {
     pub(super) fn check_operation(&self, op: &str) -> Local<()> {
@@ -379,7 +384,6 @@ impl State {
     pub(super) fn suspend(&mut self) -> Box<Self> {
         self.forget_history();
         self.draft = None;
-        self.last_divergence = None;
         Box::new(std::mem::take(self))
     }
     fn activate(&mut self, next: LocalFileState) {
@@ -395,7 +399,6 @@ impl State {
             self.previous.push(old);
         }
         self.draft = None;
-        self.last_divergence = None;
         self.file = Some(next);
     }
     fn close_file(&mut self, test: bool) -> bool {
@@ -406,7 +409,6 @@ impl State {
         {
             return false;
         }
-        self.last_divergence = None;
         self.draft = None;
         self.file = self.previous.pop();
         true
@@ -443,6 +445,7 @@ pub(super) fn reads_grid(op: &str) -> bool {
             | "records.removeView"
     )
 }
+#[cfg(test)]
 pub(super) fn compute_divergences(
     left_headers: &[String],
     left_rows: &[Vec<String>],
@@ -676,90 +679,8 @@ impl Host {
                 }
                 Ok(self.current())
             }
-            "records.divergences" => {
-                let (left_headers, left_rows) = if let Some(f) = &self.records_cache.file {
-                    (f.table.headers.clone(), f.table.rows().to_vec())
-                } else if let Some(d) = &self.demo {
-                    (d.table_headers(), d.table_rows_cloned())
-                } else {
-                    return Err(ERR_NO_FILE);
-                };
-                let (right_headers, right_rows) = if self.check {
-                    (left_headers.clone(), left_rows.clone())
-                } else {
-                    let path = match files::dialog(
-                        win,
-                        None,
-                        "",
-                        "CSV de comparaison (*.csv;*.tsv;*.txt)\0*.csv;*.tsv;*.txt\0",
-                    ) {
-                        Ok(p) => p,
-                        Err("Choix annulé.") => return Ok(json!({ "cancelled": true })),
-                        Err(e) => return Err(e),
-                    };
-                    if policy::blocked() || policy::profile() != self.profile {
-                        return Err(PROFILE);
-                    }
-                    let bytes = team::read(&path, LIMIT).map_err(|_| ERR_BAD_FILE)?;
-                    let name = path
-                        .file_name()
-                        .and_then(|n| n.to_str())
-                        .ok_or(ERR_BAD_FILE)?;
-                    let parsed = read_list(name, &bytes)?;
-                    let rows = parsed.rows().to_vec();
-                    (parsed.headers, rows)
-                };
-                let report =
-                    compute_divergences(&left_headers, &left_rows, &right_headers, &right_rows)?;
-                self.records_cache.last_divergence = Some((self.revision, report.clone()));
-                Ok(report)
-            }
-            "records.divergences.export" => {
-                let (rev, report) = self
-                    .records_cache
-                    .last_divergence
-                    .as_ref()
-                    .ok_or(ERR_NO_DIVERGENCE)?;
-                if *rev != self.revision {
-                    return Err(ERR_NO_DIVERGENCE);
-                }
-                let mut text = serde_json::to_string_pretty(report).map_err(|_| team::IO)?;
-                text.push('\n');
-                let bytes = text.into_bytes();
-                if self.check {
-                    return Ok(json!({
-                        "cancelled": true,
-                        "saved": false,
-                        "preparedBytes": bytes.len()
-                    }));
-                }
-                let path = match files::dialog(
-                    win,
-                    Some("json"),
-                    "GLPI-ecarts-cellules.json",
-                    "Diagnostic JSON (*.json)\0*.json\0",
-                ) {
-                    Ok(p) => p,
-                    Err("Choix annulé.") => {
-                        return Ok(json!({ "cancelled": true, "saved": false }));
-                    }
-                    Err(e) => return Err(e),
-                };
-                let file = path.to_str().ok_or(team::IO)?;
-                let target = metrics::file_path(file, "json")?;
-                if !win.confirm(&format!(
-                    "Exporter le diagnostic d’écarts en clair dans un nouveau fichier ?\n{file}"
-                )) {
-                    return Ok(json!({ "cancelled": true, "saved": false }));
-                }
-                team::write_checked(target, &bytes, false, || {
-                    if policy::blocked() || policy::profile() != self.profile {
-                        Err(PROFILE)
-                    } else {
-                        Ok(())
-                    }
-                })?;
-                Ok(json!({ "cancelled": false, "saved": true, "path": file }))
+            "records.divergences" | "records.divergences.export" => {
+                self.diagnostic_action(win, op, a)
             }
             "library.history.package" => {
                 if self.demo.is_some() || self.check {

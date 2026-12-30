@@ -4,11 +4,21 @@ use super::*;
 use crate::{ui::collect::live::original::Reader, workspace::sources};
 const LOST: &str = "Session GLPI fermée ou modifiée. Reconnectez-vous.";
 const CLOSED: &str = "Connexion interrompue.";
+mod displayed;
+const COLLECT_DISPLAYED: usize = 0x4c32;
 const NAME_LIVE: *const u16 = w!("GlpiPilotOriginalLive64");
 
 unsafe extern "system" fn remote_proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
     // Do not post WM_QUIT: the main window owns the application message loop.
     unsafe {
+        if msg == WM_COMMAND
+            && wp == COLLECT_DISPLAYED
+            && lp != 0
+            && GetDlgItem(hwnd, COLLECT_DISPLAYED as i32) == lp as HWND
+        {
+            SetWindowLongPtrW(hwnd, GWLP_USERDATA, 1);
+            return 0;
+        }
         if msg == WM_CLOSE {
             ShowWindow(hwnd, SW_HIDE);
             return 0;
@@ -76,6 +86,7 @@ pub(super) struct Connection {
     recovery: bool,
     viewing: bool,
     publishing: bool,
+    displayed: bool,
     active: Option<u64>,
     last_title: String,
     size: (i32, i32),
@@ -105,6 +116,7 @@ impl Connection {
             recovery: false,
             viewing: false,
             publishing: false,
+            displayed: false,
             active: None,
             last_title: String::new(),
             size: (0, 0),
@@ -123,7 +135,12 @@ impl Connection {
         self.publishing = true;
         Ok(())
     }
-    fn publish(&mut self, state: &mut records_cache::State, revision: &mut u64) -> Local<usize> {
+    fn publish(
+        &mut self,
+        state: &mut records_cache::State,
+        revision: &mut u64,
+        mapping: &demo::correspondance::State,
+    ) -> Local<usize> {
         if !self.publishing
             || self.revision != *revision
             || self.viewing
@@ -133,9 +150,14 @@ impl Connection {
             return Err(LOST);
         }
         let next = revision.checked_add(1).ok_or(LOST)?;
-        let (table, scope) = self.reader.take_grid(&self.browser)?;
-        let count = table.rows().len();
-        state.install_history(self.browser.site.home(), table, scope);
+        let count = if self.displayed {
+            self.publish_displayed(state, mapping)?
+        } else {
+            let (table, scope) = self.reader.take_grid(&self.browser)?;
+            let count = table.rows().len();
+            state.install_history(self.browser.site.home(), table, scope);
+            count
+        };
         *revision = next;
         self.revision = next;
         self.publishing = false;
@@ -155,7 +177,11 @@ impl Connection {
             self.browser
                 .bounds(Bounds {
                     left: 0,
-                    top: 0,
+                    top: if self.displayed && self.publishing {
+                        40
+                    } else {
+                        0
+                    },
                     right: rect.right,
                     bottom: rect.bottom,
                 })
@@ -180,7 +206,7 @@ impl Connection {
                 return Err(LOST);
             }
             if self.checked.elapsed() > Duration::from_secs(6) {
-                if !self.reader.ready(&self.browser) {
+                if !self.grid_ready() {
                     return Err(LOST);
                 }
                 self.checked = Instant::now();
@@ -198,7 +224,23 @@ impl Connection {
             ));
             self.last_title = title;
         }
-        if !self.reader.advance(&self.browser)? {
+        if self.displayed {
+            if unsafe { GetWindowLongPtrW(self.frame.0, GWLP_USERDATA) } != 1 {
+                if self.idle.elapsed() > Duration::from_secs(900) {
+                    return Err(LOST);
+                }
+                self.frame
+                    .title("GLPI · Réglez la recherche puis chargez la liste affichée");
+                return Ok(None);
+            }
+            if !self.reader.connect(&self.browser)? || !self.reader.displayed_ready(&self.browser) {
+                return Err(LOST);
+            }
+            unsafe {
+                ShowWindow(GetDlgItem(self.frame.0, COLLECT_DISPLAYED as i32), SW_HIDE);
+            }
+            self.size = (0, 0);
+        } else if !self.reader.advance(&self.browser)? {
             return Ok(None);
         }
         self.active = self.browser.current();
@@ -256,6 +298,11 @@ impl State {
     }
 }
 
+fn displayed_request(a: &Value) -> bool {
+    a["displayedSearch"] == true
+        && a.get("fullHistory").is_none_or(|v| v == false)
+        && a.get("explicitExport").is_none_or(|v| v == false)
+}
 fn history_request(a: &Value) -> bool {
     a["fullHistory"] == true
         && a.get("displayedSearch").is_none_or(|v| v == false)
@@ -288,7 +335,7 @@ impl Host {
                     && self
                         .live_site()
                         .is_ok_and(|s| s.home() == c.browser.site.home())
-                    && c.reader.ready(&c.browser)
+                    && c.grid_ready()
             })
         {
             self.forget_grid(web)?;
@@ -310,9 +357,9 @@ impl Host {
         {
             return Err(PROFILE);
         }
-        if !history_request(a) {
+        if !history_request(a) && !displayed_request(a) {
             return Err(
-                "La collecte de la recherche affichée n’est pas disponible dans cette fenêtre. Aucun historique n’a été chargé.",
+                "Choisissez la recherche affichée ou tout l’historique, sans export explicite.",
             );
         }
         if a.get("revision").is_some() && a["revision"].as_u64() != Some(self.revision) {
@@ -399,7 +446,8 @@ impl Host {
                             let mapping = demo::correspondance::State::restored(
                                 &self.settings.value["dashboard"],
                             )?;
-                            let rows = c.publish(&mut self.records_cache, &mut self.revision)?;
+                            let rows =
+                                c.publish(&mut self.records_cache, &mut self.revision, &mapping)?;
                             self.records_cache.apply_mapping(mapping);
                             Ok(rows)
                         });
@@ -454,7 +502,13 @@ impl Host {
         let epoch = policy::generation();
         let publish = op == "collect.run";
         if op == "relais.agent.connect" || publish {
-            let message = if publish {
+            let displayed = publish && displayed_request(a);
+            let message = if displayed {
+                format!(
+                    "Ouvrir {} ? Réglez la recherche dans Tickets puis cliquez sur « Charger cette recherche ». Un export CSV direct de GLPI sera contrôlé s’il est disponible. La session privée précédente sera fermée. Aucune écriture dans GLPI.",
+                    site.home()
+                )
+            } else if publish {
                 format!(
                     "Actualiser tout l’historique de {} ? Ouvrez Tickets après connexion. Les tickets accessibles de tous les statuts et leurs conversations seront lus et la grille sera remplacée après vérification. La session privée précédente sera fermée. Aucune écriture dans GLPI.",
                     site.home()
@@ -477,7 +531,9 @@ impl Host {
             self.forget_grid(web)?;
             self.relais_live.connection = None;
             let mut c = Connection::new(win, site, self.revision, id, false)?;
-            if publish {
+            if displayed {
+                c.request_displayed()?
+            } else if publish {
                 c.request_grid()?;
             }
             if !c.reader.valid() || policy::generation() != epoch {
@@ -597,6 +653,15 @@ fn only_explicit_history_can_expand_the_displayed_search() {
     ] {
         assert!(!history_request(&a));
     }
+    assert!(displayed_request(&json!({"displayedSearch":true})));
+    for args in [
+        json!({"displayedSearch":true,"fullHistory":true}),
+        json!({"displayedSearch":true,"explicitExport":true}),
+        json!({"displayedSearch":"true"}),
+        json!({}),
+    ] {
+        assert!(!displayed_request(&args));
+    }
     assert!(history_request(&json!({"fullHistory":true})));
     assert!(history_request(
         &json!({"fullHistory":true,"displayedSearch":false})
@@ -611,6 +676,23 @@ pub(in crate::ui) fn check_live(file: &mut std::fs::File) -> Result<()> {
             match win.next() {
                 QUIT | END_LOOP => return Err(CLOSED.into()),
                 TICK => {
+                    if c.displayed
+                        && c.browser
+                            .page()
+                            .is_some_and(|(_, p)| p == crate::site::Page::List)
+                        && c.browser
+                            .read_objects("document.readyState==='complete'".into())
+                            == Some(json!(true))
+                    {
+                        unsafe {
+                            SendMessageW(
+                                GetDlgItem(c.frame.0, COLLECT_DISPLAYED as i32),
+                                BM_CLICK,
+                                0,
+                                0,
+                            );
+                        }
+                    }
                     if let Some(value) = c.advance()? {
                         c.request.take();
                         return Ok(value);
@@ -622,6 +704,58 @@ pub(in crate::ui) fn check_live(file: &mut std::fs::File) -> Result<()> {
         Err(format!("Délai · {}", c.reader.progress()).into())
     }
     let win = Window::new(true, true)?;
+    {
+        let mut current = Connection::new(
+            &win,
+            Site::parse(fixture::HOME).ok_or(FAILED)?,
+            1,
+            "displayed",
+            true,
+        )?;
+        current.request_displayed()?;
+        wait(&win, &mut current)?;
+        let mut data = records_cache::State::default();
+        let mut revision = 1;
+        if current.publish(&mut data, &mut revision, &Default::default())? != 2
+            || revision != 2
+            || !current.grid_ready()
+            || current.reader.ready(&current.browser)
+        {
+            return Err(LOST.into());
+        }
+        let session = data.describe(home::session(revision));
+        let role = policy::profile().active();
+        let args = json!({"revision":revision});
+        let read = data.diagnostic(false, &args, revision, role, false, |_, _| Err(FAILED))?;
+        let mut saved = Value::Null;
+        let result = data.diagnostic(false, &args, revision, role, true, |name, bytes| {
+            if name != read["fileName"] {
+                return Err(FAILED);
+            }
+            saved = serde_json::from_slice(bytes).map_err(|_| FAILED)?;
+            Ok(Some("checked".into()))
+        })?;
+        if session["quality"]["divergenceTotalCount"] != 2
+            || session["quality"]["representationVerified"] != false
+            || session["provenance"]["runId"] != read["document"]["runId"]
+            || !read["available"].as_bool().unwrap_or(false)
+            || saved != read["document"]
+            || saved["entries"][0]["phase"] != "initial"
+            || saved["entries"][1]["phase"] != "final"
+            || result["path"] != "checked"
+            || session.to_string().contains("Messagerie suspendue")
+            || !data.forget_history()
+            || data
+                .diagnostic(false, &args, revision, role, false, |_, _| Err(FAILED))
+                .is_ok()
+        {
+            return Err("Diagnostic de la liste affichée incohérent".into());
+        }
+        writeln!(
+            file,
+            "LIVE displayed · direct CSV, 2 tickets, initial and final divergence, run-bound JSON, session cleared"
+        )?;
+    }
     let mut c = Connection::new(
         &win,
         Site::parse(fixture::HOME).ok_or(FAILED)?,
@@ -637,11 +771,11 @@ pub(in crate::ui) fn check_live(file: &mut std::fs::File) -> Result<()> {
     writeln!(file, "LIVE connected · 2 tickets")?;
     let mut grid = records_cache::State::default();
     let mut rev = 0;
-    if c.publish(&mut grid, &mut rev).is_ok() || grid.live() {
+    if c.publish(&mut grid, &mut rev, &Default::default()).is_ok() || grid.live() {
         return Err(LOST.into());
     }
     rev = 1;
-    if c.publish(&mut grid, &mut rev)? != 2 || rev != 2 || !grid.live() {
+    if c.publish(&mut grid, &mut rev, &Default::default())? != 2 || rev != 2 || !grid.live() {
         return Err(LOST.into());
     }
     let s = grid.describe(home::session(rev));
@@ -661,7 +795,7 @@ pub(in crate::ui) fn check_live(file: &mut std::fs::File) -> Result<()> {
         || grid
             .grid("records.cell", &json!({"revision":1}), &s, rev)
             .is_ok()
-        || c.publish(&mut grid, &mut rev).is_ok()
+        || c.publish(&mut grid, &mut rev, &Default::default()).is_ok()
         || !grid.forget_history()
         || grid.live()
         || grid.describe(home::session(3))["loaded"] != false

@@ -22,8 +22,8 @@ const HINTS: [&str; 8] = [
     "La recherche de la première différence a atteint sa limite. Les longueurs et les préfixes restent disponibles, sans position exacte certifiée.",
     "Les valeurs diffèrent après les équivalences autorisées. Le rapport ne permet pas à lui seul d’attribuer cet écart au format ou à une modification du ticket.",
 ];
-const POSITION: &str = "Indices de lignes et de colonnes à partir de 0 ; positions du texte en unités UTF-16, à partir de 0.";
-const NOTE: &str = "Valeurs de la liste et du CSV conservées dans ce fichier local dédié. Les pistes décrivent les caractères observés ; elles ne prouvent ni la cause de l’écart ni une correction à appliquer. Les équivalences déjà reconnues ne figurent pas dans ce rapport.";
+pub(in crate::ui) const POSITION: &str = "Indices de lignes et de colonnes à partir de 0 ; positions du texte en unités UTF-16, à partir de 0.";
+pub(in crate::ui) const NOTE: &str = "Valeurs de la liste et du CSV conservées dans ce fichier local dédié. Les pistes décrivent les caractères observés ; elles ne prouvent ni la cause de l’écart ni une correction à appliquer. Les équivalences déjà reconnues ne figurent pas dans ce rapport.";
 fn cut(units: &[u16], n: usize) -> usize {
     let i = n.min(units.len());
     if matches!(units.get(i), Some(0xdc00..=0xdfff)) {
@@ -95,13 +95,19 @@ fn hints(kind: &str, a: &Side, b: &Side, capped: bool) -> Vec<&'static str> {
     }
     out
 }
-struct Cell<'a> {
-    row: usize,
-    col: usize,
-    name: &'a str,
-    value: Option<&'a str>,
+pub(in crate::ui) struct Cell<'a> {
+    pub(in crate::ui) row: usize,
+    pub(in crate::ui) col: usize,
+    pub(in crate::ui) name: &'a str,
+    pub(in crate::ui) value: Option<&'a str>,
 }
-fn entry(id: &str, x: Cell<'_>, y: Cell<'_>, role: (&str, &str), kind: &str) -> Value {
+pub(in crate::ui) fn entry(
+    id: &str,
+    x: Cell<'_>,
+    y: Cell<'_>,
+    role: (&str, &str),
+    kind: &str,
+) -> Value {
     let left = x
         .value
         .unwrap_or_default()

@@ -134,7 +134,7 @@ impl Reader {
             "Connectez-vous puis ouvrez la liste des tickets".into()
         }
     }
-    pub(in crate::ui) fn advance(&mut self, b: &Browser) -> Result<bool> {
+    pub(in crate::ui) fn connect(&mut self, b: &Browser) -> Result<bool> {
         if !self.valid() {
             return Err(LOST);
         }
@@ -163,6 +163,35 @@ impl Reader {
             self.session.revision = Some(revision);
             self.session.deadline = Instant::now() + Duration::from_secs(30);
             self.started = true;
+        }
+        Ok(true)
+    }
+    pub(in crate::ui) fn displayed_ready(&self, b: &Browser) -> bool {
+        self.valid()
+            && self.started
+            && self.session.confirmed()
+            && matches!(b.page(), Some((rev,Page::List)) if Some(rev)==self.session.revision)
+            && b.read_objects(SCOPE.into()) == Some(json!(self.session.scope))
+            && b.current() == self.session.revision
+            && self.valid()
+    }
+    pub(in crate::ui) fn displayed_scope(&self, b: &Browser, total: usize) -> Result<String> {
+        if !self.displayed_ready(b) {
+            return Err(LOST);
+        }
+        self.session
+            .limits
+            .unwrap_or_default()
+            .check(1, total, Some(total), false)?;
+        crate::analytics::scope(
+            b.site.home(),
+            self.session.role,
+            self.session.scope.as_deref().ok_or(LOST)?,
+        )
+    }
+    pub(in crate::ui) fn advance(&mut self, b: &Browser) -> Result<bool> {
+        if !self.connect(b)? {
+            return Ok(false);
         }
         if self.session.run.step() != Step::Done {
             self.session.advance(b)?;

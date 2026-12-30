@@ -218,12 +218,6 @@ fn scope(table: &List, args: &Value, identity: &str) -> Local<Vec<usize>> {
         .collect())
 }
 impl Demo {
-    pub(super) fn table_headers(&self) -> Vec<String> {
-        self.table.headers.clone()
-    }
-    pub(super) fn table_rows_cloned(&self) -> Vec<Vec<String>> {
-        self.table.rows().to_vec()
-    }
     pub(super) fn open(previous: Value) -> Local<Self> {
         Self::at(previous, now()?)
     }

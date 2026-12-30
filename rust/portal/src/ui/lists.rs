@@ -1,6 +1,6 @@
 //! Separate, transient local views. No imported row can become a verified GLPI entry.
 use super::*;
-mod differences;
+pub(super) mod differences;
 mod layout;
 pub(super) use layout::{named_columns, persistent_columns};
 

@@ -104,7 +104,7 @@ pub fn install(web: &ICoreWebView2, env: ICoreWebView2Environment) -> windows::c
                     (200,UPDATED.take().unwrap())
                 }else{let(code,html)=response(&uri);(code,html.to_owned())};
                 let binary=uri==format!("{HOME}front/document.send.php?docid=8&tickets_id=42");
-                let headers=if binary{w!("Content-Type: application/pdf\r\nCache-Control: no-store")}else{
+                let headers=if uri==format!("{HOME}front/report.dynamic.php?display_type=-2&item_type=Ticket"){w!("Content-Type: text/csv; charset=utf-8\r\nCache-Control: no-store")}else if binary{w!("Content-Type: application/pdf\r\nCache-Control: no-store")}else{
                   w!("Content-Type: text/html; charset=utf-8\r\nCache-Control: no-store\r\nContent-Security-Policy: default-src 'none'; style-src 'unsafe-inline'; connect-src 'self'; form-action 'none'")};
                 let oversized=uri==format!("{HOME}front/document.send.php?docid=11&tickets_id=42");
                 let redirect=uri==format!("{HOME}front/document.send.php?docid=12&tickets_id=42");
@@ -125,10 +125,17 @@ pub fn install(web: &ICoreWebView2, env: ICoreWebView2Environment) -> windows::c
 fn response(uri: &str) -> (i32, &'static str) {
     match uri.strip_prefix(HOME).unwrap_or_default() {
         "" => (200, "<h1>GLPI • Vérification locale</h1>"),
+        "front/report.dynamic.php?display_type=-2&item_type=Ticket" => (
+            200,
+            "ID;Titre;Statut;Lieu;Attribué à - Technicien;Catégorie\r\n42;Messagerie suspendue;En attente;Paris;\"Alice; Bruno\";Réseau\r\n75;Installation du poste;Résolu;Sans référence;Bruno;Matériel\r\n",
+        ),
         path if path.starts_with("front/ticket.php?") => (
             200,
             r#"
 <!doctype html><meta charset="utf-8"><h1>Tickets</h1><input type="hidden" name="active_entity" value="0"><input type="hidden" name="newprofile" value="2">
+<a href="report.dynamic.php?display_type=-2&amp;item_type=Ticket">CSV toutes pages</a>
+<a hidden href="report.dynamic.php?display_type=-2&amp;update=1">CSV</a>
+<a href="report.dynamic.php?display_type=2">CSV page</a>
 <form><select name="criteria[0][field]"><option value="12" selected>Statut</option></select>
 <select name="criteria[0][searchtype]"><option value="equals" selected>est</option></select>
 <select name="criteria[0][value]"><option value="all" selected>Tous</option></select></form>
