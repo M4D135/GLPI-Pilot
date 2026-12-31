@@ -141,20 +141,58 @@ impl Library {
         role: Role,
         personal: &Value,
     ) -> Result<Option<(Value, Value)>> {
+        let Some(db) = Self::existing_local(base, site, role)? else {
+            return Ok(None);
+        };
+        let id = personal["id"]
+            .as_str()
+            .filter(|s| s.parse::<u64>().is_ok_and(|n| n > 0))
+            .ok_or(BAD)?;
+        match db.local_copy(id)? {
+            None => Ok(None),
+            Some(doc) => doc.workplace_copy(personal),
+        }
+    }
+    pub(crate) fn existing_local(
+        base: &std::path::Path,
+        site: &str,
+        role: Role,
+    ) -> Result<Option<Self>> {
         require(role, false)?;
         let dir = sharing::Settings::load(base, site, role)?.directory(base, site)?;
         if !dir.join("tickets.redb").try_exists().map_err(|_| IO)? {
             return Ok(None);
         }
-        let id = personal["id"]
+        Self::open(base, site, role).map(Some)
+    }
+
+    /// A partial or disputed ticket can be opened by a technician, but its
+    /// timeline may not be used to infer which party needs to respond.
+    pub(crate) fn waiting_copy(
+        &self,
+        row: &Value,
+        check: &impl Fn() -> Result<()>,
+    ) -> Result<Option<Value>> {
+        check()?;
+        let id = row["id"]
             .as_str()
-            .filter(|s| s.parse::<u64>().is_ok_and(|n| n > 0))
+            .filter(|v| v.parse::<u64>().is_ok_and(|n| n > 0 && n.to_string() == *v))
             .ok_or(BAD)?;
-        let db = Self::open(base, site, role)?;
-        match db.local_copy(id)? {
-            None => Ok(None),
-            Some(doc) => doc.workplace_copy(personal),
+        let Some(doc) = self.local_copy(id)? else {
+            return Ok(None);
+        };
+        if !doc.complete()
+            || !doc.confirmed()
+            || doc.conflict_count() != 0
+            || !self
+                .conflicts_for(&doc, check)?
+                .as_array()
+                .is_some_and(Vec::is_empty)
+        {
+            return Ok(None);
         }
+        check()?;
+        Ok(doc.workplace_copy(row)?.map(|(detail, _)| detail))
     }
     pub(crate) fn original_read(
         &self,
@@ -388,6 +426,55 @@ impl Library {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn handover_reads_confirmed_local_tickets_only_and_never_opens_an_absent_database() {
+        const SITE: &str = "https://glpi.invalid/support";
+        let base = std::env::temp_dir().join(format!("glpi-brief-{}", team::guid().unwrap()));
+        std::fs::create_dir(&base).unwrap();
+        let data: Value =
+            serde_json::from_str(include_str!("../../../parity/corpus.json")).unwrap();
+        let sample = data["records"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|r| r["document"]["detail"]["ticket"]["id"] == "42")
+            .unwrap();
+        let mut row = sample["document"]["detail"]["ticket"].clone();
+        row["key"] = json!("fictif");
+        let mut doc = Doc::parse(&sample["document"].to_string(), SITE).unwrap();
+        let key = "import/42";
+        let tech = || Role::Tech;
+        assert!(Library::existing_local(&base, SITE, Role::User).is_err());
+        assert!(
+            Library::existing_local(&base, SITE, tech())
+                .unwrap()
+                .is_none()
+        );
+        {
+            let db = Library::open(&base, SITE, tech()).unwrap();
+            assert!(db.waiting_copy(&row, &|| Ok(())).unwrap().is_none());
+            db.commit(&[(key.into(), encoded(key, &doc).unwrap())], None, tech)
+                .unwrap();
+        }
+        {
+            let db = Library::existing_local(&base, SITE, tech())
+                .unwrap()
+                .unwrap();
+            assert_eq!(
+                db.waiting_copy(&row, &|| Ok(())).unwrap().unwrap()["ticket"]["id"],
+                "42"
+            );
+            assert_eq!(db.waiting_copy(&row, &|| Err("revoked")), Err("revoked"));
+            let mut foreign = row.clone();
+            foreign["url"] = json!("https://other.invalid/front/ticket.form.php?id=42");
+            assert!(db.waiting_copy(&foreign, &|| Ok(())).is_err());
+            doc.mark_disputed();
+            db.commit(&[(key.into(), encoded(key, &doc).unwrap())], None, tech)
+                .unwrap();
+            assert!(db.waiting_copy(&row, &|| Ok(())).unwrap().is_none());
+        }
+        std::fs::remove_dir_all(base).unwrap()
+    }
     #[test]
     fn collection_windows_against_published_options_and_daylight_saving() {
         let reference: Value =

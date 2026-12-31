@@ -262,6 +262,23 @@ fn correct(doc: &mut Value, row: &Row, value: &str, now: Instant) -> Local<Value
     Ok(json!({"saved":true}))
 }
 
+/// Return the same active, unambiguous rows used by the handover below.
+/// The library worker never receives personal notes or unbound tickets.
+pub(in crate::ui::original) fn candidates(ctx: &Context<'_>, doc: &Value) -> Local<Vec<Value>> {
+    if ctx.historical
+        || ctx
+            .data
+            .is_none_or(|d| d.cached || d.test || d.demo.is_some())
+    {
+        return Ok(vec![]);
+    }
+    Ok(Projection::build(ctx, doc)?
+        .rows
+        .into_iter()
+        .filter(|r| r.index.is_some() && r.active == Some(true) && !r.url.is_empty())
+        .map(|r| json!({"key":r.key,"id":r.id,"url":r.url}))
+        .collect())
+}
 pub(in crate::ui::original) fn request(
     ctx: &Context<'_>,
     role: Role,

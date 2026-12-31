@@ -4,9 +4,11 @@ use super::*;
 use chrono::{DateTime, FixedOffset};
 use demo::personal::{clean, save};
 use std::collections::BTreeSet;
+mod adapters;
 mod cache;
 mod drafting;
 mod host;
+pub(in crate::ui) mod inspection;
 mod intelligence;
 mod observed;
 pub(in crate::ui::original) mod opening;
@@ -24,6 +26,10 @@ pub(in crate::ui::original) const OPS: &[&str] = &[
     "workplace.ticket.read",
     "workplace.ticket.tab",
     "workplace.ticket.intelligence",
+    "workplace.actions.get",
+    "workplace.actions.inspect",
+    "workplace.actions.adapter.save",
+    "workplace.actions.adapter.remove",
     "workplace.draft.save",
     "workplace.draft.compose",
     "workplace.draft.copy",

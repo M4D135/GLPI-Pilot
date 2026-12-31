@@ -24,6 +24,7 @@ impl Connection {
         {
             return Err(LOST);
         }
+        self.inspection = None;
         let child = self
             .browser
             .ticket_view(Parent(self.frame.0))
@@ -80,5 +81,67 @@ impl Host {
             return Err(LOST);
         }
         Ok(Value::Null)
+    }
+}
+
+use records_cache::personal::inspection;
+pub(super) struct CheckedForms {
+    reading: TicketRead,
+    forms: Value,
+    revision: u64,
+    grid: Option<u64>,
+}
+impl Connection {
+    pub(super) fn inspect_ticket(
+        &mut self,
+        pending: PendingRead,
+        role: Role,
+    ) -> Local<(ReadTarget, Value)> {
+        let PendingRead { target, reading } = pending;
+        let view = reading.checked_view(&self.reader)?;
+        let forms = inspection::inspect(view, &target.key, role)?;
+        reading.checked_view(&self.reader)?;
+        if !self.ticket_ready() || self.revision != target.revision {
+            return Err(LOST);
+        }
+        self.inspection = Some(CheckedForms {
+            reading,
+            forms: forms.clone(),
+            revision: target.revision,
+            grid: self.active,
+        });
+        Ok((target, forms))
+    }
+}
+impl State {
+    pub(in crate::ui::original) fn action_forms(
+        &mut self,
+        revision: u64,
+        key: &str,
+        role: Role,
+    ) -> Local<Value> {
+        let Some(c) = self.connection.as_mut() else {
+            return Ok(Value::Null);
+        };
+        let Some(prior) = c.inspection.take() else {
+            return Ok(Value::Null);
+        };
+        if prior.revision != revision
+            || prior.grid != c.active
+            || c.revision != revision
+            || !c.ticket_ready()
+            || prior.forms["ticketKey"] != key
+        {
+            return Ok(Value::Null);
+        }
+        let view = prior.reading.checked_view(&c.reader)?;
+        inspection::recheck(view, &prior.forms, role)?;
+        prior.reading.checked_view(&c.reader)?;
+        if !c.ticket_ready() {
+            return Err(LOST);
+        }
+        let forms = prior.forms.clone();
+        c.inspection = Some(prior);
+        Ok(forms)
     }
 }

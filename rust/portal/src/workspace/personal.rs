@@ -12,6 +12,9 @@ pub(crate) struct Personal {
     site: String,
     generation: u64,
     pub(crate) document: Value,
+    // Keep adapter configuration outside the UI document and all team exports.
+    #[serde(default, skip_serializing_if = "Value::is_null")]
+    pub(crate) registry: Value,
     #[serde(default)]
     copies: BTreeMap<String, offline::Link>,
 }
@@ -29,6 +32,7 @@ impl Store {
                 site: self.data.site.clone(),
                 generation: 0,
                 document: fresh(),
+                registry: Value::Null,
                 copies: BTreeMap::new(),
             });
         }
@@ -55,6 +59,17 @@ impl Store {
         copy: Option<(&str, &Value)>,
         guard: impl FnOnce() -> Result<()>,
     ) -> Result<()> {
+        self.commit_private(role, before, document, copy, None, guard)
+    }
+    pub(crate) fn commit_private(
+        &self,
+        role: Role,
+        before: &Personal,
+        document: Value,
+        copy: Option<(&str, &Value)>,
+        registry: Option<Value>,
+        guard: impl FnOnce() -> Result<()>,
+    ) -> Result<()> {
         require(role, false)?;
         let path = self.root.join("personal.v1");
         let exists = path.try_exists().map_err(|_| IO)?;
@@ -73,6 +88,7 @@ impl Store {
         }
         let mut next = Personal {
             copies: before.copies.clone(),
+            registry: registry.unwrap_or_else(|| before.registry.clone()),
             site: self.data.site.clone(),
             generation: before.generation.checked_add(1).ok_or(INVALID)?,
             document,
@@ -97,5 +113,89 @@ impl Store {
         }
         offline::retire(self, before, &next);
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+    use std::fs;
+    fn empty() -> Value {
+        json!({"tickets":[]})
+    }
+    #[test]
+    fn registry_is_private_encrypted_and_saved_with_the_expected_workplace_only() {
+        let base = std::env::temp_dir().join(format!("glpi-registry-{}", team::guid().unwrap()));
+        fs::create_dir(&base).unwrap();
+        let open = |site| Store::open(&base, site, Role::Tech).unwrap();
+        let site = "https://first.example/";
+        let data = json!({"adapters":[{"name":"synthetic form setting"}],"receipts":[]});
+        {
+            let store = open(site);
+            let before = store.private_records(Role::Tech, empty).unwrap();
+            assert!(before.registry.is_null());
+            assert!(
+                store
+                    .commit_private(
+                        Role::User,
+                        &before,
+                        empty(),
+                        None,
+                        Some(data.clone()),
+                        || Ok(())
+                    )
+                    .is_err()
+            );
+            assert_eq!(
+                store.commit_private(
+                    Role::Tech,
+                    &before,
+                    empty(),
+                    None,
+                    Some(data.clone()),
+                    || Err("revoked")
+                ),
+                Err("revoked")
+            );
+            assert!(!store.root.join("personal.v1").exists());
+            store
+                .commit_private(
+                    Role::Tech,
+                    &before,
+                    empty(),
+                    None,
+                    Some(data.clone()),
+                    || Ok(()),
+                )
+                .unwrap();
+            let raw = fs::read(store.root.join("personal.v1")).unwrap();
+            assert!(!String::from_utf8_lossy(&raw).contains("synthetic form"));
+            assert_eq!(
+                store.commit_private(Role::Tech, &before, empty(), None, None, || Ok(())),
+                Err(crate::analytics::STALE)
+            );
+        }
+        {
+            let store = open(site);
+            let reloaded = store.private_records(Role::Admin, empty).unwrap();
+            assert_eq!(reloaded.registry, data);
+            assert_eq!(reloaded.document, empty());
+            store
+                .save_private_records(Role::Tech, &reloaded, empty(), || Ok(()))
+                .unwrap();
+            assert_eq!(
+                store.private_records(Role::Tech, empty).unwrap().registry,
+                data
+            );
+        }
+        assert!(
+            open("https://other.example/")
+                .private_records(Role::Tech, empty)
+                .unwrap()
+                .registry
+                .is_null()
+        );
+        fs::remove_dir_all(&base).unwrap()
     }
 }

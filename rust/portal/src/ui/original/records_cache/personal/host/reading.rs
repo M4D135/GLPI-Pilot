@@ -11,6 +11,7 @@ pub(in crate::ui::original) struct ReadTarget {
     pub url: String,
     pub revision: u64,
     pub tab: Value,
+    pub inspect: bool,
     epoch: i64,
     stamp: String,
 }
@@ -28,6 +29,7 @@ impl ReadTarget {
             epoch,
             stamp: receipt(before)?,
             tab: Value::Null,
+            inspect: false,
         })
     }
     pub(super) fn view(&self) -> opening::Target {
@@ -64,7 +66,9 @@ impl opening::Bodies {
     pub(super) fn actions(&self) -> Value {
         let mut actions = json!({});
         for (key, detail) in self.details.as_object().into_iter().flatten() {
-            actions[key] = json!({"read":detail["readAt"],"action":waiting::latest(detail)});
+            if self.library[key].is_null() {
+                actions[key] = json!({"read":detail["readAt"],"action":waiting::latest(detail)});
+            }
         }
         actions
     }
@@ -162,6 +166,27 @@ impl Host {
             auto_read: settings["ticketDetails"]["autoLoadOnSelection"] != false
                 && session["provenance"]["method"] != "ticket-library",
         };
+        if target.inspect {
+            if body["ticketKey"] != target.key || !body["candidates"].is_array() {
+                return Err(PROFILE);
+            }
+            let mut profiles = if before.registry.is_null() {
+                json!({"adapters":[],"receipts":[]})
+            } else {
+                before.registry.clone()
+            };
+            let response = adapters::request(
+                &work,
+                "workplace.actions.get",
+                &json!({"ticketKey":target.key}),
+                &doc,
+                &session,
+                &body,
+                &mut profiles,
+            )?;
+            guard()?;
+            return Ok(response);
+        }
         let tab = !target.tab.is_null();
         let warnings = if tab {
             body["warnings"].clone()

@@ -1,12 +1,14 @@
 use super::*;
 use crate::workspace::Store;
 use workload::day;
+mod briefing;
 mod reading;
 pub(in crate::ui::original) use reading::ReadTarget;
 
 #[derive(Default)]
 pub(in crate::ui::original) struct Session {
     bodies: opening::Bodies,
+    lookup: briefing::Lookup,
     previous: Option<(String, Value)>,
     exercise: Option<Value>,
     notifications: demo::diary::live::schedule::reminders::PersonalNotices,
@@ -50,8 +52,8 @@ impl Work<'_> {
         op: &str,
         a: &Value,
         doc: &mut Value,
-        history: (&Value, &opening::Bodies),
-    ) -> Local<Value> {
+        mut history: briefing::Day<'_>,
+    ) -> Local<Option<Value>> {
         let file = self.file;
         let data = file.map(|f| f.workload_source(session)).transpose()?;
         let catalog = file
@@ -77,20 +79,23 @@ impl Work<'_> {
             }
             _ => Vec::new(),
         };
-        let (previous, bodies) = history;
         let actions = if op == "workplace.day.handover" {
-            bodies.actions()
+            let mut current = history.bodies.actions();
+            if !history.collect(self, &ctx, doc, a, &mut current)? {
+                return Ok(None);
+            }
+            current
         } else {
             Value::Null
         };
         let input = day::Input {
             now: self.now,
-            previous,
+            previous: history.previous,
             scope: &scope(self, session),
             tours: &tours,
             actions: &actions,
         };
-        day::request(&ctx, self.role, op, a, doc, &input)
+        day::request(&ctx, self.role, op, a, doc, &input).map(Some)
     }
 }
 pub(super) fn writes(op: &str, a: &Value) -> bool {
@@ -201,7 +206,30 @@ impl Host {
         let bodies = &mut self.personal.bodies;
         bodies.bind(scope, epoch);
         let mut save_body = None;
-        let mut result = if op == "workplace.ticket.intelligence" {
+        let mut pending_profiles = None;
+        let mut result = if op.starts_with("workplace.actions.")
+            && op != "workplace.actions.inspect"
+        {
+            if testing || file.is_some_and(|f| !f.cached && f.browser.is_none()) {
+                return Err(FILE_DETAIL);
+            }
+            let (_, _, before) = local.as_ref().ok_or(PROFILE)?;
+            let mut profiles = if before.registry.is_null() {
+                json!({"adapters":[],"receipts":[]})
+            } else {
+                before.registry.clone()
+            };
+            let observed = self.relais_live.action_forms(
+                self.revision,
+                a["ticketKey"].as_str().unwrap_or_default(),
+                role,
+            )?;
+            let answer = adapters::request(&work, op, a, &doc, &source, &observed, &mut profiles)?;
+            if op != "workplace.actions.get" {
+                pending_profiles = Some(profiles)
+            }
+            answer
+        } else if op == "workplace.ticket.intelligence" {
             if file.is_some_and(|f| !f.cached && !f.test_mode && f.browser.is_none()) {
                 return Err(FILE_DETAIL);
             }
@@ -257,7 +285,10 @@ impl Host {
                 )?;
             }
             answer
-        } else if matches!(op, "workplace.ticket.read" | "workplace.ticket.tab") {
+        } else if matches!(
+            op,
+            "workplace.ticket.read" | "workplace.ticket.tab" | "workplace.actions.inspect"
+        ) {
             if testing || file.is_some_and(|f| !f.cached && f.browser.is_none()) {
                 return Err(FILE_DETAIL);
             }
@@ -272,7 +303,18 @@ impl Host {
                     .map_or(Some(false), Value::as_bool)
                     .ok_or("Choix invalide : automatic")?;
             let mut wanted = ReadTarget::new(record, before, epoch, self.revision)?;
-            if op == "workplace.ticket.tab" {
+            if op == "workplace.actions.inspect" {
+                if historical || file.is_none_or(|f| f.browser.is_none()) {
+                    return Err(PROFILE);
+                }
+                if !a["kind"].is_null() {
+                    field(a, "kind", 20, "Champ texte invalide : kind")?;
+                }
+                if a.get("openTicket").is_some_and(|v| !v.is_boolean()) {
+                    return Err("Choix invalide : openTicket");
+                }
+                wanted.inspect = true;
+            } else if op == "workplace.ticket.tab" {
                 bodies.restore(&work, record, store, before)?;
                 let old = &bodies.details[&wanted.key];
                 if old.is_null() {
@@ -329,14 +371,24 @@ impl Host {
             update(&mut doc, a, work.now, true)?
         } else if op.starts_with("workplace.day.") {
             let previous = old.as_ref().or_else(|| prior.map(|(_, v)| v)).ok_or(BAD)?;
-            work.daily(
+            let Some(answer) = work.daily(
                 local.as_ref().map(|(_, s, _)| s),
                 &source,
                 op,
                 a,
                 &mut doc,
-                (previous, bodies),
+                briefing::Day {
+                    previous,
+                    bodies,
+                    lookup: &mut self.personal.lookup,
+                    id,
+                    check: self.check || testing,
+                },
             )?
+            else {
+                return Ok(Value::Null);
+            };
+            answer
         } else {
             work.request(&mut doc, op, a)?
         };
@@ -349,9 +401,11 @@ impl Host {
                         .any(|k| before.document[*k] != doc[*k])
                 }));
         guard()?;
-        if notify || first {
+        if notify || first || pending_profiles.is_some() {
             if let Some((_, store, before)) = &local {
-                if let Some((key, body)) = save_body {
+                if let Some(registry) = pending_profiles {
+                    store.commit_private(role, before, doc.clone(), None, Some(registry), guard)?;
+                } else if let Some((key, body)) = save_body {
                     store.save_personal_with_copy(
                         role,
                         before,

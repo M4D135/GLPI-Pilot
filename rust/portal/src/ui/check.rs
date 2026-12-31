@@ -905,6 +905,12 @@ fn verify_tools(app: &mut App, file: &mut std::fs::File) -> Result<()> {
     writeln!(file, "offline QWERTY isolation choices cancel ok")?;
     let b = app.live()?;
     check(b.site.home() == fixture::HOME && app.check, "fixture")?;
+    super::original::check_action_inspection(b)?;
+    check(fixture::posts() == 0, "inspection wrote to GLPI")?;
+    writeln!(
+        file,
+        "original action inspection six form families, second check and zero POST ok"
+    )?;
     let current_id = b.binding().ok_or("missing action binding")?.ticket;
     let message = format!("Ajoute un suivi au ticket #{current_id} : Contrôle isolé");
     let relay = actions::command::prepare(b, &message, true)?;

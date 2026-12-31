@@ -81,6 +81,7 @@ impl Frame {
 }
 pub(super) struct Connection {
     ticket: Option<PendingRead>,
+    inspection: Option<private_ticket::CheckedForms>,
     browser: Browser,
     frame: Frame,
     reader: Reader,
@@ -112,6 +113,7 @@ impl Connection {
         let browser = Browser::new(Parent(frame.0), site, fixture_only).map_err(|_| FAILED)?;
         let mut c = Self {
             ticket: None,
+            inspection: None,
             browser,
             frame,
             reader: Reader::new(limits),
@@ -446,7 +448,20 @@ impl Host {
             Ok(Some(mut value)) => {
                 let id = c.request.take().ok_or(LOST)?;
                 if let Some(pending) = c.ticket.take() {
-                    let result = if c.ticket_ready() {
+                    let result = if c.ticket_ready() && pending.target.inspect {
+                        match c.inspect_ticket(pending, self.profile.active()) {
+                            Err(e) => Err(e),
+                            Ok((target, forms)) => {
+                                let result = self.finish_ticket_read(web, target, forms);
+                                if result.is_err()
+                                    && let Some(live) = self.relais_live.connection.as_mut()
+                                {
+                                    live.inspection = None;
+                                }
+                                result
+                            }
+                        }
+                    } else if c.ticket_ready() {
                         self.finish_ticket_read(web, pending.target, value)
                     } else {
                         Err(LOST)

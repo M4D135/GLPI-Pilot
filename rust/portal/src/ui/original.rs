@@ -32,6 +32,7 @@ mod pilot;
 mod preferences;
 mod quality;
 mod records_cache;
+pub(super) use records_cache::personal::inspection::check_on_fixture as check_action_inspection;
 #[cfg(test)]
 mod registration;
 pub(super) mod relais_live;
@@ -1909,6 +1910,7 @@ impl Host {
         }
         let _ = self.power.poll();
         self.calendar_reminders_tick(web);
+        self.briefing_tick(win, web)?;
         self.private_tick(web);
         self.journal_tick(web)?;
         self.live_tick(web)?;
@@ -1930,6 +1932,7 @@ impl Host {
             };
             match request {
                 Request::Cancel { id } => {
+                    self.personal.stop_request(&id);
                     self.relais_live.cancel(&id);
                     if self.admin_backup.pending(&id) {
                         self.admin_backup.stop();
@@ -1951,6 +1954,7 @@ impl Host {
                 }
                 Request::Call { id, op, args } => {
                     if self.reading(&id)
+                        || self.personal.pending(&id)
                         || self.relais_live.pending(&id)
                         || self.admin_backup.pending(&id)
                         || self.archives.pending(&id)
@@ -1988,6 +1992,7 @@ impl Host {
                         )?;
                     }
                     if self.reading(&id)
+                        || self.personal.pending(&id)
                         || self.relais_live.pending(&id)
                         || self.admin_backup.pending(&id)
                         || self.archives.pending(&id)
