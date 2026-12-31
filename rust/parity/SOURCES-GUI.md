@@ -203,3 +203,11 @@ Les 15 appels de `--scopechoices` portent sur cinq configurations. Les 24 appels
 L’enregistrement direct du brouillon passe aussi par l’hôte privé de l’interface d’origine. Le test Rust sérialise puis relit le document, vérifie le texte normalisé après réouverture et contrôle la limite de 20 000 unités UTF-16. Il compare le contenu avant et après une tentative refusée. Le contrôle Windows ouvre le sélecteur après changement d’identité, vérifie les noms et refuse le rapprochement sur un fichier CSV.
 
 Le vérificateur de recette exige à la fois un rapprochement réussi sur une source avec fiche et un refus CSV unique avec le motif exact. La première vérification comptait ce refus attendu parmi les erreurs. Les deux journaux Windows complets ont été revérifiés sans modifier les réponses du client. L’essai du décodeur des onglets couvre aussi les systèmes sans WebView2.
+
+## Relève et réglages des formulaires de la fiche
+
+La relève recherche les actions de la bibliothèque locale existante dans un fil de travail séparé. Le poste vérifie à nouveau la source, le profil, la révision et les clés de la sélection avant de restituer le résultat. Des essais sur la base de tickets du client Rust contrôlent la réouverture, les conflits, l’absence de base et une autre installation. Les 43 appels précédents à la référence pour la journée et les 32 scénarios d’attente restent distincts de ces essais Rust.
+
+Les 38 appels de `--adapters` vérifient les réglages réels sur six contextes C# jetables. Le catalogue précédant l’enregistrement est fourni en mémoire à la référence. La sonde `--inspection` compare six projections de formulaires. Sur le HP, une WebView2 du client Rust inspecte ensuite les six formulaires de la fiche 42, contrôle une seconde fois leur structure et refuse le mauvais ticket et le rôle demandeur. Aucun POST n’est admis. Le fichier du poste chiffre le registre et contrôle sa version au moment de la sauvegarde. Les réglages privés restent en dehors du document retourné à l’interface et des partages d’équipe.
+
+L’inspection se limite ici aux formulaires visibles de la fiche principale. Le formulaire n’est ni rempli ni soumis pendant cette qualification. L’envoi, la vérification d’un résultat incertain et les aperçus nécessitent des essais distincts.
