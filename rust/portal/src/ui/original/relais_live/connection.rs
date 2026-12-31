@@ -357,6 +357,28 @@ impl Host {
         }
         Ok(())
     }
+    pub(in crate::ui::original) fn interrupt_queue(
+        &mut self,
+        web: &Original,
+        request: Option<&str>,
+    ) -> Result<bool> {
+        let Some(c) = self.relais_live.connection.as_mut() else {
+            return Ok(false);
+        };
+        if !c.ticket.as_ref().is_some_and(|p| p.target.is_batch())
+            || request.is_some_and(|id| c.request.as_deref() != Some(id))
+        {
+            return Ok(false);
+        }
+        let id = c.request.take().ok_or(LOST)?;
+        let pending = c.ticket.take().ok_or(LOST)?;
+        drop(pending.reading);
+        let stopped = self.finish_queue_read(web, &id, pending.target, None);
+        if request.is_none() {
+            reply(web, &id, stopped.and_then(|v| v.ok_or(LOST)))?;
+        }
+        Ok(true)
+    }
     pub(in crate::ui::original) fn check_live_grid(&mut self, web: &Original) -> Local<()> {
         if self.records_cache.live()
             && !self.relais_live.connection.as_ref().is_some_and(|c| {
@@ -465,6 +487,15 @@ impl Host {
             Ok(Some(mut value)) => {
                 let id = c.request.take().ok_or(LOST)?;
                 if let Some(pending) = c.ticket.take() {
+                    if pending.target.is_batch() && c.ticket_ready() {
+                        let reply_value = self
+                            .finish_queue_read(web, &id, pending.target, Some(Ok(value)))
+                            .transpose();
+                        if let Some(answer) = reply_value {
+                            reply(web, &id, answer)?
+                        }
+                        return Ok(());
+                    }
                     let result = if c.ticket_ready() && pending.target.inspect {
                         match c.inspect_ticket(pending, self.profile.active()) {
                             Err(e) => Err(e),
@@ -529,6 +560,20 @@ impl Host {
             }
             Err(reason) => {
                 let id = c.request.take();
+                if valid
+                    && c.ticket.as_ref().is_some_and(|p| p.target.is_batch())
+                    && c.ticket_ready()
+                    && let Some(id) = &id
+                    && let Some(pending) = c.ticket.take()
+                {
+                    let reply_value = self
+                        .finish_queue_read(web, id, pending.target, Some(Err(reason)))
+                        .transpose();
+                    if let Some(answer) = reply_value {
+                        reply(web, id, answer)?
+                    }
+                    return Ok(());
+                }
                 if (c.ticket.take().is_some() || c.abort_outgoing())
                     && valid
                     && c.ticket_ready()
@@ -857,6 +902,10 @@ pub(in crate::ui) fn check_live(file: &mut std::fs::File) -> Result<()> {
     writeln!(
         file,
         "LIVE personal tab · verified panel merged, last action and conversation retained"
+    )?;
+    writeln!(
+        file,
+        "LIVE personal queue · #42 and #75 read once, encrypted progress reopened, grid unchanged, 0 POST"
     )?;
     let document = |id: u64| crate::read::Reference {
         ticket: 42,

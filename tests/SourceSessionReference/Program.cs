@@ -35,6 +35,7 @@ if (args.Length==2 && args[0]=="--transfers") {await Transfers.Run(args[1]);retu
 if (args.Length==2 && args[0]=="--recheck") {await Recheck.Run(args[1]);return;}
 if (args.Length==2 && args[0]=="--confirmation") {await Confirmation.Run(args[1]);return;}
 if (args.Length==2 && args[0]=="--alertport") {await AlertPort.Run(args[1]);return;}
+if (args.Length==2 && args[0]=="--fillqueue") {await FillQueue.Run(args[1]);return;}
 if (args.Length==2 && args[0]=="--receipts") {await Receipts.Run(args[1]);return;}
 if (args.Length==2 && args[0]=="--panels") {await Panels.Run(args[1]);return;}
 if (args.Length==2 && args[0]=="--drafting") {await Drafting.Run(args[1]);return;}

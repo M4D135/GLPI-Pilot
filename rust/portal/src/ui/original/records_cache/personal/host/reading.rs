@@ -2,6 +2,7 @@
 //! to the version of the encrypted workplace that was open at dispatch.
 use super::*;
 use crate::workspace::personal::Personal;
+mod batch;
 
 const WRONG: &str = "La lecture reçue correspond à un autre ticket.";
 
@@ -13,6 +14,7 @@ pub(in crate::ui::original) struct ReadTarget {
     pub tab: Value,
     pub inspect: bool,
     pub(super) recheck: Option<recheck::Comparison>,
+    batch: Option<Box<enrichment::Batch>>,
     epoch: i64,
     stamp: String,
 }
@@ -32,6 +34,7 @@ impl ReadTarget {
             tab: Value::Null,
             inspect: false,
             recheck: None,
+            batch: None,
         })
     }
     pub(super) fn view(&self) -> opening::Target {
@@ -339,7 +342,7 @@ impl ReadTarget {
             {
                 return Err("Onglet du dossier mal relu.");
             }
-            Ok(())
+            Self::check_batch(&root, &work, read)
         })();
         std::fs::remove_dir_all(root).map_err(|_| BAD)?;
         result

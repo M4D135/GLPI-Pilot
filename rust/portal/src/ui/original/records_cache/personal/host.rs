@@ -313,7 +313,9 @@ impl Host {
                     );
                 }
             }
-        } else if op.starts_with("workplace.actions.") && op != "workplace.actions.inspect" {
+        } else if op.starts_with("workplace.enrichment.")
+            || op.starts_with("workplace.actions.") && op != "workplace.actions.inspect"
+        {
             if testing || file.is_some_and(|f| !f.cached && f.browser.is_none()) {
                 return Err(FILE_DETAIL);
             }
@@ -333,6 +335,36 @@ impl Host {
                 })
             {
                 source["provenance"]["requestedUrl"] = settings["portalUrl"].clone();
+            }
+            if op.starts_with("workplace.enrichment.") {
+                use enrichment::{Action, ReadingQueue};
+                let mut queue = ReadingQueue::load(&profiles, settings)?;
+                match queue.request(&work, &source, op, a, &mut doc)? {
+                    Action::Result(value) => {
+                        guard()?;
+                        return Ok(value);
+                    }
+                    Action::Save(value, notice) => {
+                        let (_, store, before) = local.as_ref().ok_or(PROFILE)?;
+                        valid(&doc)?;
+                        queue.save(&mut profiles, settings)?;
+                        store.commit_private(role, before, doc, None, Some(profiles), guard)?;
+                        if let Some(message) = notice {
+                            event(web, enrichment::CHANGED, message).map_err(|_| BAD)?;
+                        }
+                        if op == "workplace.enrichment.open" {
+                            event(web, "workplace.changed", json!({"revision":self.revision}))
+                                .map_err(|_| BAD)?;
+                        }
+                        return Ok(value);
+                    }
+                    Action::Run(batch) => {
+                        let target = ReadTarget::first(batch, before, epoch, self.revision)?;
+                        guard()?;
+                        drop(local);
+                        return self.start_ticket_read(web, id, target);
+                    }
+                }
             }
             if op == "workplace.actions.recheck" {
                 match recheck::prepare(&work, a, &doc, &profiles, &source)? {

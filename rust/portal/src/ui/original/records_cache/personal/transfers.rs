@@ -82,6 +82,11 @@ fn remember(settings: &Value, doc: &mut Value, item: &Value, mut target: Url) ->
         .collect::<Vec<_>>();
     let display = String::from_utf16_lossy(&units);
     let row = json!({"key":key,"id":id,"url":target.as_str(),"title":display.trim()});
+    remember_closed(doc, &row)?;
+    Ok(json!({"ticketKey":key,"external":false}))
+}
+pub(super) fn remember_closed(doc: &mut Value, row: &Value) -> Local<()> {
+    let key = row["key"].as_str().ok_or(BAD)?;
     let open = doc["openTicketKeys"].as_array().ok_or(BAD)?.clone();
     let tickets = doc["tickets"].as_array_mut().ok_or(BAD)?;
     if let Some(record) = tickets.iter_mut().find(|r| r["key"] == key) {
@@ -98,9 +103,9 @@ fn remember(settings: &Value, doc: &mut Value, item: &Value, mut target: Url) ->
                 .ok_or(FULL)?;
             tickets.remove(victim);
         }
-        tickets.push(ticket(&row));
+        tickets.push(ticket(row));
     }
-    Ok(json!({"ticketKey":key,"external":false}))
+    Ok(())
 }
 
 pub(super) fn request(

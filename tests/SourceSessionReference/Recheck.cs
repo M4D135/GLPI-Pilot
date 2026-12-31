@@ -25,7 +25,7 @@ internal static class Recheck
 
     // Dispatch to the real 6.4 browser service with a bound in-memory page.
     // No browser, URL fetch, click, submit or persistent session is provided.
-    sealed class Memory : IAsyncDisposable
+    internal sealed class Memory : IAsyncDisposable
     {
         public ValueTask DisposeAsync()=>ValueTask.CompletedTask;
         public IBrowserContext Context {get;}

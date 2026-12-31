@@ -1852,7 +1852,8 @@ impl Host {
                 json!({"profile":next,"session":session(next,self.revision)})
             }
             "operations.cancel" => {
-                if self.relais_live.busy() {
+                if !self.interrupt_queue(web, None).map_err(|_| PROFILE)? && self.relais_live.busy()
+                {
                     self.relais_live.clear();
                 }
                 self.guides_state.clear();
@@ -1940,7 +1941,9 @@ impl Host {
             match request {
                 Request::Cancel { id } => {
                     self.personal.stop_request(&id);
-                    self.relais_live.cancel(&id);
+                    if !self.interrupt_queue(web, Some(&id))? {
+                        self.relais_live.cancel(&id);
+                    }
                     if self.admin_backup.pending(&id) {
                         self.admin_backup.stop();
                     }

@@ -4,7 +4,7 @@ use crate::ui::collect::live::original::ticket::TicketRead;
 use records_cache::personal::ReadTarget;
 pub(super) struct PendingRead {
     pub(super) target: ReadTarget,
-    reading: TicketRead,
+    pub(super) reading: TicketRead,
 }
 impl Connection {
     pub(super) fn ticket_ready(&self) -> bool {

@@ -10,6 +10,7 @@ mod details;
 mod dispatch;
 pub(in crate::ui::original) use dispatch::check_confirmations;
 mod drafting;
+mod enrichment;
 mod host;
 pub(in crate::ui) mod inspection;
 mod intelligence;
@@ -36,6 +37,11 @@ pub(in crate::ui::original) const OPS: &[&str] = &[
     "workplace.ticket.browser",
     "workplace.actions.invalidate",
     "workplace.actions.review",
+    "workplace.enrichment.get",
+    "workplace.enrichment.prepare",
+    "workplace.enrichment.update",
+    "workplace.enrichment.open",
+    "workplace.enrichment.run",
     "workplace.actions.recheck",
     "workplace.actions.preview",
     "workplace.actions.confirm",
