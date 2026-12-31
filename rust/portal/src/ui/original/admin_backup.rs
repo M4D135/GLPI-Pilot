@@ -269,26 +269,11 @@ impl Host {
         if !diagnostic {
             return Ok(json!({"entries":entries,"log":[],"health":[]}));
         }
-        let unread = entries
-            .iter()
-            .filter(|v| v["acknowledged"] == false)
-            .count();
-        let text = format!(
-            "GLPI-Pilot {}\nRust · WebView2\nMode {}\nRévision {}\nCollectes locales · {} dont {} non lues",
-            env!("CARGO_PKG_VERSION"),
-            if self.demo.is_some() {
-                "simulation"
-            } else {
-                "local"
-            },
-            self.revision,
-            entries.len(),
-            unread
-        );
-        Ok(
-            json!({"text":text,"operations":entries,"version":env!("CARGO_PKG_VERSION"),"runtime":"Rust · WebView2",
-            "engine":self.engine,"profile":self.profile,"revision":self.revision,"demo":self.demo.is_some(),"sleeping":self.power.sleeping(),"acknowledged":entries.len()-unread}),
-        )
+        let mut report = launch::diagnostic(entries, self.revision, self.demo.is_some());
+        report["engine"] = json!(self.engine);
+        report["profile"] = json!(self.profile);
+        report["sleeping"] = json!(self.power.sleeping());
+        Ok(report)
     }
 
     pub(super) fn admin_backup_action(
@@ -459,16 +444,7 @@ impl Host {
                 log.acknowledge(key)?;
                 Ok(json!({"saved":true}))
             }
-            "settings.folder" => {
-                if self.check || self.demo.is_some() {
-                    return Ok(json!({ "cancelled": true, "path": "" }));
-                }
-                let base = work::local(false)?;
-                Ok(json!({
-                    "cancelled": false,
-                    "path": base.to_string_lossy()
-                }))
-            }
+            "settings.folder" => self.choose_exports(win, web, id),
             "settings.backups" => {
                 if self.check || self.demo.is_some() {
                     return Ok(json!({ "backups": [] }));

@@ -7,6 +7,7 @@ use serde_json::{Value, json};
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::{LazyLock, Mutex};
 mod bodies;
+pub(crate) mod desktop;
 mod report;
 #[cfg(test)]
 mod tests;

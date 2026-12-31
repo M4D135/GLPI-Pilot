@@ -422,12 +422,35 @@ const BUSINESS_GUI: [&str; 63] = [
     "workplace.ticket.list",
     "workplace.ticket.recurrence",
 ];
+// The non-demo selection test deliberately submits one inaccessible row.
+// A positive selection and a completed re-read must surround the exact rejection.
+fn map_selection(log: &str, seen: &Seen, index: usize) -> Check<()> {
+    const EXPECTED: [&str; 5] = [
+        "gui maps.workspace.select ok",
+        "gui maps.workspace.select Une ligne sélectionnée est hors du périmètre de cette carte.",
+        "gui maps.workspace.rows ok",
+        "gui maps.workspace.search ok",
+        "gui maps.workspace.select ok",
+    ];
+    let events: Vec<_> = log
+        .lines()
+        .filter(|s| s.starts_with("gui maps.workspace."))
+        .collect();
+    if seen.failed[index] != 1
+        || seen.ok[index] < 2
+        || !events.windows(EXPECTED.len()).any(|w| w == EXPECTED)
+    {
+        return Err("invalid selection, refusal or recovery on the live map".into());
+    }
+    Ok(())
+}
+
 fn gui(log: &str, rows: &mut Table, ai: bool) -> Check<()> {
     for marker in [
         "original offline cache restored without input file, mapping and private views reopened, view removed, clear kept rows and basket ok",
         "original saved selection encrypted reload order preserved test file isolated ok",
         "original threshold editor saved 100 percent, recalculated and removed selection ok",
-        "original CSV import reordered columns filtered grid active rows, mapped quality, personal identity, persisted query reopened and removed, packs and hierarchy, linked query widget and undo, saved slides, diagnostic scope and business profile, live ticket agenda, resources and reminders, indicator catalogue, calendar files, participation details, slot proposals and matrices, appointment edits, repeated identity and ticket chronology, technician workload, coverage and team CSV, local dispatch and priorities, private day and ticket list, file-only detail refusals, personal scope and intelligence guard, CSV and XLSX projection, source restoration and board undo without data ok",
+        "original CSV import reordered columns filtered grid active rows, mapped quality, personal identity, persisted query reopened and removed, packs and hierarchy, linked query widget and undo, saved slides, diagnostic scope and business profile, live ticket agenda, resources and reminders, indicator catalogue, calendar files, participation details, slot proposals and matrices, appointment edits, repeated identity and ticket chronology, technician workload, coverage and team CSV, local dispatch and priorities, private day and ticket list, file-only detail refusals, personal scope and intelligence guard, live map ticket selection and private field sheet, CSV and XLSX projection, source restoration and board undo without data ok",
         "original clipboard PNG through composer Windows OCR, editable 4257 ok",
         "original assistant source opens same solution, manual dismissal, chat scope and confidential exam ok",
         "original home navigation counters icon CSS ready ok",
@@ -470,6 +493,10 @@ fn gui(log: &str, rows: &mut Table, ai: bool) -> Check<()> {
         }
     }
     for op in REQUIRED {
+        if op == "maps.workspace.select" {
+            map_selection(log, &rows[op], index)?;
+            continue;
+        }
         if rows[op].ok[index] == 0 || rows[op].failed[index] != 0 {
             return Err(format!("missing or failed GUI operation: {op}"));
         }
@@ -506,6 +533,7 @@ fn gui(log: &str, rows: &mut Table, ai: bool) -> Check<()> {
         let row = &rows[op];
         let (min_ok, failures) = match op {
             "maps.workspace.copyIds" => (0, 1),
+            "maps.workspace.select" => (2, 1),
             "terrain.tours.create" | "terrain.tours.save" => (1, 1),
             "calendar.export"
             | "terrain.tours.export"
@@ -594,6 +622,30 @@ fn main() -> Result<(), String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn map_refusal_requires_single_exact_guard_and_recovery() {
+        let log = "gui maps.workspace.select ok\n\
+                   gui maps.workspace.select Une ligne sélectionnée est hors du périmètre de cette carte.\n\
+                   gui maps.workspace.rows ok\n\
+                   gui maps.workspace.search ok\n\
+                   gui maps.workspace.select ok";
+        let mut row = Seen {
+            ok: [2, 2],
+            failed: [1, 1],
+            ..Seen::default()
+        };
+        for i in 0..2 {
+            map_selection(log, &row, i).unwrap();
+            assert!(map_selection(&log.replace("hors", "erreur"), &row, i).is_err());
+            assert!(map_selection(&log.replace("rows ok", "rows error"), &row, i).is_err());
+            assert!(map_selection(&log[..log.rfind('\n').unwrap()], &row, i).is_err());
+            for n in [0, 2] {
+                row.failed[i] = n;
+                assert!(map_selection(log, &row, i).is_err());
+            }
+        }
+    }
+
     #[test]
     fn field_access_rejects_leaks_and_missing_tech() {
         let mut rows: Table = FIELD_COMMANDS

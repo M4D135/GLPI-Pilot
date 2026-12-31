@@ -132,6 +132,7 @@ struct Pending {
     source: String,
     queues: Vec<review::Group>,
     scope: Value,
+    inventory: Value,
     targets: Vec<String>,
 }
 #[derive(Default)]
@@ -297,6 +298,7 @@ impl Session {
             source: input.fingerprint,
             queues,
             scope: json!(scope),
+            inventory: response["inventory"].clone(),
             targets,
         });
         Ok(response)

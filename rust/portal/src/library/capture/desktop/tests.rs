@@ -1,0 +1,387 @@
+use super::super::update::Index;
+use super::*;
+use std::path::PathBuf;
+struct Temp(PathBuf);
+impl Temp {
+    fn new() -> Self {
+        let dir = std::env::temp_dir().join(format!("glpi-collection-{}", team::guid().unwrap()));
+        std::fs::create_dir(&dir).unwrap();
+        Self(dir)
+    }
+    fn open(&self, ctx: &Context) -> Library {
+        Library::open(&self.0, &ctx.installation, Role::Tech).unwrap()
+    }
+}
+impl Drop for Temp {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
+}
+fn ledger() -> Value {
+    serde_json::from_str(include_str!(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../parity/captureledger-session.json"
+    )))
+    .unwrap()
+}
+fn row(source: &Value, k: &str, id: &str) -> Doc {
+    let doc = source[k]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|v| v["seed"]["ticket"]["id"] == id)
+        .unwrap();
+    Doc::parse(&doc.to_string(), source["site"].as_str().unwrap()).unwrap()
+}
+fn index<'a>(ctx: &'a Context, seeds: &'a [Doc], option: &str) -> Index<'a> {
+    Index {
+        installation: &ctx.installation,
+        scope: if option == "other" {
+            "scope-b"
+        } else {
+            "scope-a"
+        },
+        label: "Équipe locale fictive",
+        all_statuses: option != "filtered",
+        seeds,
+        limitations: &[],
+        selection: None,
+    }
+}
+fn save(j: &Journal<'_>, owner: &Lease, source: &Value, id: &str) -> Result<()> {
+    let s = row(source, "seeds", id);
+    let b = row(source, "reads", id);
+    let revision = j.observe(owner, &s)?;
+    j.save(owner, &s, &b, revision)
+}
+fn normalize(v: &mut Value, id: &str, alias: &Value) {
+    if let Some(rows) = v.as_array_mut() {
+        for x in rows {
+            normalize(x, id, alias)
+        }
+    }
+    let interrupted = v["code"] == "interrupted";
+    if let Some(row) = v.as_object_mut() {
+        for (k, x) in row {
+            if k == "runId" && x.as_str() == Some(id) && !id.is_empty() {
+                *x = alias.clone()
+            } else if matches!(k.as_str(), "updatedAt" | "startedAt") || k == "at" && interrupted {
+                chrono::DateTime::parse_from_rfc3339(x.as_str().unwrap()).unwrap();
+                *x = json!("<time>");
+            } else {
+                normalize(x, id, alias)
+            }
+        }
+    }
+}
+#[test]
+fn collectiondesk_handlers_events_rights_and_receipt_match_64() {
+    let evidence: Value = serde_json::from_str(include_str!(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../parity/collectiondesk-session.json"
+    )))
+    .unwrap();
+    let data = ledger();
+    let ctx: Context = serde_json::from_value(data["context"].clone()).unwrap();
+    assert_eq!(ctx.installation, evidence["site"].as_str().unwrap());
+    let tmp = Temp::new();
+    let mut db = tmp.open(&ctx);
+    let mut lease = None;
+    let mut desk = Desk::default();
+    let mut id = String::new();
+    let mut stage = "";
+    let session = evidence["sessionId"].as_str().unwrap();
+    let mut rejected = 0;
+    let mut count = 0;
+    for c in evidence["calls"].as_array().unwrap() {
+        count += 1;
+        if stage != c["stage"].as_str().unwrap() {
+            stage = c["stage"].as_str().unwrap();
+            let j = db.journal(Role::Tech, &|| Ok(())).unwrap();
+            match stage {
+                "empty" | "foreign" | "file" => (),
+                "active" => {
+                    let owner = j.begin(&ctx, "all", "", None, false).unwrap();
+                    j.freeze(&owner, &Plan::default()).unwrap();
+                    id = owner.id().into();
+                    desk = Desk::start(&ctx, session, &id).unwrap();
+                    let _ = desk.take_progress();
+                    lease = Some(owner);
+                }
+                "stopped" => {
+                    assert_eq!(desk.outcome(), Some("stopped"));
+                    let owner = lease.take().unwrap();
+                    for entry in evidence["entries"].as_array().unwrap() {
+                        j.append(&owner, &serde_json::from_value(entry.clone()).unwrap())
+                            .unwrap()
+                    }
+                    j.finish(&owner, "stopped", &[SUSPENDED.into()]).unwrap();
+                    drop(owner);
+                    desk = Desk::default();
+                    drop(db);
+                    db = tmp.open(&ctx);
+                }
+                "unconfirmed" => {
+                    let (owner, _) = j.resume(&id, &ctx, "scope-a").unwrap();
+                    j.index(&owner, index(&ctx, &[row(&data, "seeds", "1")], ""))
+                        .unwrap();
+                    save(&j, &owner, &data, "1").unwrap();
+                    lease = Some(owner);
+                }
+                "completed" => {
+                    let owner = lease.take().unwrap();
+                    j.confirm(&owner, &row(&data, "seeds", "1"), true).unwrap();
+                    j.verified(&owner, true, true).unwrap();
+                    j.finish(&owner, "completed", &[]).unwrap();
+                    let mut report = j.report(&id).unwrap();
+                    assert!(j.completion(&owner, &mut report).unwrap());
+                }
+                "interrupted" => {
+                    desk = Desk::preparation(&ctx, session, true);
+                    let _ = desk.take_progress();
+                }
+                _ => panic!("unknown fixture stage"),
+            }
+        }
+        let role = match c["role"].as_str().unwrap() {
+            "admin" => Role::Admin,
+            "tech" => Role::Tech,
+            "user" => Role::User,
+            _ => panic!(),
+        };
+        let mut current = ctx.clone();
+        if stage == "foreign" {
+            current.fingerprint = "b".repeat(64)
+        }
+        let j = if role == Role::User {
+            None
+        } else {
+            Some(db.journal(role, &|| Ok(())).unwrap())
+        };
+        let revision = evidence["rev"].as_u64().unwrap() + u64::from(stage == "file");
+        let access = Access {
+            role,
+            revision,
+            available: stage != "file",
+            context: Some(&current),
+            journal: j.as_ref(),
+            scope: Some("scope-a"),
+            entities: &[],
+        };
+        let mut input = c["input"].clone();
+        if input["runId"] == evidence["runId"] {
+            input["runId"] = json!(id)
+        }
+        let op = format!("library.collection.{}", c["command"].as_str().unwrap());
+        let reply = desk.request(&access, &op, &input);
+        let (mut value, error) = match reply {
+            Ok(v) => (v, ""),
+            Err(e) => {
+                rejected += 1;
+                (Value::Null, e)
+            }
+        };
+        let mut progress = json!(desk.take_progress().into_iter().collect::<Vec<_>>());
+        normalize(&mut value, &id, &evidence["runId"]);
+        normalize(&mut progress, &id, &evidence["runId"]);
+        let outcome = json!({"result":value,"error":error,"active":desk.active(),"cancelled":desk.outcome().is_some(),"intent":desk.intent,"progress":progress});
+        for key in [
+            "result",
+            "error",
+            "active",
+            "cancelled",
+            "intent",
+            "progress",
+        ] {
+            assert_eq!(outcome[key], c[key], "#{} {stage} {op} {key}", count)
+        }
+    }
+    assert_eq!((count, rejected), (69, 31));
+}
+#[test]
+fn collectionrecovery_real_lease_and_receipts_after_two_stops() {
+    let reference: Value = serde_json::from_str(include_str!(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../parity/collectionrecovery-session.json"
+    )))
+    .unwrap();
+    let data = ledger();
+    let ctx: Context = serde_json::from_value(reference["context"].clone()).unwrap();
+    let tmp = Temp::new();
+    let mut db = tmp.open(&ctx);
+    let mut lease = {
+        let j = db.journal(Role::Tech, &|| Ok(())).unwrap();
+        let owner = j.begin(&ctx, "all", "", None, false).unwrap();
+        j.freeze(&owner, &Plan::default()).unwrap();
+        Some(owner)
+    };
+    let run = lease.as_ref().unwrap().id().to_string();
+    let mut count = 0;
+    for c in reference["calls"].as_array().unwrap() {
+        count += 1;
+        let action = c["action"].as_str().unwrap();
+        let ids = c["ids"].as_str().unwrap();
+        let option = c["option"].as_str().unwrap();
+        if action == "resume" && lease.is_none() {
+            drop(db);
+            db = tmp.open(&ctx)
+        }
+        let j = db.journal(Role::Tech, &|| Ok(())).unwrap();
+        let seeds: Vec<_> = ids
+            .split(',')
+            .filter(|s| !s.is_empty())
+            .map(|id| {
+                if id == "altered" {
+                    Doc::parse(&reference["altered"].to_string(), &ctx.installation).unwrap()
+                } else {
+                    row(&data, "seeds", id)
+                }
+            })
+            .collect();
+        let step = (|| -> Result<Value> {
+            if action == "resume" {
+                let mut next = ctx.clone();
+                if option == "other" {
+                    next.fingerprint = "b".repeat(64)
+                }
+                let (o, _) = j.resume(&run, &next, "scope-a")?;
+                lease = Some(o);
+                return Ok(json!(false));
+            }
+            let owner = lease.as_ref().unwrap();
+            match action {
+                "index" => j.index(owner, index(&ctx, &seeds, option))?,
+                "save" => save(&j, owner, &data, ids)?,
+                "finish" => {
+                    j.finish(owner, option, &[])?;
+                    drop(lease.take())
+                }
+                "reconcile" => return Ok(json!(j.reconcile(owner, index(&ctx, &seeds, option))?)),
+                "required" => return Ok(json!(j.required(owner)?)),
+                "confirm" => j.confirm(owner, &seeds[0], true)?,
+                "reuse" => j.reuse_on_resume(owner, &seeds[0])?,
+                "verify" => j.verified(owner, true, true)?,
+                _ => panic!("unexpected reference operation"),
+            }
+            Ok(Value::Null)
+        })();
+        let (actual, error) = match step {
+            Ok(v) => (v, ""),
+            Err(e) => (Value::Null, e),
+        };
+        assert_eq!(error, c["error"].as_str().unwrap(), "#{} {action}", count);
+        assert_eq!(actual, c["result"], "#{} {action}", count);
+        let mut report = j.report(&run).unwrap();
+        assert_eq!(report["runId"], run);
+        report["runId"] = json!("run");
+        let start =
+            chrono::DateTime::parse_from_rfc3339(report["startedAt"].as_str().unwrap()).unwrap();
+        report["startedAt"] = json!(true);
+        if let Some(stop) = report["completedAt"].as_str() {
+            assert!(chrono::DateTime::parse_from_rfc3339(stop).unwrap() >= start);
+            report["completedAt"] = json!(true)
+        }
+        assert_eq!(report, c["report"], "#{} {action}", count);
+        assert_eq!(
+            j.entries(&run, 0, 50, false).unwrap(),
+            c["entries"],
+            "#{} {action}",
+            count
+        );
+    }
+    assert_eq!(count, 25);
+}
+#[test]
+fn collectiondesk_queue_cannot_widen_and_failed_guards_roll_back() {
+    let data = ledger();
+    let ctx: Context = serde_json::from_value(data["context"].clone()).unwrap();
+    let tmp = Temp::new();
+    let db = tmp.open(&ctx);
+    let j = db.journal(Role::Tech, &|| Ok(())).unwrap();
+    let owner = j.begin(&ctx, "all", "", None, false).unwrap();
+    let id = owner.id().to_owned();
+    let mut plan = Plan {
+        ids: Some(BTreeSet::from(["1".into()])),
+        scope: json!({"enabled":true}),
+        inventory: json!({"installation":ctx.installation,"sourceUrl":format!("{}/front/ticket.php",ctx.installation),"selected":1,"contextMatches":true}),
+    };
+    j.freeze(&owner, &plan).unwrap();
+    let s = row(&data, "seeds", "1");
+    j.index(&owner, index(&ctx, std::slice::from_ref(&s), ""))
+        .unwrap();
+    let mut desk = Desk::start(&ctx, &"f".repeat(32), owner.id()).unwrap();
+    desk.note(&j, &owner, Notice::Started(false)).unwrap();
+    assert_eq!(j.freeze(&owner, &plan), Err(SELECTION));
+    let calls = std::cell::Cell::new(0);
+    let changed = || {
+        calls.set(calls.get() + 1);
+        if calls.get() >= 4 {
+            Err(DENIED)
+        } else {
+            Ok(())
+        }
+    };
+    let denied = db.journal(Role::Tech, &changed).unwrap();
+    assert_eq!(
+        denied.append(&owner, &events::Item::new(Notice::Verification)),
+        Err(DENIED)
+    );
+    j.finish(&owner, "paused", &[]).unwrap();
+    drop(owner);
+    desk.end("paused");
+    let view = Access {
+        role: Role::Tech,
+        revision: 7,
+        available: true,
+        context: Some(&ctx),
+        journal: Some(&j),
+        scope: Some("scope-a"),
+        entities: &[],
+    };
+    let cmd = "library.collection.resumePreview";
+    let a = json!({"runId":id});
+    let preview = desk.request(&view, cmd, &a).unwrap();
+    assert_eq!(preview["scope"], plan.scope);
+    assert_eq!(preview["matches"], true);
+    assert_eq!(preview["windowSize"], 25);
+    assert_eq!(
+        desk.request(
+            &Access {
+                scope: None,
+                ..view
+            },
+            cmd,
+            &a
+        ),
+        Err(NO_SESSION)
+    );
+    assert_eq!(
+        desk.request(
+            &Access {
+                scope: Some("scope-b"),
+                ..view
+            },
+            cmd,
+            &a
+        )
+        .unwrap()["matches"],
+        false
+    );
+    assert_eq!(
+        desk.request(&view, "library.collection.events", &a)
+            .unwrap()["total"],
+        1
+    );
+    assert!(j.resume(&id, &ctx, "scope-b").is_err());
+    let (owner, saved) = j.resume(&id, &ctx, "scope-a").unwrap();
+    assert_eq!(saved.ids, plan.ids);
+    let other = row(&data, "seeds", "3");
+    assert_eq!(
+        j.reconcile(&owner, index(&ctx, &[s, other], "")),
+        Err(SELECTION)
+    );
+    let before = j.report(&id).unwrap();
+    assert_eq!(before["targeted"], 1);
+    plan.inventory["sourceUrl"] = json!("https://other.invalid/private");
+    assert_eq!(plan.validate(&ctx), Err(SELECTION));
+}

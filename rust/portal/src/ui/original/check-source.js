@@ -68,6 +68,40 @@ void (async () => {
     const selectedTicket=available.rows.find(t=>t.id==='20');
     if(available.total!==2 || !selectedTicket || selectedTicket.rowIndex!==2 || selectedTicket.url ||
        !selectedTicket.active || selectedTicket.title!=='Rappel') throw Error('ticketagenda');
+    // Exercise the non-demo bridge over exactly the rows checked above. A
+    // failed multi-select must not discard the previous selection.
+    {
+        const invoke=(op,args,stage)=>api.call(op,args).catch(()=>{throw Error(stage)});
+        const map=await invoke('maps.workspace.get',{revision,visitDate:'2040-01-03'},'map-read');
+        if(!map.token || map.simulation || map.revision!==revision || map.totals.tickets!==2 ||
+           map.sourceRows!==3 || map.selected!==0) throw Error('map-read');
+        const read=(op,rest={})=>invoke('maps.workspace.'+op,{token:map.token,...rest},'map-'+op);
+        const page=await read('rows',{search:'Rappel'});
+        if(page.total!==1 || page.items[0].ticket.rowIndex!==selectedTicket.rowIndex ||
+           page.items[0].ticket.id!==selectedTicket.id) throw Error('map-rows');
+        const chosen=await read('select',{rows:[2,2]});
+        const refused=await api.call('maps.workspace.select',{token:map.token,rows:[99]})
+            .then(()=>false,e=>e?.message?.includes('hors du périmètre'));
+        const reread=await read('rows',{search:'Rappel'});
+        const focus=await read('search',{rowIndex:2});
+        if(chosen.selected!==1 || !refused || !reread.items[0].selected || focus.focusedRow!==2 ||
+           focus.total!==2 || !(focus.indices.includes(2))) throw Error('map-search');
+        if((await read('select',{clear:true})).selected!==0) throw Error('map-select');
+        const close=await invoke('maps.tiles',{token:map.token,enabled:false},'map-close');
+        if(close.enabled!==false) throw Error('map-close');
+        const field=(op,args={})=>invoke('field.'+op,args,'sheet-'+op);
+        const catalogue=await field('catalogue.get');
+        const options=await field('options');
+        const listing=await field('get');
+        if(!catalogue.catalogue.references.length || options.revision!==revision ||
+            listing.total!==0 || listing.revision!==revision) throw Error('sheet-get');
+        const sheet=await field('open',{...period,revision,ticketKey:selectedTicket.key});
+        if(!sheet.token || sheet.document.plan.owner.key!==selectedTicket.key ||
+           sheet.document.tickets[0].id!=='20' || sheet.readOnly) throw Error('sheet-open');
+        if((await field('kits',{token:sheet.token})).suggestions.length) throw Error('sheet-kits');
+        if(!(await field('close',{token:sheet.token})).closed || (await field('get')).total!==0)
+            throw Error('sheet-close');
+    }
     const agendaView=await api.call('calendar.get',{...period,ticketSearch:{revision,search:'Rappel'}});
     if(!agendaView.sourceLoaded || agendaView.sourceRevision!==revision || agendaView.backlogTotal!==1 ||
        agendaView.backlog[0].key!==selectedTicket.key || agendaView.occurrences.length) throw Error('agenda');
@@ -317,4 +351,4 @@ void (async () => {
     if((await api.call('dashboard.layout.get',{personal:true})).activeBoardId!==id.boardId) throw Error('redo');
     await api.call('dashboard.layout.undo',{personal:true});
     document.body.dataset.localSourceTest = 'ok';
-})().catch(err=>{document.body.dataset.localSourceTest=['private','planning','overview','coverage','workload','chronology','appointment','matrix','slots','participants','exportagenda','catalog','rostersave','reminders','ticketagenda','agenda','linkedagenda','diagnostic','weatherprofile','import','grid','metrics','rows','restore','view','export','mapping','isolation','quality','query','querysave','queryrun','queryrestore','querycopy','querypack','querypackrestore','queryimport','querywidget','querywidgetrows','queryundo','deckwidget','deckread','deckreset','roster','choose','mine','personalexport','clear','board','undo','redo'].includes(err.message)?err.message:'bridge'});
+})().catch(err=>{document.body.dataset.localSourceTest=['map-read','map-rows','map-select','map-search','map-close','sheet-options','sheet-get','sheet-catalogue.get','sheet-open','sheet-kits','sheet-close','private','planning','overview','coverage','workload','chronology','appointment','matrix','slots','participants','exportagenda','catalog','rostersave','reminders','ticketagenda','agenda','linkedagenda','diagnostic','weatherprofile','import','grid','metrics','rows','restore','view','export','mapping','isolation','quality','query','querysave','queryrun','queryrestore','querycopy','querypack','querypackrestore','queryimport','querywidget','querywidgetrows','queryundo','deckwidget','deckread','deckreset','roster','choose','mine','personalexport','clear','board','undo','redo'].includes(err.message)?err.message:'bridge'});

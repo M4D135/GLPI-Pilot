@@ -91,6 +91,7 @@ pub(super) struct Connection {
     outgoing: Option<outgoing::View>,
     ticket: Option<PendingRead>,
     capture: Option<Box<capture::Pass>>,
+    monitor: crate::library::capture::desktop::Desk,
     inspection: Option<private_ticket::CheckedForms>,
     browser: Browser,
     frame: Frame,
@@ -125,6 +126,7 @@ impl Connection {
             outgoing: None,
             ticket: None,
             capture: None,
+            monitor: Default::default(),
             inspection: None,
             browser,
             frame,
@@ -323,6 +325,7 @@ impl State {
             if let Some(c) = self.connection.as_mut()
                 && (c.capture.take().is_some() || c.ticket.take().is_some() || c.abort_outgoing())
             {
+                c.monitor.interrupt();
                 c.request = None;
                 return;
             }
@@ -488,11 +491,25 @@ impl Host {
         if verify_source {
             c.source_checked = Instant::now();
         }
-        match if valid { c.advance() } else { Err(LOST) } {
+        let result = if valid { c.advance() } else { Err(LOST) };
+        if valid {
+            if result.is_err() && c.capture.is_some() {
+                c.monitor.interrupt()
+            }
+            if let Some(activity) = c.monitor.take_progress() {
+                event(web, "library.collection.progress", activity)?;
+            }
+        }
+        match result {
             Ok(None) => (),
             Ok(Some(mut value)) => {
                 let id = c.request.take().ok_or(LOST)?;
                 if c.capture.take().is_some() {
+                    event(
+                        web,
+                        "library.changed",
+                        json!({"captured":true,"runId":value["runId"]}),
+                    )?;
                     reply(web, &id, Ok(value))?;
                     return Ok(());
                 }

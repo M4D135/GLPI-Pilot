@@ -1,0 +1,229 @@
+//! Freeze only the locally verified selection. The GUI cannot substitute a
+//! broader index or switch a retry to a fresh pass by editing its parameters.
+use super::super::update::Index;
+use super::*;
+const MISMATCH: &str =
+    "Cette reprise ne correspond pas à la source, au lecteur ou aux réglages de date actuels.";
+const OTHER: &str = "Le périmètre GLPI a changé. La reprise conserve les contenus mais ne mélange pas les profils ou entités.";
+const NO_PLAN: &str =
+    "Le périmètre initial de cet essai n’est pas disponible. Prévisualisez un nouveau passage.";
+#[derive(Default, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct Plan {
+    pub ids: Option<BTreeSet<String>>,
+    pub scope: Value,
+    pub inventory: Value,
+}
+impl Plan {
+    pub(super) fn validate(&self, ctx: &Context) -> Result<()> {
+        if let Some(ids) = &self.ids
+            && (ids.is_empty()
+                || ids.len() > MAX
+                || ids.iter().any(|id| {
+                    id.is_empty()
+                        || id.len() > 20
+                        || !id.bytes().all(|b| b.is_ascii_digit())
+                        || id.starts_with('0')
+                }))
+        {
+            return Err(SELECTION);
+        }
+        if self.scope.is_null() && self.inventory.is_null() {
+            return Ok(());
+        }
+        let ids = self.ids.as_ref().ok_or(SELECTION)?;
+        if self.inventory["selected"] != ids.len()
+            || self.scope["enabled"] != true
+            || self.inventory["installation"] != ctx.installation
+            || self.inventory["sourceUrl"].as_str().is_none_or(|u| {
+                u.contains(['?', '#', '@', '\\'])
+                    || !u
+                        .strip_prefix(&ctx.installation)
+                        .is_some_and(|p| p.is_empty() || p.starts_with('/'))
+            })
+        {
+            return Err(SELECTION);
+        }
+        Ok(())
+    }
+}
+impl Journal<'_> {
+    pub(crate) fn freeze(&self, owner: &Lease, plan: &Plan) -> Result<()> {
+        self.active(owner, |table, r| {
+            let k = format!("capture-v1/{}/plan", r.id);
+            if r.indexed || get::<Plan>(&self.db.db, &k)?.is_some() {
+                return Err(SELECTION);
+            }
+            plan.validate(&r.context)?;
+            if !r.parent.is_empty() {
+                let mut selected = BTreeSet::new();
+                self.for_each(r, |e| {
+                    selected.insert(e.target.ticket_id);
+                    Ok(())
+                })?;
+                if plan.ids.as_ref() != Some(&selected) {
+                    return Err(SELECTION);
+                }
+            }
+            put(table, &k, plan)
+        })
+    }
+    fn plan(&self, run: &Run) -> Result<Plan> {
+        let p = get::<Plan>(&self.db.db, &format!("capture-v1/{}/plan", run.id))?.ok_or(NO_PLAN)?;
+        p.validate(&run.context)?;
+        Ok(p)
+    }
+    pub(super) fn preview(
+        &self,
+        run: &Run,
+        scope: Option<&str>,
+        entities: &[String],
+    ) -> Result<Value> {
+        let current = scope.filter(|s| !s.is_empty()).ok_or(NO_SESSION)?;
+        let p = self.plan(run)?;
+        let mut inventory = p.inventory;
+        let known = !run.scope_hash.is_empty();
+        let same = run.scope_hash == current;
+        if !inventory.is_null() {
+            inventory["currentEntities"] = json!(entities);
+            if !inventory["contextMatches"].is_null() {
+                inventory["contextMatches"] = json!(known.then_some(same));
+            }
+        }
+        let last_success = get::<String>(
+            &self.db.db,
+            &format!("capture-v1/success/{}", run.context.fingerprint),
+        )?;
+        Ok(
+            json!({"installation":run.context.installation,"known":known,"matches":same,
+            "lastSuccess":last_success,"scope":p.scope,"windowSize":WINDOW,"inventory":inventory}),
+        )
+    }
+    pub(crate) fn resume(&self, id: &str, ctx: &Context, scope: &str) -> Result<(Lease, Plan)> {
+        run_id(id)?;
+        ctx.valid(&self.db.state.site)?;
+        self.recover()?;
+        let mut owners = OWNERS.lock().map_err(|_| IO)?;
+        if owners.contains(id) {
+            return Err("Une collecte utilise déjà cette bibliothèque.");
+        }
+        owners.insert(id.into());
+        drop(owners);
+        let owner = Lease {
+            id: id.into(),
+            role: self.role,
+            site: ctx.installation.clone(),
+        };
+        let plan=self.edit(|_,runs|{
+            if runs.iter().any(|r|r.status=="running"){return Err("Une collecte utilise déjà cette bibliothèque.")}
+            let r=runs.iter_mut().find(|r|r.id==id&&r.context.continues(ctx)).ok_or(MISMATCH)?;
+            if scope.is_empty()||!r.scope_hash.is_empty()&&r.scope_hash!=scope{return Err(OTHER)}
+            let plan=self.plan(r)?;
+            if r.status=="completed"&&!plan.scope.is_null(){
+                return Err("Ce passage ciblé est déjà terminé. Utilisez « Reprendre les erreurs » pour les fiches à vérifier, ou prévisualisez un nouveau passage. Les lots terminés ne sont pas revalidés en rouvrant leur ancien journal.")
+            }
+            if r.mode=="retry-missing"{return Err("Reprenez les contenus manquants avec le lecteur d’origine.")}
+            r.ended=None;r.verified=false;r.status="running".into();
+            Ok(plan)
+        })?;
+        Ok((owner, plan))
+    }
+    pub(crate) fn reconcile(&self, owner: &Lease, index: Index<'_>) -> Result<Vec<String>> {
+        if !index.all_statuses
+            || !(1..=128).contains(&index.scope.encode_utf16().count())
+            || index.seeds.len() > MAX
+        {
+            return Err("L’index de reprise ne confirme pas le périmètre de collecte.");
+        }
+        self.active(owner,|table,run|{
+            if index.installation!=run.context.installation||!run.scope_hash.is_empty()&&run.scope_hash!=index.scope{
+                return Err(OTHER)
+            }
+            let plan=self.plan(run)?;
+            let mut existing=BTreeMap::new();
+            self.for_each(run,|e|{existing.insert(e.target.ticket_key.clone(),e);Ok(())})?;
+            let mut entries=Vec::new();
+            let mut keys=Vec::new();
+            let mut seen=BTreeSet::new();
+            for seed in index.seeds{
+                self.guard()?;
+                if seed.installation!=index.installation{return Err(OTHER)}
+                seed.validate(index.installation)?;
+                if seed.read_at.is_some()||!seen.insert(&seed.key){return Err(BAD)}
+                if plan.ids.as_ref().is_some_and(|ids|!ids.contains(&seed.seed.ticket.id)){return Err(SELECTION)}
+                let mut e=match existing.remove(&seed.key){
+                    None if !run.parent.is_empty()=>return Err(SELECTION),
+                    None=>Entry::pending(Target::from_doc(seed)),
+                    Some(e) if e.target.ticket_id!=seed.seed.ticket.id=>return Err(SELECTION),
+                    Some(e) if e.seed!=seed.content_hash=>{
+                        let mut fresh=Entry::pending(e.target);fresh.disputed=e.disputed;
+                        fresh.category="changed-during-capture".into();fresh
+                    }
+                    Some(e)=>e,
+                };
+                e.final_seen=false;
+                e.seed.clone_from(&seed.content_hash);
+                entries.push(e);keys.push(seed.key.clone());
+            }
+            if entries.len().saturating_add(existing.len())>MAX{return Err("Le journal de reprise atteint sa limite. Les contenus sont conservés ; utilisez un nouveau cycle différentiel.")}
+            for mut e in existing.into_values(){
+                e.set("unavailable","no-longer-visible");e.final_seen=false;e.confirmed=false;entries.push(e);
+            }
+            run.observed=index.seeds.len();run.scope=trim(index.label,2000);
+            run.scope_hash=index.scope.into();run.indexed=true;
+            self.set_members(table,run,entries)?;
+            Ok(keys)
+        })
+    }
+    pub(crate) fn required(&self, owner: &Lease) -> Result<BTreeSet<String>> {
+        let r = self.find(owner.id())?;
+        if owner.role != self.role || owner.site != r.context.installation || r.status != "running"
+        {
+            return Err(EXPIRED);
+        }
+        let mut keys = BTreeSet::new();
+        if r.mode == "all" {
+            self.for_each(&r, |e| {
+                if !e.read {
+                    keys.insert(e.target.ticket_key);
+                }
+                Ok(())
+            })?;
+        }
+        Ok(keys)
+    }
+    pub(crate) fn reuse_on_resume(&self, owner: &Lease, seed: &Doc) -> Result<()> {
+        if !self.reusable(seed)? {
+            return Err(CHANGED);
+        }
+        self.record(owner, &seed.key, |_, run, e| {
+            if e.seed != seed.content_hash || run.mode == "all" && !e.read {
+                return Err(CHANGED);
+            }
+            e.processed = true;
+            e.reused = !e.read;
+            e.failed = false;
+            e.partial = false;
+            // Reconciliation clears the previous observation. A subsequent
+            // confirmation still belongs to this pass when its body is reused.
+            e.confirmed = true;
+            e.set("reused", "cache-reused");
+            Ok(())
+        })
+    }
+    pub(crate) fn reread(&self, owner: &Lease, seed: &Doc) -> Result<()> {
+        seed.validate(&self.db.state.site)?;
+        self.record(owner, &seed.key, |_, _, e| {
+            if e.seed != seed.content_hash || seed.read_at.is_some() {
+                return Err(CHANGED);
+            }
+            // Keep the body on the shelf. Only the exact earlier receipt may
+            // have confirmed it. The next read must acquire its own receipt.
+            let mut next = Entry::pending(e.target.clone());
+            next.seed.clone_from(&e.seed);
+            next.disputed = e.disputed;
+            *e = next;
+            Ok(())
+        })
+    }
+}

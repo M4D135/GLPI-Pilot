@@ -182,7 +182,7 @@ impl<'a> Input<'a> {
     }
 }
 impl Input<'_> {
-    fn entities(&self, rows: impl IntoIterator<Item = usize>) -> Vec<String> {
+    pub(super) fn entities(&self, rows: impl IntoIterator<Item = usize>) -> Vec<String> {
         let mut seen = HashSet::new();
         rows.into_iter()
             .map(|i| self.cell(i, "entity").trim())

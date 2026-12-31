@@ -316,13 +316,17 @@ fn reference(demo: bool, s: &Value) -> Value {
     json!({"cities":cities,"sites":items})
 }
 pub(in super::super) fn preview(demo: bool, s: &Value, a: &Value) -> Local<Value> {
-    let unknown = "Ce lieu ne figure pas dans le référentiel courant.";
+    let unknown = match a["kind"].as_str() {
+        Some("city") => "La commune n’existe plus dans ce référentiel. Actualisez la page.",
+        Some("sites") => "Un site sélectionné n’existe plus. Actualisez la liste.",
+        _ => "Le site n’existe plus dans ce référentiel. Actualisez la page.",
+    };
     if a["referenceDraft"] == true {
         return Err("Enregistrez le référentiel avant d’ouvrir cette carte.");
     }
     let kind = a["kind"].as_str().unwrap_or("site");
     if !matches!(kind, "site" | "city" | "sites") {
-        return Err("Choisissez une commune, un site ou une sélection de sites.");
+        return Err("Carte attendue : site, sites, commune, ordre des communes ou tournée.");
     }
     let data = reference(demo, s);
     let city = kind == "city";
@@ -342,9 +346,9 @@ pub(in super::super) fn preview(demo: bool, s: &Value, a: &Value) -> Local<Value
             .map(|list| {
                 list.as_array()
                     .filter(|v| v.len() <= 2000)
-                    .ok_or(unknown)?
+                    .ok_or("La sélection de sites est invalide ou trop volumineuse.")?
                     .iter()
-                    .map(norm)
+                    .map(|item| norm(item).map_err(|_| "Un identifiant de site est invalide."))
                     .collect::<Local<BTreeSet<String>>>()
             })
             .transpose()?
@@ -406,7 +410,12 @@ pub(in super::super) fn preview(demo: bool, s: &Value, a: &Value) -> Local<Value
     if ids.is_some_and(|s| !s.is_empty()) {
         return Err(unknown);
     }
-    places.sort_by_cached_key(|v| v["label"].as_str().unwrap().to_lowercase());
+    places.sort_by(|x, y| {
+        super::vues::by_text(
+            x["label"].as_str().unwrap_or_default(),
+            y["label"].as_str().unwrap_or_default(),
+        )
+    });
     for (i, p) in places.iter_mut().enumerate() {
         p["sequence"] = json!(i + 1)
     }

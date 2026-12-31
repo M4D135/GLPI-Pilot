@@ -52,7 +52,7 @@ pub(super) fn session(revision: u64) -> serde_json::Value {
         "testSourceRows": null,
         "testFileReadComplete": false,
         "testMissingFormulaValues": 0,
-        "status": "Aucun relevé chargé.",
+        "status": "Configurez une source ou explorez la démonstration.",
         "warnings": [],
         "source": "",
         "provenance": null,

@@ -13,6 +13,7 @@ mod document;
 pub(super) mod grouping;
 mod impacts;
 mod journal;
+mod map;
 mod providers;
 mod requests;
 mod schedule;
@@ -40,6 +41,7 @@ pub(super) struct Tours {
     session: Session,
     exercise: journal::Register,
     grouping: grouping::Projection,
+    maps: map::Maps,
     job: Option<requests::Job>,
 }
 #[derive(Clone, Copy)]

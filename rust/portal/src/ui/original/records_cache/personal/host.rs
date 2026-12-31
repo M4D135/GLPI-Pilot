@@ -166,10 +166,18 @@ impl Host {
             Ok(())
         };
         guard()?;
+        let controls = matches!(
+            op,
+            "library.collection.status"
+                | "library.collection.control"
+                | "library.collection.reception"
+                | "library.collection.resumePreview"
+                | "library.collection.events"
+        );
         if self.demo.is_some()
             || self.change
             || self.archives.busy()
-            || self.relais_live.busy()
+            || self.relais_live.busy() && !controls
             || self.journal.active()
         {
             return Err(PROFILE);
@@ -218,6 +226,33 @@ impl Host {
             self.bind_verified_search(&mut source);
         }
         if op == "library.capture" || op.starts_with("library.collection.") {
+            if controls {
+                let available =
+                    !testing && !self.check && adapters::reference::can_write(&work, &source);
+                if available && op == "library.collection.reception" && !self.relais_live.busy() {
+                    if a["revision"].as_u64() != Some(self.revision) {
+                        return Err(
+                            "Le relevé a changé. Actualisez cet écran avant de poursuivre.",
+                        );
+                    }
+                    return self.archive_action(win, web, id, op, a);
+                }
+                let entities = if available
+                    && op == "library.collection.resumePreview"
+                    && !self.relais_live.busy()
+                {
+                    Selection::current_entities(&collection::Context {
+                        work: &work,
+                        source: &source,
+                        zone: "",
+                        order: "",
+                        lookup: &|_| Ok(None),
+                    })?
+                } else {
+                    vec![]
+                };
+                return self.monitor_collection(web, op, a, available, &entities);
+            }
             let mut prefs = crate::library::sharing::Settings::default();
             let mut library = None;
             let mut _lock = None;

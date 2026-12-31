@@ -77,6 +77,11 @@ if (args.Length==2 && args[0]=="--fielddesk") {await FieldDesk.Run(args[1]);retu
 if (args.Length==2 && args[0]=="--updatedesk") {await UpdateDesk.Run(args[1]);return;}
 if (args.Length==2 && args[0]=="--fieldprint") {await FieldPrint.Run(args[1]);return;}
 if (args.Length==2 && args[0]=="--fieldvisits") {await FieldVisits.Run(args[1]);return;}
+if (args.Length==2 && args[0]=="--mapdesk") {await MapDesk.Run(args[1]);return;}
+if (args.Length==2 && args[0]=="--collectiondesk") {await CollectionDesk.Run(args[1]);return;}
+if (args.Length==2 && args[0]=="--collectionrecovery") {await CollectionRecovery.Run(args[1]);return;}
+if (args.Length==2 && args[0]=="--launchdesk") {await LaunchDesk.Run(args[1]);return;}
+if (args.Length==2 && args[0]=="--tiledesk") {await TileDesk.Run(args[1]);return;}
 if (args.Length==2 && args[0]=="--receipts") {await Receipts.Run(args[1]);return;}
 if (args.Length==2 && args[0]=="--panels") {await Panels.Run(args[1]);return;}
 if (args.Length==2 && args[0]=="--drafting") {await Drafting.Run(args[1]);return;}

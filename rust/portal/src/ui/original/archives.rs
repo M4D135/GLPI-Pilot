@@ -102,6 +102,29 @@ fn connection(s: &Value) -> Local<Value> {
     }
     Ok(selected)
 }
+pub(super) fn prepare_settings(
+    current: &Value,
+    args: &Value,
+    revision: u64,
+) -> Local<(Value, Value)> {
+    if args["revision"].as_u64() != Some(revision) {
+        return Err("Le relevé a changé. Actualisez cet écran avant de poursuivre.");
+    }
+    let new = &args["settings"];
+    let mut updated = current.clone();
+    launch::limits(new, &mut updated, false)?;
+    let mut info = connection(new)?;
+    launch::limits(new, &mut info, false)?;
+    for k in FIELDS {
+        updated[k] = info[k].clone()
+    }
+    if updated != *new {
+        return Err(
+            "Seuls les paramètres de connexion et les limites de collecte peuvent être modifiés ici.",
+        );
+    }
+    Ok((info, updated))
+}
 pub(super) fn read(base: &Path) -> Local<Option<Vec<u8>>> {
     let p = base.join(CONNECTION);
     if p.try_exists().map_err(|_| team::IO)? {
@@ -112,6 +135,7 @@ pub(super) fn read(base: &Path) -> Local<Option<Vec<u8>>> {
 }
 type Outcome = Local<(Value, Option<Review>)>;
 struct Job {
+    collection_proof: Option<String>,
     update_copy: Arc<AtomicBool>,
     synchronizing: bool,
     query: Option<super::memory::Query>,
@@ -172,9 +196,15 @@ impl Archives {
     pub(super) fn load(s: &mut Value, check: bool, role: Role) -> Local<Self> {
         let mut state = Self::default();
         if role != Role::User && !check {
-            state.source = read(&work::local(false)?)?;
+            let base = work::local(false)?;
+            if let Ok(folder) = folders::load(&base, role) {
+                s["exportFolder"] = json!(folder);
+            }
+            state.source = read(&base)?;
             if let Some(raw) = state.source.as_deref() {
-                let info = connection(&workspace::unseal(raw)?)?;
+                let saved: Value = workspace::unseal(raw)?;
+                let info = connection(&saved)?;
+                launch::limits(&saved, s, true)?;
                 for k in FIELDS {
                     s[k] = info[k].clone()
                 }
@@ -362,18 +392,7 @@ impl Host {
             return Err(PROFILE);
         }
         if op == "settings.save" {
-            let new = &args["settings"];
-            if args["revision"].as_u64() != Some(self.revision) {
-                return Err(STALE);
-            }
-            let info = connection(new)?;
-            let mut updated = self.settings.value.clone();
-            for k in FIELDS {
-                updated[k] = info[k].clone()
-            }
-            if updated != *new {
-                return Err("Seuls les paramètres de connexion peuvent être modifiés ici.");
-            }
+            let (info, mut updated) = prepare_settings(&self.settings.value, args, self.revision)?;
             let root = site(&info)?;
             if self.archives.source.is_some() && self.settings.value == updated {
                 if read(&base)? != self.archives.source || !valid() {
@@ -551,6 +570,25 @@ impl Host {
             }
             _ => Action::Read(op.to_string(), args.clone()),
         };
+        let collection = if matches!(
+            op,
+            "library.collection.get" | "library.collection.reception"
+        ) && self.records_cache.live()
+            && !self.relais_live.busy()
+        {
+            let (ctx, activity, revision) = self.collection_proof(&root)?;
+            let scope = if op == "library.collection.get" {
+                self.private_workplace(win, web, id, "library.collection.scope", &json!({}))?
+            } else {
+                Value::Null
+            };
+            Some((ctx, activity, revision, scope))
+        } else {
+            None
+        };
+        let collection_proof = collection
+            .as_ref()
+            .map(|(ctx, _, _, _)| ctx.fingerprint.clone());
         let stop = Arc::<AtomicBool>::default();
         let cancelled = stop.clone();
         let update_copy = Arc::<AtomicBool>::default();
@@ -673,6 +711,27 @@ impl Host {
                         publish()?;
                         Ok((v, None))
                     }
+                    Action::Read(name,args) if collection.is_some()=>{
+                        use crate::library::capture::desktop::{Desk,Access};
+                        let(ctx,activity,revision,scope)=collection.ok_or(STALE)?;
+                        let checked=||{
+                            if policy::blocked()||policy::profile().active()!=role||policy::generation()!=epoch{return Err(STALE)}
+                            check()
+                        };
+                        if name=="library.collection.reception"{
+                            let db=Library::existing_local(&base,&root,role)?;
+                            let journal=db.as_ref().map(|db|db.journal(role,&checked)).transpose()?;
+                            let result=Desk::default().request(&Access{role,revision,available:true,
+                                journal:journal.as_ref(),context:Some(&ctx),scope:None,entities:&[]},&name,&args)?;
+                            publish()?;
+                            return Ok((result,None))
+                        }
+                        let db=run()?;
+                        let mut model=db.original_read(&name,&args,role,&checked)?;
+                        db.journal(role,&checked)?.overview(&ctx,activity,scope,&mut model)?;
+                        publish()?;
+                        Ok((model,None))
+                    }
                     Action::Read(name, args) if name == "library.relais.ask" => {
                         let db = run()?;
                         Ok((
@@ -731,6 +790,7 @@ impl Host {
             })
             .map_err(|_| team::IO)?;
         self.archives.job = Some(Job {
+            collection_proof,
             update_copy,
             synchronizing: matches!(op, "library.sync" | "library.tick"),
             trial: self.journal.capture(op, args),
@@ -883,6 +943,13 @@ impl Host {
                 return Ok(());
             }
             return reply(web, &job.id, Err(CANCELLED));
+        }
+        if let Some(expected) = &job.collection_proof
+            && !site(&self.settings.value)
+                .and_then(|root| self.collection_proof(&root))
+                .is_ok_and(|(ctx, _, _)| ctx.fingerprint == *expected)
+        {
+            return reply(web, &job.id, Err(STALE));
         }
         if job.synchronizing && result.is_err() {
             // An error may mean a changed remote identity or lost access.

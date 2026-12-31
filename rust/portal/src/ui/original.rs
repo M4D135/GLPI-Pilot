@@ -24,6 +24,7 @@ mod grid;
 mod home;
 mod journal;
 mod kbza;
+mod launch;
 mod memory;
 mod navigation;
 mod opencode;
@@ -483,6 +484,13 @@ impl Host {
             json!({"simulated":true,"path":name,"cancelled":false,"saved":true,"count":file.count,"rows":file.count,"hierarchy":file.hierarchy,"truncatedCells":0}),
         )
     }
+    fn map_access(role: Role) -> Local<()> {
+        if role == Role::User {
+            Err(records_cache::personal::DENIED)
+        } else {
+            Ok(())
+        }
+    }
     fn call(
         &mut self,
         win: &Window,
@@ -503,6 +511,7 @@ impl Host {
             return Err("Démarrage incomplet.");
         }
         let role = self.profile.active();
+        launch::access(role, op)?;
         if op.starts_with("relais.files.") || op.starts_with("relais.documents.") {
             copies::access(role)?;
         }
@@ -525,6 +534,9 @@ impl Host {
         );
         if overview {
             demo::tableaux::check_access(role, op)?;
+        }
+        if matches!(op, "maps.preview" | "maps.tiles") || demo::terrain::MAP_OPS.contains(&op) {
+            Self::map_access(role)?;
         }
         if (op == "workplace.scope"
             || records_cache::personal::OPS.contains(&op)
@@ -585,6 +597,9 @@ impl Host {
         if self.demo.is_none() && (demo::materiel::OPS.contains(&op) || op == "field.export") {
             return self.field_request(win, web, id, op, args);
         }
+        if self.demo.is_none() && (op == "maps.preview" || demo::terrain::MAP_OPS.contains(&op)) {
+            return self.native_map(win, web, op, args);
+        }
         if self.demo.is_none() && records_cache::terrain_book::OPS.contains(&op) {
             return self.terrain_reference(win, web, id, op, args);
         }
@@ -618,7 +633,11 @@ impl Host {
             if role == Role::User || web.local_source().is_none() {
                 return Err(PROFILE);
             }
-            web.sync_tiles(self.revision, role, self.demo.is_some());
+            web.sync_tiles(
+                self.revision,
+                role,
+                self.demo.is_some() || self.records_cache.testing(),
+            );
             if op == "maps.preview" {
                 let mut model = if args["referenceDraft"] == true
                     && let Some(d) = self.demo.as_ref()
@@ -633,6 +652,7 @@ impl Host {
             let token = args["token"].as_str().ok_or(UNAVAILABLE)?;
             let on = args["enabled"].as_bool().ok_or(UNAVAILABLE)?;
             if on {
+                web.verify_preview(token)?;
                 let epoch = policy::generation();
                 if self.check || !web.confirming(id,||win.confirm("Autoriser OpenStreetMap à recevoir les coordonnées des tuiles affichées et votre adresse IP pour cette carte uniquement ? Aucun contenu de ticket ne sera transmis.")){return Ok(json!({"enabled":false}))}
                 if epoch != policy::generation()
@@ -1844,11 +1864,7 @@ impl Host {
                 win.move_to(args["id"].as_str().ok_or("Écran invalide.")?)?;
                 json!({"moved":true})
             }
-            "app.copy" => {
-                let text = args["text"].as_str().ok_or("Texte invalide.")?;
-                win.copy_value(self.check, || Ok(text.to_owned()), "le texte affiché")?;
-                json!({"copied":true})
-            }
+            "app.copy" => launch::copy(args, |text| win.copy_message(self.check, text))?,
             "app.appearance" => {
                 if self.demo.is_some() {
                     preferences::apply(&mut self.settings.value, args)?;
@@ -2051,7 +2067,14 @@ impl Host {
                         .then(|| self.settings.value["dashboard"].clone());
                     let prior_revision = self.revision;
                     let mut answer = self.call(win, web, &id, &op, &args);
-                    web.sync_tiles(self.revision, self.profile.active(), self.demo.is_some());
+                    web.sync_tiles(
+                        self.revision,
+                        self.profile.active(),
+                        self.demo.is_some() || self.records_cache.testing(),
+                    );
+                    web.sync_map_versions(
+                        self.terrain_book.map_versions(self.records_cache.testing()),
+                    );
                     if let Some(f) = log {
                         writeln!(
                             f,

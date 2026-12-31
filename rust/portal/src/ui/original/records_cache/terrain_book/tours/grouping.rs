@@ -570,6 +570,14 @@ fn validate_preferences(p: &Value) -> Local<Value> {
 }
 
 impl Projection {
+    pub(super) fn cities(&self, revision: u64) -> Local<Vec<&str>> {
+        let plan = self
+            .current
+            .as_ref()
+            .filter(|p| p.revision == revision)
+            .ok_or("Actualisez le regroupement des villes avant d’afficher sa carte.")?;
+        Ok(plan.stops.iter().map(|p| p.city_id.as_str()).collect())
+    }
     pub(super) fn create(
         &mut self,
         ctx: &Context<'_>,

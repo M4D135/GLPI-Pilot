@@ -70,7 +70,7 @@ impl Source {
             rows.push(json!({"index":index,"id":cell("id"),"title":cell("title"),"status":cell("status"),"code":crate::signals::status(cell("status")),
        "priority":cell("priority"),"due":cell("due"),"dueAt":due,"technician":cell("assignee"),"assignees":assignees,
        "group":cell("group"),"cityState":place["state"].as_u64().unwrap_or(1),"cityId":city,"siteId":site,"city":city_name,"site":s(place,"siteName"),
-       "placeKey":place_key,"fingerprint":fingerprint}));
+       "placeKey":place_key,"isOverride":place["isOverride"] == true,"siteState":s(place,"siteState"),"explanation":place["explanation"],"fingerprint":fingerprint}));
         }
         let mut techs = BTreeMap::new();
         for row in &rows {

@@ -2,6 +2,8 @@
 //! The reader owns the two all-status indexes and one private tab at a time.
 //! No receipt or body can be submitted by the application page.
 use super::*;
+use crate::library::capture::desktop::{Desk, Notice, Plan, SUSPENDED};
+mod controller;
 use crate::{
     document::Doc,
     library::{
@@ -23,6 +25,7 @@ struct Queue {
     retry: Option<Vec<Target>>,
     seeds: VecDeque<Doc>,
     failed: usize,
+    required: std::collections::BTreeSet<String>,
 }
 impl Queue {
     fn begin(j: &Journal<'_>, mut selection: Selection, scope: &str) -> Local<Self> {
@@ -31,6 +34,19 @@ impl Queue {
             fingerprint: selection.signature(scope),
             reader_signature: READER.into(),
         };
+        if selection.mode == "resume" {
+            let (owner, saved) = j.resume(&selection.parent, &ctx, scope)?;
+            selection.ids = saved.ids;
+            return Ok(Self {
+                selection,
+                scope: scope.into(),
+                owner,
+                retry: None,
+                seeds: VecDeque::new(),
+                failed: 0,
+                required: Default::default(),
+            });
+        }
         let retry = if selection.mode == "retry" {
             if j.all_tabs(&selection.parent, &ctx)? {
                 return Err("Reprenez les passages tous onglets avec le lecteur d’origine.");
@@ -51,7 +67,16 @@ impl Queue {
             retry.as_deref(),
             false,
         )?;
+        j.freeze(
+            &owner,
+            &Plan {
+                ids: selection.ids.clone(),
+                scope: selection.selected_scope.take(),
+                inventory: selection.inventory.take(),
+            },
+        )?;
         Ok(Self {
+            required: Default::default(),
             selection,
             scope: scope.into(),
             owner,
@@ -64,7 +89,8 @@ impl Queue {
         if docs.is_empty() {
             return Err(EMPTY);
         }
-        if self.retry.is_none()
+        if self.selection.mode != "resume"
+            && self.retry.is_none()
             && self
                 .selection
                 .ids
@@ -78,18 +104,21 @@ impl Queue {
         } else {
             "Tous les statuts"
         };
-        j.index(
-            &self.owner,
-            Index {
-                installation: &self.selection.home,
-                scope: &self.scope,
-                label,
-                all_statuses: true,
-                seeds: &docs,
-                limitations: &[],
-                selection: self.retry.as_deref(),
-            },
-        )?;
+        let index = Index {
+            installation: &self.selection.home,
+            scope: &self.scope,
+            label,
+            all_statuses: true,
+            seeds: &docs,
+            limitations: &[],
+            selection: self.retry.as_deref(),
+        };
+        if self.selection.mode == "resume" {
+            j.reconcile(&self.owner, index)?;
+            self.required = j.required(&self.owner)?;
+        } else {
+            j.index(&self.owner, index)?;
+        }
         if !docs.iter().any(Doc::capture_dated) {
             return Err(DATES);
         }
@@ -98,7 +127,17 @@ impl Queue {
     }
     fn decide(&mut self, j: &Journal<'_>) -> Local<Option<i64>> {
         let seed = self.seeds.front().ok_or(LOST)?;
-        if self.selection.mode == "incremental" && j.reusable(seed)? {
+        if self.selection.mode == "resume" {
+            // The refreshed index may attest an exact previous provisional
+            // receipt. An older copy alone never satisfies a forced refresh.
+            j.confirm(&self.owner, seed, true)?;
+            if !self.required.contains(&seed.key) && j.reusable(seed)? {
+                j.reuse_on_resume(&self.owner, seed)?;
+                self.seeds.pop_front();
+                return Ok(None);
+            }
+            j.reread(&self.owner, seed)?;
+        } else if self.selection.mode == "incremental" && j.reusable(seed)? {
             j.reuse(&self.owner, seed)?;
             self.seeds.pop_front();
             return Ok(None);
@@ -202,7 +241,27 @@ impl Host {
                 .ticket_view(Parent(c.frame.0))
                 .map_err(|_| FAILED)?,
         )?;
-        let queue = Queue::begin(&db.journal(role, &guard)?, selection, &scope)?;
+        let proof = Context {
+            installation: selection.home.clone(),
+            fingerprint: selection.signature(&scope),
+            reader_signature: READER.into(),
+        };
+        let session = team::guid()?;
+        let journal = db.journal(role, &guard)?;
+        let queue = match Queue::begin(&journal, selection, &scope) {
+            Ok(queue) => queue,
+            Err(e) => {
+                c.monitor = Desk::preparation(&proof, &session, false);
+                return Err(e);
+            }
+        };
+        c.monitor = Desk::start(&proof, &session, queue.owner.id())?;
+        c.monitor.note(
+            &journal,
+            &queue.owner,
+            Notice::Started(queue.selection.mode == "resume"),
+        )?;
+        c.monitor.requested();
         c.inspection = None;
         c.capture = Some(Box::new(Pass {
             queue,
@@ -220,18 +279,23 @@ impl Host {
 impl Connection {
     pub(super) fn advance_library(&mut self) -> Local<Option<Value>> {
         let mut pass = self.capture.take().ok_or(LOST)?;
-        let result = pass.advance(self);
+        let mut monitor = std::mem::take(&mut self.monitor);
+        let result = pass.advance(self, &mut monitor);
+        if result.is_err() {
+            monitor.interrupt()
+        }
+        self.monitor = monitor;
         self.capture = Some(pass);
         self.idle = Instant::now();
         result
     }
 }
 impl Pass {
-    fn advance(&mut self, c: &Connection) -> Local<Option<Value>> {
+    fn advance(&mut self, c: &Connection, monitor: &mut Desk) -> Local<Option<Value>> {
         if c.browser.current() != c.active || c.active.is_none() {
             return Err(LOST);
         }
-        if Instant::now() < self.due {
+        if monitor.outcome().is_none() && Instant::now() < self.due {
             return Ok(None);
         }
         let role = policy::profile().active();
@@ -254,6 +318,16 @@ impl Pass {
             team::exclusive(&root.join("source-bibliotheque.lock"))
         };
         let child = || c.browser.ticket_view(Parent(c.frame.0)).map_err(|_| FAILED);
+        if let Some(state) = monitor.outcome() {
+            let _lock = checked()?;
+            let j = self.db.journal(role, &guard)?;
+            j.finish(&queue.owner, state, &[SUSPENDED.into()])?;
+            monitor.note(&j, &queue.owner, Notice::Suspended(state))?;
+            monitor.end(state);
+            let mut report = j.report(queue.owner.id())?;
+            report["collectionState"] = json!(state);
+            return Ok(Some(report));
+        }
         match &mut self.stage {
             Stage::Index(scan, last) => {
                 let Some(list) = scan.advance(&c.reader)? else {
@@ -263,15 +337,28 @@ impl Pass {
                 let j = self.db.journal(role, &guard)?;
                 let rows = queue.selection.index(&list, READER)?;
                 if *last {
-                    return queue.finish(&j, rows).map(Some);
+                    let mut report = queue.finish(&j, rows)?;
+                    let ok = j.completion(&queue.owner, &mut report)?;
+                    monitor.note(&j, &queue.owner, Notice::Finished(ok))?;
+                    monitor.end(if ok { "completed" } else { "attention" });
+                    return Ok(Some(report));
                 }
+                let total = rows.len();
                 queue.install(&j, rows)?;
+                monitor.note(&j, &queue.owner, Notice::Indexed(total))?;
+                monitor.note(&j, &queue.owner, Notice::Reading(total))?;
                 self.stage = Stage::Next;
             }
             Stage::Next => {
                 let _lock = checked()?;
                 if queue.seeds.is_empty() {
+                    monitor.note(
+                        &self.db.journal(role, &guard)?,
+                        &queue.owner,
+                        Notice::Verification,
+                    )?;
                     self.stage = Stage::Index(c.reader.index_read(child()?)?, true);
+                    monitor.requested();
                 } else if let Some(rev) = queue.decide(&self.db.journal(role, &guard)?)? {
                     let n = queue
                         .seeds
@@ -283,6 +370,9 @@ impl Pass {
                         .parse()
                         .map_err(|_| LOST)?;
                     self.stage = Stage::Body(c.reader.ticket_read(child()?, n, Value::Null)?, rev);
+                    monitor.requested();
+                } else {
+                    monitor.processed(true)
                 }
             }
             Stage::Body(scan, rev) => {
@@ -293,7 +383,19 @@ impl Pass {
                 if result.is_ok() {
                     scan.checked_view(&c.reader)?;
                 }
-                queue.save(&self.db.journal(role, &guard)?, *rev, result)?;
+                let j = self.db.journal(role, &guard)?;
+                let ticket = queue.seeds.front().ok_or(LOST)?.seed.ticket.id.clone();
+                let reason = match result.as_ref().err().copied() {
+                    Some(crate::workspace::operations::TIMEOUT) => "read-timeout",
+                    None | Some(crate::document::BAD) => "invalid-content",
+                    _ => "browser-unavailable",
+                };
+                let saved = queue.save(&j, *rev, result);
+                if queue.failed > 0 {
+                    monitor.note(&j, &queue.owner, Notice::Failure(reason, &ticket))?;
+                }
+                saved?;
+                monitor.processed(false);
                 self.stage = Stage::Next;
                 self.due = Instant::now() + Duration::from_millis(800);
             }
@@ -323,7 +425,13 @@ pub(super) fn check_on_fixture(
     let selection = Selection::check_on_fixture();
     let scope = c.reader.identity(&c.browser)?;
     let db = Library::open(&dir.0, &selection.home, role)?;
+    let ctx = Context {
+        installation: selection.home.clone(),
+        fingerprint: selection.signature(&scope),
+        reader_signature: READER.into(),
+    };
     let queue = Queue::begin(&db.journal(role, &|| Ok(()))?, selection, &scope)?;
+    c.monitor = Desk::start(&ctx, &team::guid()?, queue.owner.id())?;
     fixture::library_pages(true);
     let index = c.reader.index_read(
         c.browser

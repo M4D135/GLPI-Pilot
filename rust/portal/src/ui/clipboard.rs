@@ -27,18 +27,33 @@ impl App {
     }
 }
 impl Window {
+    // Only the explicit text command accepts a zero-length payload.
+    // Ask for confirmation even if the request would clear existing text.
+    pub(super) fn copy_message(&self, check: bool, text: &str) -> CopyResult<()> {
+        self.copy_guarded(check, || Ok(text.to_owned()), "le texte affiché", true)
+            .map(|_| ())
+    }
     pub(super) fn copy_value(
         &self,
         check: bool,
         source: impl Fn() -> CopyResult<String>,
         label: &str,
     ) -> CopyResult<&'static str> {
+        self.copy_guarded(check, source, label, false)
+    }
+    fn copy_guarded(
+        &self,
+        check: bool,
+        source: impl Fn() -> CopyResult<String>,
+        label: &str,
+        empty_allowed: bool,
+    ) -> CopyResult<&'static str> {
         let role = policy::profile().active();
         if policy::blocked() {
             return Err(CANCEL);
         }
         let value = source()?;
-        if !valid(&value) {
+        if !(valid(&value) || empty_allowed && value.is_empty()) {
             return Err("Texte vide, invalide ou trop long pour la copie.");
         }
         if check {

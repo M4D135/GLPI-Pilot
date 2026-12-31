@@ -131,7 +131,7 @@ fn save(base: &Path, path: &Path, role: Role, guard: impl FnOnce() -> bool) -> R
         },
     )
 }
-fn load(base: &Path, role: Role) -> Result<PathBuf> {
+pub(super) fn load(base: &Path, role: Role) -> Result<PathBuf> {
     workspace::require(role, false)?;
     team::directory(base)?;
     let p: PathBuf = workspace::unseal(&team::read(&base.join("export-folder.v1"), 32768)?)?;

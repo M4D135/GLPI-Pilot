@@ -101,7 +101,7 @@ fn check_revision(ctx: &Context<'_>, a: &Value) -> Local<()> {
     Ok(())
 }
 
-fn read_only_reason(ctx: &Context<'_>) -> &'static str {
+pub(super) fn read_only_reason(ctx: &Context<'_>) -> &'static str {
     if ctx.file.is_some_and(|f| f.archive.is_some()) {
         "Cette archive conserve les localisations observées. Ouvrez le dernier relevé en cache ou importez une source pour corriger ses tickets."
     } else {
