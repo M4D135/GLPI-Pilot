@@ -15,7 +15,7 @@ void (async () => {
     const savedHere=await api.call('workplace.ticket.list',{saved:true});
     // An imported row must never turn into a live ticket or a private body.
     // Verify that refusing the whole group leaves the user's tabs alone.
-    for(const action of ['open','section','cell','search']) {
+    for(const action of ['open','section','cell','search','intelligence']) {
         const denied=await api.call('workplace.ticket.'+action,{rowIndex:2,revision:source.revision})
             .then(()=>false,e=>e?.message?.startsWith('Cette source CSV / Excel contient la liste des tickets'));
         if(!denied) throw Error('private');
@@ -190,6 +190,10 @@ void (async () => {
     const chosen=await api.call('identity.set',{key:'RAPPEL',revision:applied.revision});
     if (chosen.revision!==applied.revision+1 ||
         (await api.call('identity.get',{currentOnly:true})).current?.key!=='RAPPEL') throw Error('choose');
+    const privateScope=await api.call('workplace.scope',{});
+    if(privateScope.personalTechnician!=='RAPPEL' || !privateScope.profile.hasSource ||
+        privateScope.profile.revision!==chosen.revision || privateScope.technicians.length!==3 ||
+        !privateScope.technicians.some(t=>t.key==='RAPPEL' && t.name==='Rappel'))throw Error('choose');
     const chosenByTeam=await api.call(technician+'me',techKey);
     if(chosenByTeam.personalTechnician!=='RAPPEL') throw Error('coverage');
     const sameCalendar=await api.call('calendar.identity',{key:'RAPPEL'});

@@ -639,6 +639,28 @@ mod tests {
     }
 
     #[test]
+    fn private_scan_preserves_tab_observations_and_selectors_together() {
+        let detail = json!({"tabs":[{"key":"local:#treatment","name":"Suivis"}],
+           "items":[{"kind":"followup","title":"Contrôle synthétique"}],
+           "selectors":["#treatment"]});
+        let mut input = json!({"sections":[],"detail":detail});
+        let parse_panel =
+            |raw: &serde_json::Value| scan(&site(), Page::Ticket(42), &raw.to_string());
+        let Ok(Scan::Page {
+            detail: Some(panel),
+            ..
+        }) = parse_panel(&input)
+        else {
+            panic!("missing private panel")
+        };
+        assert_eq!(json!(panel.tabs), detail["tabs"]);
+        assert_eq!(json!(panel.items), detail["items"]);
+        assert_eq!(json!(panel.selectors), detail["selectors"]);
+        input["detail"]["selectors"] = json!([42]);
+        assert!(parse_panel(&input).is_err());
+    }
+
+    #[test]
     fn scope_and_wait_states_are_separate_from_regular_reads() {
         let s = site();
         let data = json!({"total":2,"more":true,"sections":[{"kind":"list","name":"Ticket","headers":["ID","Titre"],"rows":[["1","Poste"]],"keys":["Ticket:1"]}]});

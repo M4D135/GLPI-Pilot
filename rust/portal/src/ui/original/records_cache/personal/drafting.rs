@@ -145,6 +145,16 @@ pub(super) fn request(
     let i = index(doc, a)?;
     let record = &doc["tickets"][i];
     match op {
+        "workplace.draft.save" => {
+            let text = if a["text"].is_null() {
+                ""
+            } else {
+                field(a, "text", MAX, "Champ texte invalide : text")?
+            };
+            let draft = clean(&Value::String(text.to_owned()),MAX,true).map_err(|_|"Un texte personnel dépasse 20 000 caractères ou contient un caractère non autorisé.")?;
+            doc["tickets"][i]["followupDraft"] = Value::String(draft);
+            Ok(json!({"saved":true}))
+        }
         "workplace.draft.compose" => {
             let text = compose(record, detail, a)?;
             doc["tickets"][i]["followupDraft"] = Value::String(text);

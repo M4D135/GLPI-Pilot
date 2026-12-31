@@ -1,6 +1,7 @@
 //! Personal filter from the active calendar and the observed assignment column.
 //! A filter narrows a list, never changes authorization or GLPI assignments.
 use super::*;
+mod choices;
 use crate::workspace::{Roster, Store};
 use glpi_pilot::context::technician_display;
 use std::collections::BTreeSet;
@@ -461,29 +462,13 @@ impl Host {
         }
     }
     pub(in crate::ui::original) fn workplace_scope(&self) -> Local<Value> {
-        if self.profile.active() == Role::User {
-            return Err(PROFILE);
-        }
-        let f = self.records_cache.file.as_ref();
-        let empty = Roster::default();
-        let (people, _) = catalogue(&empty, f, false);
-        let techs = people
-            .into_iter()
-            .map(|(key, p)| json!({"key":key,"name":p.label}))
-            .collect::<Vec<_>>();
-        let current = match f.filter(|file| file.test_mode) {
-            Some(file) => file.simulated_roster.personal().unwrap_or(""),
-            None => self.settings.value["dashboard"]["personalTechnician"]
-                .as_str()
-                .unwrap_or(""),
-        };
-        let profile = home::read(
-            "dashboard.business.bootstrap",
-            &json!({}),
+        choices::choices(
+            self.profile.active(),
+            self.records_cache.file.as_ref(),
+            &self.current(),
             &self.settings.value,
             self.revision,
-        )?;
-        Ok(json!({"profile":profile,"personalTechnician":current,"technicians":techs}))
+        )
     }
 }
 

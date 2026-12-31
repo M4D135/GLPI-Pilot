@@ -108,3 +108,41 @@ fn drafting_rejects_a_foreign_body_and_never_takes_clipboard_content_from_argume
     assert_eq!(copied["_text"], row["followupDraft"]);
     assert_eq!(doc, initial);
 }
+
+#[test]
+fn save_then_copy_uses_the_stored_normalized_draft_after_reopening() {
+    let save = "workplace.draft.save";
+    let args = json!({"ticketKey":"synthetic","text":"  Diagnostic\r\nSuite  "});
+    let mut doc = json!({"tickets":[{"key":"synthetic","followupDraft":"ancien"},{"key":"other","followupDraft":"ne pas toucher"}]});
+    let old = doc.clone();
+    assert!(host::writes(save, &args));
+    assert_eq!(
+        request(Role::User, save, &args, &mut doc, &Value::Null),
+        Err(DENIED)
+    );
+    assert_eq!(doc, old);
+    assert_eq!(
+        request(Role::Tech, save, &args, &mut doc, &Value::Null),
+        Ok(json!({"saved":true}))
+    );
+    let mut reopened: Value = serde_json::from_slice(&serde_json::to_vec(&doc).unwrap()).unwrap();
+    assert_eq!(
+        request(Role::Admin, COPY, &args, &mut reopened, &Value::Null).unwrap()["_text"],
+        "Diagnostic\nSuite"
+    );
+    for invalid in [json!("😀".repeat(10_001)), json!("bad\u{0}text"), json!(42)] {
+        let input = json!({"ticketKey":"synthetic","text":invalid});
+        assert!(request(Role::Admin, save, &input, &mut reopened, &Value::Null).is_err());
+        assert_eq!(reopened, doc);
+    }
+    request(
+        Role::Tech,
+        save,
+        &json!({"ticketKey":"synthetic","text":""}),
+        &mut reopened,
+        &Value::Null,
+    )
+    .unwrap();
+    assert_eq!(reopened["tickets"][0]["followupDraft"], "");
+    assert_eq!(reopened["tickets"][1], old["tickets"][1]);
+}

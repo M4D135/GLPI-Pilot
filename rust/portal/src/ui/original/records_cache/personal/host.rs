@@ -103,6 +103,7 @@ pub(super) fn writes(op: &str, a: &Value) -> bool {
             | "workplace.template.save"
             | "workplace.template.remove"
             | "workplace.draft.compose"
+            | "workplace.draft.save"
             | "workplace.personal.save"
             | "workplace.personal.remove"
             | "workplace.queue.move"
@@ -141,7 +142,7 @@ impl Host {
         {
             return Err(PROFILE);
         }
-        let source = self.current();
+        let mut source = self.current();
         let settings = &self.settings.value;
         let file = self.records_cache.file.as_ref();
         let testing = self.records_cache.testing();
@@ -200,7 +201,33 @@ impl Host {
         let bodies = &mut self.personal.bodies;
         bodies.bind(scope, epoch);
         let mut save_body = None;
-        let mut result = if matches!(op, "workplace.draft.compose" | "workplace.draft.copy") {
+        let mut result = if op == "workplace.ticket.intelligence" {
+            if file.is_some_and(|f| !f.cached && !f.test_mode && f.browser.is_none()) {
+                return Err(FILE_DETAIL);
+            }
+            if a["ticketKey"].is_null() {
+                return Err(MISSING);
+            }
+            let record = &doc["tickets"][index(&doc, a)?];
+            if let Some((_, store, before)) = &local {
+                bodies.restore(&work, record, store, before)?;
+            }
+            if let Some(home) = file
+                .filter(|f| !f.cached && !f.test_mode)
+                .and_then(|f| f.browser.as_deref())
+                .filter(|_| {
+                    source["provenance"]["searchVerified"] == true
+                        && source["provenance"]["scopeVerified"] == true
+                })
+            {
+                source["sourceUrl"] =
+                    json!(format!("{}/front/ticket.php", home.trim_end_matches('/')));
+            }
+            intelligence::request(&work, a, &doc, &bodies.details, &source)?
+        } else if matches!(
+            op,
+            "workplace.draft.compose" | "workplace.draft.copy" | "workplace.draft.save"
+        ) {
             let record = &doc["tickets"][index(&doc, a)?];
             let key = record["key"].as_str().ok_or(MISSING)?.to_owned();
             if op == "workplace.draft.compose"

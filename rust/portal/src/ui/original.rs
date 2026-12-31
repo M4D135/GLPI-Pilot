@@ -509,7 +509,9 @@ impl Host {
         if overview {
             demo::tableaux::check_access(role, op)?;
         }
-        if records_cache::personal::OPS.contains(&op) && role == Role::User {
+        if (op == "workplace.scope" || records_cache::personal::OPS.contains(&op))
+            && role == Role::User
+        {
             return Err(records_cache::personal::DENIED);
         }
         if records_cache::technicians::OPS.contains(&op) && role == Role::User {

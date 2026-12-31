@@ -7,6 +7,7 @@ use std::collections::BTreeSet;
 mod cache;
 mod drafting;
 mod host;
+mod intelligence;
 mod observed;
 pub(in crate::ui::original) mod opening;
 mod panels;
@@ -22,6 +23,8 @@ pub(in crate::ui::original) const OPS: &[&str] = &[
     "workplace.ticket.open",
     "workplace.ticket.read",
     "workplace.ticket.tab",
+    "workplace.ticket.intelligence",
+    "workplace.draft.save",
     "workplace.draft.compose",
     "workplace.draft.copy",
     "workplace.ticket.section",

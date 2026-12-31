@@ -189,6 +189,20 @@ fn children(data: &str, ai: bool) -> Check<()> {
     }
     Ok(())
 }
+fn file_refusal(log: &str, op: &str, row: &Seen, index: usize) -> Check<()> {
+    let reason = format!(
+        "gui {op} Cette source CSV / Excel contient la liste des tickets, sans leurs fiches détaillées. Utilisez la collecte GLPI par navigateur pour lire les suivis, tâches, solutions et documents."
+    );
+    if row.ok[index] == 0
+        || row.failed[index] != 1
+        || log.lines().filter(|l| *l == reason).count() != 1
+    {
+        return Err(format!(
+            "expected both success and a single CSV refusal: {op}"
+        ));
+    }
+    Ok(())
+}
 fn require(data: &str, line: &str) -> Check<()> {
     if data.lines().any(|s| s == line) {
         Ok(())
@@ -413,7 +427,7 @@ fn gui(log: &str, rows: &mut Table, ai: bool) -> Check<()> {
         "original offline cache restored without input file, mapping and private views reopened, view removed, clear kept rows and basket ok",
         "original saved selection encrypted reload order preserved test file isolated ok",
         "original threshold editor saved 100 percent, recalculated and removed selection ok",
-        "original CSV import reordered columns filtered grid active rows, mapped quality, personal identity, persisted query reopened and removed, packs and hierarchy, linked query widget and undo, saved slides, diagnostic scope and business profile, live ticket agenda, resources and reminders, indicator catalogue, calendar files, participation details, slot proposals and matrices, appointment edits, repeated identity and ticket chronology, technician workload, coverage and team CSV, local dispatch and priorities, private day and ticket list, file-only detail refusals, CSV and XLSX projection, source restoration and board undo without data ok",
+        "original CSV import reordered columns filtered grid active rows, mapped quality, personal identity, persisted query reopened and removed, packs and hierarchy, linked query widget and undo, saved slides, diagnostic scope and business profile, live ticket agenda, resources and reminders, indicator catalogue, calendar files, participation details, slot proposals and matrices, appointment edits, repeated identity and ticket chronology, technician workload, coverage and team CSV, local dispatch and priorities, private day and ticket list, file-only detail refusals, personal scope and intelligence guard, CSV and XLSX projection, source restoration and board undo without data ok",
         "original clipboard PNG through composer Windows OCR, editable 4257 ok",
         "original assistant source opens same solution, manual dismissal, chat scope and confidential exam ok",
         "original home navigation counters icon CSS ready ok",
@@ -465,6 +479,10 @@ fn gui(log: &str, rows: &mut Table, ai: bool) -> Check<()> {
         let row = rows.get(op).ok_or("missing business command")?;
         if row.visible != [true, false, false, true, true] {
             return Err(format!("invalid business access: {op}"));
+        }
+        if op == "workplace.ticket.intelligence" {
+            file_refusal(log, op, row, index)?;
+            continue;
         }
         if !matches!(
             op,
@@ -592,6 +610,23 @@ mod tests {
                 rows.get_mut(name).unwrap().visible[i] ^= true;
             }
         }
+    }
+    #[test]
+    fn file_guard_requires_one_exact_refusal_and_a_positive_case() {
+        let name = "workplace.ticket.intelligence";
+        let line = format!(
+            "gui {name} Cette source CSV / Excel contient la liste des tickets, sans leurs fiches détaillées. Utilisez la collecte GLPI par navigateur pour lire les suivis, tâches, solutions et documents."
+        );
+        let mut row = Seen {
+            ok: [1, 0],
+            failed: [1, 1],
+            ..Seen::default()
+        };
+        file_refusal(&line, name, &row, 0).unwrap();
+        assert!(file_refusal(&line, name, &row, 1).is_err());
+        assert!(file_refusal("unrelated", name, &row, 0).is_err());
+        row.failed[0] = 2;
+        assert!(file_refusal(&line, name, &row, 0).is_err());
     }
     #[test]
     fn unrelated_errors_are_not_draft_guards() {

@@ -134,7 +134,7 @@ fn number(n: f64) -> Value {
         json!(n)
     }
 }
-fn grouped(n: usize) -> String {
+pub(super) fn grouped(n: usize) -> String {
     let mut s = n.to_string();
     for pos in (1..s.len()).rev().skip(2).step_by(3) {
         s.insert(pos, '\u{202f}')
