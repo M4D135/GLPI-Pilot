@@ -106,6 +106,7 @@ pub struct Browser {
     _folder: Rc<Folder>,
     hidden: std::cell::Cell<bool>,
     table: std::cell::Cell<Option<(u64, bool)>>,
+    post: Rc<quiet::Gate>,
 }
 impl Drop for Browser {
     fn drop(&mut self) {
@@ -232,6 +233,9 @@ impl Browser {
     /// Keep the verified list in place while a second private view reads one
     /// ticket. Both controllers die with this connection. The native host never
     /// exports or replays cookies, and the fixture remains intercepted.
+    pub(crate) fn is_fixture_view(&self) -> bool {
+        self.check && self.site.home() == crate::fixture::HOME
+    }
     pub(crate) fn ticket_view(&self, parent: HWND) -> Result<Self> {
         let (controller, web) = private_controller(parent, &self.env)?;
         let child = Self::configured(
@@ -271,6 +275,7 @@ impl Browser {
             _folder: folder,
             hidden: Default::default(),
             table: Default::default(),
+            post: Rc::default(),
         };
         browser.configure()?;
         if check {
@@ -439,6 +444,17 @@ impl Browser {
         Some(notice)
     }
 
+    // Never return the live URL (which can carry login or paging parameters)
+    // to the document. Compare the active source in the native controller.
+    pub(crate) fn matches_grid(&self, matches: impl FnOnce(&str) -> bool) -> bool {
+        let Some((revision, Page::List)) = self.page() else {
+            return false;
+        };
+        let Ok(url) = source(&self.web) else {
+            return false;
+        };
+        matches(&url) && self.current() == Some(revision)
+    }
     pub fn current(&self) -> Option<u64> {
         if crate::policy::profile().active() == Role::User {
             return None;

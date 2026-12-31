@@ -1,5 +1,5 @@
 //! User-private workplace shared with the original day, ticket and queue views.
-//! Only a checked ticket URL may supply an identity. Nothing is sent to GLPI.
+//! Only a checked ticket URL may supply an identity. Only dispatch accepts an explicit confirmation.
 use super::*;
 use chrono::{DateTime, FixedOffset};
 use demo::personal::{clean, save};
@@ -7,6 +7,8 @@ use std::collections::BTreeSet;
 mod adapters;
 mod cache;
 mod details;
+mod dispatch;
+pub(in crate::ui::original) use dispatch::check_confirmations;
 mod drafting;
 mod host;
 pub(in crate::ui) mod inspection;
@@ -16,6 +18,7 @@ pub(in crate::ui::original) mod opening;
 mod panels;
 mod queue;
 mod receipts;
+mod recheck;
 mod sections;
 #[cfg(test)]
 mod session;
@@ -33,6 +36,9 @@ pub(in crate::ui::original) const OPS: &[&str] = &[
     "workplace.ticket.browser",
     "workplace.actions.invalidate",
     "workplace.actions.review",
+    "workplace.actions.recheck",
+    "workplace.actions.preview",
+    "workplace.actions.confirm",
     "workplace.document.download",
     "workplace.relation.open",
     "workplace.ticket.compare",

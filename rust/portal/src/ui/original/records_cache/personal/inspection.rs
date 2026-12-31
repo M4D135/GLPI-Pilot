@@ -21,7 +21,7 @@ const WRONG: &str =
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields, rename_all = "camelCase")]
-struct Observed {
+pub(super) struct Observed {
     selector: String,
     kind: String,
     action_path: String,
@@ -50,7 +50,7 @@ fn digits(s: &str) -> bool {
 }
 
 impl Observed {
-    fn kind(&self) -> Local<Kind> {
+    pub(super) fn kind(&self) -> Local<Kind> {
         match self.kind.as_str() {
             "assignment" => Ok(Kind::Assignment),
             "status" => Ok(Kind::Status),
@@ -62,7 +62,7 @@ impl Observed {
         }
     }
 
-    fn validate(&self, binding: &Binding, kind: Kind) -> Local<()> {
+    pub(super) fn validate(&self, binding: &Binding, kind: Kind) -> Local<()> {
         if self.selector.is_empty()
             || !plain(&self.selector, 2000)
             || !plain(&self.submit_value, 2000)

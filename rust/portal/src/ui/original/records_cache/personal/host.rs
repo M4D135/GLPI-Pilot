@@ -9,12 +9,12 @@ pub(in crate::ui::original) use reading::ReadTarget;
 pub(in crate::ui::original) struct Session {
     bodies: opening::Bodies,
     lookup: briefing::Lookup,
-    previews: BTreeMap<String, Value>,
+    previews: BTreeMap<String, dispatch::Pending>,
     previous: Option<(String, Value)>,
     exercise: Option<Value>,
     notifications: demo::diary::live::schedule::reminders::PersonalNotices,
 }
-fn local_now() -> Local<DateTime<FixedOffset>> {
+pub(super) fn local_now() -> Local<DateTime<FixedOffset>> {
     let utc: DateTime<chrono::Utc> = std::time::SystemTime::now().into();
     let local = crate::schedule::local_time(utc.timestamp()).ok_or(BAD)?;
     let seconds = local.and_utc().timestamp() - utc.timestamp();
@@ -323,6 +323,101 @@ impl Host {
             } else {
                 before.registry.clone()
             };
+            // The archive stores the installation root. A configured search
+            // may qualify instead only if its path and filters agree with
+            // the browser that supplied this exact revision.
+            let expected = adapters::reference::source_key(&settings["portalUrl"]);
+            if expected.is_some()
+                && self.relais_live.verified_grid(self.revision, |url| {
+                    adapters::reference::source_key(&json!(url)) == expected
+                })
+            {
+                source["provenance"]["requestedUrl"] = settings["portalUrl"].clone();
+            }
+            if op == "workplace.actions.recheck" {
+                match recheck::prepare(&work, a, &doc, &profiles, &source)? {
+                    recheck::Check::Local(answer) => {
+                        guard()?;
+                        return Ok(answer);
+                    }
+                    recheck::Check::Read(comparison) => {
+                        let record = &doc["tickets"][index(&doc, a)?];
+                        let mut wanted = ReadTarget::new(record, before, epoch, self.revision)?;
+                        wanted.recheck = Some(comparison);
+                        guard()?;
+                        drop(local);
+                        return self.start_ticket_read(web, id, wanted);
+                    }
+                }
+            }
+            if matches!(
+                op,
+                "workplace.actions.preview" | "workplace.actions.confirm"
+            ) {
+                let ctx = dispatch::Context {
+                    work: &work,
+                    session: &source,
+                    doc: &doc,
+                    registry: &profiles,
+                };
+                let key = a["ticketKey"].as_str().unwrap_or_default();
+                if op == "workplace.actions.preview" {
+                    let observed = self.relais_live.action_forms(self.revision, key, role)?;
+                    let token = team::guid()?;
+                    let pending = ctx.preview(
+                        a,
+                        &observed,
+                        || self.personal.previews.clear(),
+                        |_| {
+                            dispatch::observe(
+                                self.relais_live
+                                    .action_view(self.revision, key)
+                                    .ok_or(dispatch::CLOSED)?,
+                            )
+                        },
+                        token.clone(),
+                    )?;
+                    guard()?;
+                    if self.relais_live.action_view(self.revision, key).is_none() {
+                        return Err(PROFILE);
+                    }
+                    let response = pending.response.clone();
+                    self.personal.previews.insert(token, pending);
+                    return Ok(response);
+                }
+                let pending = ctx.consume(a, |token| {
+                    let p = self.personal.previews.remove(token)?;
+                    Some((p.key.clone(), p.expires, p))
+                })?;
+                let (_, store, before) = local.as_ref().ok_or(PROFILE)?;
+                let checked = || {
+                    guard()?;
+                    if archives::read(&work::local(false)?)? != self.archives.source
+                        || self.relais_live.action_view(self.revision, key).is_none()
+                    {
+                        return Err(PROFILE);
+                    }
+                    Ok(())
+                };
+                checked()?;
+                let view = self
+                    .relais_live
+                    .action_view(self.revision, key)
+                    .ok_or(dispatch::CLOSED)?;
+                let result = ctx.confirm(pending, view, store, before, checked, |id, stage| {
+                    event(
+                        web,
+                        "workplace.actions.stage",
+                        json!({"ticketKey":key,"stage":stage,"receiptId":id}),
+                    )
+                    .map_err(|_| BAD)
+                });
+                bodies.forget(key);
+                guard()?;
+                event(web, "workplace.changed", json!({"revision":self.revision}))
+                    .map_err(|_| BAD)?;
+                return result;
+            }
             let answer = if op == "workplace.actions.review" {
                 receipts::review(&work, a, &doc, &mut profiles)?
             } else {

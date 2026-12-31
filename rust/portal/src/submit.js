@@ -1,6 +1,6 @@
 // Called once after the native operator confirmation. Never serialize or return
 // credentials. Keep the form and all hidden authentication inputs in WebView2.
-async (arg, inspect, expected, value, reference) => {
+async (arg, inspect, expected, value, reference, once) => {
   const forms = JSON.parse(inspect(arg)).filter(row => row.kind === expected.kind);
   if (forms.length !== 1 || JSON.stringify(forms[0]) !== JSON.stringify(expected)) return 'changed';
   const one = selector => {
@@ -30,7 +30,8 @@ async (arg, inspect, expected, value, reference) => {
     return 'changed';
   const options = {mode:'same-origin', credentials:'same-origin', cache:'no-store', redirect:'manual',
                    signal:AbortSignal.timeout(18000)};
-  const posted = await fetch(expected.destination, {...options, method:'POST', body});
+  const headers = once ? {'X-Pilot-Once': once} : {};
+  const posted = await fetch(expected.destination, {...options, method:'POST', headers, body});
   if (!(posted.ok || posted.type === 'opaqueredirect')) return 'unknown';
   const page = await fetch(arg.url, options);
   if (!page.ok || page.url !== arg.url || !page.headers.get('content-type')?.includes('text/html')) return 'unknown';
@@ -57,5 +58,9 @@ async (arg, inspect, expected, value, reference) => {
   const marker = '[Référence GLPI Pilot : '+reference+']';
   const items = [...root.querySelectorAll('.timeline_history .h_content.'+type+', .timeline-item[data-itemtype="'+type+'"]')];
   const matches = items.filter(e => e.textContent.includes(marker));
-  return matches.length === 1 ? 'verified' : 'unknown';
+  const plain = s => s.replace(/\s+/g,' ').trim();
+  if (matches.length !== 1) return 'unknown';
+  const content = matches[0].querySelector('.rich_text_container,.timeline-item-content,.read-only-content') || matches[0];
+  for (const br of content.querySelectorAll('br')) br.replaceWith(' ');
+  return plain(content.textContent) === plain(value) ? 'verified' : 'unknown';
 }

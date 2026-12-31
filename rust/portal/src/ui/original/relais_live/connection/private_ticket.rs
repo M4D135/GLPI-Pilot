@@ -145,3 +145,34 @@ impl State {
         Ok(forms)
     }
 }
+
+// The same private controller must still be bound to the exact ticket
+// and grid before a confirmation or a second inspection can proceed.
+impl State {
+    pub(in crate::ui::original) fn verified_grid(
+        &self,
+        revision: u64,
+        matches: impl FnOnce(&str) -> bool,
+    ) -> bool {
+        self.connection.as_ref().is_some_and(|c| {
+            c.revision == revision && c.ticket_ready() && c.browser.matches_grid(matches)
+        })
+    }
+    pub(in crate::ui::original) fn action_view(
+        &self,
+        revision: u64,
+        key: &str,
+    ) -> Option<&Browser> {
+        let c = self.connection.as_ref()?;
+        let prior = c.inspection.as_ref()?;
+        if prior.revision != revision
+            || prior.grid != c.active
+            || c.revision != revision
+            || prior.forms["ticketKey"] != key
+            || !c.ticket_ready()
+        {
+            return None;
+        }
+        prior.reading.checked_view(&c.reader).ok()
+    }
+}

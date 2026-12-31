@@ -14,7 +14,7 @@ const REMOVE: &str = "workplace.actions.adapter.remove";
 const INSPECT: &str = "Inspectez le formulaire de ce ticket avant de mémoriser son adaptateur.";
 const INFO: &[&str] = &["key", "name", "kind"];
 
-fn adapter_key(a: &Value) -> Local<&str> {
+pub(super) fn adapter_key(a: &Value) -> Local<&str> {
     if a["adapterKey"].is_null() {
         return Ok("");
     }
@@ -23,7 +23,7 @@ fn adapter_key(a: &Value) -> Local<&str> {
 
 // Only a host-bound inspection may supply candidates. Match the dictionary
 // ordering of 6.4 and keep no more than its first 100 inspected forms.
-fn candidates<'a>(inspection: &'a Value, key: &str) -> Local<Option<Vec<&'a Value>>> {
+pub(super) fn candidates<'a>(inspection: &'a Value, key: &str) -> Local<Option<Vec<&'a Value>>> {
     if inspection["ticketKey"] != key {
         return Ok(None);
     }

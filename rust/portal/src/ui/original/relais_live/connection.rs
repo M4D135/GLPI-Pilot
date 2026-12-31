@@ -902,6 +902,27 @@ pub(in crate::ui) fn check_live(file: &mut std::fs::File) -> Result<()> {
         return Err(LOST.into());
     }
     c.request = None;
+    let relation = crate::read::Reference {
+        ticket: 42,
+        document: false,
+        identity: "21".into(),
+        label: "Poste A".into(),
+        filename: String::new(),
+        target: format!("{}front/computer.form.php?id=21", fixture::HOME),
+    };
+    c.begin_outgoing(&win, "linked-object", 42, Destination::Link(relation))?;
+    if wait(&win, &mut c)?["external"] != true
+        || !c.ticket_ready()
+        || c.browser.current() != active
+        || fixture::posts() != 0
+    {
+        return Err(LOST.into());
+    }
+    c.outgoing = None;
+    writeln!(
+        file,
+        "LIVE personal relation · equipment 21 verified on ticket 42 and opened privately, 0 POST"
+    )?;
     c.begin_outgoing(&win, "show-75", 75, Destination::Show)?;
     if wait(&win, &mut c)?["shown"] != true
         || !c.ticket_ready()
@@ -1039,6 +1060,35 @@ pub(in crate::ui) fn check_live(file: &mut std::fs::File) -> Result<()> {
     writeln!(
         file,
         "LIVE open · #75, quote selected, stale session refused, 0 POST"
+    )?;
+    let child = c.browser.ticket_view(Parent(c.frame.0))?;
+    if !child.is_fixture_view() {
+        return Err(LOST.into());
+    }
+    child.go(&child.site.ticket(42))?;
+    let deadline = Instant::now() + Duration::from_secs(30);
+    loop {
+        match win.next() {
+            QUIT | END_LOOP => return Err(CLOSED.into()),
+            TICK => {
+                let _ = child.take();
+                if child.binding().is_some()
+                    && child.evaluate("document.readyState==='complete'".into())
+                        == Some(json!(true))
+                {
+                    break;
+                }
+            }
+            _ => (),
+        }
+        if Instant::now() >= deadline {
+            return Err(LOST.into());
+        }
+    }
+    records_cache::personal::check_confirmations(&child)?;
+    writeln!(
+        file,
+        "LIVE personal confirmations · 6 verified, 1 unknown, 7 intercepted POSTs, durable intent and replay blocked"
     )?;
     Ok(())
 }

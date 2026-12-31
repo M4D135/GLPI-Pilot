@@ -12,6 +12,7 @@ pub(in crate::ui::original) struct ReadTarget {
     pub revision: u64,
     pub tab: Value,
     pub inspect: bool,
+    pub(super) recheck: Option<recheck::Comparison>,
     epoch: i64,
     stamp: String,
 }
@@ -30,6 +31,7 @@ impl ReadTarget {
             stamp: receipt(before)?,
             tab: Value::Null,
             inspect: false,
+            recheck: None,
         })
     }
     pub(super) fn view(&self) -> opening::Target {
@@ -166,6 +168,10 @@ impl Host {
             auto_read: settings["ticketDetails"]["autoLoadOnSelection"] != false
                 && session["provenance"]["method"] != "ticket-library",
         };
+        if let Some(check) = &target.recheck {
+            guard()?;
+            return check.finish(&body);
+        }
         if target.inspect {
             if body["ticketKey"] != target.key || !body["candidates"].is_array() {
                 return Err(PROFILE);

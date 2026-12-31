@@ -103,7 +103,9 @@ pub(in crate::ui::original::records_cache::personal) fn installation(
 
 // SnapshotStore.SourceKey uses the absolute path and the sorted original
 // filter parameters, excluding the page start and authentication parameters.
-fn source_key(value: &Value) -> Option<String> {
+pub(in crate::ui::original::records_cache::personal) fn source_key(
+    value: &Value,
+) -> Option<String> {
     let url = http(value.as_str()?)?;
     let mut params = Vec::new();
     for pair in url

@@ -170,6 +170,7 @@ fn response(uri: &str) -> (i32, &'static str) {
         "front/document.send.php?docid=11&tickets_id=42" => (200, "x"),
         "front/document.send.php?docid=12&tickets_id=42" => (302, ""),
         "front/document.send.php?docid=13&tickets_id=42" => (200, ""),
+        "front/computer.form.php?id=21" => (200, "<h1>Poste A</h1>"),
         "front/ticket.form.php?id=42" => (200, DETAIL),
         "front/ticket.form.php?id=43" => (200, DETAIL),
         "front/ticket.form.php?id=44" => (403, DETAIL),
@@ -216,6 +217,7 @@ const DETAIL: &str = r#"<!doctype html><meta charset="utf-8"><input type="hidden
 <a href="document.send.php?docid=12&amp;tickets_id=42">Redirection.pdf</a>
 <a href="document.send.php?docid=13&amp;tickets_id=42">Blocs.pdf</a>
 <a href="document.send.php?docid=9&amp;tickets_id=43">NE_PAS_LIRE</a>
+<a href="computer.form.php?id=21">Poste A</a>
 <div class="timeline_history">
 <div class="h_item"><div class="h_content ITILFollowup"><span class="h_date">20/12/2026 15:10</span><div class="rich_text_container">Diagnostic initial</div></div></div>
 <div class="h_item"><div class="h_content TicketTask"><div class="rich_text_container">Tester le client</div><span class="task-due">30/12/2026</span></div></div>

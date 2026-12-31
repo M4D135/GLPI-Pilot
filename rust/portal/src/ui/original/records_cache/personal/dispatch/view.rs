@@ -1,0 +1,131 @@
+use super::*;
+use crate::browser::Browser;
+use sha2::Digest;
+const INSPECT: &str = include_str!("../../../../../inspect.js");
+const PROJECT: &str = include_str!("../inspection/project.js");
+const PROJECT_FOR_SEND: &str = include_str!("forms.js");
+
+fn args(b: &Binding) -> Value {
+    json!({"id":b.ticket.to_string(),"installation":b.installation,"url":format!("{}front/ticket.form.php?id={}",b.installation,b.ticket)})
+}
+pub(in crate::ui::original::records_cache::personal) fn observe(
+    browser: &Browser,
+) -> Local<(Binding, Vec<Value>)> {
+    let binding = browser.binding().ok_or(CLOSED)?;
+    let ticket = args(&binding);
+    let response = browser
+        .evaluate(format!(
+            "({PROJECT_FOR_SEND})({ticket},\n{INSPECT},\n{PROJECT}\n)"
+        ))
+        .ok_or(CHANGED)?;
+    let rows = response
+        .as_array()
+        .filter(|v| v.len() <= 100)
+        .ok_or(CHANGED)?;
+    if browser.binding().as_ref() != Some(&binding)
+        || rows.iter().any(|r| {
+            r["fingerprint"]
+                .as_str()
+                .is_none_or(|s| s.len() != 64 || !s.bytes().all(|c| c.is_ascii_hexdigit()))
+        })
+    {
+        return Err(CHANGED);
+    }
+    Ok((binding, rows.clone()))
+}
+
+pub(super) fn one(b: &Binding, adapter: &Value, fields: Vec<Value>) -> Local<(Form, String)> {
+    let mut matched = fields.into_iter().filter(|f| {
+        f["kind"] == adapter["kind"]
+            && f["actionPath"] == adapter["actionPath"]
+            && f["selector"] == adapter["formSelector"]
+            && f["fieldName"] == adapter["fieldName"]
+            && f["submitName"] == adapter["submitName"]
+            && f["submitValue"] == adapter["submitValue"]
+            && f["structure"]
+                .as_str()
+                .is_some_and(|s| crate::hash(s).to_ascii_uppercase() == adapter["structureHash"])
+    });
+    let mut selected = matched.next().ok_or(CHANGED)?;
+    if matched.next().is_some() {
+        return Err(CHANGED);
+    }
+    let visibility = match selected["visibility"].as_str() {
+        Some("private") => Visibility::Private,
+        Some("public") => Visibility::Requester,
+        _ => Visibility::Unknown,
+    };
+    let mut digest = [0; 32];
+    if let Some(hash) = selected["fingerprint"].as_str() {
+        if hash.len() != 64 || !hash.bytes().all(|c| c.is_ascii_hexdigit()) {
+            return Err(CHANGED);
+        }
+        for (i, dst) in digest.iter_mut().enumerate() {
+            *dst = u8::from_str_radix(&hash[2 * i..2 * i + 2], 16).map_err(|_| CHANGED)?;
+        }
+    } else if !cfg!(test) {
+        return Err(CHANGED);
+    }
+    let obj = selected.as_object_mut().ok_or(CHANGED)?;
+    obj.remove("visibility");
+    obj.remove("fingerprint");
+    let item: inspection::Observed =
+        serde_json::from_value(selected.clone()).map_err(|_| CHANGED)?;
+    let kind = item.kind()?;
+    item.validate(b, kind)?;
+    let value = |k: &str| selected[k].as_str().map(String::from).ok_or(CHANGED);
+    let choices = selected["choices"]
+        .as_array()
+        .ok_or(CHANGED)?
+        .iter()
+        .map(|row| {
+            Ok((
+                row["value"].as_str().ok_or(CHANGED)?.into(),
+                row["label"].as_str().ok_or(CHANGED)?.into(),
+            ))
+        })
+        .collect::<Local<Vec<_>>>()?;
+    let form = Form {
+        kind,
+        visibility,
+        choices,
+        target: value("destination")?,
+        field: value("fieldName")?,
+        button: value("submitName")?,
+        current: value("current")?,
+        structure: sha2::Sha256::digest(value("structure")?).into(),
+        snapshot: digest,
+    };
+    Ok((form, value("otherFields")?))
+}
+
+pub(super) fn submit(
+    browser: &Browser,
+    b: &Binding,
+    form: &Form,
+    value: &str,
+    reference: &str,
+) -> &'static str {
+    const FRESH: &str = include_str!("confirmed.js");
+    const SUBMIT: &str = include_str!("../../../../../submit.js");
+    let hash = form
+        .snapshot
+        .iter()
+        .map(|n| format!("{n:02x}"))
+        .collect::<String>();
+    let result = browser.confirmed_action(b, &form.target, |tag| {
+        format!(
+            "({FRESH})({},\n{INSPECT},\n{SUBMIT},\n{},{},{},{})",
+            args(b),
+            json!(hash),
+            json!(value),
+            json!(reference),
+            json!(tag)
+        )
+    });
+    match result.as_ref().and_then(Value::as_str) {
+        Some("verified") => "verified",
+        Some("changed") => "notSent",
+        _ => "unknown",
+    }
+}

@@ -38,7 +38,10 @@ fn hex(value: &Value, n: usize) -> bool {
         .is_some_and(|s| s.len() == n && s.bytes().all(|c| c.is_ascii_hexdigit()))
 }
 
-pub(super) fn profile(adapter: &Value, installation: Option<&str>) -> Local<Value> {
+pub(in crate::ui::original::records_cache::personal) fn profile(
+    adapter: &Value,
+    installation: Option<&str>,
+) -> Local<Value> {
     let kind = adapter["kind"].as_str().ok_or(INVALID)?;
     if !matches!(
         kind,
@@ -88,7 +91,9 @@ pub(super) fn profile(adapter: &Value, installation: Option<&str>) -> Local<Valu
     Ok(select(adapter, FIELDS))
 }
 
-pub(super) fn profiles(rows: &Value) -> Local<Vec<Value>> {
+pub(in crate::ui::original::records_cache::personal) fn profiles(
+    rows: &Value,
+) -> Local<Vec<Value>> {
     let values = rows
         .as_array()
         .ok_or("Le fichier des adaptateurs est vide.")?;
