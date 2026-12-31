@@ -189,3 +189,9 @@ La sonde `--opening` comprend 57 ouvertures et deux modifications du mode hors c
 La sonde `--sections` compare 28 consultations de rubrique, 19 lectures de cellule et 15 recherches, y compris les refus et les filtres par date et auteur. Le contrôle dans l’interface d’origine vérifie également qu’un fichier CSV seul ne donne pas accès aux fiches et ne change pas la liste privée. Les formats de dates testés comprennent les dates numériques françaises et les horodatages ISO. La reconnaissance de toutes les dates rédigées en toutes lettres n’est pas établie. Empreinte SHA-256 `9c9afc26934ac4296e3d7366f10e556a73e92c2db1055a1fb4377998ac81d2b3`.
 
 Ces comparaisons portent sur le poste, l’ouverture et la lecture du contenu déjà disponible. Elles ne qualifient ni la récupération d’un nouvel onglet sur le serveur ni l’envoi d’une modification dans GLPI.
+
+## Lecture privée et brouillons de suivi
+
+Sur Windows, les sondes `--observed` (18 appels), `--waiting` (32), `--panels` (7) et `--drafting` (55) rejouent la version 6.4 sur des profils jetables. Elles comparent la trace d’une lecture, le passage en attente, la dernière action après lecture d’un onglet, la sélection de rubriques et quatre modèles de brouillon. Le contrôle de copie compare le texte transmis à un hôte de test. Il laisse le presse-papiers de l’utilisateur intact. Le test de référence des onglets emploie les interfaces navigateur du témoin C# en mémoire.
+
+Le client Rust ouvre un contrôle WebView2 séparé dans la session de la liste. Il refuse les requêtes vers une autre origine et les méthodes d’écriture de cette vue. La recette Windows lit le ticket fictif 75 et son onglet, rouvre la copie privée et rejette un autre numéro. La liste reste à sa place. Aucun envoi de formulaire n’est nécessaire. Les contrôles portent sur ce site fictif, les sélecteurs de lecture automatique et l’état local. Ils ne valident pas toutes les personnalisations possibles de GLPI.
