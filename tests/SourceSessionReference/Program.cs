@@ -86,6 +86,20 @@ if (args.Length==2 && args[0]=="--opencodehp") {await OpenCodeHp.Run(args[1]);re
 if (args.Length==2 && args[0]=="--harnessdesk") {await HarnessDesk.Run(args[1]);return;}
 if (args.Length==2 && args[0]=="--ocrdesk") {await OcrDesk.Run(args[1]);return;}
 if (args.Length==2 && args[0]=="--identitybook") {await IdentityBook.Run(args[1]);return;}
+if (args.Length==2 && args[0]=="--receiptrecovery") {await ReceiptRecovery.Run(args[1]);return;}
+if (args.Length==2 && args[0]=="--alertseries") {await AlertSeries.Run(args[1]);return;}
+if (args.Length==2 && args[0]=="--calendarpairs") {await CalendarPairs.Run(args[1]);return;}
+if (args.Length==2 && args[0]=="--calendarclock") {await CalendarClock.Run(args[1]);return;}
+if (args.Length==2 && args[0]=="--alertdesk") {await AlertDesk.Run(args[1]);return;}
+if (args.Length==2 && args[0]=="--queryedits") {await QueryEdits.Run(args[1]);return;}
+if (args.Length==2 && args[0]=="--teamdesk") {await TeamDesk.Run(args[1]);return;}
+if (args.Length==2 && args[0]=="--relaydesk") {await RelayDesk.Run(args[1]);return;}
+if (args.Length==2 && args[0]=="--offlinecollection") {await OfflineCollection.Run(args[1]);return;}
+if (args.Length==2 && args[0]=="--querylinks") {await QueryLinks.Run(args[1]);return;}
+if (args.Length==2 && args[0]=="--querydesk") {await QueryDesk.Run(args[1]);return;}
+if (args.Length==2 && args[0]=="--displaydesk") {await DisplayDesk.Run(args[1]);return;}
+if (args.Length==2 && args[0]=="--recordsdesk") {await RecordsDesk.Run(args[1]);return;}
+if (args.Length==2 && args[0]=="--jobsdesk") {await JobsDesk.Run(args[1]);return;}
 if (args.Length==2 && args[0]=="--techbackupdesk") {await BackupDesk.Run(args[1], technicianOnly: true);return;}
 if (args.Length==2 && args[0]=="--backupdesk") {await BackupDesk.Run(args[1]);return;}
 if (args.Length==2 && args[0]=="--sitedesk") {await SiteDesk.Run(args[1]);return;}

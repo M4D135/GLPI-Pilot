@@ -106,8 +106,9 @@ impl Handles {
 fn yes() -> Local<()> {
     Ok(())
 }
-fn noop(_: &str, _: &str, _: &[&str]) -> Local<()> {
-    Ok(())
+mod relay;
+fn noop(_: &str, _: &str, _: &[&str]) -> Local<String> {
+    Ok(String::new())
 }
 
 #[test]

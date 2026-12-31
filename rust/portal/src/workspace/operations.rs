@@ -3,6 +3,7 @@
 //! was interrupted. Only fixed labels and aggregate counts can be recorded.
 use super::*;
 use std::fmt::Write as _;
+pub(crate) mod desktop;
 
 const CAP: usize = 500;
 pub const TIMEOUT: &str = "Délai de collecte dépassé. La session a été fermée.";
@@ -58,6 +59,8 @@ struct Entry {
     state: State,
     count: Option<usize>,
     read: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    portal: Option<bool>,
 }
 impl Entry {
     fn duration(&self) -> String {
@@ -75,6 +78,8 @@ impl Entry {
 struct Book {
     site: String,
     rows: Vec<Entry>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    health: Vec<desktop::Health>,
 }
 impl Book {
     fn insert(&mut self, id: String, start: i64) {
@@ -87,6 +92,7 @@ impl Book {
                 state: State::Running,
                 count: None,
                 read: false,
+                portal: None,
             },
         );
         self.rows.truncate(CAP);
@@ -115,6 +121,7 @@ impl Book {
         let mut ids = std::collections::BTreeSet::new();
         if self.site != site
             || self.rows.len() > CAP
+            || !self.valid_health()
             || self.rows.iter().enumerate().any(|(i, r)| {
                 !team::identifier(&r.id)
                     || !ids.insert(&r.id)
@@ -138,6 +145,7 @@ pub struct Log {
     _lock: File,
     path: PathBuf,
     book: Book,
+    home: String,
 }
 impl Log {
     pub fn open(base: &Path, home: &str, role: Role) -> Result<Self> {
@@ -154,11 +162,13 @@ impl Log {
         } else {
             Book {
                 site: site.clone(),
+                health: vec![],
                 rows: vec![],
             }
         };
         let mut log = Self {
             _lock: lock,
+            home: home.into(),
             path,
             book,
         };
@@ -168,7 +178,11 @@ impl Log {
         Ok(log)
     }
     fn save(&self) -> Result<()> {
-        team::write(&self.path, &sealed(&self.book)?, true)
+        let bytes = sealed(&self.book)?;
+        if bytes.len() > 2 * 1024 * 1024 {
+            return Err(INVALID);
+        }
+        team::write(&self.path, &bytes, true)
     }
     pub fn start(mut self) -> Result<Self> {
         self.book.insert(team::guid()?, automation::now());
@@ -180,8 +194,13 @@ impl Log {
         self.save().map_err(|_| UNSAVED)
     }
     pub fn acknowledge(&mut self, id: &str) -> Result<()> {
-        if self.book.mark(id)? {
-            self.save()?
+        if self.book.mark(id)?
+            && let Err(error) = self.save()
+        {
+            if let Some(row) = self.book.rows.iter_mut().find(|r| r.id == id) {
+                row.read = false;
+            }
+            return Err(error);
         }
         Ok(())
     }
@@ -190,13 +209,15 @@ impl Log {
             |t| chrono::DateTime::<chrono::Utc>::from_timestamp(t, 0).map(|d| d.to_rfc3339());
         self.book.sorted().into_iter().map(|row|{
             let (state,code)=row.state.label();
+            let source=match row.portal{Some(true)=>format!("{}front/ticket.php",self.home),Some(false)=>self.home.clone(),None=>"Collecte locale".into()};
             let detail=match (row.state,row.count) {
+                _ if row.portal.is_some()=>row.desktop_detail(),
                 (State::Interrupted,_)=>"La session précédente s’est arrêtée avant la fin de cette opération.".to_owned(),
                 (_,Some(n))=>format!("{n} titres"),
                 _=>String::new(),
             };
             serde_json::json!({"id":row.id,"startedAt":stamp(row.start),"finishedAt":row.end.and_then(stamp),
-                "title":TITLE,"state":state,"code":code,"detail":detail,"source":"Collecte locale",
+                "title":TITLE,"state":state,"code":code,"detail":detail,"source":source,
                 "acknowledged":row.read,"snoozedUntil":null,"duration":row.duration()})
         }).collect()
     }
@@ -263,6 +284,7 @@ mod tests {
             serde_json::from_str(include_str!("../../../parity/operations.json")).unwrap();
         let mut book = Book {
             site: "test".into(),
+            health: vec![],
             rows: vec![],
         };
         let id = |i: u32| format!("{i:032x}");
@@ -359,6 +381,7 @@ mod tests {
     fn operations_clock_order_and_duplicate_identity() {
         let mut b = Book {
             site: "x".into(),
+            health: vec![],
             rows: vec![],
         };
         for n in [5, 4, 0] {

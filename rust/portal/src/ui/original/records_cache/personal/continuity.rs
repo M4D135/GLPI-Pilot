@@ -1,4 +1,6 @@
 //! Local tools only. The client never supplies the path, the profile, or the URL.
+pub(super) mod piles;
+mod workload;
 use super::*;
 use crate::ui::original::drafts;
 use std::collections::BTreeMap;
@@ -39,6 +41,9 @@ fn source<'a>(work: &'a Work<'_>, a: &Value) -> Local<&'a LocalFileState> {
 
 pub(super) fn run(work: &Work<'_>, op: &str, a: &Value, base: &Path) -> Local<Value> {
     let file = source(work, a)?;
+    if op == "pilot.calls" && a["action"] == "load" {
+        return workload::measure(file, work.settings, &a["scenario"]);
+    }
     if op == "pilot.calls" {
         return calls::lookup(
             &file.table.headers,
@@ -81,11 +86,50 @@ pub(super) fn run(work: &Work<'_>, op: &str, a: &Value, base: &Path) -> Local<Va
         }
         Ok(index)
     };
+    if matches!(action, "retention.preview" | "retention.apply") {
+        return drafts::retention::storage(
+            &base.join("brouillons"),
+            &owner,
+            action,
+            payload,
+            |id| allowed(&json!(id)).is_ok(),
+        );
+    }
     if action != "list" {
         allowed(&payload["ticket"])?;
     }
     if op == "pilot.notes" {
         return notes::compose(payload);
+    }
+    if let Some(verb) = action.strip_prefix("marker.") {
+        if !matches!(verb, "load" | "save" | "delete") || payload["visibility"] != "private" {
+            return Err(BAD);
+        }
+        if verb == "save" {
+            let item: Value =
+                serde_json::from_str(payload["text"].as_str().ok_or(BAD)?).map_err(|_| BAD)?;
+            let mark = item["mark"].as_str().ok_or(BAD)?;
+            let section = item["section"].as_str().ok_or(BAD)?;
+            let question = item["question"].as_str().ok_or(BAD)?;
+            if mark.len() != 64
+                || !mark.bytes().all(|b| b.is_ascii_hexdigit())
+                || section.trim().is_empty()
+                || section.len() > 2048
+                || question.trim().is_empty()
+                || question.encode_utf16().count() > 500
+                || question.chars().any(char::is_control)
+                || item.as_object().is_none_or(|o| o.len() != 3)
+            {
+                return Err(BAD);
+            }
+        }
+        // Separate directory and purpose from text drafts. No marker in the reply picker.
+        return drafts::call(
+            &base.join("reperes-appel"),
+            &format!("marker:{owner}"),
+            verb,
+            payload,
+        );
     }
     let mut result = drafts::call(&base.join("brouillons"), &owner, action, payload)?;
     if action == "list" {

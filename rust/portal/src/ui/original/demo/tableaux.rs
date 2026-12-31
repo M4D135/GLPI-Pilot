@@ -6,7 +6,7 @@ mod chronology;
 mod indicateurs;
 #[cfg(test)]
 mod layouts;
-pub(super) use indicateurs::UNSUP;
+pub(super) use indicateurs::{UNSUP, filtered as query_filtered};
 mod matrices;
 mod meteo;
 pub(in crate::ui::original) mod participation;

@@ -214,9 +214,18 @@ impl Context<'_> {
         } else {
             self.plan.mode
         };
-        json!({"enabled":enabled,"mode":mode,"simulated":self.simulated,"state":"idle",
+        let mut data = json!({"enabled":enabled,"mode":mode,"simulated":self.simulated,"state":"idle",
         "pending":self.plan.pending,"conflicts":self.plan.conflicts,"lastSuccess":null,"nextSync":null,
-        "label":if enabled{"Prêt"}else{"Planning enregistré sur ce poste"}})
+        "label":if enabled{"Prêt"}else{"Planning enregistré sur ce poste"}});
+        if enabled
+            && !self.simulated
+            && let Some(view) = &self.plan.timing
+        {
+            for field in ["lastSuccess", "nextSync", "state", "label"] {
+                data[field] = view[field].clone();
+            }
+        }
+        data
     }
     pub(super) fn render(
         &self,

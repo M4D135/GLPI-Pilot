@@ -3,23 +3,52 @@
 (()=>{
   window.pilotDeskCheck='running';
   (async()=>{
-    const {createCommandPalette}=await import('/js/command-palette.js');
-    const page=new AbortController();
+    const {createCommandPalette,draftShelf}=await import('/js/command-palette.js');
+    let page=new AbortController();
     const session={sourceKind:'browser',loaded:true,source:'https://demo.invalid/',rows:1,
       revision:4,capabilities:{ticketDetails:false},profile:{active:'user'}};
     const operations=[];
     const fail=()=>{throw Error('unexpected');};
-    let stored;
+    let stored,copied,deleted=false,simulated,drill,gesture,moveVersion=0;
+    const first={ticket:42,visibility:'call',text:'Exemple',version:1,start:2,end:5,modified:1777000000};
     const api={call:async (op,a)=>{
       if(a.revision!==4)fail();
       operations.push(op);
+      if(op==='pilot.notes'&&a.payload.action==='spell'&&a.payload.value==='O-01 AB')return {groups:['O-01','AB']};
+      if(op==='app.copy'){copied=a.text;return;}
+      if(op==='pilot.draft'&&a.action==='list')return {items:[first]};
+      if(op==='pilot.draft'&&a.action==='load'&&['public','private'].includes(a.payload.visibility))return {...first,text:a.payload.visibility};
+      if(op==='pilot.draft'&&a.payload.days===90&&a.payload.visibility==='call'){
+        const size={count:2,bytes:19,oldest:first.modified};
+        if(a.action==='retention.preview')return {older:size,current:size,eligible:size,observed:2,receipt:'test'};
+        if(a.action==='retention.apply'&&a.payload.observed===2&&a.payload.receipt==='test')return {applied:true,eligible:size};
+      }
+      if(op==='pilot.calls'&&a.action==='piles'){
+        if(a.verb!=='read'&&a.version!==moveVersion)fail();
+        gesture=a;
+        const row={ticket:'42',title:'<em>Test</em>',rowIndex:4,pinned:a.verb==='pin',pile:a.pile};
+        return {focus:row.pinned?[row]:[],rows:[row],urgent:1,incoming:1,count:1,version:++moveVersion,undo:moveVersion>1};
+      }
+      if(op==='pilot.calls'&&a.action==='load'){
+        simulated=a.scenario;
+        const counts={total:1,late:1,unknown:0};
+        return {observed:'2026-12-31T12:00:00+01:00',active:2,total:2,closed:0,unknownStatus:0,excluded:0,
+          forecast:{low:2,high:12,capacity:10},
+          ages:{total:2,dated:2,median:1.5,p90:2,rows:[4],publicKnown:1,noPublic:1,labels:[],oldest:{number:'7',row:4,age:2}},
+          distribution:{groups:['A <em>Exemple</em>','B'].map(name=>({name,before:counts,after:counts})),moved:simulated.move?[4]:[]}};
+      }
       if(op==='pilot.calls' && a.q==='Site 1')return {matches:[
         {id:'42',rowIndex:0,title:'Exemple <em>texte</em>',person:'Exemple',site:'Site 1'}
       ],closed:[]};
       if(op==='pilot.notes' && a.payload.action==='report' && a.payload.ticket===42 &&
           a.payload.lines[0].text==='Exemple' && a.payload.lines[0].include) return {text:'Exemple',ticket:42,pending:[]};
       if(op==='pilot.draft' && a.payload.ticket===42 && a.payload.visibility==='call') {
-        if(a.action==='load')return null;
+        if(a.action==='load')return stored?first:null;
+        if(a.action==='versions')return {versions:[first]};
+        if(a.action==='delete'&&a.payload.expected===3){deleted=true;return;}
+        if(a.action==='save'&&[1,2].includes(a.payload.expected)){
+          stored=a.payload.text;return {...a.payload,version:a.payload.expected+1};
+        }
         if(a.action==='save'&&a.payload.expected===0){
           stored=a.payload.text;return {...a.payload,version:1};
         }
@@ -27,7 +56,7 @@
       if(op==='pilot.review' && a.text==='Exemple')return {tips:['Exercice'],promises:[],unfilled:[]};
       fail();
     }};
-    const palette=createCommandPalette({api,navigate:fail,notify:fail,getPageSignal:()=>page.signal,
+    const palette=createCommandPalette({api,navigate:(where,a)=>{if(where!=='records')fail();drill=a;},notify:fail,getPageSignal:()=>page.signal,
       getState:()=>({session}),getCommands:()=>({ticketLookup:false})});
     const options=()=>[...document.querySelectorAll('.command-palette-option')];
     const top=()=>[...document.querySelectorAll('dialog[open]')].at(-1);
@@ -39,7 +68,7 @@
     if(!palette.open()||options().length)fail();
     palette.close();
     session.profile.active='tech';
-    if(!palette.open()||options().length!==3)fail();
+    if(!palette.open()||options().length!==5)fail();
     options().find(e=>e.textContent.trim()==='Appel').click();
     await tick();
     top().querySelector('input').value='Site 1';
@@ -58,6 +87,208 @@
     if(!top().textContent.includes('Exercice'))fail();
     page.abort();
     if(top()||operations.join(',')!=='pilot.calls,pilot.notes,pilot.draft,pilot.draft,pilot.review')fail();
+    page=new AbortController();
+    operations.length=0;
+    window.pilotDeskCheck='dates';
+    const {ticketCacheIndicator:indicator,ticketCacheDates:dates}=await import('/js/pages/ticket-cache-ui.js');
+    const old=new Date(Date.now()-86400_000).toISOString();
+    const meta={...session,complete:true,expectedTotal:1,loadedAt:old};
+    if(indicator(null,{...meta,profile:{active:'user'}}).classList.contains('pilot-stamped'))fail();
+    const mark=indicator(null,meta);
+    if(!mark.textContent.includes('1 j')||!mark.getAttribute('aria-label').includes('Relevé'))fail();
+    for(const observed of ['2026-02-31T12:00:00Z','2026-04-04T12:00:00','2026-04-04T12:00:00-00:00',
+          new Date(Date.now()+3600_000).toISOString()]){
+      if(!indicator(null,{...meta,loadedAt:observed}).textContent.includes('à dater'))fail();
+    }
+    const words=dates(null,{...meta,expectedTotal:5,historical:true}).textContent;
+    if(!words.includes('partiel')||!words.includes('archive'))fail();
+    if(!palette.open())fail();
+    options().find(e=>e.textContent.trim()==='Épeler un code').click();
+    await tick();
+    top().querySelector('input').value='O-01 AB';
+    await click('Découper');
+    if(!top().textContent.includes('O-01  ·  AB'))fail();
+    await click('Copier la valeur d’origine');
+    if(copied!=='O-01 AB')fail();
+    top().querySelector('.modal-heading button').click();
+    if(!palette.open())fail();
+    options().find(e=>e.textContent.trim()==='Reprendre un brouillon').click();await tick();
+    [...top().querySelectorAll('button')].find(e=>e.textContent.startsWith('#42 · Note d’appel')).click();
+    await tick();
+    const text=top().querySelector('textarea');
+    if(text.value!=='Exemple'||text.selectionStart!==2||text.selectionEnd!==5)fail();
+    text.value='Deuxième version';text.dispatchEvent(new Event('input'));
+    await click('Conserver');
+    await click('Versions');
+    [...top().querySelectorAll('button')].find(e=>e.textContent.startsWith('Voir la version 1 ·')).click();
+    await tick();
+    if(text.value!=='Deuxième version')fail();
+    await click('Restaurer sur #42');
+    await click('Restaurer');
+    if(text.value!=='Exemple'||!top().textContent.includes('version 3')||text.selectionStart!==2||text.selectionEnd!==5)fail();
+    await click('Oublier');await click('Oublier');
+    if(!deleted||text.value||top())fail();
+    page.abort();
+    if(operations.join(',')!=='pilot.notes,app.copy,pilot.draft,pilot.draft,pilot.draft,pilot.draft,pilot.draft,pilot.draft,pilot.draft')fail();
+    window.pilotDeskCheck='reprise';
+    operations.length=0;
+    page=new AbortController();
+    const scope={session,settings:{dashboard:{personalTechnician:'Exercice'}}};
+    const root=document.createElement('section');
+    document.body.append(root);
+    try {
+      draftShelf({root,api,state:scope,signal:page.signal});
+      const fold=root.querySelector('details');
+      if(!fold||fold.open||operations.length)fail();
+      fold.open=true;
+      for(let i=0;!fold.querySelector('button')&&i<6;i++)await tick();
+      if(fold.textContent.includes('Exemple')||!fold.textContent.includes('#42'))fail();
+      fold.querySelector('button').click();await tick();
+      if(top().dataset.pilotAudience!=='call'||top().querySelector('textarea').value!=='Exemple')fail();
+      page.abort();
+      if(top()||root.children.length||operations.join(',')!=='pilot.draft,pilot.draft')fail();
+      window.pilotDeskCheck='copie';
+      page=new AbortController();
+      root.className='tickets-workspace';root.dataset.view='detail';
+      const pane=document.createElement('section'),id=document.createElement('strong');
+      pane.className='tickets-detail-pane';id.className='tickets-path-title';id.dataset.pilotId='48 391';
+      pane.append(id);root.append(pane);
+      if(!palette.open())fail();
+      options().find(e=>e.textContent.trim()==='Copier le numéro #48391').click();await tick();
+      if(copied!=='48391')fail();
+      pane.hidden=true;
+      if(!palette.open()||options().some(e=>e.textContent.includes('#48391')))fail();
+      palette.close();page.abort();
+    } finally {root.remove();}
+    window.pilotDeskCheck='repere';
+    page=new AbortController();
+    const {pilotReadingGuide}=await import('/js/pages/workplace-tickets.js');
+    let question,selected,refreshes=0;
+    const guideCtx={signal:page.signal,state:scope,notify:fail,api:{call:async(op,a)=>{
+      if(op!=='pilot.draft'||a.revision!==4||a.payload.ticket!==42||a.payload.visibility!=='private')fail();
+      if(a.action==='marker.load')return question??null;
+      if(a.action==='marker.save'&&a.payload.expected===0)return question={version:1,text:a.payload.text};
+      if(a.action==='marker.delete'&&a.payload.expected===1){question=null;return {};}
+      fail();
+    }}};
+    const reader=()=>pilotReadingGuide(guideCtx,{personal:{id:'42'}},()=>false);
+    const item=document.createElement('article');
+    document.body.append(item);
+    const outcome={key:'Journal',guide:{last:151,complete:true},readAt:'2026-03-01'};
+    const refresh=async()=>refreshes++;
+    try{
+      const test=await reader();
+      test.decorate(item,{index:3,quietDays:31,publicMark:'a'.repeat(64)},outcome,refresh);
+      if(!item.textContent.includes('31 jour'))fail();
+      item.querySelector('button').click();
+      top().querySelector('input').value='Appeler le <b>site</b> ?';
+      await click('Conserver');
+      if(top()||!question||refreshes!==1)fail();
+      const next=await reader();
+      if(next.filters(true).anchorMark!=='a'.repeat(64)||next.section!=='Journal')fail();
+      outcome.guide.anchor=9;
+      const panel=next.bar(outcome,async(i,t)=>{if(t!==outcome.readAt)fail();selected=i;},refresh);
+      item.replaceChildren(panel);
+      if(panel.querySelector('b')||!panel.textContent.includes('<b>site</b>'))fail();
+      const [last,go,forget]=panel.querySelectorAll('button');
+      last.click();await tick();if(selected!==151)fail();
+      go.click();await tick();if(selected!==9)fail();
+      forget.click();await tick();await click('Retirer');
+      if(question||refreshes!==2)fail();
+    } finally {item.remove();page.abort();}
+    window.pilotDeskCheck='conservation';
+    page=new AbortController();operations.length=0;
+    if(!palette.open())fail();
+    options().find(e=>e.textContent.trim()==='Reprendre un brouillon').click();await tick();
+    await click('Gérer les anciennes versions');await click('Prévisualiser');
+    if(!top().textContent.includes('Versions à retirer · 2'))fail();
+    top().querySelector('select').dispatchEvent(new Event('change'));
+    if(top().textContent.includes('Versions à retirer'))fail();
+    await click('Prévisualiser');await click('Retirer les anciennes versions');await click('Retirer');
+    if(!top().textContent.includes('2 version(s) retirée(s)'))fail();
+    top().querySelector('.modal-heading button').click();
+    [...top().querySelectorAll('button')].find(e=>e.textContent.startsWith('#42 · Note d’appel')).click();
+    await tick();await click('Comparer les trois textes');
+    if(!top().textContent.includes('Lecture seule')||top().querySelectorAll('pre').length!==3||
+       top().querySelector('textarea').value!=='Exemple')fail();
+    page.abort();
+    window.pilotDeskCheck='charge';
+    page=new AbortController();operations.length=0;
+    if(!palette.open())fail();
+    options().find(e=>e.textContent.trim()==='Charge des files').click();await tick();
+    if(!top().textContent.includes('médiane 1,5 j')||top().querySelector('em')||simulated.days!==5)fail();
+    const [,,minimum,limit,capacitySlots]=[null,...top().querySelectorAll('input')];
+    const [,,from,to]=top().querySelectorAll('select');
+    minimum.value='2';limit.value='4';capacitySlots.value='2';from.selectedIndex=1;to.selectedIndex=2;
+    const qty=top().querySelectorAll('input')[4];qty.value='1';qty.dispatchEvent(new Event('input',{bubbles:true}));
+    if(top().querySelector('table')||!top().textContent.includes('Recalculez'))fail();
+    await click('Recalculer');
+    if(simulated.max!==4||simulated.min!==2||simulated.move?.to!=='B'||simulated.move.count!==1||!top().textContent.includes('2 à 12'))fail();
+    await click('Voir les tickets déplacés (1)');
+    if(top()||drill?.revision!==4||drill.indices.join()!=='4'||operations.join()!=='pilot.calls,pilot.calls')fail();
+    page.abort();
+    window.pilotDeskCheck='tri';
+    page=new AbortController();operations.length=0;
+    if(!palette.open())fail();
+    options().find(e=>e.textContent.trim()==='Mes piles de tri').click();await tick();
+    const row=()=>[...top().querySelectorAll('button')].filter(e=>e.textContent.startsWith('#42 ·')).at(-1);
+    const key=(where,k)=>where.dispatchEvent(new KeyboardEvent('keydown',{key:k,bubbles:true,cancelable:true}));
+    if(!row()||top().querySelector('em')||gesture.verb!=='read')fail();
+    key(row().closest('.toolbar').querySelector('select'),'1');await tick();
+    if(gesture.verb!=='read'||operations.length!==1)fail();
+    key(row(),'3');await tick();
+    if(gesture.verb!=='move'||gesture.pile!=='pass'||gesture.ticket!=='42')fail();
+    key(row(),'f');await tick();
+    if(gesture.verb!=='pin'||!top().textContent.includes('En cours · 1 / 5'))fail();
+    key(row(),'u');await tick();
+    if(gesture.verb!=='undo'||operations.join()!=='pilot.calls,pilot.calls,pilot.calls,pilot.calls')fail();
+    page.abort();
+    window.pilotDeskCheck='marques';
+    const {watchDraftMarks,pendingRepliesAction}=await import('/js/pages/records.js');
+    const {inspectObservedTickets}=await import('/js/pages/analytics-history.js');
+    page=new AbortController();
+    const grid=document.createElement('div');
+    grid.innerHTML='<table><tbody><tr data-focus-key="row-12"><td class="tickets-list-reference"></td></tr><tr data-focus-key="row-17"><td class="tickets-list-reference"></td></tr></tbody></table>';
+    document.body.append(grid);
+    let list=[{ticket:42,rowIndex:12,visibility:'public'},{ticket:42,rowIndex:12,visibility:'private'},
+      {ticket:48,rowIndex:17,visibility:'call'}];
+    let went,opened,partial=false;
+    const ctx={root:grid,signal:page.signal,state:scope,notify:fail,navigate:(where,a)=>{went=[where,a];},
+      api:{call:async(op,a)=>{
+        if(op==='pilot.draft'&&a.action==='list'&&a.revision===4)return {items:list};
+        if(op!=='history.changes'||a.comparisonId!=='fixture'||a.view!=='tickets')fail();
+        if(partial)return {verified:false,reason:'Incomplet'};
+        const rows=[{ticketId:'42',kind:'Absent',movement:'leftScope',previousRow:6,currentRow:null,fields:[]},
+          {ticketId:'50',kind:'Modifié',movement:'reopened',previousRow:0,currentRow:2,fields:[
+            {label:'Statut',before:'Clos',after:'Attribué <em>texte</em>'}]}]
+          .filter(row=>!a.movement||row.movement===a.movement);
+        return {verified:true,from:old,to:new Date().toISOString(),beforeRows:2,afterRows:1,
+          movements:{entered:0,reopened:1,resolved:0,leftScope:1,unknown:0,other:0},offset:0,total:rows.length,rows};
+      }}};
+    try {
+      watchDraftMarks(ctx,grid,4);
+      const marks=()=>[...grid.querySelectorAll('[data-draft-mark]')];
+      const wait=async n=>{for(let i=0;i<20&&marks().length!==n;i++)await new Promise(r=>setTimeout(r,25));};
+      await wait(2);
+      if(marks().length!==2||!marks()[0].title.includes('#42')||marks()[1].title.includes('#42'))fail();
+      await pendingRepliesAction((_,f)=>f,ctx,4)();
+      if(went?.[0]!=='records'||went[1].revision!==4||went[1].indices.join(',')!=='12')fail();
+      list=[];window.dispatchEvent(new Event('pilot:drafts-changed'));await wait(0);
+      if(marks().length)fail();
+      window.pilotDeskCheck='mouvements';
+      const source=()=>({comparisonId:'fixture',before:{id:'avant'},after:{id:'après'},
+        activeStock:{before:1,after:1,unknown:0,unexplained:0}});
+      await inspectObservedTickets(ctx,source,(s,i)=>{opened=[s,i];});
+      if(top().querySelector('em')||top().querySelectorAll('tbody tr').length!==2)fail();
+      await click('Réouvertures · 1');
+      if(top().querySelectorAll('tbody tr').length!==1||!top().textContent.includes('<em>texte</em>'))fail();
+      await click('Avant');
+      if(opened?.[0]!=='avant'||opened[1]!==0)fail();
+      partial=true;
+      await inspectObservedTickets(ctx,source,fail);
+      if(top().querySelector('table')||!top().textContent.includes('Incomplet'))fail();
+    } finally {page.abort();grid.remove();}
+    if(top())fail();
     window.pilotDeskCheck='ok';
   })().catch(()=>{window.pilotDeskCheck='failed '+window.pilotDeskCheck;});
   return true;

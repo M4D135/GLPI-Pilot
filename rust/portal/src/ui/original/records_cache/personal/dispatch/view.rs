@@ -3,6 +3,7 @@ use crate::browser::Browser;
 use sha2::Digest;
 const INSPECT: &str = include_str!("../../../../../inspect.js");
 const PROJECT: &str = include_str!("../inspection/project.js");
+const STAMP: &str = include_str!("stamp.js");
 const PROJECT_FOR_SEND: &str = include_str!("forms.js");
 
 fn args(b: &Binding) -> Value {
@@ -15,7 +16,7 @@ pub(in crate::ui::original::records_cache::personal) fn observe(
     let ticket = args(&binding);
     let response = browser
         .evaluate(format!(
-            "({PROJECT_FOR_SEND})({ticket},\n{INSPECT},\n{PROJECT}\n)"
+            "({PROJECT_FOR_SEND})({ticket},\n{INSPECT},\n{PROJECT},\n{STAMP}\n)"
         ))
         .ok_or(CHANGED)?;
     let rows = response
@@ -105,7 +106,16 @@ pub(super) fn submit(
     form: &Form,
     value: &str,
     reference: &str,
+    expires: std::time::SystemTime,
+    deadline: Instant,
 ) -> &'static str {
+    if matches!(
+        form.kind,
+        glpi_pilot::ticket::actions::Kind::Followup | glpi_pilot::ticket::actions::Kind::Task
+    ) && form.visibility == Visibility::Unknown
+    {
+        return "visibility";
+    }
     const FRESH: &str = include_str!("confirmed.js");
     const SUBMIT: &str = include_str!("../../../../../submit.js");
     let hash = form
@@ -113,19 +123,14 @@ pub(super) fn submit(
         .iter()
         .map(|n| format!("{n:02x}"))
         .collect::<String>();
-    let result = browser.confirmed_action(b, &form.target, |tag| {
+    browser.confirmed_action(b, &form.target, expires, deadline, |tag| {
         format!(
-            "({FRESH})({},\n{INSPECT},\n{SUBMIT},\n{},{},{},{})",
+            "({FRESH})({},\n{INSPECT},\n{SUBMIT},\n{STAMP},\n{},{},{},{})",
             args(b),
             json!(hash),
             json!(value),
             json!(reference),
             json!(tag)
         )
-    });
-    match result.as_ref().and_then(Value::as_str) {
-        Some("verified") => "verified",
-        Some("changed") => "notSent",
-        _ => "unknown",
-    }
+    })
 }

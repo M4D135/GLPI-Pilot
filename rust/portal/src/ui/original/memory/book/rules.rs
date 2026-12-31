@@ -64,7 +64,26 @@ pub(super) fn sheet(key: &str) -> Option<&'static sheets::Sheet> {
     }
     sheets::all().iter().find(|x| x.key == key)
 }
+pub(super) fn valid_key(site: &str, key: &str) -> bool {
+    key.split_once(":ticket:").is_some_and(|(prefix, no)| {
+        prefix == &hash(site)[..24]
+            && no
+                .parse::<u64>()
+                .is_ok_and(|n| n > 0 && n.to_string() == no)
+    })
+}
 impl Scope<'_> {
+    // When the page has only an installation digest, use the actual,
+    // authorized portal and still require an exact current host citation.
+    pub(super) fn origin(&self, a: &Value, key: &str) -> Local<String> {
+        if self.role != Role::User && a["source"] == "cache" && valid_key(self.site, key) {
+            let given = text(a, "installation", 3000, "")?;
+            if given.is_empty() || given == &hash(self.site)[..24] {
+                return Ok(self.site.into());
+            }
+        }
+        self.installation(a)
+    }
     pub(super) fn installation(&self, a: &Value) -> Local<String> {
         let given = text(a, "installation", 3000, "")?;
         if self.role == Role::User || text(a, "source", 10, "")? == "live" {
@@ -98,8 +117,16 @@ fn private(s: &str) -> bool {
     });
     static LONG: LazyLock<regex::Regex> =
         LazyLock::new(|| regex::Regex::new(r"[a-zA-Z0-9+_/.=-]{25,}").unwrap());
+    // The general copy scrubber also flags "XR45 en bourrage papier"
+    // as a compact account number. X-prefixed equipment references followed
+    // by French prose are not bank prefixes. Separate only that boundary,
+    // keeping every digit and the rest of the text in the privacy scan.
+    static DEVICE: LazyLock<regex::Regex> = LazyLock::new(|| {
+        regex::Regex::new(r"\b(X[A-Z][0-9]{2}) (en|avec|qui|est|sur) (\p{Ll}{3,})\b").unwrap()
+    });
+    let checked = DEVICE.replace_all(s, "$1, $2 $3");
     s.chars().any(|c| c.is_control())
-        || glpi_pilot::copies::contains_private_value(s)
+        || glpi_pilot::copies::contains_private_value(&checked)
         || PATTERN.is_match(&fold(s))
         || LONG
             .find_iter(s)
@@ -220,6 +247,7 @@ impl Item {
                 .into_iter()
                 .filter(|s| !s.is_empty())
                 .collect(),
+            "solution" if !self.ticket.is_empty() => vec![self.text.as_str()],
             "vocabulaire" => [self.term.as_str(), &self.meaning]
                 .into_iter()
                 .filter(|s| fold(s).split_whitespace().count() >= 6)
@@ -241,4 +269,15 @@ pub(super) fn copies(sentence: &str, shown: &str) -> bool {
     let found = |w: &[&str]| held.contains(&format!(" {} ", w.join(" ")));
     words.windows(5).filter(|w| found(w)).count() * 5 >= (words.len() - 4) * 3
         || words.windows(8).any(found)
+}
+
+#[cfg(test)]
+#[test]
+fn feedback_equipment_in_prose_keeps_contacts_and_account_filters() {
+    assert!(!private("Imprimante XR45 en bourrage papier ?"));
+    assert!(!private("XR45 en panne dans le bureau bleu ?"));
+    assert!(private("FR45 1234 5678 9012 3456"));
+    assert!(private("XR45 en panne avec agent@example.invalid"));
+    assert!(private("XR45 en panne avec 0102030405"));
+    assert!(private("XR45 en panne avec un mot de passe"));
 }

@@ -17,12 +17,25 @@ pub(super) fn call(
 ) -> Result<Value, &'static str> {
     mapped(table, session, op, args, &Mapping::default())
 }
+mod return_to;
+
 pub(super) fn mapped(
     table: &mut List,
     session: &Value,
     op: &str,
     args: &Value,
     mapping: &Mapping,
+) -> Result<Value, &'static str> {
+    mapped_in(table, session, op, args, mapping, None)
+}
+
+pub(super) fn mapped_in(
+    table: &mut List,
+    session: &Value,
+    op: &str,
+    args: &Value,
+    mapping: &Mapping,
+    scope: Option<&str>,
 ) -> Result<Value, &'static str> {
     if session["loaded"] != true
         || !(session["demo"] == true
@@ -39,7 +52,7 @@ pub(super) fn mapped(
     }
     if (args.get("revision").is_some()
         || op == "records.cell"
-        || ["indices", "transform", "locateRow", "rows"]
+        || ["indices", "transform", "locateRow", "rows", "returnTo"]
             .iter()
             .any(|k| args.get(k).is_some()))
         && args["revision"] != session["revision"]
@@ -47,7 +60,7 @@ pub(super) fn mapped(
         return Err(REVISION);
     }
     match op {
-        "records.list" => list(table, session, args, mapping),
+        "records.list" => list(table, session, args, mapping, scope),
         "records.cell" => cell(table, args, session, mapping),
         "records.basket" => basket(table, args, session),
         "records.columns" => columns(table, session, args),
@@ -400,29 +413,46 @@ fn list(
     session: &Value,
     args: &Value,
     mapping: &Mapping,
+    scope: Option<&str>,
 ) -> Result<Value, &'static str> {
+    let mut offset = get_usize(args, "offset", 0)
+        .ok()
+        .filter(|n| *n <= table.rows().len())
+        .ok_or("Valeur numérique hors limites : offset")?;
+    let limit = get_usize(args, "limit", 100)
+        .ok()
+        .filter(|n| (1..=500).contains(n))
+        .ok_or("Valeur numérique hors limites : limit")?;
     let matches = selected_rows(table, args, mapping)?;
-    let offset = get_usize(args, "offset", 0)?;
-    let limit = get_usize(args, "limit", 100)?;
-    if !(1..=500).contains(&limit) || offset > table.rows().len() {
-        return Err("Pagination invalide.");
-    }
     let focus = match args.get("locateRow") {
         None => Value::Null,
-        Some(value) => {
-            let Some(row) = num(value) else {
+        Some(raw) => {
+            if args.get("returnTo").is_some() {
                 return Err(BAD);
-            };
-            if row >= table.rows().len() {
-                return Err("La ligne du ticket n’existe plus.");
             }
-            match matches.iter().position(|&i| i == row) {
-                Some(position) => Value::from(position),
-                None => Value::from(-1),
-            }
+            let row = num(raw)
+                .filter(|n| *n < table.rows().len())
+                .ok_or("La ligne du ticket n’existe plus.")?;
+            matches
+                .iter()
+                .position(|&i| i == row)
+                .map_or_else(|| Value::from(-1), Value::from)
         }
     };
-    let keys = if session["sourceKind"] == "browser" {
+    let remembering = get_bool(args, "rememberPosition", false)?;
+    let mut return_to = Value::Null;
+    let numbers = if args.get("returnTo").is_some() {
+        if !remembering {
+            return Err(BAD);
+        }
+        let (state, numbers) = return_to::locate(table, mapping, args, &matches, limit, scope)?;
+        offset = num(&state["offset"]).unwrap_or(0);
+        return_to = state;
+        numbers
+    } else {
+        number_rows(table, args, mapping)?
+    };
+    let keys = if session["sourceKind"] == "browser" && session["historical"] != true {
         let home = session["installation"].as_str().ok_or(CONTEXT)?;
         Some((
             super::records_cache::history::key_prefix(home),
@@ -442,9 +472,9 @@ fn list(
             json!({"index": i, "key":key, "cache": {"autoRead":false,"hasContent":demo,"readAt":if demo{&session["date"]}else{&Value::Null}}, "location": Value::Null, "cells": cells})
         })
         .collect();
-    Ok(json!({
+    let mut result = json!({
         "columnTypes": column_types(table,mapping),
-        "numberRows": number_rows(table, args,mapping)?,
+        "numberRows": numbers,
         "locationsAvailable": false,
         "correctionAllowed": false,
         "focusPosition": focus,
@@ -458,7 +488,17 @@ fn list(
         "complete": session["complete"],
         "columns": default_columns(table),
         "session": session.clone()
-    }))
+    });
+    if remembering {
+        result["returnScope"] = json!(scope);
+        if !return_to.is_null() {
+            result["returnTo"] = return_to;
+        }
+        if scope.is_some() {
+            return_to::mark(table, mapping, &mut result)?;
+        }
+    }
+    Ok(result)
 }
 
 fn trunc(value: &str) -> String {

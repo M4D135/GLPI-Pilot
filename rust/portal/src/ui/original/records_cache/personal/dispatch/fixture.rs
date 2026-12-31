@@ -49,6 +49,7 @@ pub(in crate::ui::original) fn check_confirmations(browser: &Browser) -> Local<(
         )?;
         let forms = inspection::inspect(browser, &key, role)?;
         for (i, (kind, value)) in [
+            ("followup", "Relecture de contrôle"),
             ("status", "2"),
             ("priority", "2"),
             ("assignment", "2"),
@@ -60,6 +61,15 @@ pub(in crate::ui::original) fn check_confirmations(browser: &Browser) -> Local<(
         .into_iter()
         .enumerate()
         {
+            // The first preview observes an older fixture. The fresh GET sees
+            // an extra follow-up. Neither a new form nor a POST is permitted.
+            let expected_posts = i.saturating_sub(1) as u32;
+            if i==0 && browser.evaluate(r#"(() => {
+                const item=document.querySelector('.timeline_history .h_content.ITILFollowup .rich_text_container');
+                if(!item || item.textContent!=='Diagnostic initial')return false;
+                item.textContent='Extrait antérieur';
+                return true;
+            })()"#.into())!=Some(json!(true)){return Err(CHANGED);}
             let candidate = forms["candidates"]
                 .as_array()
                 .and_then(|list| list.iter().find(|f| f["adapter"]["kind"] == kind))
@@ -83,7 +93,7 @@ pub(in crate::ui::original) fn check_confirmations(browser: &Browser) -> Local<(
             };
             let id = team::guid()?;
             let preview = ctx.preview(&a, &forms, || {}, |_| observe(browser), id.clone())?;
-            if posts() != i as u32 || preview.response["token"] != id {
+            if posts() != expected_posts || preview.response["token"] != id {
                 return Err("Aperçu avec effet de bord.");
             }
             let mut slot = Some(preview);
@@ -116,7 +126,7 @@ pub(in crate::ui::original) fn check_confirmations(browser: &Browser) -> Local<(
                     let state = if stage == "sending" { "pending" } else { stage };
                     if saved["id"] != handle
                         || saved["state"] != state
-                        || (stage == "sending" && posts() != i as u32)
+                        || (stage == "sending" && posts() != expected_posts)
                     {
                         return Err("Intention non enregistrée avant la soumission.");
                     }
@@ -125,15 +135,36 @@ pub(in crate::ui::original) fn check_confirmations(browser: &Browser) -> Local<(
                 },
             )?;
             let after = store.private_records(role, fresh)?;
-            if posts() != i as u32 + 1 {
+            if i == 0 {
+                let restored=browser.evaluate(r#"(() => {
+                    const item=document.querySelector('.timeline_history .h_content.ITILFollowup .rich_text_container');
+                    if(!item || item.textContent!=='Extrait antérieur')return false;
+                    item.textContent='Diagnostic initial';
+                    return true;
+                })()"#.into());
+                if restored != Some(json!(true))
+                    || posts() != 0
+                    || receipt["state"] != "notSent"
+                    || !receipt["message"]
+                        .as_str()
+                        .is_some_and(|s| s.contains("Le traitement du ticket a changé"))
+                    || stages.into_inner() != ["sending", "notSent"]
+                    || after.registry["receipts"][0] != receipt
+                    || after.document["tickets"][0]["followupDraft"] != "Contrôle isolé"
+                {
+                    return Err("Nouvel échange ignoré avant confirmation.");
+                }
+                continue;
+            }
+            if posts() != expected_posts + 1 {
                 return Err("Nombre de soumissions incorrect.");
             }
-            let expected = if i < 6 { "verified" } else { "unknown" };
+            let expected = if i <= 6 { "verified" } else { "unknown" };
             if receipt["state"] != expected
                 || stages.into_inner() != ["sending", expected]
                 || after.registry["receipts"][i] != receipt
                 || after.document["tickets"][0]["followupDraft"]
-                    != if i < 3 { "Contrôle isolé" } else { "" }
+                    != if i <= 3 { "Contrôle isolé" } else { "" }
             {
                 return Err("Relecture ou journal incorrect après la soumission fictive.");
             }

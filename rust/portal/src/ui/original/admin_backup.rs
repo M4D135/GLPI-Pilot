@@ -246,12 +246,16 @@ impl Host {
         reply(web, &job.id, if valid { answer } else { Err(PROFILE) })
     }
 
-    fn operation_log(&self) -> Local<Option<workspace::operations::Log>> {
+    fn operation_site(&self) -> Local<Option<String>> {
         let role = self.profile.active();
         if role == Role::User || policy::blocked() || policy::profile() != self.profile {
             return Err(PROFILE);
         }
-        if self.check || self.demo.is_some() || self.archives.source.is_none() {
+        if self.check
+            || self.demo.is_some()
+            || self.records_cache.testing()
+            || self.archives.source.is_none()
+        {
             return Ok(None);
         }
         let base = work::local(false)?;
@@ -259,16 +263,35 @@ impl Host {
             return Err(PROFILE);
         }
         let home = Site::parse(&archives::site(&self.settings.value)?).ok_or(PROFILE)?;
-        workspace::operations::Log::open(&base, home.home(), role).map(Some)
+        Ok(Some(home.home().to_owned()))
     }
+
     pub(super) fn operations(&self, diagnostic: bool) -> Local<Value> {
-        let entries = self
-            .operation_log()?
-            .map(|log| log.entries())
-            .unwrap_or_default();
-        if !diagnostic {
-            return Ok(json!({"entries":entries,"log":[],"health":[]}));
+        let idle;
+        let active = if let Some(home) = self.operation_site()? {
+            Some(if let Some(log) = self.jobs.current(&home) {
+                log
+            } else {
+                idle = workspace::operations::Log::open(
+                    &work::local(false)?,
+                    &home,
+                    self.profile.active(),
+                )?;
+                &idle
+            })
+        } else {
+            None
+        };
+        if policy::blocked() || policy::profile() != self.profile {
+            return Err(PROFILE);
         }
+        if !diagnostic {
+            return Ok(active.map_or_else(
+                || json!({"entries":[],"log":[],"health":[]}),
+                |log| log.snapshot(&self.jobs.trace),
+            ));
+        }
+        let entries = active.map(|log| log.entries()).unwrap_or_default();
         let mut report = launch::diagnostic(entries, self.revision, self.demo.is_some());
         report["engine"] = json!(self.engine);
         report["profile"] = json!(self.profile);
@@ -381,7 +404,18 @@ impl Host {
             "app.diagnostic" => self.operations(true),
             "operations.acknowledge" => {
                 let key = State::operation_id(a)?;
-                let mut log = self.operation_log()?.ok_or(ERR_BAD_OP_ID)?;
+                let home = self.operation_site()?.ok_or(ERR_BAD_OP_ID)?;
+                let mut idle;
+                let log = if let Some(live) = self.jobs.current_mut(&home) {
+                    live
+                } else {
+                    idle = workspace::operations::Log::open(
+                        &work::local(false)?,
+                        &home,
+                        self.profile.active(),
+                    )?;
+                    &mut idle
+                };
                 if policy::blocked() || policy::profile() != self.profile {
                     return Err(PROFILE);
                 }

@@ -166,7 +166,7 @@ fn roster_id(s: &str) -> String {
     }
     actor_id(&normalized)
 }
-pub(super) fn clip(s: &str, limit: usize) -> String {
+pub(in crate::ui::original::demo) fn clip(s: &str, limit: usize) -> String {
     let mut used = 0;
     for (i, c) in s.char_indices() {
         used += c.len_utf16();

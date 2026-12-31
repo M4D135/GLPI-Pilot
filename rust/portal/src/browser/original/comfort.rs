@@ -3,9 +3,7 @@
 use std::sync::OnceLock;
 
 const MENU: &str = "action('Choisir les colonnes',";
-const ITEM: &str = "denseMenuAction(action,grid,paint),pendingRepliesAction(action,ctx,revision),";
 const DRAW: &str = "positionFrozen();highlight(activeRow);";
-const REPACK: &str = "compactRows(grid);watchDraftMarks(ctx,grid,revision);";
 const JS: &str = include_str!("comfort/compact.js");
 const CSS: &str = include_str!("comfort/compact.css");
 const PALETTE: &str = "js/command-palette.js";
@@ -15,63 +13,313 @@ const AUGMENT: &str = "rank([...deskActions(api,getState,getPageSignal,navigate)
 const LIST: &str = "js/pages/records.js";
 const STYLE: &str = "css/tickets.css";
 
-pub(super) fn adapt(key: &str, original: &'static [u8]) -> &'static [u8] {
-    static TOOLS: OnceLock<Vec<u8>> = OnceLock::new();
-    static SCRIPT: OnceLock<Vec<u8>> = OnceLock::new();
-    static SHEET: OnceLock<Vec<u8>> = OnceLock::new();
-    match key {
-        PALETTE => TOOLS.get_or_init(|| {
-            let Ok(source) = std::str::from_utf8(original) else {
-                return original.to_vec();
-            };
-            if source.matches(COMMANDS).count() != 1 {
+const CACHE: &str = "js/pages/ticket-cache-ui.js";
+const TICKET: &str = "js/pages/workplace-tickets.js";
+const AGE: &str = include_str!("comfort/age.js");
+
+/// Apply a presentation extension only when every anchor matches the
+/// pinned asset. The tests below reverse each edit and compare every byte.
+type Change = (&'static str, &'static str, usize);
+struct Extension {
+    changes: &'static [Change],
+    addition: &'static str,
+    bytes: OnceLock<Vec<u8>>,
+}
+impl Extension {
+    const fn new(changes: &'static [Change], addition: &'static str) -> Self {
+        Self {
+            changes,
+            addition,
+            bytes: OnceLock::new(),
+        }
+    }
+    fn render(&self, original: &[u8]) -> Vec<u8> {
+        let Ok(raw) = std::str::from_utf8(original) else {
+            return original.to_vec();
+        };
+        let mut text = raw.to_owned();
+        for &(from, to, count) in self.changes {
+            if text.matches(from).count() != count {
                 return original.to_vec();
             }
-            let mut s = source.replace(COMMANDS, AUGMENT);
-            s.push_str(DESK);
-            s.into_bytes()
-        }),
-        LIST => SCRIPT.get_or_init(|| {
-            let Ok(source) = std::str::from_utf8(original) else {
-                return original.to_vec();
-            };
-            if source.matches(MENU).count() != 1 || source.matches(DRAW).count() != 1 {
-                return original.to_vec();
-            }
-            let mut list = source
-                .replace(MENU, &format!("{ITEM}{MENU}"))
-                .replace(DRAW, &format!("{DRAW}{REPACK}"));
-            list.push_str(JS);
-            list.into_bytes()
-        }),
-        STYLE => SHEET.get_or_init(|| [original, CSS.as_bytes()].concat()),
-        _ => original,
+            text = text.replace(from, to);
+        }
+        text.push_str(self.addition);
+        text.into_bytes()
     }
 }
+fn extension(key: &str) -> Option<&'static Extension> {
+    static TOOLS: Extension = Extension::new(&[(COMMANDS, AUGMENT, 1)], DESK);
+    static SHEET: Extension = Extension::new(&[], CSS);
+    static RECORDS: Extension = Extension::new(
+        &[
+            (
+                MENU,
+                "denseMenuAction(action,grid,paint),pendingRepliesAction(action,ctx,revision),action('Choisir les colonnes',",
+                1,
+            ),
+            (
+                DRAW,
+                "positionFrozen();highlight(activeRow);compactRows(grid);watchDraftMarks(ctx,grid,revision);",
+                1,
+            ),
+            (
+                "ticketCacheIndicator(row.cache)",
+                "ticketCacheIndicator(row.cache,state.session)",
+                4,
+            ),
+            (
+                r##"const savedStates=new Map();"##,
+                r##"const savedStates=new Map(),recordBookmarks=new WeakMap();"##,
+                1,
+            ),
+            (
+                r##" // Rows move at every collection; numbers and column names do not. Carry the search, the sort and the
+ // selection over to the new rows, and say when a choice could not follow.
+ async function followCollection(){
+  const next=state.session.revision,chosen=[...view.selected].map(index=>view.numbers.get(index)).filter(Boolean),active=activeNumber;
+  const probe=await api.call('records.list',{limit:1,revision:next,numbers:[...new Set([...chosen,...(active?[active]:[])])]},{signal});
+  const headers=view.headers||probe.headers,follow=rule=>({...rule,column:probe.headers.indexOf(headers[rule.column])});
+  view.transform={filters:view.transform.filters.map(follow).filter(rule=>rule.column>=0),sorts:view.transform.sorts.map(follow).filter(rule=>rule.column>=0)};
+  const found=probe.numberRows||{},lost=[...view.selected].length-chosen.filter(number=>found[number]!=null).length;
+  view.selected=new Set(chosen.map(number=>found[number]).filter(index=>index!=null));view.numbers=new Map(chosen.filter(number=>found[number]!=null).map(number=>[found[number],number]));view.headers=probe.headers;
+  activeRow=active?found[active]??null:null;lastCell=null;columnDrafts.clear();
+  if(indices){indices=null;view.locationScope=null;notify('La liste a été actualisée. Elle montre de nouveau tous les tickets.','info');}
+  else if(lost)notify(`${formatNumber(lost)} ticket(s) sélectionné(s) ne sont plus dans la liste.`,'warning');
+  revision=view.revision=next;committedArgs=null;
+ }
+"##,
+                include_str!("comfort/return.js"),
+                1,
+            ),
+            (
+                r##" async function read(){if(state.session.revision!==(view.revision??revision)||state.session.revision!==revision)await followCollection();readController?.abort();readController=new AbortController();const args=structuredClone(scopeArgs()),generation=++serial,next=await api.call('records.list',args,{signal:AbortSignal.any([signal,readController.signal])});if(signal.aborted||generation!==serial)return;"##,
+                r##" async function read(){const loadedPage=await fetchRecordPage();if(!loadedPage)return;const {args,next}=loadedPage;"##,
+                1,
+            ),
+            (
+                r##"view.numbers.set(row.index,ticketNumber(cell(row,fields().id)))"##,
+                r##"view.numbers.set(row.index,row.returnNumber||'')"##,
+                1,
+            ),
+            (
+                r##"const openTicket=(row,focusKey)=>{"##,
+                r##"const openTicket=(row,focusKey)=>{if(data?.revision!==state.session.revision||!data.rows.includes(row)){notify('Le relevé a changé. Sélectionnez de nouveau le ticket.','warning');return;}keepTicket(row.index);"##,
+                1,
+            ),
+            (
+                r##"async function inspect(row,column){lastCell={row:row.index,column};"##,
+                r##"async function inspect(row,column){rememberCell(row.index,column);"##,
+                1,
+            ),
+            (
+                r##"onFocus:()=>lastCell={row:row.index,column:column.sourceIndex}"##,
+                r##"onFocus:()=>rememberCell(row.index,column.sourceIndex)"##,
+                1,
+            ),
+            (
+                r##"if(focusKey){const target=[...element.querySelectorAll"##,
+                r##"if(relocated===undefined&&focusKey){const target=[...element.querySelectorAll"##,
+                1,
+            ),
+            (
+                r##"grid.dataset.total=String(data.total);"##,
+                r##"if(relocated&&!suspended)requestAnimationFrame(showReturned);grid.dataset.total=String(data.total);"##,
+                1,
+            ),
+            (
+                "revision=view.revision=result.revision;state.session.revision=revision;",
+                "revision=view.revision=result.revision;state.session.revision=revision;bookmark.revision=revision;",
+                1,
+            ),
+            (
+                r##"try{await flushQuery();await locationTools.open({revision,rows,"##,
+                r##"try{const displayed=data.revision;await flushQuery();if(displayed!==data.revision||displayed!==revision||revision!==state.session.revision)throw new Error('Le relevé a changé. Sélectionnez de nouveau les lignes à corriger.');await locationTools.open({revision,rows,"##,
+                1,
+            ),
+            (
+                r##"cleanup.currentRow=()=>activeRow;"##,
+                r##"cleanup.currentRow=()=>activeRow;cleanup.wasRelocated=()=>relocated!==undefined;cleanup.returnedFocus=prior=>{const key=returnedKey(prior);relocated=undefined;return key;};"##,
+                1,
+            ),
+            (
+                r##"cleanup.highlight=highlight;"##,
+                r##"cleanup.highlight=(index,number)=>{keepTicket(index);highlight(index,number);};"##,
+                1,
+            ),
+            (
+                r##"applyColumnDrafts();await load();if(pendingPaint)"##,
+                r##"applyColumnDrafts();await load();if(revision!==state.session.revision)throw new DOMException('Relevé remplacé.','AbortError');if(pendingPaint)"##,
+                1,
+            ),
+        ],
+        JS,
+    );
+    static INDICATOR: Extension = Extension::new(
+        &[
+            (
+                "export function ticketCacheIndicator(cache)",
+                "function rawIndicator(cache)",
+                1,
+            ),
+            (
+                "export function ticketCacheDates(cache)",
+                "function rawDates(cache)",
+                1,
+            ),
+        ],
+        AGE,
+    );
+    static CHANGES: Extension = Extension::new(
+        &[(
+            "await loadChanges(0); switchTab('compare');",
+            "compareSummary.append(command(ctx,'Évolutions par ticket',()=>inspectObservedTickets(ctx,()=>currentComparison,openArchive))); await loadChanges(0); switchTab('compare');",
+            1,
+        )],
+        include_str!("comfort/changes.js"),
+    );
+    static HOME: Extension = Extension::new(
+        &[(
+            "root.append(identityChoice);",
+            "root.append(identityChoice);draftShelf(ctx);",
+            1,
+        )],
+        "\nimport {draftShelf} from '../command-palette.js';\n",
+    );
+    static PATH: Extension = Extension::new(
+        &[
+            (
+                "class: 'tickets-path-title', title: ticketTitle()",
+                "class: 'tickets-path-title', dataset:{pilotId:String(currentTicket.personal.id)}, title: ticketTitle()",
+                1,
+            ),
+            (
+                r##"activeRow=activeRow??listCleanup?.currentRow?.()??null;"##,
+                r##"activeRow=listCleanup?.wasRelocated?.()?listCleanup.currentRow():(activeRow??listCleanup?.currentRow?.()??null);"##,
+                1,
+            ),
+            (
+                r##"const target = lastFocus ?"##,
+                r##"const moved=listCleanup?.wasRelocated?.(); if(moved)lastFocus=listCleanup.returnedFocus(lastFocus); const target = lastFocus ?"##,
+                1,
+            ),
+            (
+                r##"(target || list.querySelector('[aria-label="Recherche du relevé"]'))?.focus({ preventScroll: true });"##,
+                r##"(target || list.querySelector('[aria-label="Recherche du relevé"]'))?.focus({ preventScroll: true }); if(moved&&target)target.scrollIntoView({block:'nearest',inline:'nearest'});"##,
+                1,
+            ),
+        ],
+        "",
+    );
+    static DETAIL: Extension = Extension::new(
+        &[
+            (
+                "ticketCacheDates(cacheFor(current))",
+                "ticketCacheDates(cacheFor(current),ctx.state.session)",
+                1,
+            ),
+            (
+                "ticketCacheDates(cacheFor(ticket))",
+                "ticketCacheDates(cacheFor(ticket),ctx.state.session)",
+                1,
+            ),
+            (
+                r###"  const persist = () => savePosition({ sectionKey: selected?.key"###,
+                r###"  const guide=await pilotReadingGuide(ctx,ticket,()=>disposed);
+  const resumed=ordered.find(s=>s.kind==='timeline'&&s.key===guide.section);
+  let firstAnchor=!!resumed, anchored=false, readingRequest=0;
+  if(resumed){selected=resumed;sectionList.value=selected.key;mode.value='0';page=0;selectedRow=-1;restoreFocus=false;}
+  async function jump(row,readAt) {
+    if(!guide.active())return;
+    const before=selectedRow;
+    selectedRow=row;restoreFocus=true;
+    try{if(await load(readAt))await persist();}
+    catch(error){selectedRow=before;restoreFocus=false;throw error;}
+  }
+  const persist = () => savePosition({ sectionKey: selected?.key"###,
+                1,
+            ),
+            (
+                r###"  async function load() {
+    if (!selected)"###,
+                r###"  async function load(expectedReadAt) {
+    const requestId=++readingRequest;
+    if (!selected)"###,
+                1,
+            ),
+            (
+                r###"ticketKey: key, sectionIndex: selected.index, page, focusRowIndex:"###,
+                r###"ticketKey: key, sectionIndex: selected.index, publicGuide:true,...guide.filters(firstAnchor), page, focusRowIndex:"###,
+                1,
+            ),
+            (
+                r###"    restoreFocus = false; page = result.page;"###,
+                r###"    if(!guide.active()||requestId!==readingRequest)return false;
+    if(expectedReadAt!==undefined&&(expectedReadAt!==result.readAt||!result.rows.some(r=>r.index===selectedRow)))throw new Error('Cet échange a changé. Rechargez la fiche.');
+    if(firstAnchor&&Number.isSafeInteger(result.guide?.anchor)){selectedRow=result.guide.anchor;anchored=true;}
+    firstAnchor=false;
+    restoreFocus = false; page = result.page;"###,
+                1,
+            ),
+            (
+                r###"        if (selectedRow === row.index) { item.tabIndex"###,
+                r###"        if(result.guide)guide.decorate(item,row,result,()=>load());
+        if (selectedRow === row.index) { item.tabIndex"###,
+                1,
+            ),
+            (
+                r###"      result.kind === 'timeline' && mode.value === '0' ? renderTimeline() : grid(),"###,
+                r###"      result.kind === 'timeline' && mode.value === '0' ? guide.bar(result,jump,()=>load()) : null,
+      result.kind === 'timeline' && mode.value === '0' ? renderTimeline() : grid(),"###,
+                1,
+            ),
+            (
+                r###"    list.querySelector('[data-reading-target]')?.focus();"###,
+                r###"    list.querySelector('[data-reading-target]')?.focus();
+    return true;"###,
+                1,
+            ),
+            (
+                r###"  await load(); list.scrollTop = position.scrollOffset || 0;"###,
+                r###"  await load(); if(!anchored)list.scrollTop = position.scrollOffset || 0;"###,
+                1,
+            ),
+        ],
+        include_str!("comfort/guide.js"),
+    );
+    Some(match key {
+        "js/pages/home-workspace.js" => &HOME,
+        "js/pages/tickets-workspace.js" => &PATH,
+        LIST => &RECORDS,
+        PALETTE => &TOOLS,
+        STYLE => &SHEET,
+        CACHE => &INDICATOR,
+        TICKET => &DETAIL,
+        "js/pages/analytics-history.js" => &CHANGES,
+        _ => return None,
+    })
+}
 
+pub(super) fn adapt(key: &str, original: &'static [u8]) -> &'static [u8] {
+    match extension(key) {
+        Some(layer) => layer.bytes.get_or_init(|| layer.render(original)),
+        None => original,
+    }
+}
 #[cfg(test)]
 pub(super) fn check_original(key: &str, original: &[u8], actual: &[u8]) {
-    if key == LIST {
-        let script = std::str::from_utf8(actual)
-            .unwrap()
-            .strip_suffix(JS)
-            .unwrap();
-        assert_eq!(script.matches(ITEM).count(), 1);
-        assert_eq!(script.matches(REPACK).count(), 1);
-        assert_eq!(
-            script.replace(ITEM, "").replace(REPACK, "").as_bytes(),
-            original
-        );
-    } else if key == PALETTE {
-        let s = std::str::from_utf8(actual)
-            .unwrap()
-            .strip_suffix(DESK)
-            .unwrap();
-        assert_eq!(s.matches(AUGMENT).count(), 1);
-        assert_eq!(s.replace(AUGMENT, COMMANDS).as_bytes(), original);
-    } else if key == STYLE {
-        assert_eq!(actual.strip_suffix(CSS.as_bytes()).unwrap(), original);
-    } else {
+    let Some(layer) = extension(key) else {
         assert_eq!(actual, original);
+        return;
+    };
+    let mut unwrapped = std::str::from_utf8(actual)
+        .unwrap()
+        .strip_suffix(layer.addition)
+        .unwrap()
+        .to_owned();
+    for &(from, to, count) in layer.changes.iter().rev() {
+        assert_eq!(unwrapped.matches(to).count(), count, "{key} · {from}");
+        unwrapped = unwrapped.replace(to, from);
     }
+    assert_eq!(unwrapped.as_bytes(), original, "{key}");
 }

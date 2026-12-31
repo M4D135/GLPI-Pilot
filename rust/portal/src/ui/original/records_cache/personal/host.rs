@@ -8,6 +8,7 @@ pub(in crate::ui::original) use reading::ReadTarget;
 #[derive(Default)]
 pub(in crate::ui::original) struct Session {
     analysis: ledger::analysis::Session,
+    piles: continuity::piles::Desk,
     comparison: ledger::comparison::Session,
     collection: collection::Session,
     bodies: opening::Bodies,
@@ -310,7 +311,11 @@ impl Host {
                 return Err(PROFILE);
             }
             guard()?;
-            let result = continuity::run(&work, op, a, &base)?;
+            let result = if op == "pilot.calls" && a["action"] == "piles" {
+                self.personal.piles.request(&work, a, epoch)?
+            } else {
+                continuity::run(&work, op, a, &base)?
+            };
             guard()?;
             return Ok(result);
         }
@@ -603,20 +608,18 @@ impl Host {
                     Some((p.key.clone(), p.expires, p))
                 })?;
                 let (_, store, before) = local.as_ref().ok_or(PROFILE)?;
+                let view = self.relais_live.action_view(self.revision, key);
                 let checked = || {
                     guard()?;
                     if archives::read(&work::local(false)?)? != self.archives.source
-                        || self.relais_live.action_view(self.revision, key).is_none()
+                        || view.is_some()
+                            && self.relais_live.action_view(self.revision, key).is_none()
                     {
                         return Err(PROFILE);
                     }
                     Ok(())
                 };
                 checked()?;
-                let view = self
-                    .relais_live
-                    .action_view(self.revision, key)
-                    .ok_or(dispatch::CLOSED)?;
                 let result = ctx.confirm(pending, view, store, before, checked, |id, stage| {
                     event(
                         web,

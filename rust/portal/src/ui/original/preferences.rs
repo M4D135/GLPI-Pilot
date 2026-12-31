@@ -1,5 +1,8 @@
 use super::*;
+mod display;
+mod navigation;
 use crate::{team, workspace};
+use display::integer;
 use std::path::PathBuf;
 const INVALID: &str = "Préférences d’affichage invalides.";
 const STALE: &str =
@@ -91,6 +94,7 @@ pub(super) fn apply(target: &mut Value, args: &Value) -> Local<()> {
 }
 pub(super) struct Settings {
     pub value: Value,
+    theme_chosen: bool,
     path: PathBuf,
     source: Option<Vec<u8>>,
 }
@@ -107,13 +111,26 @@ impl Settings {
         let source = Self::read(&path)?;
         let mut value = defaults();
         if let Some(raw) = &source {
-            apply(&mut value, &workspace::unseal(raw)?)?;
+            // Read only the local appearance projection. No preference file
+            // can grant permission to invoke the command or change a role.
+            value = display::project(&value, &workspace::unseal(raw)?, true)?;
         }
         Ok(Self {
             value,
             path,
+            theme_chosen: source.is_some(),
             source,
         })
+    }
+    pub(super) fn appearance(&mut self, args: &Value, role: Role, demo: bool) -> Local<()> {
+        let next = display::update(&self.value, args, role, self.theme_chosen)?;
+        if demo {
+            self.value = next;
+        } else {
+            self.persist(next, role)?;
+            self.theme_chosen |= args.get("theme").is_some();
+        }
+        Ok(())
     }
     pub fn change(&mut self, change: &Value, role: Role) -> Local<()> {
         if role == Role::User || policy::blocked() {
@@ -121,6 +138,14 @@ impl Settings {
         }
         let mut value = self.value.clone();
         apply(&mut value, change)?;
+        self.persist(value, role)?;
+        self.theme_chosen |= change.get("theme").is_some();
+        Ok(())
+    }
+    fn persist(&mut self, value: Value, role: Role) -> Local<()> {
+        if role == Role::User || policy::blocked() {
+            return Err(PROFILE);
+        }
         let saved = workspace::sealed(
             &json!({"theme":value["theme"],"zoom":value["interfaceZoomPercent"],"preferences":value["interface"]}),
         )?;

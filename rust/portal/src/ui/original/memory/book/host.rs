@@ -127,8 +127,6 @@ impl Host {
             }
             return Err(PROFILE);
         }
-        let old_feedback = op == "relais.memory.feedback"
-            && a["key"].as_str().is_some_and(|s| s.contains(":ticket:"));
         let old_preview = op == "relais.memory.forget.preview"
             && a["ids"].as_array().is_some_and(|ids| {
                 ids.iter()
@@ -140,11 +138,7 @@ impl Host {
                 .as_ref()
                 .is_some_and(|r| a["token"] == r.token)
                 || self.feedback.as_ref().is_some_and(|c| c.preview_token(a)));
-        if old_feedback
-            || old_preview
-            || old_forget
-            || op == "relais.memory.correct" && old_id(&a["id"])
-        {
+        if old_preview || old_forget || op == "relais.memory.correct" && old_id(&a["id"]) {
             return Ok(None);
         }
         let root = work::local(false)?;
@@ -167,6 +161,20 @@ impl Host {
         guard()?;
         let author = author();
         let scope = Scope::new(role, None, &site, &author, revision, epoch)?;
+        let reading = Reading {
+            root: &root,
+            scope: &scope,
+            cited: self.feedback.as_ref(),
+            guard: &guard,
+        };
+        let _reservation = if Reading::is_vote(op, a) {
+            let Some(lock) = reading.reserve(a)? else {
+                return Ok(None);
+            };
+            Some(lock)
+        } else {
+            None
+        };
         // The historical site register remains readable, editable and exportable.
         // Never claim that two separate files were cleared in a single transaction.
         let old = if matches!(
@@ -199,49 +207,112 @@ impl Host {
             }
             return Ok(None);
         }
-        let cited = self.feedback.as_ref();
-        let inspect = |installation: &str, ticket: &str, sentences: &[&str]| {
-            if installation != DESK && installation != site {
-                return Err(STALE);
-            }
-            if let Some(c) = cited
-                && c.displays(|s| sentences.iter().any(|q| copies(q, s)))
-            {
-                return Err(COPIED);
-            }
-            let long = sentences
-                .iter()
-                .copied()
-                .filter(|s| fold(s).split_whitespace().count() >= 5)
-                .collect::<Vec<_>>();
-            if long.is_empty() && ticket.is_empty() {
-                return Ok(());
-            }
-            guard()?;
-            let db = Library::open(&root, &site, role)?;
-            if !ticket.is_empty() {
-                cited
-                    .ok_or(MISSING)?
-                    .verify_link(&db, ticket, role, revision)?;
-            }
-            // Scope an uncited local note conservatively to the active site's
-            // copy checks too. Never search another installation or private cases.
-            if !long.is_empty()
-                && db.memory_contains(role, &guard, |line| long.iter().any(|s| copies(s, line)))?
-            {
-                return Err(COPIED);
-            }
-            guard()
-        };
         let hooks = Hooks {
             guard: &guard,
             confirm: &|msg| web.confirming(id, || win.confirm(msg)),
-            inspect: &inspect,
+            inspect: &|site, key, texts| {
+                reading.inspect((op == "relais.memory.save").then_some(a), site, key, texts)
+            },
             export: &|bytes| write_export(win, web, id, bytes, &guard),
             legacy: legacy.as_ref(),
         };
         self.private_memory
             .request(&root, &scope, op, a, &hooks)
             .map(Some)
+    }
+}
+// The same host-only checks protect a new vote and subsequent linked edits.
+// Only the fingerprint of the displayed solution may enter the private book.
+pub(super) struct Reading<'a> {
+    pub(super) root: &'a Path,
+    pub(super) scope: &'a Scope<'a>,
+    pub(super) cited: Option<&'a Citations>,
+    pub(super) guard: &'a dyn Fn() -> Local<()>,
+}
+impl Reading<'_> {
+    pub(super) fn is_vote(op: &str, a: &Value) -> bool {
+        op == "relais.memory.feedback" && a["key"].as_str().is_some_and(|s| s.contains(":ticket:"))
+    }
+    // Keep the site lock through an authorized commit. An already existing
+    // opaque rating stays in its own register with its own withdrawal token.
+    pub(super) fn reserve(&self, a: &Value) -> Local<Option<workspace::Store>> {
+        let scope = self.scope;
+        (self.guard)()?;
+        if !flag(a, "confirmed", false)? {
+            return Err(CONSENT);
+        }
+        let key = text(a, "key", 3000, "")?;
+        if scope.role == Role::User
+            || scope.origin(a, key)? != scope.site
+            || !valid_key(scope.site, key)
+        {
+            return Err(MISSING);
+        }
+        let proof = self.cited.ok_or(MISSING)?;
+        let home = Site::parse(scope.site).ok_or(STALE)?;
+        let store = workspace::Store::open(self.root, home.home(), scope.role)?;
+        let existing =
+            proof.legacy_vote(a, scope.role, scope.revision, &store.ratings(scope.role)?)?;
+        (self.guard)()?;
+        Ok((!existing).then_some(store))
+    }
+    pub(super) fn inspect(
+        &self,
+        chosen: Option<&Value>,
+        installation: &str,
+        ticket: &str,
+        sentences: &[&str],
+    ) -> Local<String> {
+        let Self {
+            root,
+            scope,
+            cited,
+            guard,
+        } = *self;
+        let Scope {
+            role,
+            revision,
+            site,
+            ..
+        } = *scope;
+        if installation != DESK && installation != site {
+            return Err(STALE);
+        }
+        if let Some(c) = cited
+            && c.displays(|s| sentences.iter().any(|q| copies(q, s)))
+        {
+            return Err(COPIED);
+        }
+        let long = sentences
+            .iter()
+            .copied()
+            .filter(|s| fold(s).split_whitespace().count() >= 5)
+            .collect::<Vec<_>>();
+        if long.is_empty() && ticket.is_empty() {
+            return Ok(String::new());
+        }
+        guard()?;
+        let db = Library::open(root, site, role)?;
+        let passage = if !ticket.is_empty() {
+            if installation != site || !valid_key(site, ticket) {
+                return Err(MISSING);
+            }
+            let citation = cited.ok_or(MISSING)?;
+            if let Some(a) = chosen {
+                citation.check_link(a, role, revision)?;
+            }
+            citation.verify_link(&db, ticket, role, revision)?
+        } else {
+            String::new()
+        };
+        // Scope an uncited local note conservatively to the active site's
+        // copy checks too. Never search another installation or private cases.
+        if !long.is_empty()
+            && db.memory_contains(role, guard, |line| long.iter().any(|s| copies(s, line)))?
+        {
+            return Err(COPIED);
+        }
+        guard()?;
+        Ok(passage)
     }
 }

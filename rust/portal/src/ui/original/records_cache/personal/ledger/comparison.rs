@@ -3,6 +3,7 @@
 use super::*;
 use demo::correspondance::State as Mapping;
 use std::collections::HashSet;
+mod insights;
 #[cfg(test)]
 mod tests;
 
@@ -455,6 +456,7 @@ impl Session {
             return Err(GONE);
         }
         match op {
+            "history.changes" if a["view"] == "tickets" => insights::explain(cache, a),
             "history.changes" => cache.changes(a),
             "history.absent.references" => cache.absent(work, session),
             _ => Err(BAD),

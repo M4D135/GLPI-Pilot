@@ -39,7 +39,7 @@ pub(super) fn fields(headers: &[String], a: &Value, rev: u64) -> Local<Value> {
         .iter()
         .filter(|h| seen[h] == 1)
         .map(|h| (format!("column:{h}"), format!("{h} · colonne exacte")))
-        .filter(|(k, _)| valid_field(k, false));
+        .filter(|(k, _)| Vocabulary::Published.field(k, false));
     let choices: Vec<_> = roles
         .chain(exact)
         .filter(|(k, s)| {
@@ -64,32 +64,13 @@ impl View<'_> {
             self.mapping.ok_or(EMPTY)?,
         ))
     }
-    pub(super) fn bind(&self, def: &mut QueryDef, at: NaiveDateTime) -> Local<()> {
-        let Some(mapping) = self.mapping else {
-            return Ok(());
-        };
-        let source = self.source(at)?;
-        let key = &def.base_probe;
-        if !source.supports(key) {
-            return Err("La base de cette requête est indisponible sur ce relevé.");
-        }
-        let mut cohort = Vec::new();
-        for i in 0..source.table.rows().len() {
-            if source.local_metric(i, key)? {
-                cohort.push(i);
-            }
-        }
-        def.grain = source.grain();
-        def.mapping = Some(mapping.clone());
-        def.bindings = Some(mapping.indices(&source.table.headers));
-        def.cohort = Some(cohort);
-        Ok(())
-    }
 }
 
 impl State {
     pub(in crate::ui::original) fn original() -> Self {
         Self {
+            diagnostic: Diagnostic::default(),
+            scope: None,
             preview: None,
             queries: defaults(),
             run: None,
@@ -180,7 +161,7 @@ impl Node {
     }
 }
 impl QueryDef {
-    fn label<'a>(&'a self, key: &'a str) -> &'a str {
+    pub(super) fn label<'a>(&'a self, key: &'a str) -> &'a str {
         if let Some(role) = key.strip_prefix("role:") {
             return ALL_ROLES
                 .iter()
@@ -226,7 +207,7 @@ impl QueryDef {
             _ => key.trim().to_owned(),
         };
         let conditions:Vec<Value>=self.conditions.iter().enumerate().map(|(i,c)|{
-            let mut comparison=operand(&c.value_source,&c.value);
+            let mut comparison=if matches!(c.operator.as_str(),"empty"|"not-empty"){String::new()}else{operand(&c.value_source,&c.value)};
             if c.operator.ends_with("between")||c.operator.ends_with("outside"){
                 comparison.push_str(" … ");
                 comparison.push_str(&operand(&c.value2_source,&c.value2));
@@ -261,9 +242,9 @@ impl QueryDef {
     }
 }
 #[cfg(test)]
-mod tests {
+pub(super) mod tests {
     use super::*;
-    fn compare(a: &Value, b: &Value, loc: &str) {
+    pub(in crate::ui::original::demo::requetes) fn compare(a: &Value, b: &Value, loc: &str) {
         match (a, b) {
             (Value::Number(x), Value::Number(y)) => assert_eq!(x.as_f64(), y.as_f64(), "{loc}"),
             (Value::Object(x), Value::Object(y)) => {

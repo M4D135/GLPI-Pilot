@@ -17,7 +17,12 @@ pub(super) fn access(role: Role, op: &str) -> Local<()> {
     if role == Role::User
         && matches!(
             op,
-            "app.copy" | "app.diagnostic" | "settings.get" | "settings.folder" | "settings.save"
+            "app.copy"
+                | "app.diagnostic"
+                | "app.appearance"
+                | "settings.get"
+                | "settings.folder"
+                | "settings.save"
         )
     {
         return Err(records_cache::personal::DENIED);

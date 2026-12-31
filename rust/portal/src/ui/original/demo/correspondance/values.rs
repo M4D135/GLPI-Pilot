@@ -185,7 +185,7 @@ pub(super) fn number(raw: &str, culture: &str) -> Option<f64> {
         .ok()
         .filter(|v| v.is_finite())
 }
-fn display(n: f64) -> String {
+pub(super) fn display(n: f64) -> String {
     if n == 0.0 || (1e-4..1e17).contains(&n.abs()) {
         return n.to_string();
     }

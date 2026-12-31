@@ -310,7 +310,11 @@ fn matches_filter(d: &Source, i: usize, f: &Value) -> Local<bool> {
     };
     Ok(ok != (f["exclude"] == true))
 }
-pub(super) fn filtered(d: &Source, rows: &[usize], spec: &Value) -> Local<Vec<usize>> {
+pub(in crate::ui::original::demo) fn filtered(
+    d: &Source,
+    rows: &[usize],
+    spec: &Value,
+) -> Local<Vec<usize>> {
     filters(spec)?;
     let groups = super::matrices::check_filters(d, rows, spec)?;
     let mut out = vec![];

@@ -410,16 +410,54 @@ impl Demo {
                     }
                     // Only the server-generated projection may inherit a revision.
                     // Never attach today's revision to row handles from another view.
-                    if ["indices", "revision", "transform", "locateRow", "rows"]
-                        .iter()
-                        .all(|k| args.get(k).is_none())
+                    if [
+                        "indices",
+                        "revision",
+                        "transform",
+                        "locateRow",
+                        "rows",
+                        "returnTo",
+                    ]
+                    .iter()
+                    .all(|k| args.get(k).is_none())
                     {
                         input["revision"] = session["revision"].clone();
                     }
                     input["indices"] = json!(indices);
                 }
                 input["technicianKeys"] = json!([]);
-                let mut result = grid::call(&mut self.table, session, op, &input)?;
+                // The built-in exercise has no GLPI identity. Its random instance
+                // lives across simulated writes, never across exercise restarts.
+                let scope =
+                    (args["rememberPosition"] == true && args["indices"].is_null()).then(|| {
+                        crate::hash(
+                            json!([
+                                "demo",
+                                self.instance,
+                                self.archive_id,
+                                self.people.identity,
+                                session["profile"]["active"],
+                                args["mine"],
+                                args["technicianKeys"],
+                                args["focusKeys"],
+                                args["basketOnly"],
+                                args["search"],
+                                args["statusScope"],
+                                args["transform"]["filters"]
+                                    .as_array()
+                                    .filter(|v| !v.is_empty())
+                            ])
+                            .to_string(),
+                        )
+                    });
+                let mut result = grid::mapped_in(
+                    &mut self.table,
+                    session,
+                    op,
+                    &input,
+                    &correspondance::State::default(),
+                    scope.as_deref(),
+                )?;
                 if self.vues.has_columns(&self.table.headers) {
                     result["columns"] = json!(self.vues.columns);
                 }
@@ -528,6 +566,31 @@ mod tests {
     use super::*;
     fn exercise() -> Demo {
         Demo::at(Value::Null, time("01/03/2024 08:00").unwrap()).unwrap()
+    }
+    #[test]
+    fn demo_priority_change_returns_to_ticket_only_in_the_current_exercise() {
+        let mut d = exercise();
+        let s = d.describe(json!({"revision":7}));
+        let q = json!({"revision":7,"rememberPosition":true,"limit":60});
+        let first = d.read("records.list", &q, &s, &Value::Null, 7).unwrap();
+        let row = first["rows"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|r| r["returnNumber"] == "4")
+            .unwrap();
+        assert_eq!(row["index"], 3);
+        let s = d.describe(json!({"revision":8}));
+        let mut q = json!({"revision":8,"rememberPosition":true,"limit":60,"transform":{"sorts":[],"filters":[]},"numbers":[],"returnTo":{"scope":first["returnScope"],"number":"4","header":null}});
+        let next = d.read("records.list", &q, &s, &Value::Null, 8).unwrap();
+        assert_eq!(next["returnTo"]["rowIndex"], 3);
+        let other = exercise()
+            .read("records.list", &q, &s, &Value::Null, 8)
+            .unwrap();
+        assert_eq!(other["returnTo"]["state"], "changed");
+        q["search"] = json!("autre");
+        let filtered = d.read("records.list", &q, &s, &Value::Null, 8).unwrap();
+        assert_eq!(filtered["returnTo"]["state"], "changed");
     }
     #[test]
     fn filtered_projection_accepts_missing_revision_only_for_internal_indices() {

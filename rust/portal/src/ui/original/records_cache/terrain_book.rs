@@ -12,6 +12,7 @@ mod listing;
 mod overrides;
 pub(in crate::ui::original) mod patches;
 mod projection;
+mod records;
 mod services;
 #[cfg(test)]
 mod tests;

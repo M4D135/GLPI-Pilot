@@ -115,6 +115,18 @@ impl<'a> Snapshot<'a> {
             bytes: read(root)?,
         })
     }
+    /// Passive grid reads neither create a directory nor take a write lease.
+    pub(super) fn read_only(root: &'a Path) -> Local<Value> {
+        if !root.try_exists().map_err(|_| team::IO)? {
+            return Ok(empty());
+        }
+        team::directory(root)?;
+        Self {
+            root,
+            bytes: read(root)?,
+        }
+        .load()
+    }
     pub(super) fn load(&self) -> Local<Value> {
         let Some(data) = self.bytes.as_deref() else {
             return Ok(empty());

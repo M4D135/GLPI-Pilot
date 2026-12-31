@@ -5,6 +5,7 @@ pub mod assessment;
 pub mod automation;
 pub mod chat;
 mod clashes;
+pub(crate) mod contributions;
 pub mod enrichment;
 pub mod field;
 pub mod model;

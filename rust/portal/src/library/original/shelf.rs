@@ -90,6 +90,9 @@ impl Library {
             .ok_or(MISSING)?
             .with_disputes(self.keys(&format!("alternative/{id}/"))?.len())
     }
+    pub(crate) fn contains_team_ticket(&self, key: &str) -> Result<bool> {
+        self.shelf_find(key).map(|ticket| ticket.is_some())
+    }
     fn shelf_find(&self, key: &str) -> Result<Option<Doc>> {
         let Some(id) = key
             .strip_prefix(&format!("{}:ticket:", &hash(&self.state.site)[..24]))

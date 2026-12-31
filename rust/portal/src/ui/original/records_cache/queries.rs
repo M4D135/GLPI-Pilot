@@ -3,8 +3,48 @@
 use super::*;
 use demo::correspondance::State as Mapping;
 use demo::requetes::State as Queries;
+#[cfg(test)]
+mod edits;
+
+fn apply<T>(
+    state: &mut Queries,
+    write: bool,
+    call: impl FnOnce(&mut Queries) -> Local<T>,
+) -> Local<(T, Option<Vec<Value>>)> {
+    let before = write.then(|| state.library().to_vec());
+    let answer = call(state)?;
+    let changed = before.as_ref().is_some_and(|v| v != state.library());
+    Ok((answer, changed.then(|| state.library().to_vec())))
+}
+fn persisted<T>(
+    store: &history::Store<impl Fn() -> bool>,
+    state: &mut Queries,
+    write: bool,
+    call: impl FnOnce(&mut Queries) -> Local<T>,
+) -> Local<(T, bool)> {
+    let mut changed = false;
+    let result = store.change("queries-v1", |previous: Option<Vec<Value>>| {
+        state.refresh(previous)?;
+        let result = apply(state, write, call)?;
+        changed = result.1.is_some();
+        Ok(result)
+    });
+    if result.is_err() && changed {
+        // Never keep a replacement or a comparison after a declined write.
+        *state = Queries::original();
+    }
+    result.map(|value| (value, changed))
+}
 
 impl Host {
+    pub(in crate::ui::original) fn query_message(&mut self, reason: &str) -> Option<String> {
+        let cache = &mut self.records_cache;
+        let slot = match cache.file.as_mut() {
+            Some(file) => &mut file.queries,
+            None => &mut cache.empty_queries,
+        };
+        slot.as_mut()?.message(reason)
+    }
     fn with_query_library<T>(
         &mut self,
         op: &str,
@@ -24,29 +64,18 @@ impl Host {
             None => (None, &fallback, &mut cache.empty_queries, false),
         };
         let state = state.get_or_insert_with(Queries::original);
-        let mut changed = false;
-        let apply = |s: &mut Queries| {
-            let before = write.then(|| s.library().to_vec());
-            let answer = call(s, table, mapping)?;
-            changed = before.as_ref().is_some_and(|v| v != s.library());
-            Ok((answer, changed.then(|| s.library().to_vec())))
-        };
-        let result = if test {
-            apply(state)?.0
+        let epoch = policy::generation();
+        state.bind_profile(role, epoch);
+        let run = |s: &mut Queries| call(s, table, mapping);
+        let (result, changed) = if test {
+            let (answer, pending) = apply(state, write, run)?;
+            (answer, pending.is_some())
         } else {
             let profile = self.profile;
-            let epoch = policy::generation();
             let store = history::Store::new(&work::local(self.check)?, role, || {
                 !policy::blocked() && policy::profile() == profile && policy::generation() == epoch
             })?;
-            let result = store.change("queries-v1", |previous: Option<Vec<Value>>| {
-                state.refresh(previous)?;
-                apply(state)
-            });
-            if result.is_err() && changed {
-                *state = Queries::original();
-            }
-            result?
+            persisted(&store, state, write, run)?
         };
         if changed {
             self.revision = next;
@@ -57,7 +86,16 @@ impl Host {
         self.with_query_library("queries.list", |_, _, _| Ok(()))
     }
     pub(in crate::ui::original) fn source_query(&mut self, op: &str, args: &Value) -> Local<Value> {
-        let session = self.current();
+        let mut session = self.current();
+        // Host-only context. None of these keys comes from the WebView payload or
+        // goes back to it. An imported worksheet cannot assert its own city evidence.
+        if let Some(file) = &self.records_cache.file {
+            session["queryTerrainWidth"] = json!(file.terrain_width);
+            if op == "queries.preview" && args["compareSaved"] == true && !file.test_mode {
+                let dashboard = &self.settings.value["dashboard"];
+                session["queryDashboard"] = json!({"layout":dashboard["layout"],"personalLayout":dashboard["personalLayout"],"personalTechnician":dashboard["personalTechnician"]});
+            }
+        }
         let rev = self.revision;
         self.with_query_library(op, |state, table, mapping| {
             state.with_source(table, mapping, &session, op, args, rev)

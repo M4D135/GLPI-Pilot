@@ -16,6 +16,7 @@ mod catalogue;
 pub(crate) use catalogue::{bge, cuda};
 mod chat;
 mod check;
+mod contributions;
 mod copies;
 mod demo;
 mod distribution;
@@ -23,6 +24,7 @@ mod documents;
 mod drafts;
 mod grid;
 mod home;
+mod jobs;
 mod journal;
 mod kbza;
 mod launch;
@@ -202,6 +204,7 @@ struct Host {
     private_memory: memory::Pending,
     feedback: Option<memory::Citations>,
     proposed: Option<memory::Proposal>,
+    jobs: jobs::Desk,
     journal: journal::State,
     update: Option<updates::Selection>,
     shared: Option<Box<updates::shared::Shared>>,
@@ -308,6 +311,7 @@ impl Host {
             private_memory: Default::default(),
             feedback: None,
             proposed: None,
+            jobs: Default::default(),
             journal: Default::default(),
             update: None,
             shared: None,
@@ -533,6 +537,7 @@ impl Host {
         }
         let role = self.profile.active();
         launch::access(role, op)?;
+        jobs::access(role, op)?;
         if op.starts_with("relais.files.") || op.starts_with("relais.documents.") {
             copies::access(role)?;
         }
@@ -615,6 +620,12 @@ impl Host {
         if role == Role::User && op == "relais.memory.export" {
             return Err("Cette opération nécessite le profil Technicien ou Administrateur.");
         }
+        if op.starts_with("queries.") {
+            demo::tableaux::check_access(role, op)?;
+        }
+        if role == Role::User && matches!(op, "records.list" | "terrain.correction.prepare") {
+            return Err(records_cache::personal::DENIED);
+        }
         if role == Role::User
             && !permissions::user_operation(op)
             && !matches!(op, "app.ready" | "app.closeReady" | "host.editor")
@@ -636,6 +647,19 @@ impl Host {
         }
         if !matches!(op, "operations.cancel" | "app.closeReady") {
             self.check_live_grid(web)?;
+        }
+        if self.demo.is_none()
+            && self.records_cache.restored_file()
+            && crate::library::capture::desktop::offline::READ.contains(&op)
+        {
+            // Never use the active online profile or an installation supplied by the page.
+            return crate::library::capture::desktop::offline::without_journal(
+                role,
+                self.revision,
+                op,
+                args,
+                "",
+            );
         }
         if self.demo.is_none() && records_cache::population_book::OPS.contains(&op) {
             return self.population_request(win, web, id, op, args);
@@ -1068,6 +1092,9 @@ impl Host {
             return Ok(
                 json!({"saved":true,"name":path.file_name().and_then(|n|n.to_str()),"rows":rows}),
             );
+        }
+        if self.demo.is_none() && crate::workspace::contributions::OPS.contains(&op) {
+            return self.contribution_request(win, web, id, op, args);
         }
         if op == "workspace.export" {
             let demo = self.demo.as_ref().ok_or("Aucun relevé chargé.")?;
@@ -1882,6 +1909,12 @@ impl Host {
                     data["session"] = self.current();
                     if role != Role::User {
                         data["startupCollection"] = self.startup.state();
+                        if let Ok(mut snapshot) = self.operations(false)
+                            && let Some(entries) = snapshot["entries"].as_array_mut()
+                        {
+                            entries.truncate(30);
+                            data["operations"] = snapshot["entries"].take();
+                        }
                         if let Ok(state) = self.distribution_state() {
                             data["deployment"] = state;
                         }
@@ -1912,11 +1945,7 @@ impl Host {
             }
             "app.copy" => launch::copy(args, |text| win.copy_message(self.check, text))?,
             "app.appearance" => {
-                if self.demo.is_some() {
-                    preferences::apply(&mut self.settings.value, args)?;
-                } else {
-                    self.settings.change(args, role)?;
-                }
+                self.settings.appearance(args, role, self.demo.is_some())?;
                 self.settings.value.clone()
             }
             "session.get" => self.current(),
@@ -1965,21 +1994,7 @@ impl Host {
                 self.revision += 1;
                 json!({"profile":next,"session":session(next,self.revision)})
             }
-            "operations.cancel" => {
-                if !self.interrupt_queue(web, None).map_err(|_| PROFILE)? && self.relais_live.busy()
-                {
-                    self.relais_live.clear();
-                }
-                self.guides_state.clear();
-                self.admin_backup.stop();
-                self.archives.cancel();
-                self.component.cancel();
-                self.catalogue.cancel_extra();
-                self.catalogue.cancel(false);
-                self.catalogue.cancel(true);
-                self.assistant.cancel();
-                Value::Null
-            }
+            "operations.cancel" => return self.cancel_operations(web),
             "relais.agent.unload" => {
                 self.power.unload(self.check, false, &mut self.assistant)?;
                 json!({"sleeping":true})
@@ -2038,6 +2053,7 @@ impl Host {
         self.exam_tick(web)?;
         self.provider_tick(web)?;
         self.live_tick(web)?;
+        self.recover_job();
         self.guide_tick(web)?;
         self.model_tick(web)?;
         self.archive_tick(win, web)?;
@@ -2055,42 +2071,9 @@ impl Host {
                 }
             };
             match request {
-                Request::Cancel { id } => {
-                    self.personal.stop_request(&id);
-                    self.journal.cancel_exam(&id);
-                    self.terrain_book.provider_cancel(&id);
-                    if !self.interrupt_queue(web, Some(&id))? {
-                        self.relais_live.cancel(&id);
-                    }
-                    if self.admin_backup.pending(&id) {
-                        self.admin_backup.stop();
-                    }
-                    if self.reading(&id) {
-                        self.picture = None;
-                    }
-                    if self.catalogue.pending(&id) {
-                        self.catalogue.cancel_extra();
-                        self.catalogue.cancel(true)
-                    }
-                    if self.archives.pending(&id) {
-                        self.archives.stop_request(&id)
-                    }
-                    if self.pending.as_deref() == Some(&id) {
-                        self.assistant.cancel();
-                        self.pending = None;
-                    }
-                }
+                Request::Cancel { id } => self.stop_job(web, &id, false)?,
                 Request::Call { id, op, args } => {
-                    if self.reading(&id)
-                        || self.personal.pending(&id)
-                        || self.relais_live.pending(&id)
-                        || self.admin_backup.pending(&id)
-                        || self.journal.exam_pending(&id)
-                        || self.terrain_book.provider_pending(&id)
-                        || self.archives.pending(&id)
-                        || self.catalogue.pending(&id)
-                        || self.pending.as_deref() == Some(&id)
-                    {
+                    if self.deferred(&id) {
                         continue;
                     }
                     if op == "assistant.ask"
@@ -2130,16 +2113,8 @@ impl Host {
                             answer.as_ref().err().copied().unwrap_or("ok")
                         )?;
                     }
-                    if self.reading(&id)
-                        || self.personal.pending(&id)
-                        || self.relais_live.pending(&id)
-                        || self.admin_backup.pending(&id)
-                        || self.journal.exam_pending(&id)
-                        || self.terrain_book.provider_pending(&id)
-                        || self.archives.pending(&id)
-                        || self.catalogue.pending(&id)
-                        || self.pending.as_deref() == Some(&id)
-                    {
+                    if self.deferred(&id) {
+                        self.admitted(&id);
                         continue;
                     }
                     if let Ok(v) = &mut answer {
@@ -2408,18 +2383,17 @@ impl Host {
                             )?,
                             _ => (),
                         }
-                        if op == "operations.cancel"
-                            && let Some(picture) = self.picture.take()
-                        {
-                            reply(web, &picture.id, Err(glpi_pilot::models::local::CANCELLED))?;
-                        }
-                        if matches!(op.as_str(), "operations.cancel" | "relais.agent.unload")
+                        if op == "relais.agent.unload"
                             && let Some(pending) = self.pending.take()
                         {
                             reply(web, &pending, Err(glpi_pilot::models::local::CANCELLED))?;
                         }
                     }
                     let operation_message = match (&*op, &answer) {
+                        (
+                            "queries.save" | "queries.preview" | "queries.import.preview",
+                            Err(reason),
+                        ) if self.demo.is_none() => self.query_message(reason),
                         ("workplace.ticket.open", Err(reason)) => {
                             records_cache::personal::opening::numbered_error(&args, reason)
                         }

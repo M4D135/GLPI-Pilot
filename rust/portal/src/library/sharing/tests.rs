@@ -164,3 +164,44 @@ fn shared_append_before_local_ack_resumes_once_with_the_same_mutation() {
     );
     fs::remove_dir_all(base).unwrap();
 }
+
+#[test]
+fn sync_timing_survives_reopen_and_never_crosses_replicas() {
+    let base = root();
+    let dir = base.join("local");
+    let prefs = shared(&base.join("shared"));
+    save(&prefs, &dir).unwrap();
+    let open = || workspace::Store::open(&dir, HOME, TECH).unwrap();
+    let next = Some("2030-01-01T10:00:00Z".to_owned());
+    let show = |p: &Settings, who: Role| p.timing(&dir, SITE, &open(), who, next.clone());
+    assert!(show(&prefs, TECH)["lastSuccess"].is_null());
+    let result = prefs.sync(&dir, SITE, TECH, None, || TECH).unwrap();
+    assert_eq!(result["success"], true);
+    let status = show(&prefs, TECH);
+    assert_eq!(status["state"], "idle");
+    assert_eq!(status["nextSync"], json!(next));
+    let good = status["lastSuccess"].as_str().unwrap();
+    assert!(chrono::DateTime::parse_from_rfc3339(good).is_ok());
+    let file = dir.join(hash(SITE)).join("sharing-success.v1");
+    let before = fs::read(&file).unwrap();
+    assert!(!before.windows(good.len()).any(|b| b == good.as_bytes()));
+    assert!(prefs.sync(&dir, SITE, TECH, None, || Role::User).is_err());
+    assert_eq!(before, fs::read(&file).unwrap());
+    assert_eq!(show(&prefs, TECH), status);
+    for hidden in [
+        show(&prefs, Role::User),
+        show(&shared(&base.join("other")), TECH),
+    ] {
+        assert!(hidden["lastSuccess"].is_null() && hidden["nextSync"].is_null());
+    }
+    let mut manual = prefs.clone();
+    manual.auto_sync = false;
+    assert!(show(&manual, TECH)["nextSync"].is_null());
+    assert_eq!(show(&manual, TECH)["lastSuccess"], good);
+    assert!(prefs.timing(&dir, SITE, &open(), TECH, None)["nextSync"].is_null());
+    fs::write(&file, b"broken").unwrap();
+    assert_eq!(show(&prefs, TECH)["state"], "attention");
+    assert!(show(&prefs, TECH)["lastSuccess"].is_null());
+    assert_eq!(fs::read(&file).unwrap(), b"broken");
+    fs::remove_dir_all(&base).unwrap();
+}

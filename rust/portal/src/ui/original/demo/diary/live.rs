@@ -101,7 +101,7 @@ fn lookup(cache: &Cache, id: &str) -> Local<Value> {
     }
     Ok(json!({
         "intervention":visit, "revision":revision, "pending":pending.is_some(),
-        "conflicts":u32::from(cache.conflicts.contains_key(id)), "deleted":false,
+        "conflicts":cache.calendar_item_conflicts(id), "deleted":false,
         "author":item.author, "updatedAt":envelope["updatedAt"], "history":visit.history
     }))
 }
@@ -341,6 +341,53 @@ mod tests {
         };
         cache.pending.insert(change.item.id.clone(), change);
         cache
+    }
+
+    #[test]
+    fn calendarpairs_640_counts_each_conflict_only_for_its_item() {
+        let cases: Vec<Value> = serde_json::from_str(include_str!(
+            "../../../../../../parity/calendarpairs-session.json"
+        ))
+        .unwrap();
+        let mut doc = reference()
+            .into_iter()
+            .map(|mut c| c["document"].take())
+            .find(|d| d["id"] == ID && d["deleted"] == false)
+            .unwrap();
+        let mut cache = Cache::default();
+        for digit in ['1', '2'] {
+            let id = digit.to_string().repeat(32);
+            doc["id"] = json!(id);
+            doc["payload"]["id"] = json!(id);
+            cache.pending.extend(staged(&doc).pending);
+        }
+        assert_eq!(cases.len(), 7);
+        for (i, c) in cases.iter().enumerate() {
+            if i == 2 || i == 4 {
+                let current = cache.pending[c["id"].as_str().unwrap()].item.clone();
+                let mut other = json!(current);
+                other["payload"]["notes"] = json!(format!("Concurrent {i}"));
+                cache
+                    .calendar_test_conflict(format!("{i:032}"), current, item(&other))
+                    .unwrap();
+            }
+            let role = Role::parse(c["role"].as_str().unwrap()).unwrap();
+            let before = json!(cache);
+            match schedule::slots::access(role)
+                .and_then(|_| read(&cache, role, &json!({"id":c["id"]})))
+            {
+                Ok(v) => {
+                    assert_eq!(c["error"], "");
+                    assert_eq!(
+                        json!({"conflicts":v["conflicts"],"pending":v["pending"],"deleted":v["deleted"]}),
+                        c["record"]
+                    );
+                    assert!(!v.to_string().contains("Concurrent"));
+                }
+                Err(e) => assert_eq!(e, c["error"].as_str().unwrap()),
+            }
+            assert_eq!(before, json!(cache));
+        }
     }
 
     #[test]

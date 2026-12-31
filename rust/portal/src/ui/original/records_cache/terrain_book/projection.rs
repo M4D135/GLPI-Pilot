@@ -288,18 +288,23 @@ pub(super) struct Enrichment {
     pub message: String,
 }
 
-fn id_counts(file: &LocalFileState, id_idx: Option<usize>) -> BTreeMap<String, usize> {
+// Only tickets with a recorded correction need a count, but a duplicate
+// outside the requested page must still suppress the manual decision.
+fn id_counts(
+    file: &LocalFileState,
+    id_idx: Option<usize>,
+    local: &BTreeMap<&str, &Value>,
+) -> BTreeMap<String, usize> {
     let mut counts = BTreeMap::new();
-    for row in file.table.rows() {
-        *counts
-            .entry(
-                id_idx
-                    .and_then(|i| row.get(i))
-                    .map_or("", String::as_str)
-                    .trim()
-                    .to_owned(),
-            )
-            .or_default() += 1;
+    if let Some(column) = id_idx
+        && !local.is_empty()
+    {
+        for row in file.table.rows() {
+            let id = row.get(column).map_or("", String::as_str).trim();
+            if !id.is_empty() && local.contains_key(id) {
+                *counts.entry(id.to_owned()).or_default() += 1;
+            }
+        }
     }
     counts
 }
@@ -371,6 +376,17 @@ pub(super) fn enrich(
     source_key: &str,
     store: &Value,
 ) -> Local<Enrichment> {
+    enrich_rows(file, dict, source_key, store, None)
+}
+
+pub(super) fn enrich_rows(
+    file: &LocalFileState,
+    dict: &Value,
+    source_key: &str,
+    store: &Value,
+    page: Option<&BTreeSet<usize>>,
+) -> Local<Enrichment> {
+    let wanted = |i: usize| page.is_none_or(|rows| rows.contains(&i));
     let native = native(file)?;
     let mapped_title = file.mapping.indices(native).get("title").copied();
     let (_, title_state) = resolve_title(dict, native, mapped_title);
@@ -407,8 +423,8 @@ pub(super) fn enrich(
             });
         }
         let id_idx = file.mapping.indices(native).get("id").copied();
-        let id_counts = id_counts(file, id_idx);
-        let matches: Vec<Value> = file.table.rows().iter().enumerate().map(|(i, row)| {
+        let id_counts = id_counts(file, id_idx, &local);
+        let matches: Vec<Value> = file.table.rows().iter().enumerate().filter(|(i,_)|wanted(*i)).map(|(i, row)| {
             let mut m = json!({"state":3,"cityId":"","cityName":"","siteId":"","siteName":"","buildingId":"","buildingName":"","siteState":"unmatched","candidateIds":[],"isOverride":false,"confidence":"none","explanation":"Aucune source de localisation configurée n’a fourni de lieu.","evidence":[]});
             m["rowIndex"] = json!(i);
             if let Some(c) = manual_for(row, id_idx, &id_counts, &local, dict) { m = apply_correction(m, c, dict); }
@@ -421,9 +437,15 @@ pub(super) fn enrich(
         });
     };
     let id_idx = file.mapping.indices(native).get("id").copied();
-    let id_counts = id_counts(file, id_idx);
-    let mut matches = Vec::with_capacity(file.table.rows().len());
-    for (i, row) in file.table.rows().iter().enumerate() {
+    let id_counts = id_counts(file, id_idx, &local);
+    let mut matches = Vec::with_capacity(page.map_or(file.table.rows().len(), BTreeSet::len));
+    for (i, row) in file
+        .table
+        .rows()
+        .iter()
+        .enumerate()
+        .filter(|(i, _)| wanted(*i))
+    {
         let mut fields = json!({});
         for (col, header) in native.iter().enumerate() {
             fields[header.as_str()] = json!(row.get(col).map_or("", String::as_str));

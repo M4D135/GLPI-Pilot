@@ -69,3 +69,18 @@ html.pilot-dense-tickets .tickets-record-grid .table-scroll { min-height:0; max-
   html.pilot-dense-tickets .tickets-list-identity { grid-template-columns:1fr }
   html.pilot-dense-tickets .tickets-list-title { white-space:normal }
 }
+
+/* Keep the time of the list separate from the last read of the details. */
+.ticket-cache-indicator.pilot-stamped {
+  display:inline-flex; flex:0 1 auto; width:auto; height:auto; min-width:0; max-width:100%;
+  gap:4px; padding:2px; align-items:center; flex-wrap:wrap; white-space:normal
+}
+.pilot-stamped .ticket-cache-mark { position:static; font-size:12px }
+.pilot-age { font-size:11px; line-height:1.28; overflow-wrap:anywhere; color:var(--muted) }
+.pilot-age.needs-review { color:var(--text); font-weight:650; text-decoration:underline dotted; text-underline-offset:2px }
+.pilot-stamped .pilot-age { text-align:left }
+
+dialog[data-pilot-audience] .modal-body { border-inline-start:5px solid var(--accent) }
+dialog[data-pilot-audience="private"] .modal-body { border-inline-start-style:double; border-inline-start-width:8px }
+dialog[data-pilot-audience="call"] .modal-body { border-inline-start-style:dashed }
+dialog[data-pilot-audience] pre { white-space:pre-wrap; overflow-wrap:anywhere }

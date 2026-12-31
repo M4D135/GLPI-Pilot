@@ -213,8 +213,12 @@ impl Book {
 
 pub(super) fn health(ctx: &Context<'_>) -> Vec<String> {
     let conf = &ctx.settings["automation"];
-    let failures = conf["failureAlertThreshold"].as_u64().unwrap_or(3);
-    let freshness = conf["freshnessHours"].as_i64().unwrap_or(24);
+    let failures = conf["failureAlertThreshold"]
+        .as_u64()
+        .unwrap_or(3)
+        .clamp(1, 20);
+    let freshness =
+        chrono::TimeDelta::hours(conf["freshnessHours"].as_i64().unwrap_or(24).clamp(1, 720));
     let mut result = Vec::new();
     for source in ctx.settings["sources"]
         .as_array()
@@ -246,7 +250,7 @@ pub(super) fn health(ctx: &Context<'_>) -> Vec<String> {
             if e["lastSuccess"]
                 .as_str()
                 .and_then(|v| at(v).ok())
-                .is_some_and(|t| (ctx.now - t).num_seconds() <= freshness.saturating_mul(3600))
+                .is_some_and(|t| ctx.now - t <= freshness)
             {
                 continue;
             }
@@ -263,7 +267,53 @@ fn now() -> Local<Time> {
     let seconds = local.and_utc().timestamp() - utc.timestamp();
     Ok(utc.with_timezone(&FixedOffset::east_opt(seconds.try_into().map_err(|_| BAD)?).ok_or(BAD)?))
 }
+// The journal stores timestamps in UTC. Convert the *attempt* to its own
+// local day and offset across DST changes. Success
+// timestamps are compared as instants and must not be rounded to hours.
+pub(super) fn health_view(settings: &Value, operations: &Value) -> Local<Value> {
+    let entries = operations["health"].as_array().ok_or(BAD)?;
+    let mut health = Vec::with_capacity(entries.len());
+    for r in entries {
+        let utc = at(r["lastAttempt"].as_str().ok_or(BAD)?)?.timestamp();
+        let local = crate::schedule::local_time(utc).ok_or(BAD)?;
+        let offset = i32::try_from(local.and_utc().timestamp() - utc).map_err(|_| BAD)?;
+        let date = local
+            .and_local_timezone(FixedOffset::east_opt(offset).ok_or(BAD)?)
+            .single()
+            .ok_or(BAD)?;
+        health.push(
+            json!({"sourceId":r["sourceId"],"consecutiveFailures":r["consecutiveFailures"],
+            "lastSuccess":r["lastSuccess"],"lastAttempt":stamp(date)}),
+        );
+    }
+    let sources = settings["sources"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .map(
+            |s| json!({"id":s["id"],"name":s["name"],"includedInCampaign":s["includedInCampaign"]}),
+        )
+        .collect::<Vec<_>>();
+    let automation = &settings["automation"];
+    Ok(
+        json!({"sources":sources,"automation":{"failureAlertThreshold":automation["failureAlertThreshold"],
+        "freshnessHours":automation["freshnessHours"],"health":health}}),
+    )
+}
+
 impl Host {
+    pub(in crate::ui::original) fn alerts_after_collection(&mut self, web: &Original) -> Local<()> {
+        if self.check
+            || self.demo.is_some()
+            || !self.records_cache.live()
+            || self.records_cache.testing()
+        {
+            return Err(PROFILE);
+        }
+        self.alert_request(web, AFTER_COLLECTION, &Value::Null)
+            .map(|_| ())
+    }
+
     pub(in crate::ui::original) fn alert_request(
         &mut self,
         web: &Original,
@@ -292,11 +342,51 @@ impl Host {
         }
         let session = self.current();
         let file = self.records_cache.file.as_ref();
-        let settings = file.map_or(&self.settings.value, |f| f.settings(&self.settings.value));
         let now = now()?;
         let testing = self.records_cache.testing();
-        let mut source =
-            file.map(|f| Source::local(&f.table, &session, "", now.naive_local(), &f.mapping));
+        // Alerts use the same site- and profile-checked health records as
+        // operations.list. Never take health supplied by a mapping or import.
+        let projection;
+        let settings = if op == "alerts.get" && !testing {
+            let active = if !self.check && self.archives.source.is_some() {
+                let site = Site::parse(&archives::site(&self.settings.value)?).ok_or(PROFILE)?;
+                let root = work::local(false)?;
+                workspace::sources::health::Binding::read(
+                    &root,
+                    role,
+                    site.home(),
+                    &self.settings.value,
+                )?
+                .map(|b| (root, site, b))
+            } else {
+                None
+            };
+            projection = health_view(
+                active
+                    .as_ref()
+                    .map_or(&self.settings.value, |(_, _, b)| &b.settings),
+                &self.operations(false)?,
+            )?;
+            if let Some((root, site, binding)) = active {
+                binding.verify(&root, role, site.home())?;
+            }
+            guard()?;
+            &projection
+        } else {
+            file.map_or(&self.settings.value, |f| f.settings(&self.settings.value))
+        };
+        let mut source = if matches!(
+            op,
+            "alerts.get"
+                | "alerts.rules"
+                | "alerts.acknowledge"
+                | "alerts.resolve"
+                | "alerts.snooze"
+        ) {
+            None
+        } else {
+            file.map(|f| Source::local(&f.table, &session, "", now.naive_local(), &f.mapping))
+        };
         let mut queries = demo::requetes::State::original();
         let base = if testing {
             None
@@ -304,7 +394,7 @@ impl Host {
             Some(work::local(self.check)?)
         };
         if let (Some(data), Some(file)) = (&mut source, file)
-            && matches!(op, "alerts.measures" | "alerts.evaluate")
+            && matches!(op, "alerts.measures" | "alerts.evaluate" | AFTER_COLLECTION)
         {
             if let Some(base) = &base {
                 let store = history::Store::new(base, role, || guard().is_ok())?;

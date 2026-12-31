@@ -1,6 +1,9 @@
 //! Connection settings are isolated by user and GLPI installation. The
 //! approved session password never belongs to the serialized projection.
 use super::*;
+mod recent;
+#[cfg(test)]
+pub(crate) use recent::exchange_clock;
 #[cfg(test)]
 mod tests;
 use crate::{site::Site, ui::folders};
@@ -335,6 +338,9 @@ impl Settings {
             _ => return Err("Choisissez une destination de partage."),
         };
         require(active(), false)?;
+        // Both replicas are committed. A failed local receipt must never
+        // turn this success into a retry of the exchange.
+        let _ = self.completed(base, site, &store, role, &active);
         Ok(
             json!({"success":true,"simulated":false,"sent":pending.len(),"message":format!("{library} • {team}"),"pendingTickets":lib.keys("pending/")?.len(),"pendingTeam":store.cache()?.pending.len()}),
         )

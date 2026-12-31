@@ -16,6 +16,7 @@ const DESK: &str = "poste-local";
 const DAMAGED: &str = "Le fichier de la mémoire ne peut pas être lu.";
 const DENIED: &str = "Cette opération nécessite le profil Technicien ou Administrateur.";
 const OWNER: &str = "La mémoire personnelle nécessite une identité GLPI vérifiée.";
+const REPLACED: &str = "La solution de ce ticket a changé. Vérifiez la source et retirez l’ancien retour si nécessaire.";
 const CHANGED: &str = "La mémoire a changé depuis cet aperçu. Relancez la demande.";
 const GONE: &str = "Ce souvenir n’existe plus.";
 const MISSING: &str = "Cette source n’est plus dans la conversation. Posez de nouveau la question.";
@@ -51,6 +52,8 @@ struct Item {
     site: String,
     author: String,
     ticket: String,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    passage: String,
     date: String,
     previous: String,
     active: bool,
@@ -183,7 +186,7 @@ impl Offer {
         )
     }
 }
-type Inspect<'a> = dyn Fn(&str, &str, &[&str]) -> Local<()> + 'a;
+type Inspect<'a> = dyn Fn(&str, &str, &[&str]) -> Local<String> + 'a;
 type Export<'a> = dyn Fn(&[u8]) -> Local<Option<String>> + 'a;
 struct Hooks<'a> {
     guard: &'a dyn Fn() -> Local<()>,
@@ -226,6 +229,14 @@ impl Book {
                 || x.site.is_empty()
                 || x.site.len() > 4096
                 || !x.owner.is_empty() && x.owner.len() != 64
+                || !x.ticket.is_empty() && (!valid_key(&x.site, &x.ticket) || !x.owner.is_empty())
+                || !x.passage.is_empty()
+                    && (x.ticket.is_empty()
+                        || x.passage.len() != 64
+                        || !x.passage.bytes().all(|b| b.is_ascii_hexdigit()))
+                || x.kind == "solution"
+                    && !x.ticket.is_empty()
+                    && (x.target != x.ticket || x.passage.is_empty())
                 || !matches!(
                     x.kind.as_str(),
                     "consigne" | "vocabulaire" | "correction" | "solution"
@@ -273,6 +284,17 @@ impl Book {
             }
             if started.is_some_and(|s| s.elapsed() > Duration::from_secs(PREVIEW_SECONDS)) {
                 return Err(PREVIEW_EXPIRED);
+            }
+            (hooks.guard)()?;
+            // Only a new or corrected row is appended. Erasure has its own
+            // expiring plan and must still work when a ticket is no longer visible.
+            if started.is_none()
+                && let Some(item) = self.items.last().filter(|x| !x.ticket.is_empty())
+            {
+                let fresh = (hooks.inspect)(&item.site, &item.ticket, &[])?;
+                if item.passage != fresh {
+                    return Err(REPLACED);
+                }
             }
             (hooks.guard)()
         })
@@ -326,10 +348,22 @@ impl Book {
         };
         let mut answer = String::new();
         if feedback {
-            item.site = scope.installation(a)?;
             let key = text(a, "key", 3000, "")?;
-            let source = sheet(key).ok_or(MISSING)?;
-            item.target = source.key.clone();
+            item.site = scope.origin(a, key)?;
+            if let Some(source) = sheet(key) {
+                item.target = source.key.clone();
+            } else if scope.role != Role::User
+                && item.site == scope.site
+                && a["source"] == "cache"
+                && valid_key(scope.site, key)
+            {
+                // The host checked the question and its proof before taking
+                // the private lock. The current solution is verified below.
+                item.ticket = key.into();
+                item.target = key.into();
+            } else {
+                return Err(MISSING);
+            }
             item.kind = "solution".into();
             item.works = flag(a, "works", false)?;
             item.text = clip(&tidy(text(a, "question", 2000, "")?), 600);
@@ -344,11 +378,12 @@ impl Book {
                     item.site = p.site;
                     item.author = p.author;
                 } else {
-                    item.site = scope.installation(a)?;
                     let key = text(a, "key", 3000, "")?;
+                    item.site = scope.origin(a, key)?;
                     if let Some(s) = sheet(key) {
                         answer = s.answer.clone();
-                    } else if key.contains(":ticket:")
+                    } else if valid_key(scope.site, key)
+                        && a["source"] == "cache"
                         && item.site == scope.site
                         && scope.role != Role::User
                     {
@@ -372,7 +407,16 @@ impl Book {
             {
                 return Err(COPIED);
             }
-            (hooks.inspect)(&item.site, &item.ticket, &sentences)?;
+            let passage = (hooks.inspect)(&item.site, &item.ticket, &sentences)?;
+            if !item.ticket.is_empty() {
+                if passage.is_empty() {
+                    return Err(MISSING);
+                }
+                if !item.passage.is_empty() && item.passage != passage {
+                    return Err(REPLACED);
+                }
+                item.passage = passage;
+            }
         }
         let again = feedback || flag(a, "again", false)?;
         let identity = item.identity();
@@ -410,6 +454,9 @@ impl Book {
             .current(scope)
             .find(|x| x.identity() == identity && Some(&x.id) != old.as_ref())
         {
+            if feedback && same.passage != item.passage {
+                return Err(REPLACED);
+            }
             if old.is_some() {
                 return Err("Un autre souvenir dit déjà la même chose.");
             }
@@ -428,11 +475,21 @@ impl Book {
                 false,
             ));
         }
-        if !(hooks.confirm)(&format!(
-            "Retenir dans la mémoire privée de ce poste ?\n{}\n{}",
-            item.label(),
-            item.text
-        )) {
+        let prompt = if !item.ticket.is_empty() {
+            format!(
+                "Retenir dans la mémoire privée de ce poste ?\n{} · ticket #{}\n{}\nLe texte et le numéro du ticket seront enregistrés, chiffrés sur ce poste et inclus dans tout export manuel de la mémoire.",
+                item.label(),
+                item.ticket.rsplit(':').next().unwrap_or_default(),
+                item.text
+            )
+        } else {
+            format!(
+                "Retenir dans la mémoire privée de ce poste ?\n{}\n{}",
+                item.label(),
+                item.text
+            )
+        };
+        if !(hooks.confirm)(&prompt) {
             return Err("Choix annulé.");
         }
         self.forgotten.remove(&mark);

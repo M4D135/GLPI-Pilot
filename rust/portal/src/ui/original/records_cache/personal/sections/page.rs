@@ -133,15 +133,45 @@ pub(super) fn section(
         .filter_map(Value::as_str)
         .collect::<BTreeSet<_>>();
     let total = indices.len();
-    let visible = indices
-        .into_iter()
+    let anchor = if timeline && a["publicGuide"] == true && a["anchorSection"] == key {
+        guide::locate(data, &indices, a["anchorMark"].as_str().unwrap_or_default())?
+    } else {
+        None
+    };
+    if a["resumeAnchor"] == true
+        && let Some(i) = anchor
+    {
+        page = indices.binary_search(&i).map_err(|_| BAD)? / size;
+    }
+    let mut visible = indices
+        .iter()
+        .copied()
         .skip(page * size)
         .take(size)
         .map(|i| display(&rows[i], i, timeline, &changed))
         .collect::<Local<Vec<_>>>()?;
-    Ok(json!({"sectionIndex":index,"key":key,"readAt":read_at,
+    let guide = if timeline && a["publicGuide"] == true {
+        guide::project(
+            data,
+            &indices,
+            &mut visible,
+            !search.is_empty()
+                || !kind.is_empty()
+                || !author.is_empty()
+                || from.is_some()
+                || to.is_some(),
+        )?
+    } else {
+        Value::Null
+    };
+    let mut result = json!({"sectionIndex":index,"key":key,"readAt":read_at,
         "name":section["name"],"kind":section["kind"],"headers":data["headers"],"total":total,
         "page":page,"pageSize":size,"unreadableDates":unreadable,"complete":data["complete"],
         "warnings":data["warnings"],"previousReadAt":changes["previousReadAt"],
-        "changedRowsComplete":changes["rowComparisonComplete"]==true,"types":types,"rows":visible}))
+        "changedRowsComplete":changes["rowComparisonComplete"]==true,"types":types,"rows":visible});
+    if !guide.is_null() {
+        result["guide"] = guide;
+        result["guide"]["anchor"] = json!(anchor);
+    }
+    Ok(result)
 }

@@ -113,19 +113,22 @@ pub(super) fn collect(
         .unwrap_or(5.);
     let priorities = &settings["dashboard"]["priorityRules"];
     let mut records = Vec::with_capacity(source.table.rows().len());
-    for (i, row) in source.table.rows().iter().enumerate() {
+    // DashboardService normalizes all columns through the role dictionary
+    // before applying status, number, assignment and date rules. Keep raw
+    // source identifiers for incident contributors in evaluate.rs.
+    for row in source.table.rows() {
         let cell = |role: &str| {
             columns
                 .get(role)
                 .and_then(|&c| row.get(c))
-                .map(|s| map.normalize(role, s.trim()))
+                .map(|s| map.query_value(role, s))
                 .unwrap_or("")
         };
         let numeric = |role: &str| {
             map.source_number(cell(role))
                 .filter(|n| n.is_finite() && *n >= 0.)
         };
-        let priority = severity(source.cell(i, 5), true);
+        let priority = severity(cell("priority"), true);
         let level = [
             severity(cell("urgency"), false),
             severity(cell("impact"), false),
@@ -138,23 +141,24 @@ pub(super) fn collect(
                 .map(|n| n != priority as u64)
         };
         let mut r = Record {
-            id: number_id(source.cell(i, 0)),
-            status: status(source.cell(i, 2)),
+            id: number_id(cell("id")),
+            status: status(cell("status")),
             priority,
             level,
             mismatch,
-            kind: match mapping::norm(source.cell(i, 13)).as_str() {
+            kind: match mapping::norm(cell("type")).as_str() {
                 "1" | "incident" => 1,
                 "2" | "demande" | "request" => 2,
                 _ => 0,
             },
             solution: !is_missing(cell("solution")),
-            requester: !is_missing(source.cell(i, 6)),
-            category: !is_missing(source.cell(i, 8)),
-            group: !is_missing(source.cell(i, 14)),
-            tech: members(source, i, 7).len(),
-            groups: members(source, i, 14).len(),
-            author: !members(source, i, 9).is_empty() || !members(source, i, 10).is_empty(),
+            requester: !is_missing(cell("requester")),
+            category: !is_missing(cell("category")),
+            group: !is_missing(cell("group")),
+            tech: map.query_members(cell("assignee")).len(),
+            groups: map.query_members(cell("group")).len(),
+            author: !map.query_members(cell("followupAuthor")).is_empty()
+                || !map.query_members(cell("taskAuthor")).is_empty(),
             reported: [
                 numeric("reportedAge"),
                 numeric("reportedGroupCount").filter(|v| v.fract() == 0. && *v <= i32::MAX as f64),
@@ -167,12 +171,12 @@ pub(super) fn collect(
             ) || map
                 .date_at(cell("satisfaction-invited"), *now.offset())
                 .is_some(),
-            no_due: is_missing(source.cell(i, 21)),
-            no_resolution: is_missing(source.cell(i, 20)),
+            no_due: is_missing(cell("due")),
+            no_resolution: is_missing(cell("resolved")),
             ..Default::default()
         };
-        let mut date = |field: usize| -> Option<Date> {
-            let raw = source.cell(i, field);
+        let mut date = |role: &str| -> Option<Date> {
+            let raw = cell(role);
             if is_missing(raw) {
                 return None;
             }
@@ -181,7 +185,7 @@ pub(super) fn collect(
                 r.invalid = true;
                 return None;
             };
-            if field != 21 {
+            if role != "due" {
                 r.history = true;
                 if t > source.opened {
                     r.future = true;
@@ -190,11 +194,11 @@ pub(super) fn collect(
             }
             Some(t)
         };
-        r.created = date(4);
-        r.updated = date(3);
-        r.resolved = date(20);
-        r.closed = date(15);
-        r.due = date(21);
+        r.created = date("created");
+        r.updated = date("updated");
+        r.resolved = date("resolved");
+        r.closed = date("closed");
+        r.due = date("due");
         r.pairs = r.created.is_some()
             && (r.updated.is_some() || r.resolved.is_some() || r.closed.is_some())
             || r.resolved.is_some() && r.closed.is_some();

@@ -55,7 +55,7 @@ async function pendingDrafts(ctx,revision) {
   return items;
 }
 
-function pendingRepliesAction(action,ctx,revision) {
+export function pendingRepliesAction(action,ctx,revision) {
   if(!permitsDesk(ctx.state.session))return null;
   return action('Mes réponses en cours',async()=>{
     const drafts=await pendingDrafts(ctx,revision);
@@ -65,7 +65,7 @@ function pendingRepliesAction(action,ctx,revision) {
   });
 }
 
-function watchDraftMarks(ctx,grid,revision) {
+export function watchDraftMarks(ctx,grid,revision) {
   if(!permitsDesk(ctx.state.session))return;
   let watch=markWatchers.get(grid);
   if(!watch){

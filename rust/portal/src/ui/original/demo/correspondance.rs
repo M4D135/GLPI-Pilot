@@ -268,6 +268,30 @@ impl State {
             .and_then(|dict| dict.get(raw))
             .map_or(raw, String::as_str)
     }
+    // Dashboard query cells use case-insensitive value dictionaries. The live
+    // import settings validate dictionary keys before the query is bound.
+    pub(in crate::ui::original) fn query_value<'a>(&'a self, role: &str, raw: &'a str) -> &'a str {
+        let text = raw.trim();
+        let Some(map) = self.settings.value_dictionaries.get(role) else {
+            return text;
+        };
+        if let Some(value) = map.get(text) {
+            return value;
+        }
+        let key = text.to_uppercase();
+        map.iter()
+            .find(|(k, _)| k.to_uppercase() == key)
+            .map_or(text, |(_, v)| v.as_str())
+    }
+    pub(in crate::ui::original) fn query_members(&self, text: &str) -> Vec<String> {
+        values::members(text, self.separators())
+    }
+    pub(super) fn query_hours(&self) -> i64 {
+        i64::from(self.settings.due_soon_hours)
+    }
+    pub(super) fn query_number(n: f64) -> String {
+        values::display(n)
+    }
     pub(in crate::ui::original) fn source_number(&self, raw: &str) -> Option<f64> {
         values::number(raw, &self.settings.number_culture)
     }

@@ -23,6 +23,21 @@ impl Session {
             && self.site == site
             && &self.settings == settings
     }
+    pub(super) fn deadline(&self, site: &str, role: Role) -> Option<(Settings, String)> {
+        if !self.matches(site, role, &self.settings)
+            || !self.settings.auto_sync
+            || (self.settings.postgres() && self.password.is_none())
+        {
+            return None;
+        }
+        let due: chrono::DateTime<chrono::Utc> = std::time::SystemTime::now()
+            .checked_add(self.next.saturating_duration_since(Instant::now()))?
+            .into();
+        Some((
+            self.settings.clone(),
+            due.to_rfc3339_opts(chrono::SecondsFormat::Secs, true),
+        ))
+    }
     fn schedule(&mut self) {
         self.next =
             Instant::now() + Duration::from_secs(u64::from(self.settings.interval_minutes) * 60);
@@ -63,6 +78,33 @@ pub(in super::super) const OPS: &[&str] = &[
 ];
 
 impl Host {
+    pub(in super::super) fn calendar_timing(
+        &self,
+        base: &Path,
+        site: &str,
+        db: &workspace::Store,
+        role: Role,
+    ) -> Local<Value> {
+        let prefs = Settings::load(base, site, role)?;
+        let next = self
+            .archives
+            .session
+            .as_ref()
+            .and_then(|s| s.deadline(site, role))
+            .filter(|(p, _)| p == &prefs)
+            .map(|(_, due)| due);
+        let mut view = prefs.timing(base, site, db, role, next);
+        if self
+            .archives
+            .job
+            .as_ref()
+            .is_some_and(|job| job.synchronizing)
+        {
+            view["state"] = json!("running");
+            view["label"] = json!("Synchronisation en cours");
+        }
+        Ok(view)
+    }
     pub(in super::super) fn due_sync(&self) -> bool {
         !self.check
             && self.demo.is_none()

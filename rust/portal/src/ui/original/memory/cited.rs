@@ -140,7 +140,7 @@ impl Citations {
         key: &str,
         role: Role,
         revision: u64,
-    ) -> Local<()> {
+    ) -> Local<String> {
         let entry = self.entries.get(key).ok_or(GONE)?;
         if !self
             .query
@@ -150,12 +150,41 @@ impl Citations {
         {
             return Err(GONE);
         }
-        Ok(())
+        Ok(hash(&entry.solution))
+    }
+    // A previous rating stores only its opaque key. Do not copy it or
+    // manufacture the corresponding question in the new private book.
+    pub(super) fn legacy_vote(
+        &self,
+        a: &Value,
+        role: Role,
+        revision: u64,
+        ratings: &Ratings,
+    ) -> Local<bool> {
+        let (_, e, _) = self.checked(a, role, revision)?;
+        let id = ratings.reference(e, &self.query.question)?;
+        Ok(ratings.value(&id).is_some())
     }
     pub(super) fn preview_token(&self, a: &Value) -> bool {
         self.withdraw
             .as_ref()
             .is_some_and(|(token, _, _, _)| a["token"] == *token)
+    }
+    pub(super) fn check_link(&self, a: &Value, role: Role, revision: u64) -> Local<()> {
+        let q = &self.query;
+        if !q.scope.valid(role, revision, Duration::from_secs(30 * 60))
+            || a["source"] != "cache"
+            || a["conversationId"] != q.conversation
+            || q.conversation.is_empty()
+            || a["installation"].as_str().unwrap_or("") != q.site
+            || a.get("chunkKey").is_some_and(|v| v != "")
+            || ["number", "revision", "title", "solution"]
+                .iter()
+                .any(|k| a.get(*k).is_some())
+        {
+            return Err(GONE);
+        }
+        Ok(())
     }
     fn checked<'a>(
         &'a self,
@@ -166,18 +195,8 @@ impl Citations {
         if a["confirmed"] != true {
             return Err(CONFIRM);
         }
-        let q = &self.query;
-        if !q.scope.valid(role, revision, Duration::from_secs(30 * 60))
-            || a["source"] != "cache"
-            || a["conversationId"] != q.conversation
-            || q.conversation.is_empty()
-            || a["question"].as_str().map(str::trim) != Some(q.question.as_str())
-            || a["installation"].as_str().unwrap_or("") != q.site
-            || a["chunkKey"].as_str().is_some_and(|s| !s.is_empty())
-            || ["number", "revision", "title", "solution"]
-                .iter()
-                .any(|k| a.get(*k).is_some())
-        {
+        self.check_link(a, role, revision)?;
+        if a["question"].as_str().map(str::trim) != Some(self.query.question.as_str()) {
             return Err(GONE);
         }
         let (key, e) = self

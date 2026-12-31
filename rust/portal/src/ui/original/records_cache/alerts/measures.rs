@@ -3,7 +3,7 @@
 use super::*;
 use crate::signals::status;
 use chrono::{Datelike, NaiveDateTime as Date};
-use demo::tableaux::participation::{is_missing, members};
+use demo::tableaux::participation::is_missing;
 mod facts;
 use facts::{Record, elapsed, range};
 
@@ -25,13 +25,15 @@ struct Survey<'a> {
     grain: &'static str,
     records: &'a [Record],
     keep_rows: bool,
+    bases: HashSet<&'a str>,
     wanted: Option<&'a HashSet<&'a str>>,
 }
 impl Survey<'_> {
     fn needs(&self, k: &str) -> bool {
-        self.wanted.is_none_or(|keys| {
-            keys.contains(k) || keys.iter().any(|key| key.strip_suffix("-share") == Some(k))
-        })
+        self.bases.contains(k)
+            || self.wanted.is_none_or(|keys| {
+                keys.contains(k) || keys.iter().any(|key| key.strip_suffix("-share") == Some(k))
+            })
     }
     fn add(
         &mut self,
@@ -49,7 +51,7 @@ impl Survey<'_> {
                 value,
                 unit: unit.into(),
                 sample,
-                rows: if self.keep_rows {
+                rows: if self.keep_rows || self.bases.contains(key) {
                     rows.into()
                 } else {
                     Arc::default()
@@ -71,7 +73,7 @@ impl Survey<'_> {
         let mut rows = Vec::new();
         let value = available.then(|| {
             let matches = self.records.iter().enumerate().filter(|(_, r)| filter(r));
-            if !self.keep_rows {
+            if !self.keep_rows && !self.bases.contains(key) {
                 matches.count() as f64
             } else {
                 rows.extend(matches.map(|(i, _)| i));
@@ -209,7 +211,23 @@ pub(super) fn survey(
     } else {
         "lignes"
     };
+    let requested = |q: &Value| {
+        wanted.is_none_or(|keys| {
+            q["id"]
+                .as_str()
+                .is_some_and(|id| keys.contains(format!("query:{id}").as_str()))
+        })
+    };
+    // A query bound to a rule can depend on a base metric to which no rule
+    // is bound. Retain those row numbers just long enough for the aggregate.
+    let bases = source
+        .queries
+        .iter()
+        .filter(|q| requested(q))
+        .map(|q| q["baseProbe"].as_str().unwrap_or("total"))
+        .collect();
     let mut v = Survey {
+        bases,
         grain,
         records: &records,
         wanted,
@@ -777,24 +795,45 @@ pub(super) fn survey(
         invitations,
         responses,
     );
-    if !source.queries.is_empty() {
-        let all = (0..n).collect::<Vec<_>>();
-        for q in source.queries {
-            let Some(id) = q["id"].as_str() else { continue };
-            let key = format!("query:{id}");
-            if !v.needs(&key) {
-                continue;
-            }
-            let (metric, rows) = source.query_widget(id, &all, false, 0).unwrap_or_default();
+    for q in source.queries.iter().filter(|q| requested(q)) {
+        let Some(id) = q["id"].as_str() else { continue };
+        let key = format!("query:{id}");
+        let label = q["name"].as_str().unwrap_or_default();
+        let base = q["baseProbe"].as_str().unwrap_or("total");
+        let value = v
+            .values
+            .iter()
+            .find(|m| m.key == base && m.value.is_some())
+            .and_then(|m| {
+                demo::requetes::alert_metric(source, q, &m.rows, grain, *ctx.now.offset())
+            });
+        if let Some(metric) = value {
             v.add(
                 &key,
-                q["name"].as_str().unwrap_or_default(),
-                metric["value"].as_f64(),
-                metric["unit"].as_str().unwrap_or(""),
-                metric["sample"].as_u64().map_or(n, |n| n as usize),
-                rows,
+                label,
+                metric.value,
+                &metric.unit,
+                metric.sample,
+                metric.rows,
             );
+        } else {
+            // Unavailable queries still appear in the 6.4 catalogue. They
+            // suspend a rule, never turn a missing column into a zero.
+            let fallback = if q["aggregate"] == "percent" {
+                "%"
+            } else {
+                grain
+            };
+            v.add(&key, label, None, fallback, n, vec![]);
         }
+    }
+    if !keep_rows {
+        for metric in &mut v.values {
+            metric.rows = Arc::default();
+        }
+    }
+    if let Some(keys) = wanted {
+        v.values.retain(|m| keys.contains(m.key.as_str()));
     }
     Ok(v.values)
 }

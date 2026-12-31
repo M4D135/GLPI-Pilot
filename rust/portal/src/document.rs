@@ -911,6 +911,28 @@ pub(crate) fn bench_example(v: &V) -> Doc {
     d.validate(&d.installation).unwrap();
     d
 }
+// Same validated timeline as the bench fixtures, using the installation of
+// the disposable reference library. No imported identity or user document.
+#[cfg(test)]
+pub(crate) fn relay_example(site: &str, fact: &V) -> Doc {
+    let mut doc = bench_example(
+        &json!({"id":fact["id"],"title":fact["title"],"problem":"Lecture du voyant orange.","solution":fact["solution"]}),
+    );
+    // The pair is one solved ticket and one closed ticket in RelayDesk.cs.
+    if fact["id"] == "42" {
+        doc.seed.status_code = Some(5);
+    }
+    let ticket = &mut doc.seed.ticket;
+    ticket.url = format!("{site}/front/ticket.form.php?id={}", ticket.id);
+    doc.installation = site.into();
+    doc.key = key(ticket, site).unwrap();
+    assert_eq!(doc.key, fact["key"].as_str().unwrap());
+    doc.detail.as_mut().unwrap().ticket = ticket.clone();
+    doc.content_hash = doc.fingerprint().unwrap();
+    doc.confirmed_content_hash = doc.content_hash.clone();
+    doc.validate(site).unwrap();
+    doc
+}
 #[cfg(test)]
 pub fn public_index_example(id: u64) -> Doc {
     let mut d = index_example(id, "Synthèse BGE");

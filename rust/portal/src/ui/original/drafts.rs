@@ -2,6 +2,7 @@
 //! The caller supplies the authorized site/profile/role/source scope and root.
 //! No request can choose either of them, open a ticket or submit a follow-up.
 use crate::{policy, team, transfer, ui::folders, workspace};
+pub(super) mod retention;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::{

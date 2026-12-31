@@ -28,7 +28,12 @@ pub(super) struct Context<'a, 'b> {
     pub session: &'a Value,
     pub registry: &'a Value,
 }
+fn draft_fingerprint(row: &Value) -> String {
+    crate::hash(row["followupDraft"].as_str().unwrap_or_default())
+}
 pub(super) struct Pending {
+    draft: String,
+    deadline: Instant,
     pub response: Value,
     pub key: String,
     pub expires: DateTime<FixedOffset>,
@@ -144,14 +149,16 @@ impl Context<'_, '_> {
             return Err(CHANGED);
         }
         let (form, other) = view::one(&binding, &adapter, fields)?;
-        let preview = Preview::prepare(&binding, &[form], raw, &token[..12], Instant::now())
-            .map_err(|why| match why {
+        let start = Instant::now();
+        let preview = Preview::prepare(&binding, &[form], raw, &token[..12], start).map_err(
+            |why| match why {
                 Refusal::Unchanged => "Cette valeur est déjà appliquée à ce ticket.",
                 Refusal::Value => {
                     "Cette valeur ne figure pas parmi les choix actuellement proposés par GLPI."
                 }
                 _ => CHANGED,
-            })?;
+            },
+        )?;
         let expires = self
             .work
             .now
@@ -171,6 +178,8 @@ impl Context<'_, '_> {
         );
         let response = json!({"ticket":{"id":row["id"],"url":url},"token":token,"text":text,"operation":operation,"before":before,"after":after,"audience":audience,"effect":effect,"otherFields":other,"expiresAt":expires.to_utc().to_rfc3339()});
         Ok(Pending {
+            draft: draft_fingerprint(row),
+            deadline: start + std::time::Duration::from_secs(120),
             response,
             key: key.into(),
             expires,

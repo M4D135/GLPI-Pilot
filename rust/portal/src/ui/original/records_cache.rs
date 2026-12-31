@@ -471,6 +471,12 @@ impl State {
                 })
         })
     }
+    pub(super) fn restored_file(&self) -> bool {
+        self.file
+            .as_ref()
+            .is_some_and(|f| f.cached && !f.test_mode && f.browser.is_none() && f.shelf.is_none())
+    }
+
     pub(super) fn live(&self) -> bool {
         self.file.as_ref().is_some_and(|f| f.browser.is_some())
     }
@@ -676,21 +682,10 @@ impl Host {
         if let Some(value) = self.prepare_grid(op, args)? {
             return Ok(value);
         }
-        let filtered = if op == "records.list" {
-            self.records_cache
-                .file
-                .as_ref()
-                .ok_or(UNAVAILABLE)?
-                .scoped(args, &self.settings.value, self.revision)?
-        } else {
-            None
-        };
-        self.records_cache.grid(
-            op,
-            filtered.as_ref().unwrap_or(args),
-            &session,
-            self.revision,
-        )
+        if op == "records.list" {
+            return self.records_page(&session, args);
+        }
+        self.records_cache.grid(op, args, &session, self.revision)
     }
     fn prepare_grid(&mut self, op: &str, args: &Value) -> Local<Option<Value>> {
         let session = self.current();

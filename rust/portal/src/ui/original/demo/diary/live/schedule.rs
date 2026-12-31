@@ -150,6 +150,7 @@ struct TourScope {
     places: BTreeMap<String, String>,
 }
 struct Plan {
+    timing: Option<Value>,
     directory: crate::harvest::dispatch::calendar::Directory,
     visits: Vec<Intervention>,
     resources: Vec<Value>,
@@ -206,6 +207,7 @@ impl Plan {
             .count();
         let conflicts = cache.calendar_group_count();
         Ok(Self {
+            timing: None,
             directory: Default::default(),
             visits,
             resources,
@@ -521,6 +523,10 @@ impl Host {
                 Plan::collect(&book, mode)?
             };
             if !reminders_only {
+                if mode != "local" && settings["portalUrl"] != "" {
+                    let site = archives::site(settings)?;
+                    plan.timing = Some(self.calendar_timing(&base, &site, &store, role)?);
+                }
                 plan.directory = store.calendar_directory(role, file)?;
                 resources::attach(&mut plan, &store.identity_roster(role)?)?;
             }
@@ -621,6 +627,7 @@ mod tests {
             .collect::<Vec<_>>();
         assert_eq!(visits.len(), count);
         Plan {
+            timing: None,
             directory: Default::default(),
             visits,
             resources: vec![],
@@ -664,6 +671,56 @@ mod tests {
             assert_eq!(actual, expected, "{path}")
         }
     }
+    #[test]
+    fn calendarclock_640_visible_last_success_and_next_on_reopen_and_other_destination() {
+        let cases: Value = serde_json::from_str(include_str!(
+            "../../../../../../../parity/calendarclock-session.json"
+        ))
+        .unwrap();
+        let data = fixture();
+        let visits = cases["visits"].as_array().unwrap();
+        assert_eq!(visits.len(), 14);
+        for c in visits {
+            let phase = c["phase"].as_str().unwrap();
+            let role = Role::parse(c["role"].as_str().unwrap()).unwrap();
+            let mut p = plan(&data, 0);
+            let shared = phase != "local";
+            let last = matches!(phase, "reopen" | "scheduled" | "manual")
+                .then(|| "2026-01-02T10:00:00+00:00".to_owned());
+            let next = (phase == "scheduled").then(|| "2040-01-03T11:00:00+00:00".to_owned());
+            if shared {
+                p.mode = "folder";
+                p.timing = Some(crate::library::sharing::exchange_clock(
+                    shared, false, last, next,
+                ));
+            }
+            let context = view::Context {
+                plan: &p,
+                tours: None,
+                settings: &Value::Null,
+                catalog: &[],
+                teams: &[],
+                due: &[],
+                personal: "",
+                loaded: false,
+                revision: 0,
+                now: now(),
+                zone: "Romance Standard Time",
+                simulated: false,
+            };
+            let args = json!({"from":"2040-01-03","to":"2040-01-10","timeZoneId":"Europe/Paris"});
+            match slots::access(role)
+                .and_then(|_| context.render(c["op"].as_str().unwrap(), &args, None))
+            {
+                Err(e) => assert_eq!(e, c["error"].as_str().unwrap()),
+                Ok(v) => {
+                    assert_eq!(c["error"], "");
+                    assert_eq!(v["sync"], c["sync"], "{phase}");
+                }
+            }
+        }
+    }
+
     #[test]
     fn agenda_640_replays_twenty_one_sqlite_calls() {
         let f = fixture();

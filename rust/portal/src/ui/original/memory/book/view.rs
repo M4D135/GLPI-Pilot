@@ -37,7 +37,13 @@ impl Item {
         }
     }
     fn source(&self) -> String {
-        if let Some(s) = sheet(&self.target) {
+        if !self.ticket.is_empty() && self.target == self.ticket {
+            if self.owner.is_empty() {
+                format!("Ticket #{}", self.number())
+            } else {
+                "Solution publiée".into()
+            }
+        } else if let Some(s) = sheet(&self.target) {
             format!("Fiche intégrée « {} »", s.title)
         } else if !self.target.is_empty() {
             "Fiche intégrée".into()

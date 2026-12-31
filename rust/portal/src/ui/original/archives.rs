@@ -464,6 +464,12 @@ impl Host {
             return self.update_settings(win, web, id, op, args, &root);
         }
         if op=="library.index.embed" && (!scoped || !web.confirming(id,||win.confirm("Préparer les titres et catégories de l’index de cette bibliothèque avec BGE sur ce poste ?")) || !valid()){return Err(CANCELLED)}
+        let next_exchange = self
+            .archives
+            .session
+            .as_ref()
+            .filter(|_| op == "library.get")
+            .and_then(|s| s.deadline(&root, role));
         let remembered = self
             .archives
             .session
@@ -778,10 +784,13 @@ impl Host {
                                 Site::parse(&root).ok_or(INVALID)?.home(),
                                 role,
                             )?;
+                            let next=next_exchange.filter(|(p,_)|p==&prefs).map(|(_,due)|due);
+                            let timing=prefs.timing(&base,&root,&store,role,next);
+                            result["stats"]["lastSyncAt"]=timing["lastSuccess"].clone();
+                            result["sync"]=timing;
                             if let Ok(cache)=store.cache(){
                                 result["team"]=json!({"items":cache.items.len(),"pending":cache.pending.len(),"conflicts":cache.conflicts.len()});
                             }
-                            publish()?;
                             publish()?;
                         }
                         Ok((result, None))

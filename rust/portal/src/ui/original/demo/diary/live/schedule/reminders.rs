@@ -439,6 +439,7 @@ mod tests {
         let visit: Intervention = serde_json::from_value(f["documents"][0].clone()).unwrap();
         assert!(visit.valid(false));
         Plan {
+            timing: None,
             directory: Default::default(),
             visits: vec![visit],
             resources: vec![],

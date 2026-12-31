@@ -19,19 +19,40 @@ fn allowed(origin: &str, address: &str, verb: &str) -> bool {
 }
 // An inert child is always read-only. Only a native one-shot confirmation
 // can arm its own controller, for a single POST to the exact inspected URL.
+struct Permit {
+    destination: String,
+    marker: String,
+    generation: i64,
+    role: Role,
+    expires: std::time::SystemTime,
+    deadline: std::time::Instant,
+}
 #[derive(Default)]
 pub(super) struct Gate {
     active: std::cell::Cell<bool>,
-    once: RefCell<Option<(String, String, i64)>>,
+    busy: std::cell::Cell<bool>,
+    once: RefCell<Option<Permit>>,
 }
 impl Gate {
-    fn consume(&self, address: &str, verb: &str, marker: &str, generation: i64) -> bool {
-        if verb != "POST" || marker.is_empty() {
+    fn consume(
+        &self,
+        address: &str,
+        verb: &str,
+        marker: &str,
+        generation: i64,
+        role: Role,
+    ) -> bool {
+        if verb != "POST" || marker.is_empty() || role == Role::User {
             return false;
         }
         let mut slot = self.once.borrow_mut();
-        if slot.as_ref().is_some_and(|(url, tag, epoch)| {
-            url == address && tag == marker && *epoch == generation
+        if slot.as_ref().is_some_and(|p| {
+            p.destination == address
+                && p.marker == marker
+                && p.generation == generation
+                && p.role == role
+                && std::time::SystemTime::now() < p.expires
+                && std::time::Instant::now() < p.deadline
         }) {
             slot.take();
             return true;
@@ -39,40 +60,71 @@ impl Gate {
         false
     }
 }
+// Only the native interceptor knows whether a mutation was allowed. Neither a
+// script exception nor a late negative response can establish "not sent".
+fn outcome(consumed: bool, reply: Option<&str>) -> &'static str {
+    if consumed {
+        return if reply == Some("verified") {
+            "verified"
+        } else {
+            "unknown"
+        };
+    }
+    match reply {
+        Some("history") => "history",
+        Some("actors") => "actors",
+        Some("scope") => "scope",
+        Some("visibility") => "visibility",
+        Some("unreadable") => "unreadable",
+        Some("target") => "target",
+        _ => "changed",
+    }
+}
 impl Browser {
     pub(crate) fn confirmed_action(
         &self,
         binding: &glpi_pilot::ticket::actions::Binding,
         destination: &str,
+        expires: std::time::SystemTime,
+        deadline: std::time::Instant,
         build: impl FnOnce(&str) -> String,
-    ) -> Option<serde_json::Value> {
+    ) -> &'static str {
         if !self.post.active.get()
+            || self.post.busy.get()
             || self.post.once.borrow().is_some()
             || self.binding().as_ref() != Some(binding)
+            || binding.role == Role::User
             || !allowed(&self.site.origin(), destination, "GET")
             || crate::policy::blocked()
+            || std::time::SystemTime::now() >= expires
+            || std::time::Instant::now() >= deadline
         {
-            return None;
+            return "changed";
         }
-        let marker = crate::team::guid().ok()?;
+        let Ok(marker) = crate::team::guid() else {
+            return "changed";
+        };
         let expression = build(&marker);
         struct Reset<'a>(&'a Gate);
         impl Drop for Reset<'_> {
             fn drop(&mut self) {
                 self.0.once.borrow_mut().take();
+                self.0.busy.set(false);
             }
         }
+        self.post.busy.set(true);
         let _reset = Reset(&self.post);
-        self.post.once.replace(Some((
-            destination.into(),
+        self.post.once.replace(Some(Permit {
+            destination: destination.into(),
             marker,
-            crate::policy::generation(),
-        )));
+            generation: crate::policy::generation(),
+            role: binding.role,
+            expires,
+            deadline,
+        }));
         let reply = self.evaluate(expression);
-        if self.post.once.borrow().is_some() {
-            return Some(serde_json::json!("changed"));
-        }
-        reply
+        let consumed = self.post.once.borrow().is_none();
+        outcome(consumed, reply.as_ref().and_then(serde_json::Value::as_str))
     }
 }
 pub(super) fn restrict(child: &Browser) -> Result<()> {
@@ -115,6 +167,7 @@ pub(super) fn restrict(child: &Browser) -> Result<()> {
                                 &verb,
                                 &marker,
                                 crate::policy::generation(),
+                                crate::policy::profile().active(),
                             ));
                         }
                         Ok(allowed(&origin, &uri, &verb))
@@ -143,8 +196,29 @@ pub(super) fn restrict(child: &Browser) -> Result<()> {
 fn confirmation_is_bound_to_a_single_child_destination_and_generation() {
     let gate = Gate::default();
     let dest = "https://glpi.invalid/front/ticket.form.php";
-    assert!(!gate.consume(dest, "POST", "one", 2));
-    gate.once.replace(Some((dest.into(), "one".into(), 2)));
+    assert!(!gate.consume(dest, "POST", "one", 2, Role::Tech));
+    let permit = || Permit {
+        destination: dest.into(),
+        marker: "one".into(),
+        generation: 2,
+        role: Role::Tech,
+        expires: std::time::SystemTime::now() + std::time::Duration::from_secs(60),
+        deadline: std::time::Instant::now() + std::time::Duration::from_secs(60),
+    };
+    gate.once.replace(Some(Permit {
+        expires: std::time::UNIX_EPOCH,
+        ..permit()
+    }));
+    assert!(!gate.consume(dest, "POST", "one", 2, Role::Tech));
+    gate.once.replace(Some(Permit {
+        deadline: std::time::Instant::now(),
+        ..permit()
+    }));
+    assert!(!gate.consume(dest, "POST", "one", 2, Role::Tech));
+    gate.once.replace(Some(permit()));
+    for role in [Role::Admin, Role::User] {
+        assert!(!gate.consume(dest, "POST", "one", 2, role));
+    }
     for (url, verb, marker, epoch) in [
         (dest, "GET", "one", 2),
         (dest, "POST", "one", 3),
@@ -157,12 +231,27 @@ fn confirmation_is_bound_to_a_single_child_destination_and_generation() {
             2,
         ),
     ] {
-        assert!(!gate.consume(url, verb, marker, epoch))
+        assert!(!gate.consume(url, verb, marker, epoch, Role::Tech))
     }
-    assert!(gate.consume(dest, "POST", "one", 2));
-    assert!(!gate.consume(dest, "POST", "one", 2));
+    assert!(gate.consume(dest, "POST", "one", 2, Role::Tech));
+    assert!(!gate.consume(dest, "POST", "one", 2, Role::Tech));
 }
 
+#[test]
+fn receipt_recovery_never_relabels_a_possible_write_as_cancelled() {
+    for reply in [
+        None,
+        Some("history"),
+        Some("changed"),
+        Some("unknown"),
+        Some("unrecognized"),
+    ] {
+        assert_eq!(outcome(true, reply), "unknown");
+    }
+    assert_eq!(outcome(true, Some("verified")), "verified");
+    assert_eq!(outcome(false, Some("verified")), "changed");
+    assert_eq!(outcome(false, Some("actors")), "actors");
+}
 #[test]
 fn ticket_resources_are_private_and_read_only() {
     let origin = "https://glpi.invalid";

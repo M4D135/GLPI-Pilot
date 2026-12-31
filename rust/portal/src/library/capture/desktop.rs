@@ -4,6 +4,7 @@
 use super::*;
 use std::collections::VecDeque;
 mod events;
+pub(crate) mod offline;
 mod renewal;
 mod summary;
 #[cfg(test)]

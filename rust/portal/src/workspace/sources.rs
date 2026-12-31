@@ -1,4 +1,5 @@
 //! Explicit GLPI roots, never cookies, Browser state, login URLs or queries.
+pub(crate) mod health;
 pub mod transfer;
 use super::*;
 use crate::site::Site;

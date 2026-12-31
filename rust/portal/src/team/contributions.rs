@@ -1,6 +1,6 @@
 //! Public contributions only. Private ticket state never enters the shared cache.
 use super::*;
-use glpi_pilot::context::plain;
+use glpi_pilot::copies::lists::mapping::norm;
 use serde_json::{Value, json};
 use std::collections::BTreeSet;
 
@@ -42,9 +42,41 @@ pub(super) fn hash(x: &Item) -> Result<String> {
     )
 }
 
-#[derive(Default)]
+#[derive(Default, Serialize, Deserialize)]
 pub(crate) struct Space(BTreeMap<String, Item>);
 impl Space {
+    pub(crate) fn checked_local(&self) -> Result<()> {
+        for (id, item) in &self.0 {
+            if id != &item.id
+                || !item.writable()
+                || item.central_revision != 0
+                || !item.pending
+                || item.revision == 0
+                || item.conflicts != 0
+            {
+                return Err(INVALID);
+            }
+            item.validate()?;
+        }
+        Ok(())
+    }
+    pub(crate) fn copy_registry(cache: &Cache) -> Result<Self> {
+        let mut view = cache.items.clone();
+        for (id, change) in &cache.pending {
+            view.insert(id.clone(), change.item.clone());
+        }
+        for (id, item) in &mut view {
+            if id != &item.id {
+                return Err(INVALID);
+            }
+            item.validate()?;
+            item.pending = cache.pending.contains_key(id);
+            if cache.conflicts.contains_key(id) {
+                item.conflicts = item.conflicts.max(1);
+            }
+        }
+        Ok(Self(view))
+    }
     pub(crate) fn pending_count(&self) -> usize {
         self.0.values().filter(|x| x.pending).count()
     }
@@ -88,7 +120,7 @@ impl Space {
             x.central_revision = 0;
             x.conflicts = 0;
             if self.0.len() >= 2000 {
-                return Err("Espace de démonstration plein.");
+                return Err("Espace de contributions plein.");
             }
         }
         x.updated_at = chrono::DateTime::<chrono::Utc>::from(SystemTime::now())
@@ -116,7 +148,7 @@ impl Space {
         if offset > 1_000_000 || !(1..=200).contains(&limit) || text.encode_utf16().count() > 1000 {
             return Err("Recherche d’équipe hors limites.");
         }
-        let query = plain(text);
+        let query = norm(text);
         let mut seen = BTreeSet::new();
         let words: Vec<_> = query
             .split_whitespace()
@@ -136,23 +168,34 @@ impl Space {
                 if words.is_empty() {
                     return true;
                 }
-                let s = plain(&format!(
+                let s = norm(&format!(
                     "{} {} {} {}",
                     x.title, x.body, x.assignee, x.ticket_key
                 ));
                 words.iter().all(|w| s.contains(w))
             })
             .collect();
-        rows.sort_by(|a, b| {
-            b.updated_at
-                .cmp(&a.updated_at)
-                .then_with(|| a.id.cmp(&b.id))
+        rows.sort_by_cached_key(|x| {
+            (
+                std::cmp::Reverse(DateTime::parse_from_rfc3339(&x.updated_at).ok()),
+                x.id.clone(),
+            )
         });
         let total = rows.len();
         let items: Vec<_> = rows
             .into_iter()
             .skip(offset as usize)
             .take(limit as usize)
+            .map(|x| {
+                let mut summary = x.clone();
+                summary.payload = None;
+                if summary.body.encode_utf16().take(1201).count() > 1200 {
+                    let short = summary.body.encode_utf16().take(1200).collect::<Vec<_>>();
+                    summary.body = String::from_utf16_lossy(&short);
+                    summary.body.push('…');
+                }
+                summary
+            })
             .collect();
         Ok(json!({"total":total,"items":items}))
     }

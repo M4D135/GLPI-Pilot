@@ -142,6 +142,40 @@ impl Ledger {
     }
 }
 impl Cache {
+    // The conflict map is just the latest proposal per item. The calendar
+    // ledger retains a separate entry for each outstanding group. Do not
+    // add the map entry again when it mirrors a recorded conflict.
+    pub(crate) fn calendar_item_conflicts(&self, id: &str) -> usize {
+        let n = self
+            .clashes
+            .groups
+            .values()
+            .filter(|group| !group.resolved)
+            .flat_map(|group| &group.members)
+            .filter(|m| m.item_id == id && m.current.id == id && m.incoming.id == id)
+            .map(|m| m.id.as_str())
+            .collect::<BTreeSet<_>>()
+            .len();
+        n.max(usize::from(
+            self.conflicts
+                .get(id)
+                .is_some_and(|item| item.id == id && item.calendar()),
+        ))
+    }
+
+    #[cfg(test)]
+    pub(crate) fn calendar_test_conflict(
+        &mut self,
+        group: String,
+        current: Item,
+        incoming: Item,
+    ) -> Result<()> {
+        self.clashes
+            .record(group, vec![(current, incoming.clone())], super::stamp())?;
+        self.conflicts.insert(incoming.id.clone(), incoming);
+        Ok(())
+    }
+
     pub(crate) fn calendar_group_count(&self) -> usize {
         let legacy = self
             .conflicts

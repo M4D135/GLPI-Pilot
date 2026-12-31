@@ -3,6 +3,7 @@
 use super::*;
 use glpi_pilot::ticket::treatment::contains;
 pub(super) mod dates;
+mod guide;
 pub(super) mod page;
 #[cfg(test)]
 mod session;

@@ -32,6 +32,8 @@ pub(super) fn observed(
 mod storage;
 #[cfg(test)]
 mod tests;
+// Internal command, never added to OPS or accepted from the WebView.
+const AFTER_COLLECTION: &str = "post-collection";
 pub(in crate::ui::original) use storage::Book;
 
 pub(in crate::ui::original) const OPS: &[&str] = &[
@@ -436,13 +438,13 @@ impl Journal {
                 save = true;
                 self.save_rules(a)?
             }
-            "alerts.evaluate" => {
+            "alerts.evaluate" | AFTER_COLLECTION => {
                 if ctx.source.is_some()
                     && ctx.session["historical"] != true
-                    && !matches!(
-                        ctx.session["sourceKind"].as_str(),
-                        Some("demo" | "local" | "simulation" | "file")
-                    )
+                    && ctx.session["cachedSource"] != true
+                    && ctx.session["fileSource"] != true
+                    && ctx.session["testMode"] != true
+                    && matches!(ctx.session["sourceKind"].as_str(), Some("browser" | "glpi"))
                 {
                     let opened = self.evaluate(ctx, create)?;
                     save = !self.rules.is_empty();
@@ -450,7 +452,11 @@ impl Journal {
                         json!({"opened":opened,"active":self.incidents.iter().filter(|i|i.active).count(),"simulated":false}),
                     );
                 }
-                Value::Array(self.incidents.iter().map(|i| i.view(ctx.now)).collect())
+                if op == AFTER_COLLECTION {
+                    Value::Null
+                } else {
+                    Value::Array(self.incidents.iter().map(|i| i.view(ctx.now)).collect())
+                }
             }
             "alerts.rows" => {
                 if ctx.source.is_none() {

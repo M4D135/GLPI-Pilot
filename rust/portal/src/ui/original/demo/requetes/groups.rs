@@ -24,13 +24,7 @@ impl Distribution<'_> {
             return empty();
         }
         if bucket != "none" {
-            let Some(dt) = self
-                .def
-                .mapping
-                .as_ref()
-                .and_then(|m| m.date(&raw))
-                .or_else(|| value.as_ref()?.date())
-            else {
+            let Some(dt) = self.def.source_date(&raw) else {
                 return vec![(1, "Date illisible".to_owned())];
             };
             let label = match bucket {
@@ -46,7 +40,7 @@ impl Distribution<'_> {
         if field == "role:assignee"
             && let Some(mapping) = &self.def.mapping
         {
-            let names = mapping.names("assignee", &raw);
+            let names = mapping.query_members(&raw);
             if names.is_empty() {
                 return empty();
             }

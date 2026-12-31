@@ -1,6 +1,7 @@
 //! A separate native window owns the GLPI controller. The local WebView never
 //! receives credentials, scripts from GLPI, cookies or navigation targets.
 use super::*;
+use crate::workspace::operations::State as JobState;
 use crate::{ui::collect::live::original::Reader, workspace::sources};
 const LOST: &str = "Session GLPI fermée ou modifiée. Reconnectez-vous.";
 const CLOSED: &str = "Connexion interrompue.";
@@ -569,13 +570,31 @@ impl Host {
                             self.proposed = None;
                             self.memory_review = None;
                             let session = self.current();
-                            reply(web, &id, Ok(json!({"rows":rows,"session":session})))?;
+                            // Both qualified history refreshes and displayed searches
+                            // reach this point once. Reads, reconnects and failed captures
+                            // never feed the rules. Fail closed if the profile changed.
+                            let evaluation = if self.jobs.current(&site).is_some() {
+                                self.alerts_after_collection(web)
+                            } else {
+                                Err(PROFILE)
+                            };
+                            let outcome = match evaluation {
+                                Ok(()) => jobs::received(&session),
+                                Err(reason) => JobState::error(reason),
+                            };
+                            let saved = self.jobs.finish(&id, outcome, Some(rows)).and(evaluation);
+                            reply(
+                                web,
+                                &id,
+                                saved.map(|_| json!({"rows":rows,"session":session})),
+                            )?;
                             event(web, "session.changed", session)?;
                             event(web, "relais.agent.changed", json!({"available":true}))?;
                         }
                         Err(err) => {
                             self.relais_live.connection = None;
-                            reply(web, &id, Err(err))?;
+                            let saved = self.jobs.finish(&id, JobState::error(err), None);
+                            reply(web, &id, saved.and(Err(err)))?;
                         }
                     }
                     return Ok(());
@@ -587,6 +606,17 @@ impl Host {
             }
             Err(reason) => {
                 let id = c.request.take();
+                let mut reason = reason;
+                if let Some(key) = id.as_deref() {
+                    let state = if reason == CLOSED {
+                        JobState::Cancelled
+                    } else {
+                        JobState::error(reason)
+                    };
+                    if let Err(error) = self.jobs.finish(key, state, None) {
+                        reason = error;
+                    }
+                }
                 if valid
                     && c.ticket.as_ref().is_some_and(|p| p.target.is_batch())
                     && c.ticket_ready()
@@ -662,19 +692,29 @@ impl Host {
             {
                 return Err(LOST);
             }
-            self.forget_grid(web)?;
-            self.relais_live.connection = None;
-            let mut c = Connection::new(win, site, self.revision, id, false)?;
-            if displayed {
-                c.request_displayed()?
-            } else if publish {
-                c.request_grid()?;
+            if publish {
+                self.jobs
+                    .begin(id, site.home(), self.profile, &self.settings.value)?;
             }
-            if !c.reader.valid() || policy::generation() != epoch {
-                return Err(LOST);
+            let result = (|| -> Local<Value> {
+                self.forget_grid(web)?;
+                self.relais_live.connection = None;
+                let mut c = Connection::new(win, site, self.revision, id, false)?;
+                if displayed {
+                    c.request_displayed()?
+                } else if publish {
+                    c.request_grid()?;
+                }
+                if !c.reader.valid() || policy::generation() != epoch {
+                    return Err(LOST);
+                }
+                self.relais_live.connection = Some(c);
+                Ok(Value::Null)
+            })();
+            if let Err(reason) = &result {
+                self.jobs.finish(id, JobState::error(reason), None)?;
             }
-            self.relais_live.connection = Some(c);
-            return Ok(Value::Null);
+            return result;
         }
         let c = self
             .relais_live

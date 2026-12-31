@@ -11,6 +11,19 @@ pub(super) struct Preview {
     after: Vec<Value>,
 }
 pub(super) fn merge_pack(library: &[Value], pack: &Value) -> Local<(Vec<Value>, Value)> {
+    merge_checked(
+        library,
+        pack,
+        &mut Diagnostic::default(),
+        Vocabulary::Compatible,
+    )
+}
+fn merge_checked(
+    library: &[Value],
+    pack: &Value,
+    diagnostic: &mut Diagnostic,
+    vocabulary: Vocabulary,
+) -> Local<(Vec<Value>, Value)> {
     let name = pack["Name"].as_str().ok_or(EMPTY_PACK)?;
     let description = q_str(pack, "Description", "").map_err(|_| EMPTY_PACK)?;
     let source = pack["Queries"].as_array().ok_or(EMPTY_PACK)?;
@@ -28,16 +41,25 @@ pub(super) fn merge_pack(library: &[Value], pack: &Value) -> Local<(Vec<Value>, 
     if source.len() > MAX_QUERIES {
         return Err("La bibliothèque doit contenir au maximum 128 requêtes.");
     }
-    let mut next = library.to_vec();
+    // Validate the entire incoming library before attempting an insertion
+    // or a collision rename; an invalid late entry cannot replace the preview.
+    let mut definitions = Vec::with_capacity(source.len());
     let mut seen = HashSet::new();
-    let mut names = vec![];
-    let (mut identical, mut conflicts) = (0, 0);
     for raw in source {
-        let mut def = parse_query(&super::super::config::convert(raw, false))?;
-        validate_query(&def)?;
+        if raw.is_null() {
+            return Err("La bibliothèque contient une requête absente.");
+        }
+        let def = parse_query(&super::super::config::convert(raw, false))?;
+        validate_definition(&def, diagnostic, vocabulary)?;
         if !seen.insert(def.id.to_ascii_lowercase()) {
             return Err("Chaque requête doit avoir un identifiant unique dans la bibliothèque.");
         }
+        definitions.push(def);
+    }
+    let mut next = library.to_vec();
+    let mut names = vec![];
+    let (mut identical, mut conflicts) = (0, 0);
+    for mut def in definitions {
         if let Some(old) = next.iter().find(|q| {
             q["id"]
                 .as_str()
@@ -60,8 +82,8 @@ pub(super) fn merge_pack(library: &[Value], pack: &Value) -> Local<(Vec<Value>, 
                 "L’import dépasserait 128 requêtes. Aucun ajout n’a été appliqué ; libérez de la place ou importez un pack plus petit.",
             );
         }
-        validate_query(&def)?;
         names.push(def.name.clone());
+        def.clean_labels()?;
         next.push(def.to_value());
     }
     Ok((
@@ -121,6 +143,7 @@ impl State {
         a: &Value,
         data: Option<&[u8]>,
     ) -> Local<Value> {
+        self.diagnostic.0 = None;
         let name = text_arg(a, "builtIn", 120)?.unwrap_or("");
         let pack = if name.is_empty() {
             let Some(bytes) = data else {
@@ -141,7 +164,12 @@ impl State {
         } else {
             exported(&source::defaults(), name, true)?
         };
-        let (after, mut info) = merge_pack(&self.queries, &pack)?;
+        let (after, mut info) = merge_checked(
+            &self.queries,
+            &pack,
+            &mut self.diagnostic,
+            Vocabulary::Published,
+        )?;
         let id = team::guid()?;
         info["previewId"] = json!(id);
         self.preview = Some(Preview {

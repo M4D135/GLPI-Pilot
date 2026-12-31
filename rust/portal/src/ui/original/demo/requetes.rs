@@ -1,4 +1,9 @@
+mod cohort;
+mod criteria;
+#[cfg(test)]
+mod desk;
 mod groups;
+mod native;
 mod packs;
 mod source;
 use super::super::quality::EMPTY;
@@ -165,29 +170,52 @@ fn valid_text(s: &str, maximum: usize, allow_empty: bool, allow_lines: bool) -> 
     !s.chars()
         .any(|c| c.is_control() && !(allow_lines && matches!(c, '\r' | '\n' | '\t')))
 }
-fn valid_field(s: &str, allow_empty: bool) -> bool {
-    if s.is_empty() {
-        return allow_empty;
+// The demo vocabulary was also accepted by earlier Rust builds. Preserve
+// access to those libraries so the user can repair or delete old entries.
+// New queries against real records must use the 6.4 published vocabulary.
+#[derive(Clone, Copy)]
+enum Vocabulary {
+    Published,
+    Compatible,
+}
+impl Vocabulary {
+    fn for_source(has_mapping: bool) -> Self {
+        if has_mapping {
+            Self::Published
+        } else {
+            Self::Compatible
+        }
     }
-    if !valid_text(s, 512, false, true) {
-        return false;
+    fn base(self, key: &str) -> bool {
+        (matches!(self, Self::Compatible) && BASES.iter().any(|(k, _)| *k == key))
+            || catalog()["bases"]
+                .as_array()
+                .is_some_and(|b| b.iter().any(|v| v["key"] == key))
     }
-    if let Some(role) = s.strip_prefix("role:") {
-        role_index(role).is_some()
-            || glpi_pilot::copies::lists::mapping::ROLES
-                .iter()
-                .any(|b| b.key == role)
-    } else if let Some(calc) = s.strip_prefix("calc:") {
-        identifier(calc)
-    } else if let Some(column) = s.strip_prefix("column:") {
-        !column.trim().is_empty()
-    } else {
-        false
+    fn field(self, s: &str, allow_empty: bool) -> bool {
+        if s.is_empty() {
+            return allow_empty;
+        }
+        if !valid_text(s, 512, false, true) {
+            return false;
+        }
+        if let Some(role) = s.strip_prefix("role:") {
+            (matches!(self, Self::Compatible) && role_index(role).is_some())
+                || glpi_pilot::copies::lists::mapping::ROLES
+                    .iter()
+                    .any(|b| b.key == role)
+        } else if let Some(calc) = s.strip_prefix("calc:") {
+            identifier(calc)
+        } else if let Some(column) = s.strip_prefix("column:") {
+            !column.trim().is_empty()
+        } else {
+            false
+        }
     }
 }
 fn parse_number(raw: &str) -> Option<f64> {
     let text = raw.trim().replace(['\u{a0}', '\u{202f}'], " ");
-    if text.is_empty() || text.len() > 200 {
+    if text.is_empty() || utf16_len(raw) > 200 {
         return None;
     }
     let (sign, text) = match text.as_bytes()[0] {
@@ -244,6 +272,9 @@ fn parse_date(s: &str) -> Option<NaiveDateTime> {
     ] {
         if let Ok(value) = NaiveDateTime::parse_from_str(text, format) {
             return Some(value);
+        }
+        if let Ok(value) = chrono::NaiveDate::parse_from_str(text, format) {
+            return value.and_hms_opt(0, 0, 0);
         }
     }
     chrono::DateTime::parse_from_rfc3339(text)
@@ -310,6 +341,8 @@ fn text_arg<'a>(a: &'a Value, key: &str, maximum: usize) -> Local<Option<&'a str
         Some(_) => Err(match key {
             "search" => "Champ texte invalide : search",
             "id" => "Champ texte invalide : id",
+            "previewId" => "Champ texte invalide : previewId",
+            "runId" => "Champ texte invalide : runId",
             "difference" => "Champ texte invalide : difference",
             _ => BAD,
         }),
@@ -374,6 +407,9 @@ struct ConditionDef {
 }
 #[derive(Clone)]
 struct QueryDef {
+    offset: chrono::FixedOffset,
+    overflow: std::cell::Cell<bool>,
+    literals: Option<super::correspondance::State>,
     mapping: Option<super::correspondance::State>,
     grain: &'static str,
     bindings: Option<BTreeMap<&'static str, usize>>,
@@ -424,6 +460,12 @@ fn q_array(value: &Value, key: &str) -> Local<Vec<Value>> {
     match value.get(key) {
         None => Ok(Vec::new()),
         Some(Value::Array(items)) => Ok(items.clone()),
+        Some(Value::Null) if key == "conditions" => {
+            Err("Une requête contient au maximum 20 conditions.")
+        }
+        Some(Value::Null) => {
+            Err("Une requête accepte au maximum 12 paramètres et 12 champs calculés.")
+        }
         Some(_) => Err(BAD),
     }
 }
@@ -433,6 +475,11 @@ fn parse_query(value: &Value) -> Local<QueryDef> {
     }
     let mut parameters = Vec::new();
     for item in q_array(value, "parameters")? {
+        if item.is_null() {
+            return Err(
+                "Paramètre invalide : identifiant unique, libellé et type texte/nombre/date requis.",
+            );
+        }
         if !item.is_object() {
             return Err(BAD);
         }
@@ -445,6 +492,11 @@ fn parse_query(value: &Value) -> Local<QueryDef> {
     }
     let mut computed_fields = Vec::new();
     for item in q_array(value, "computedFields")? {
+        if item.is_null() {
+            return Err(
+                "Champ calculé invalide : nom unique, fonction autorisée et champs d’entrée requis.",
+            );
+        }
         if !item.is_object() {
             return Err(BAD);
         }
@@ -459,7 +511,12 @@ fn parse_query(value: &Value) -> Local<QueryDef> {
         });
     }
     let mut conditions = Vec::new();
-    for item in q_array(value, "conditions")? {
+    for mut item in q_array(value, "conditions")? {
+        // Preserve the position of a missing entry for validation. An
+        // empty field is always refused and is never an implicit filter.
+        if item.is_null() {
+            item = json!({"field":""});
+        }
         if !item.is_object() {
             return Err(BAD);
         }
@@ -473,11 +530,18 @@ fn parse_query(value: &Value) -> Local<QueryDef> {
         });
     }
     Ok(QueryDef {
+        offset: chrono::Offset::fix(&chrono::Utc),
+        overflow: std::cell::Cell::new(false),
+        literals: None,
         mapping: None,
         grain: "tickets",
         bindings: None,
         cohort: None,
-        id: q_str(value, "id", "")?,
+        id: if value.get("id").is_some_and(Value::is_null) {
+            String::new()
+        } else {
+            q_str(value, "id", "")?
+        },
         name: q_str(value, "name", "Nouvelle requête")?,
         description: q_str(value, "description", "")?,
         category: q_str(value, "category", "Personnalisées")?,
@@ -499,7 +563,24 @@ fn parse_query(value: &Value) -> Local<QueryDef> {
         conditions,
     })
 }
+fn input_definition(value: &Value) -> Local<QueryDef> {
+    if value.is_null() {
+        return Err("Données absentes ou illisibles.");
+    }
+    let mut def = parse_query(value)?;
+    if value.get("id").is_none() {
+        def.id = super::team::guid()?;
+    }
+    Ok(def)
+}
 impl QueryDef {
+    fn clean_labels(&mut self) -> Local<()> {
+        for text in [&mut self.name, &mut self.category, &mut self.description] {
+            *text = text.replace('\u{fffd}', " ").trim().to_owned();
+        }
+        // Never allow a cleaned empty name to discard the stored model.
+        validate_query(self)
+    }
     fn to_value(&self) -> Value {
         json!({
             "id": self.id,
@@ -552,62 +633,93 @@ impl QueryDef {
     }
 }
 
+// The gate keeps returning static refusal codes. An owned, single-use message
+// lives only in the calling window; never leak definitions into static memory.
+const FORMULA: &str = "La définition de la requête est invalide.";
+#[derive(Default)]
+struct Diagnostic(Option<String>);
+impl Diagnostic {
+    fn reject<T>(&mut self, text: String) -> Local<T> {
+        self.0 = Some(text);
+        Err(FORMULA)
+    }
+    fn missing<T>(&mut self, key: &str) -> Local<T> {
+        self.reject(format!(
+            "Le champ calculé « {key} » n’est pas défini dans cette requête."
+        ))
+    }
+    fn condition<T>(&mut self, index: usize, reason: &str) -> Local<T> {
+        self.reject(format!("Condition {} : {reason}", index + 1))
+    }
+}
 fn check_operand(
-    _index: usize,
+    vocabulary: Vocabulary,
+    note: &mut Diagnostic,
+    index: usize,
     source: &str,
     value: &str,
     parameters: &HashSet<String>,
     computed: &HashSet<String>,
 ) -> Local<()> {
     if value.trim().is_empty() {
-        return Err("Condition invalide. une valeur est nécessaire.");
+        return note.condition(index, "une valeur est nécessaire.");
     }
     if source == "field" {
-        if !valid_field(value, false) {
-            return Err("Condition invalide. le champ de comparaison est invalide.");
+        if !vocabulary.field(value, false) {
+            return note.condition(index, "le champ de comparaison est invalide.");
         }
         if let Some(key) = value.strip_prefix("calc:")
             && !computed.contains(key)
         {
-            return Err("Condition invalide. le champ calculé n’est pas défini.");
+            return note.missing(key);
         }
     }
     if source == "parameter" && !parameters.contains(value) {
-        return Err("Condition invalide. paramètre non défini.");
+        return note.condition(index, &format!("paramètre « {value} » non défini."));
     }
     Ok(())
 }
-fn check_computed_dependencies(
-    keys: &HashSet<String>,
-    map: &HashMap<&str, &ComputedDef>,
-) -> Local<()> {
-    fn visit<'a>(
-        key: &'a str,
-        map: &HashMap<&str, &'a ComputedDef>,
-        stack: &mut Vec<&'a str>,
-        depth: usize,
-    ) -> Local<()> {
-        if depth > 8 || stack.contains(&key) {
-            return Err(
-                "Les champs calculés contiennent un cycle ou plus de 8 niveaux de dépendances.",
-            );
+// Resolve dependencies in their declared order, including every second
+// operand. Cache completed depths, never a partially visited node.
+fn check_computed_dependencies(fields: &[ComputedDef], note: &mut Diagnostic) -> Local<()> {
+    const CYCLE: &str =
+        "Les champs calculés contiennent un cycle ou plus de 8 niveaux de dépendances.";
+    fn visit(
+        i: usize,
+        fields: &[ComputedDef],
+        depths: &mut [Option<usize>],
+        note: &mut Diagnostic,
+    ) -> Local<usize> {
+        if let Some(depth) = depths[i] {
+            return if depth == 0 { Err(CYCLE) } else { Ok(depth) };
         }
-        let field = map.get(key).ok_or("Champ calculé non défini.")?;
-        stack.push(key);
-        for input in [field.field.as_str(), field.other_field.as_str()] {
-            if let Some(dep) = input.strip_prefix("calc:") {
-                visit(dep, map, stack, depth + 1)?;
+        depths[i] = Some(0);
+        let mut depth = 1;
+        let field = &fields[i];
+        for value in [&field.field, &field.other_field] {
+            if let Some(key) = value.strip_prefix("calc:") {
+                let Some(child) = fields.iter().position(|f| f.key == key) else {
+                    return note.missing(key);
+                };
+                depth = depth.max(1 + visit(child, fields, depths, note)?);
             }
         }
-        stack.pop();
-        Ok(())
+        if depth > 8 {
+            return Err(CYCLE);
+        }
+        depths[i] = Some(depth);
+        Ok(depth)
     }
-    for key in keys {
-        visit(key, map, &mut Vec::new(), 1)?;
+    let mut depths = vec![None; fields.len()];
+    for i in 0..fields.len() {
+        visit(i, fields, &mut depths, note)?;
     }
     Ok(())
 }
 fn validate_query(def: &QueryDef) -> Local<()> {
+    validate_definition(def, &mut Diagnostic::default(), Vocabulary::Compatible)
+}
+fn validate_definition(def: &QueryDef, note: &mut Diagnostic, vocabulary: Vocabulary) -> Local<()> {
     if !guid_id(&def.id) {
         return Err("La requête doit avoir un identifiant GUID de 32 caractères, non vide.");
     }
@@ -619,11 +731,7 @@ fn validate_query(def: &QueryDef) -> Local<()> {
             "La requête doit avoir un nom de 120 caractères au maximum, une description de 1200 et une catégorie de 80.",
         );
     }
-    if !BASES.iter().any(|(key, _)| *key == def.base_probe)
-        && !catalog()["bases"]
-            .as_array()
-            .is_some_and(|b| b.iter().any(|v| v["key"] == def.base_probe))
-    {
+    if !vocabulary.base(&def.base_probe) {
         return Err(
             "La base de la requête doit être une cohorte native de lignes, jamais une autre requête.",
         );
@@ -636,12 +744,12 @@ fn validate_query(def: &QueryDef) -> Local<()> {
     if !def.percentile.is_finite() || !(0.0..=100.0).contains(&def.percentile) {
         return Err("Le percentile doit être compris entre 0 et 100.");
     }
-    if !valid_field(
+    if !vocabulary.field(
         &def.aggregate_field,
         matches!(def.aggregate.as_str(), "count" | "percent"),
-    ) || !valid_field(&def.group_by, true)
-        || !valid_field(&def.group_by_secondary, true)
-        || !valid_field(&def.group_by_tertiary, true)
+    ) || !vocabulary.field(&def.group_by, true)
+        || !vocabulary.field(&def.group_by_secondary, true)
+        || !vocabulary.field(&def.group_by_tertiary, true)
     {
         return Err(
             "Les champs de calcul et regroupement doivent désigner un rôle, une colonne exacte ou un champ calculé.",
@@ -695,7 +803,10 @@ fn validate_query(def: &QueryDef) -> Local<()> {
             && parameter.typ == "number"
             && parse_number(&parameter.default_value).is_none()
         {
-            return Err("La valeur par défaut du paramètre doit être un nombre fini.");
+            return note.reject(format!(
+                "La valeur par défaut du paramètre « {} » doit être un nombre fini.",
+                parameter.key
+            ));
         }
     }
     let mut computed_keys = HashSet::new();
@@ -706,8 +817,8 @@ fn validate_query(def: &QueryDef) -> Local<()> {
             || !valid_text(&field.constant, 500, true, true)
             || !valid_text(&field.unit, 40, true, false)
             || !FUNCTIONS.contains(&field.function.as_str())
-            || !valid_field(&field.field, false)
-            || !valid_field(&field.other_field, true)
+            || !vocabulary.field(&field.field, false)
+            || !vocabulary.field(&field.other_field, true)
         {
             return Err(
                 "Champ calculé invalide : nom unique, fonction autorisée et champs d’entrée requis.",
@@ -716,7 +827,10 @@ fn validate_query(def: &QueryDef) -> Local<()> {
         if matches!(field.function.as_str(), "days-between" | "concat")
             && field.other_field.is_empty()
         {
-            return Err("La fonction exige deux champs.");
+            return note.reject(format!(
+                "La fonction « {} » exige deux champs.",
+                field.function
+            ));
         }
         if matches!(
             field.function.as_str(),
@@ -729,11 +843,6 @@ fn validate_query(def: &QueryDef) -> Local<()> {
             );
         }
     }
-    let computed_map: HashMap<&str, &ComputedDef> = def
-        .computed_fields
-        .iter()
-        .map(|field| (field.key.as_str(), field))
-        .collect();
     for field in [
         &def.aggregate_field,
         &def.group_by,
@@ -743,15 +852,15 @@ fn validate_query(def: &QueryDef) -> Local<()> {
         if let Some(key) = field.strip_prefix("calc:")
             && !computed_keys.contains(key)
         {
-            return Err("Le champ calculé n’est pas défini dans cette requête.");
+            return note.missing(key);
         }
     }
-    check_computed_dependencies(&computed_keys, &computed_map)?;
+    check_computed_dependencies(&def.computed_fields, note)?;
     if def.conditions.len() > 20 {
         return Err("Une requête contient au maximum 20 conditions.");
     }
     for (index, condition) in def.conditions.iter().enumerate() {
-        if !valid_field(&condition.field, false)
+        if !vocabulary.field(&condition.field, false)
             || !OPERATORS.contains(&condition.operator.as_str())
             || !valid_text(&condition.value, 500, true, true)
             || !valid_text(&condition.value2, 500, true, true)
@@ -764,17 +873,19 @@ fn validate_query(def: &QueryDef) -> Local<()> {
                 "literal" | "field" | "parameter"
             )
         {
-            return Err("Condition invalide. champ, opérateur, source ou valeur invalide.");
+            return note.condition(index, "champ, opérateur, source ou valeur invalide.");
         }
         if let Some(key) = condition.field.strip_prefix("calc:")
             && !computed_keys.contains(key)
         {
-            return Err("Le champ calculé n’est pas défini dans cette requête.");
+            return note.missing(key);
         }
         if matches!(condition.operator.as_str(), "empty" | "not-empty") {
             continue;
         }
         check_operand(
+            vocabulary,
+            note,
             index,
             &condition.value_source,
             &condition.value,
@@ -787,6 +898,8 @@ fn validate_query(def: &QueryDef) -> Local<()> {
         );
         if range {
             check_operand(
+                vocabulary,
+                note,
                 index,
                 &condition.value2_source,
                 &condition.value2,
@@ -800,8 +913,9 @@ fn validate_query(def: &QueryDef) -> Local<()> {
                     && condition.value2_source == "literal"
                     && parse_number(&condition.value2).is_none())
         {
-            return Err(
-                "Condition invalide. utilisez un nombre fini, avec virgule ou point décimal.",
+            return note.condition(
+                index,
+                "utilisez un nombre fini, avec virgule ou point décimal.",
             );
         }
         if matches!(
@@ -812,15 +926,17 @@ fn validate_query(def: &QueryDef) -> Local<()> {
                 .filter(|days| (0.0..=36500.0).contains(days))
                 .is_none()
         {
-            return Err(
-                "Condition invalide. le nombre de jours doit être compris entre 0 et 36 500.",
+            return note.condition(
+                index,
+                "le nombre de jours doit être compris entre 0 et 36 500.",
             );
         }
     }
-    parse_logic(
+    logic_with_detail(
         &def.condition_expression,
         def.conditions.len(),
         &def.match_mode,
+        note,
     )?;
     Ok(())
 }
@@ -902,26 +1018,43 @@ impl Node {
         }
     }
 }
-struct LogicParser {
+struct LogicParser<'a> {
+    note: &'a mut Diagnostic,
     tokens: Vec<String>,
     position: usize,
     used: HashSet<usize>,
     nodes: usize,
     count: usize,
 }
-impl LogicParser {
+impl LogicParser<'_> {
+    fn error<T>(&mut self, reason: &str) -> Local<T> {
+        self.note.reject(format!(
+            "{reason} dans l’expression logique (élément {}).",
+            self.position + 1
+        ))
+    }
+    fn count_node(&mut self) -> Local<()> {
+        self.nodes += 1;
+        if self.nodes > 128 {
+            return Err("L’expression logique contient trop de branches.");
+        }
+        Ok(())
+    }
     fn parse(mut self) -> Local<Node> {
         let node = self.or(0)?;
         if self.position != self.tokens.len() {
-            return Err("Élément inattendu dans l’expression logique.");
+            return self.error("Élément inattendu");
         }
         let missing: Vec<usize> = (0..self.count)
             .filter(|index| !self.used.contains(index))
             .collect();
         if !missing.is_empty() {
-            return Err(
-                "L’expression n’utilise pas toutes les conditions. Ajoutez-les à l’expression ou retirez-les de la liste.",
-            );
+            let numbers = missing
+                .iter()
+                .map(|n| (n + 1).to_string())
+                .collect::<Vec<_>>()
+                .join(", ");
+            return self.note.reject(format!("L’expression n’utilise pas les conditions {numbers}. Ajoutez-les à l’expression ou retirez-les de la liste."));
         }
         Ok(node)
     }
@@ -955,30 +1088,24 @@ impl LogicParser {
         }
         if self.take("NON") {
             let child = self.unary(depth + 1)?;
-            self.nodes += 1;
-            if self.nodes > 128 {
-                return Err("L’expression logique contient trop de branches.");
-            }
+            self.count_node()?;
             return Ok(Node::Not(Box::new(child)));
         }
         if self.take("(") {
             let node = self.or(depth + 1)?;
             if !self.take(")") {
-                return Err("Parenthèse fermante attendue dans l’expression logique.");
+                return self.error("Parenthèse fermante attendue");
             }
             return Ok(node);
         }
-        if self.position >= self.tokens.len() {
-            return Err("Numéro de condition absent ou hors limites.");
-        }
-        let token = self.tokens[self.position].clone();
-        self.position += 1;
-        let number: usize = token
-            .parse()
-            .map_err(|_| "Numéro de condition absent ou hors limites.")?;
-        if number < 1 || number > self.count {
-            return Err("Numéro de condition absent ou hors limites.");
-        }
+        let number = self.tokens.get(self.position).and_then(|token| {
+            self.position += 1;
+            token.parse::<usize>().ok()
+        });
+        let Some(number) = number.filter(|n| (1..=self.count).contains(n)) else {
+            return self.error("Numéro de condition absent ou hors limites");
+        };
+        self.count_node()?;
         self.used.insert(number - 1);
         Ok(Node::Leaf(number - 1))
     }
@@ -991,10 +1118,7 @@ impl LogicParser {
         }
     }
     fn make(&mut self, kind: &str, children: Vec<Node>) -> Local<Node> {
-        self.nodes += 1;
-        if self.nodes > 128 {
-            return Err("L’expression logique contient trop de branches.");
-        }
+        self.count_node()?;
         Ok(if kind == "all" {
             Node::All(children)
         } else {
@@ -1003,10 +1127,18 @@ impl LogicParser {
     }
 }
 fn parse_logic(expression: &str, count: usize, fallback: &str) -> Local<Node> {
+    logic_with_detail(expression, count, fallback, &mut Diagnostic::default())
+}
+fn logic_with_detail(
+    expression: &str,
+    count: usize,
+    fallback: &str,
+    note: &mut Diagnostic,
+) -> Local<Node> {
     if count > 20 || !matches!(fallback, "all" | "any") {
         return Err("La combinaison des conditions est invalide.");
     }
-    if expression.len() > 1024
+    if utf16_len(expression) > 1024
         || expression
             .chars()
             .any(|c| c.is_control() && !c.is_whitespace())
@@ -1059,6 +1191,7 @@ fn parse_logic(expression: &str, count: usize, fallback: &str) -> Local<Node> {
         }
     }
     LogicParser {
+        note,
         tokens,
         position: 0,
         used: HashSet::new(),
@@ -1077,13 +1210,7 @@ impl Cell {
     fn text(&self) -> String {
         match self {
             Cell::Txt(value) => value.clone(),
-            Cell::Num(value) => {
-                if value.fract() == 0.0 && value.abs() < 1e15 {
-                    format!("{}", *value as i64)
-                } else {
-                    format!("{value}")
-                }
-            }
+            Cell::Num(value) => super::correspondance::State::query_number(*value),
         }
     }
     fn number(&self) -> Option<f64> {
@@ -1130,13 +1257,21 @@ fn compute_computed(
 ) -> Option<Cell> {
     match field.function.as_str() {
         "add" | "subtract" | "multiply" | "divide" => {
-            let left = resolve_field(&field.field, row, headers, def, at, stack)?.number()?;
+            let left =
+                def.source_number(&resolve_field(&field.field, row, headers, def, at, stack)?)?;
             let right = if !field.other_field.is_empty() {
-                resolve_field(&field.other_field, row, headers, def, at, stack)?.number()?
+                def.source_number(&resolve_field(
+                    &field.other_field,
+                    row,
+                    headers,
+                    def,
+                    at,
+                    stack,
+                )?)?
             } else {
                 parse_number(&field.constant)?
             };
-            Some(Cell::Num(match field.function.as_str() {
+            let n = match field.function.as_str() {
                 "add" => left + right,
                 "subtract" => left - right,
                 "multiply" => left * right,
@@ -1147,16 +1282,25 @@ fn compute_computed(
                         left / right
                     }
                 }
-            }))
+            };
+            n.is_finite().then_some(Cell::Num(n))
         }
         "days-between" => {
-            let left = resolve_field(&field.field, row, headers, def, at, stack)?.date()?;
-            let right = resolve_field(&field.other_field, row, headers, def, at, stack)?.date()?;
-            Some(Cell::Num((right - left).num_seconds() as f64 / 86400.0))
+            let left = def
+                .source_date(&resolve_field(&field.field, row, headers, def, at, stack)?.text())?;
+            let right = def.source_date(
+                &resolve_field(&field.other_field, row, headers, def, at, stack)?.text(),
+            )?;
+            Some(Cell::Num(
+                (right - left).num_milliseconds() as f64 / 86_400_000.0,
+            ))
         }
         "age-days" => {
-            let date = resolve_field(&field.field, row, headers, def, at, stack)?.date()?;
-            Some(Cell::Num((at - date).num_seconds() as f64 / 86400.0))
+            let date = def
+                .source_date(&resolve_field(&field.field, row, headers, def, at, stack)?.text())?;
+            Some(Cell::Num(
+                (at - date).num_milliseconds() as f64 / 86_400_000.0,
+            ))
         }
         "length" => Some(Cell::Num(
             resolve_field(&field.field, row, headers, def, at, stack)?
@@ -1176,13 +1320,20 @@ fn compute_computed(
             } else {
                 resolve_field(&field.other_field, row, headers, def, at, stack)?.text()
             };
-            Some(Cell::Txt(format!("{left}{right}")))
+            if utf16_len(&left) + utf16_len(&field.constant) + utf16_len(&right) > 100_000 {
+                def.overflow.set(true);
+                return None;
+            }
+            Some(Cell::Txt(format!("{left}{}{right}", field.constant)))
         }
         "coalesce" => {
             if let Some(cell) = resolve_field(&field.field, row, headers, def, at, stack)
                 && !cell.text().trim().is_empty()
             {
                 return Some(cell);
+            }
+            if def.mapping.is_some() {
+                return Some(Cell::Txt(field.constant.clone()));
             }
             if !field.other_field.is_empty()
                 && let Some(cell) = resolve_field(&field.other_field, row, headers, def, at, stack)
@@ -1268,7 +1419,12 @@ fn resolve_field(
             Some(keys) => *keys.get(role)?,
             None => role_index(role)?,
         };
-        row.get(index).map(|value| Cell::Txt(value.clone()))
+        row.get(index).map(|value| {
+            Cell::Txt(match &def.mapping {
+                Some(m) => m.query_value(role, value).to_owned(),
+                None => value.clone(),
+            })
+        })
     } else if let Some(column) = field.strip_prefix("column:") {
         if def.bindings.is_none()
             && let Ok(index) = column.parse::<usize>()
@@ -1280,7 +1436,13 @@ fn resolve_field(
             .iter()
             .position(|header| header == column)
             .and_then(|index| row.get(index))
-            .map(|value| Cell::Txt(value.clone()))
+            .map(|value| {
+                Cell::Txt(if let Some(m) = &def.mapping {
+                    m.query_value(column, value).to_owned()
+                } else {
+                    value.clone()
+                })
+            })
     } else if let Some(key) = field.strip_prefix("calc:") {
         eval_computed(key, row, headers, def, at, stack)
     } else {
@@ -1297,12 +1459,12 @@ fn resolve_operand(
     parameters: &BTreeMap<String, String>,
 ) -> Option<Cell> {
     match source {
-        "literal" => Some(Cell::Txt(value.to_string())),
+        "literal" => Some(Cell::Txt(value.trim().to_string())),
         "field" => resolve_field(value, row, headers, def, at, &mut Vec::new()),
         "parameter" => parameters
             .get(value)
             .filter(|item| !item.trim().is_empty())
-            .map(|item| Cell::Txt(item.clone())),
+            .map(|item| Cell::Txt(item.trim().to_owned())),
         _ => None,
     }
 }
@@ -1320,6 +1482,9 @@ fn eval_condition(
     at: NaiveDateTime,
     parameters: &BTreeMap<String, String>,
 ) -> Option<bool> {
+    if def.mapping.is_some() {
+        return def.test_condition(condition, row, headers, at, parameters);
+    }
     let left = resolve_field(&condition.field, row, headers, def, at, &mut Vec::new())?;
     let left_text = left.text();
     if condition.operator == "empty" {
@@ -1675,13 +1840,14 @@ fn percentile_value(values: &[f64], percentile: f64) -> Option<f64> {
     }
     let mut sorted = values.to_vec();
     sorted.sort_by(|a, b| a.partial_cmp(b).unwrap_or(std::cmp::Ordering::Equal));
-    let position = (sorted.len() - 1) as f64 * (percentile / 100.0);
+    let position = (sorted.len() - 1) as f64 * percentile / 100.0;
     let low = position.floor() as usize;
     let high = position.ceil() as usize;
     if low == high {
         Some(sorted[low])
     } else {
-        Some(sorted[low] + (sorted[high] - sorted[low]) * (position - low as f64))
+        let fraction = position - low as f64;
+        Some(sorted[low] * (1.0 - fraction) + sorted[high] * fraction)
     }
 }
 fn compute_agg(
@@ -1692,6 +1858,9 @@ fn compute_agg(
     at: NaiveDateTime,
     base_len: usize,
 ) -> AggOutcome {
+    if def.mapping.is_some() {
+        return native::aggregate(def, indices, rows, headers, at, base_len);
+    }
     match def.aggregate.as_str() {
         "count" => AggOutcome {
             value: Some(indices.len() as f64),
@@ -1867,6 +2036,9 @@ fn group_key(
 }
 #[derive(Clone, Debug)]
 struct ResultData {
+    invalid: usize,
+    excluded: usize,
+    contributions: usize,
     available: bool,
     message: String,
     metric_value: Option<f64>,
@@ -1878,6 +2050,53 @@ struct ResultData {
     hierarchy: Vec<Group>,
     base_len: usize,
 }
+// DashboardService + AppendDashboardQueries evaluate against the unfiltered
+// native population, without copying ticket cells into another table.
+// The metric contains only contributing rows. Query drilldown still returns
+// all selected rows, including those with unreadable numeric values.
+pub(in crate::ui::original) struct AlertMetric {
+    pub value: Option<f64>,
+    pub unit: String,
+    pub sample: usize,
+    pub rows: Vec<usize>,
+}
+pub(in crate::ui::original) fn alert_metric(
+    source: &super::tableaux::Source<'_>,
+    query: &Value,
+    population: &[usize],
+    grain: &'static str,
+    offset: chrono::FixedOffset,
+) -> Option<AlertMetric> {
+    let table = source.table;
+    let mapping = source.mapping?;
+    let mut def = parse_query(query).ok()?;
+    validate_definition(&def, &mut Diagnostic::default(), Vocabulary::Published).ok()?;
+    if population.iter().any(|&i| i >= table.rows().len()) {
+        return None;
+    }
+    def.offset = offset;
+    def.mapping = Some(mapping.clone());
+    def.bindings = Some(mapping.indices(&table.headers));
+    def.literals = Some(mapping.quality_dates());
+    def.grain = grain;
+    def.cohort = Some(population.to_vec());
+    let parameters = def.default_parameters();
+    def.check_inputs(&table.headers, &parameters).ok()?;
+    let (result, rows) = evaluate_with_contributors(
+        &def,
+        &parameters,
+        table.rows(),
+        &table.headers,
+        source.opened,
+    )
+    .ok()?;
+    result.available.then_some(AlertMetric {
+        value: result.metric_value,
+        unit: result.metric_unit,
+        sample: result.metric_sample,
+        rows,
+    })
+}
 fn evaluate_query(
     def: &QueryDef,
     parameters: &BTreeMap<String, String>,
@@ -1885,6 +2104,15 @@ fn evaluate_query(
     headers: &[String],
     at: NaiveDateTime,
 ) -> Local<ResultData> {
+    evaluate_with_contributors(def, parameters, rows, headers, at).map(|(data, _)| data)
+}
+fn evaluate_with_contributors(
+    def: &QueryDef,
+    parameters: &BTreeMap<String, String>,
+    rows: &[Vec<String>],
+    headers: &[String],
+    at: NaiveDateTime,
+) -> Local<(ResultData, Vec<usize>)> {
     let base = match &def.cohort {
         Some(v) => v.clone(),
         None => base_rows(&def.base_probe, rows, at)?,
@@ -1896,13 +2124,19 @@ fn evaluate_query(
     )?;
     let mut retained = Vec::new();
     let mut unknown = BTreeSet::new();
+    let (mut invalid, mut excluded) = (0, 0);
     for &index in &base {
         let values = def
             .conditions
             .iter()
             .map(|condition| eval_condition(condition, &rows[index], headers, def, at, parameters))
             .collect::<Vec<_>>();
-        match logic.evaluate(&values) {
+        let decision = logic.evaluate(&values);
+        if values.iter().any(Option::is_none) {
+            invalid += 1;
+            excluded += usize::from(decision != Some(true));
+        }
+        match decision {
             Some(true) => retained.push(index),
             Some(false) => {}
             None => {
@@ -1949,22 +2183,32 @@ fn evaluate_query(
             .collect::<Vec<_>>();
         (groups, hierarchy)
     };
-    Ok(ResultData {
-        available: outcome.available,
-        message: outcome.message,
-        metric_value: outcome.value,
-        metric_unit: outcome.unit,
-        metric_sample: outcome.sample,
-        unknown_rows: unknown.len(),
-        rows: retained,
-        groups,
-        hierarchy,
-        base_len: base.len(),
-    })
+    if def.overflow.get() {
+        return Err(native::TOO_LONG);
+    }
+    Ok((
+        ResultData {
+            invalid,
+            excluded,
+            contributions: outcome.contributions.len(),
+            available: outcome.available,
+            message: outcome.message,
+            metric_value: outcome.value,
+            metric_unit: outcome.unit,
+            metric_sample: outcome.sample,
+            unknown_rows: unknown.len(),
+            rows: retained,
+            groups,
+            hierarchy,
+            base_len: base.len(),
+        },
+        outcome.contributions,
+    ))
 }
 
 #[derive(Clone, Debug)]
 struct Run {
+    offset: chrono::FixedOffset,
     calculated: NaiveDateTime,
     id: String,
     revision: u64,
@@ -2001,6 +2245,8 @@ fn seed_value(id: &str, name: &str, category: &str, base: &str, group: &str) -> 
     })
 }
 pub(in crate::ui::original) struct State {
+    diagnostic: Diagnostic,
+    scope: Option<(glpi_pilot::permissions::Role, i64)>,
     preview: Option<packs::Preview>,
     queries: Vec<Value>,
     run: Option<Run>,
@@ -2008,6 +2254,8 @@ pub(in crate::ui::original) struct State {
 impl Default for State {
     fn default() -> Self {
         Self {
+            diagnostic: Diagnostic::default(),
+            scope: None,
             preview: None,
             queries: vec![
                 seed_value(
@@ -2045,7 +2293,7 @@ impl Default for State {
 }
 fn require_run<'a>(state: &'a State, a: &Value, rev: u64) -> Local<&'a Run> {
     let run = state.run.as_ref().ok_or(STALE_RUN)?;
-    let id = a.get("runId").and_then(Value::as_str).ok_or(STALE_RUN)?;
+    let id = text_arg(a, "runId", 96)?.ok_or(STALE_RUN)?;
     if a["revision"] != rev || run.id != id || run.revision != rev {
         return Err(STALE_RUN);
     }
@@ -2072,6 +2320,22 @@ fn metric_json(def: &QueryDef, result: &ResultData) -> Value {
 }
 
 impl State {
+    pub(in crate::ui::original) fn bind_profile(
+        &mut self,
+        role: glpi_pilot::permissions::Role,
+        epoch: i64,
+    ) {
+        if self.scope.is_some_and(|prior| prior != (role, epoch)) {
+            // Even two identical libraries cannot share a comparison or
+            // an import token across a change of authorization.
+            *self = Self::original();
+        }
+        self.scope = Some((role, epoch));
+        self.diagnostic.0 = None;
+    }
+    pub(in crate::ui::original) fn message(&mut self, error: &str) -> Option<String> {
+        self.diagnostic.0.take().filter(|_| error == FORMULA)
+    }
     pub(in crate::ui::original) fn projection(
         &self,
         table: &super::List,
@@ -2202,7 +2466,11 @@ impl super::tableaux::Source<'_> {
             .find(|q| q["id"] == id)
             .ok_or("Requête absente.")?;
         let mut def = parse_query(q)?;
-        validate_query(&def)?;
+        validate_definition(
+            &def,
+            &mut Diagnostic::default(),
+            Vocabulary::for_source(self.mapping.is_some()),
+        )?;
         if let Some(mapping) = self.mapping {
             if !self.supports(&def.base_probe) {
                 return Err(super::tableaux::UNSUP);
@@ -2215,8 +2483,13 @@ impl super::tableaux::Source<'_> {
             }
             def.grain = self.grain();
             def.mapping = Some(mapping.clone());
+            def.literals = Some(mapping.quality_dates());
             def.bindings = Some(mapping.indices(&self.table.headers));
-            if !def.has_inputs(&self.table.headers) {
+            if !def.has_inputs(&self.table.headers)
+                || def
+                    .check_inputs(&self.table.headers, &def.default_parameters())
+                    .is_err()
+            {
                 return Err(super::tableaux::UNSUP);
             }
             def.cohort = Some(cohort);
@@ -2271,11 +2544,12 @@ struct View<'a> {
 }
 impl View<'_> {
     fn dispatch(&mut self, op: &str, a: &Value, rev: u64) -> Local<Value> {
+        self.requetes.diagnostic.0 = None;
         if self.mapping.is_some()
-            && (matches!(
+            && matches!(
                 op,
                 "queries.preview" | "queries.results" | "queries.explain" | "queries.rows"
-            ) || (op == "queries.save" && a.get("runId").is_some()))
+            )
             && a["revision"] != rev
         {
             return Err("Le relevé a changé. Rechargez la vue avant de poursuivre.");
@@ -2356,10 +2630,13 @@ impl View<'_> {
         if a["revision"] != rev {
             return Err("Le relevé a changé. Rechargez la vue avant de poursuivre.");
         }
-        let table = self.table.ok_or(EMPTY)?;
-        let definition_value = a.get("query").ok_or(BAD)?;
-        let mut def = parse_query(definition_value)?;
-        validate_query(&def)?;
+        self.table.ok_or(EMPTY)?;
+        let mut def = input_definition(a.get("query").ok_or("Argument requis : query")?)?;
+        validate_definition(
+            &def,
+            &mut self.requetes.diagnostic,
+            Vocabulary::for_source(self.mapping.is_some()),
+        )?;
         let mut parameters = def.default_parameters();
         if let Some(raw) = a.get("parameters") {
             let Some(map) = raw.as_object() else {
@@ -2395,42 +2672,29 @@ impl View<'_> {
             Some(value) => Some(parse_query(value)?),
             None => None,
         };
-        let rows = table.rows();
-        let headers = &table.headers;
         let at = self.opened;
-        self.bind(&mut def, at)?;
-        if let Some(q) = &mut original_def {
-            self.bind(q, at)?;
-        }
-        let evaluated = evaluate_query(&def, &parameters, rows, headers, at)?;
+        let evaluated = self.evaluate(&mut def, &parameters, None)?;
         let baseline = original_def
-            .as_ref()
+            .as_mut()
             .map(|original| {
-                evaluate_query(original, &original.default_parameters(), rows, headers, at)
+                let defaults = original.default_parameters();
+                self.evaluate(original, &defaults, None)
             })
             .transpose()?;
-        let added = if baseline.as_ref().is_some_and(|item| item.available) && evaluated.available {
-            evaluated
-                .rows
-                .iter()
-                .copied()
-                .filter(|index| !baseline.as_ref().unwrap().rows.contains(index))
-                .collect()
-        } else {
-            Vec::new()
-        };
-        let removed = if baseline.as_ref().is_some_and(|item| item.available) && evaluated.available
+        let (added, removed) = if let Some(previous) = &baseline
+            && previous.available
+            && evaluated.available
         {
-            baseline
-                .as_ref()
-                .unwrap()
-                .rows
-                .iter()
-                .copied()
-                .filter(|index| !evaluated.rows.contains(index))
-                .collect()
+            let diff = |a: &[usize], b: &[usize]| -> Vec<usize> {
+                let old: HashSet<_> = b.iter().copied().collect();
+                a.iter().copied().filter(|i| !old.contains(i)).collect()
+            };
+            (
+                diff(&evaluated.rows, &previous.rows),
+                diff(&previous.rows, &evaluated.rows),
+            )
         } else {
-            Vec::new()
+            (vec![], vec![])
         };
         let run_id = super::team::guid()?;
         let stamp = at.format("%Y-%m-%dT%H:%M:%S").to_string();
@@ -2472,52 +2736,17 @@ impl View<'_> {
             result["extractedAt"] = self.session["date"].clone();
             let stamp = self.stamp.ok_or(BAD)?;
             result["calculatedAt"] = stamp.to_rfc3339().into();
-            let grain = def.grain;
-            if matches!(def.aggregate.as_str(), "count" | "percent") {
-                result["metric"]["sample"] = json!(evaluated.base_len);
-            }
-            result["grain"] = grain.into();
-            if def.aggregate == "count" {
-                result["metric"]["unit"] = grain.into();
-                result["metric"]["key"] = json!(format!("query:{}", def.id));
-                result["metric"]["label"] = json!(def.name);
-                result["metric"]["count"] = json!(evaluated.rows.len());
-                result["metric"]["missingSample"] = json!(evaluated.unknown_rows);
-                result["metric"]["tone"] = "normal".into();
-                result["metric"]["volumeWeather"] = Value::Null;
-                result["message"] = json!(format!(
-                    "{} ligne(s) retenue(s) sur {}.",
-                    evaluated.rows.len(),
-                    evaluated.base_len
-                ));
-                if def.base_probe == "total" {
-                    let logic = if def.conditions.is_empty() {
-                        "Aucune condition supplémentaire.".to_string()
-                    } else {
-                        let tree = parse_logic(
-                            &def.condition_expression,
-                            def.conditions.len(),
-                            &def.match_mode,
-                        )?;
-                        format!(
-                            "Logique : {}. Une ligne n’est retenue que si l’expression est vraie. Les valeurs illisibles donnent un résultat indéterminé ; NON ne les transforme pas en valeurs vraies.",
-                            tree.describe()
-                        )
-                    };
-                    let incomplete = if result["complete"] == true {
-                        ""
-                    } else {
-                        "Le relevé source est incomplet ou son exhaustivité n’est pas confirmée. "
-                    };
-                    let instant = stamp.format("%d/%m/%Y %H:%M:%S %:z");
-                    result["metric"]["explanation"] = json!(format!(
-                        "Base : Toutes les lignes du périmètre ({} lignes du périmètre). Toutes les lignes récupérées ; aucun filtre de l’aperçu appliqué. Calculé au {instant}. {logic} Comparaisons textuelles littérales, insensibles à la casse, espaces de bord ignorés. {incomplete}Comptage des lignes retenues.",
-                        evaluated.base_len
-                    ));
-                }
+            result["grain"] = def.grain.into();
+            result["metric"] = self.metric(&def, &evaluated)?;
+            if let (Some(original), Some(previous)) = (&original_def, &baseline) {
+                result["comparison"]["metric"] = self.metric(original, previous)?;
+                let impacts = self.impacts(original, &def)?;
+                result["comparison"]["linked"] = json!(impacts.len());
+                result["comparison"]["impacts"] = json!(impacts);
             }
         }
         self.requetes.run = Some(Run {
+            offset: def.offset,
             calculated: at,
             id: run_id,
             revision: rev,
@@ -2625,7 +2854,12 @@ impl View<'_> {
             return Err("Ligne absente.");
         }
         let mut def = parse_query(&run.definition)?;
-        self.bind(&mut def, at)?;
+        if self.mapping.is_some() {
+            def.offset = run.offset;
+            if let Err(message) = self.prepare(&mut def, &run.parameters, at, None) {
+                return Ok(native::unexplained(row_index, message));
+            }
+        }
         let base = match &def.cohort {
             Some(v) => v.clone(),
             None => base_rows(&def.base_probe, rows, at)?,
@@ -2652,7 +2886,11 @@ impl View<'_> {
         )
         .unwrap_or(Node::All(Vec::new()));
         if self.mapping.is_some() {
-            return Ok(def.explain(table, row_index, run, within_base, &logic, &values));
+            let answer = def.explain(table, row_index, run, within_base, &logic, &values);
+            if def.overflow.get() {
+                return Ok(native::unexplained(row_index, native::TOO_LONG.to_string()));
+            }
+            return Ok(answer);
         }
         let decision_value = logic.evaluate(&values);
         let mut conditions = Vec::new();
@@ -2739,12 +2977,19 @@ impl View<'_> {
         }))
     }
     fn requetes_save(&mut self, a: &Value, rev: u64) -> Local<Value> {
-        let def = parse_query(a.get("query").ok_or(BAD)?)?;
+        let mut def = input_definition(a.get("query").ok_or("Argument requis : query")?)?;
         if self.mapping.is_none() && !BASES.iter().any(|(key, _)| *key == def.base_probe) {
             return Err("Base indisponible en simulation.");
         }
-        validate_query(&def)?;
+        validate_definition(
+            &def,
+            &mut self.requetes.diagnostic,
+            Vocabulary::for_source(self.mapping.is_some()),
+        )?;
         if a.get("runId").is_some() {
+            if self.mapping.is_some() && a["revision"] != rev {
+                return Err("Le relevé a changé. Rechargez la vue avant de poursuivre.");
+            }
             let accepted = {
                 let run = require_run(self.requetes, a, rev)?;
                 let Some(original) = &run.original else {
@@ -2758,9 +3003,7 @@ impl View<'_> {
                     .iter()
                     .find(|query| query.get("id").and_then(Value::as_str) == Some(def.id.as_str()))
                     .cloned()
-                    .ok_or(
-                        "La définition a changé. Recommencez la comparaison avant de remplacer la requête.",
-                    )?;
+                    .ok_or("Requête introuvable.")?;
                 canon(&current) == canon(original)
                     && canon(&def.to_value()) == canon(&run.definition)
             };
@@ -2770,6 +3013,9 @@ impl View<'_> {
                 );
             }
         }
+        // Stored labels are cleaned only after comparison of the exact
+        // submitted definition. A different case is not an implicit rename.
+        def.clean_labels()?;
         let mut replaced = false;
         for query in &mut self.requetes.queries {
             if query.get("id").and_then(Value::as_str) == Some(def.id.as_str()) {
@@ -2781,6 +3027,15 @@ impl View<'_> {
         if !replaced {
             if self.requetes.queries.len() >= MAX_QUERIES {
                 return Err("La bibliothèque doit contenir au maximum 128 requêtes.");
+            }
+            if self.requetes.queries.iter().any(|q| {
+                q["id"]
+                    .as_str()
+                    .is_some_and(|id| id.eq_ignore_ascii_case(&def.id))
+            }) {
+                return Err(
+                    "Chaque requête doit avoir un identifiant unique dans la bibliothèque.",
+                );
             }
             self.requetes.queries.push(def.to_value());
         }
