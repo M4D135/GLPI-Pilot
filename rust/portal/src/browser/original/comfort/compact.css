@@ -1,0 +1,71 @@
+
+/* Compact density is a local choice in the table tools. */
+html.pilot-dense-tickets .tickets-detail-pane:has(.work-ticket-heading h2:not(:empty)) .tickets-path-title { display:none }
+html.pilot-dense-tickets .tickets-working-panel.work-ticket-reader { padding:12px 16px }
+html.pilot-dense-tickets .tickets-path { padding:6px 12px }
+html.pilot-dense-tickets .tickets-workspace { gap:6px }
+html.pilot-dense-tickets .tickets-panel-heading h2 { font-size:1.24rem; max-width:100%; overflow-wrap:anywhere }
+html.pilot-dense-tickets .tickets-list-pane>.ticket-tools-context { gap:4px; margin:0 0 5px }
+html.pilot-dense-tickets .tickets-source-list { padding:8px; border-radius:12px }
+html.pilot-dense-tickets .tickets-list-context { overflow-wrap:anywhere }
+html.pilot-dense-tickets .pilot-row-details { min-width:0; max-width:100%; text-align:left }
+html.pilot-dense-tickets .pilot-row-details summary { color:var(--accent); cursor:pointer; padding:4px; font-size:12px; font-weight:600 }
+html.pilot-dense-tickets .pilot-row-details summary:focus-visible { outline:2px solid var(--accent); border-radius:4px }
+html.pilot-dense-tickets .pilot-row-details[open]>*:not(summary) { display:block; white-space:normal; overflow-wrap:anywhere; margin:4px 0 }
+html.pilot-dense-tickets .tickets-list-pane .toolbar { gap:4px }
+html.pilot-dense-tickets .tickets-list-pane .button,
+html.pilot-dense-tickets .tickets-workspace-heading .button { min-height:28px; padding:4px 8px; font-size:12px }
+html.pilot-dense-tickets .tickets-work-scope { margin:0 0 4px }
+html.pilot-dense-tickets .tickets-search-rail { gap:6px; margin-bottom:5px }
+html.pilot-dense-tickets .tickets-search-rail>:is(input,select) { width:auto; min-width:0; min-height:32px; height:auto; flex:1 1 124px; padding:5px 8px; font-size:13px }
+html.pilot-dense-tickets .tickets-search-rail>input:first-child { flex:2 1 178px }
+html.pilot-dense-tickets .tickets-query-pills { margin:3px 0 }
+html.pilot-dense-tickets .tickets-source-list .data-table :is(td,th) { padding:4px 6px; vertical-align:middle }
+html.pilot-dense-tickets .tickets-list-reference { gap:4px }
+html.pilot-dense-tickets .tickets-compact-grid .data-table th:nth-child(2) { width:37% }
+html.pilot-dense-tickets .tickets-list-identity { grid-template-columns:auto minmax(0,1fr); align-items:center; gap:7px }
+html.pilot-dense-tickets .tickets-list-title,
+html.pilot-dense-tickets .tickets-description-preview { display:block; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; max-width:100%; min-width:0; line-height:1.45 }
+html.pilot-dense-tickets .tickets-list-context:has(.pilot-row-details:not([open])) { display:flex; flex-wrap:wrap; gap:4px; align-items:center; justify-content:space-between }
+html.pilot-dense-tickets .tickets-list-context>.badge { max-width:100%; white-space:normal }
+html.pilot-dense-tickets .tickets-workspace .toolbar:empty { display:none }
+html.pilot-dense-tickets .tickets-source-list .tickets-list-title:focus-visible { white-space:normal }
+html.pilot-dense-tickets .tickets-source-list { min-width:0 }
+html.pilot-dense-tickets .tickets-search-rail>.button { white-space:normal; min-width:0 }
+html.pilot-dense-tickets .tickets-workspace-heading { padding-block:0; gap:5px }
+html.pilot-dense-tickets .tickets-workspace-heading .toolbar { gap:4px }
+html.pilot-dense-tickets .tickets-list-pane .ticket-tools-nav .ticket-tool { min-height:26px; padding:3px 8px }
+html.pilot-dense-tickets .tickets-record-grid .table-scroll { min-height:0; max-height:min(65vh,850px) }
+@media(min-width:950px) {
+  html.pilot-dense-tickets .tickets-list-pane>.ticket-tools-context { display:flex; flex-wrap:wrap; align-items:center; gap:10px }
+  html.pilot-dense-tickets .tickets-compact-grid .data-table th:nth-last-child(2) { width:21% }
+  html.pilot-dense-tickets .tickets-list-context:has(.pilot-row-details:not([open])) { flex-wrap:nowrap }
+  html.pilot-dense-tickets .tickets-compact-grid .tickets-list-context>.badge { min-width:0; white-space:normal; overflow-wrap:anywhere }
+  html.pilot-dense-tickets .tickets-compact-grid .tickets-list-context>.pilot-row-details:not([open]) { flex:none }
+  html.pilot-dense-tickets .workspace:has(.tickets-workspace) { padding-block:8px }
+  html.pilot-dense-tickets .workspace:has(.tickets-workspace) .page-heading { margin-block:3px; padding-block:0; min-height:0 }
+  html.pilot-dense-tickets .workspace:has(.tickets-workspace) .page-heading h1 { font-size:20px; margin:0 }
+  html.pilot-dense-tickets .workspace:has(.tickets-workspace) .local-test-banner { padding-block:4px; margin-bottom:6px }
+  html.pilot-dense-tickets .tickets-list-reference { display:grid; gap:0 }
+  html.pilot-dense-tickets .tickets-row-priority { font-size:10px; line-height:1.2 }
+  html.pilot-dense-tickets .tickets-receipt { margin-top:1px }
+}
+@media(max-width:949px) {
+  html.pilot-dense-tickets .workspace:has(.tickets-workspace) { padding:8px 12px 24px }
+  html.pilot-dense-tickets .workspace:has(.tickets-workspace) :is(.page-heading,.local-test-banner) { margin-bottom:6px; padding-block:4px }
+  html.pilot-dense-tickets .tickets-workspace,html.pilot-dense-tickets .tickets-workspace .tickets-split { grid-template-columns:minmax(0,1fr) }
+  html.pilot-dense-tickets .tickets-workspace .tickets-split { min-width:0 }
+  html.pilot-dense-tickets .tickets-list-pane :is(.toolbar,.ticket-tools-nav,.ticket-tools-context,.tickets-source-list,.tickets-work-scope,.tickets-list-footer) { min-width:0; max-width:100%; flex-wrap:wrap }
+  html.pilot-dense-tickets .tickets-list-pane .ticket-tools-nav { display:flex }
+  html.pilot-dense-tickets .tickets-list-pane .ticket-tools-nav .ticket-tool { white-space:normal; min-width:0 }
+  html.pilot-dense-tickets .tickets-compact-grid :is(.table-scroll,.data-table) { overflow-x:auto }
+  html.pilot-dense-tickets .tickets-search-rail { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(136px,100%),1fr)) }
+  html.pilot-dense-tickets .tickets-search-rail>input:first-child { grid-column:1/-1 }
+  html.pilot-dense-tickets .tickets-compact-grid :is(.table-scroll,.data-table,tbody) { display:block; width:100%; max-width:100%; min-width:0 }
+  html.pilot-dense-tickets .tickets-compact-grid :is(thead,tbody) tr { display:flex; flex-wrap:wrap; gap:2px; padding:5px; align-items:center }
+  html.pilot-dense-tickets .tickets-compact-grid thead { display:block; position:static }
+  html.pilot-dense-tickets .tickets-compact-grid .data-table tr>:is(th,td) { display:block; width:auto; min-width:0; max-width:100%; white-space:normal; position:static; flex:1 1 160px }
+  html.pilot-dense-tickets .tickets-compact-grid .data-table tr>:first-child { flex:0 0 35px }
+  html.pilot-dense-tickets .tickets-list-identity { grid-template-columns:1fr }
+  html.pilot-dense-tickets .tickets-list-title { white-space:normal }
+}

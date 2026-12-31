@@ -6,6 +6,7 @@
 //! - Demo mode never mutates real backups or administers PostgreSQL.
 //! - Administrative credentials are never logged, cached, or persisted.
 use super::*;
+mod vault;
 use crate::{library::reset::Preview, site::Site, workspace};
 use std::{
     fs,
@@ -15,6 +16,7 @@ use std::{
     },
     time::{Duration, Instant},
 };
+pub(super) use vault::on_open as restore_on_open;
 
 pub(super) const OPS: &[&str] = &[
     "admin.local.preview",
@@ -41,9 +43,6 @@ const ERR_RESET_CONFIRM: &str =
 const ERR_PG_MODE: &str = "Sélectionnez PostgreSQL avant de préparer la base distante.";
 const ERR_PG_ADMIN: &str =
     "Indiquez le compte administrateur PostgreSQL, distinct du compte technique.";
-const ERR_BACKUP_CONFIRM: &str =
-    "Affichez ce que la sauvegarde contient, puis confirmez la reprise.";
-const ERR_BACKUP_SETTINGS_CONFIRM: &str = "Confirmez la reprise des réglages.";
 const ERR_BAD_OP_ID: &str = "Identifiant d’opération invalide.";
 const RESET_TTL: Duration = Duration::from_secs(600);
 
@@ -58,6 +57,7 @@ struct ResetDraft {
 #[derive(Default)]
 pub(super) struct State {
     reset_draft: Option<ResetDraft>,
+    review: Option<workspace::recovery::shelf::Review>,
     setup: Option<Setup>,
 }
 
@@ -285,6 +285,9 @@ impl Host {
         a: &Value,
     ) -> Local<Value> {
         let role = self.profile.active();
+        if op.starts_with("backup.") {
+            return self.backups(win, web, id, op, a);
+        }
         if role == Role::User {
             return Err(PROFILE);
         }
@@ -375,65 +378,6 @@ impl Host {
                     })
             }
             "admin.sites.export" => self.site_patch_action(win, web, id, op, a),
-            "backup.list" | "backup.create" | "backup.preview" | "backup.restore"
-            | "backup.settings" => {
-                check_admin(role)?;
-                if self.demo.is_some() || self.check {
-                    return Err(ERR_DEMO_BACKUP);
-                }
-                let name = a["name"].as_str().unwrap_or("").trim();
-                let code = a["code"].as_str().unwrap_or("").trim();
-                let groups = a["categories"].as_str().unwrap_or("manquants").trim();
-                if [name, code, groups]
-                    .iter()
-                    .any(|v| v.len() > 200 || v.contains(';') || v.chars().any(char::is_control))
-                {
-                    return Err(ERR_BACKUP_CONFIRM);
-                }
-                let (action, input) = match op {
-                    "backup.list" => (37, String::new()),
-                    "backup.create" => (38, String::new()),
-                    "backup.preview" if !name.is_empty() => (39, name.to_owned()),
-                    "backup.settings"
-                        if a["confirmed"] == true && !name.is_empty() && !code.is_empty() =>
-                    {
-                        (41, format!("{name};{code}"))
-                    }
-                    "backup.settings" => return Err(ERR_BACKUP_SETTINGS_CONFIRM),
-                    "backup.restore"
-                        if a["confirmed"] == true && !name.is_empty() && !code.is_empty() =>
-                    {
-                        (40, format!("{name};{code};{groups}"))
-                    }
-                    _ => return Err(ERR_BACKUP_CONFIRM),
-                };
-                let epoch = policy::generation();
-                let profile = self.profile;
-                let guard = || {
-                    !policy::blocked()
-                        && policy::profile() == profile
-                        && policy::generation() == epoch
-                };
-                let base = work::local(false)?;
-                let site = Site::parse(&archives::site(&self.settings.value)?)
-                    .map(|s| s.home().to_owned())
-                    .ok_or("Configurez une installation GLPI valide.")?;
-                let mut store = workspace::Store::open(&base, &site, role)?;
-                let summary = store.recovery(
-                    role,
-                    action,
-                    &input,
-                    |msg| web.confirming(id, || win.confirm(msg)),
-                    guard,
-                )?;
-                if !guard() {
-                    return Err(PROFILE);
-                }
-                if action == 40 || action == 41 {
-                    self.revision += 1;
-                }
-                Ok(json!({"summary":summary,"message":summary}))
-            }
             "app.diagnostic" => self.operations(true),
             "operations.acknowledge" => {
                 let key = State::operation_id(a)?;

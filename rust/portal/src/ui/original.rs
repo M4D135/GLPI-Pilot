@@ -20,6 +20,7 @@ mod copies;
 mod demo;
 mod distribution;
 mod documents;
+mod drafts;
 mod grid;
 mod home;
 mod journal;
@@ -148,6 +149,16 @@ static KNOWN: LazyLock<Vec<&str>> = LazyLock::new(|| {
         .lines()
         .collect()
 });
+// The original 537 names are pinned. Additions are separately enumerated
+// and admitted only by the authenticated local Windows renderer.
+pub(super) const NATIVE: &[&str] = &["pilot.draft", "pilot.calls", "pilot.review", "pilot.notes"];
+static ACCEPTED: LazyLock<Vec<&str>> = LazyLock::new(|| {
+    KNOWN
+        .iter()
+        .copied()
+        .chain(NATIVE.iter().copied())
+        .collect()
+});
 struct Host {
     desktop: glpi_pilot::desktop::Desktop,
     settings: preferences::Settings,
@@ -240,8 +251,17 @@ impl Host {
         let archives = archives::Archives::load(&mut settings.value, check, profile.active())?;
         records_cache::interpretation::load_active(&mut settings.value, check, profile.active())?;
         records_cache::people::hydrate(&mut settings.value, check, profile.active())?;
-        let pilot =
+        let mut pilot =
             pilot::Pilot::load(&mut settings.value, check, profile.active()).unwrap_or_default();
+        // A refused recovery must not prevent startup. The next backup.list
+        // reports the retained refusal instead of retrying at each launch.
+        let _ = admin_backup::restore_on_open(
+            check,
+            profile,
+            &archives,
+            &mut pilot,
+            &mut settings.value,
+        );
         Ok(Self {
             engine: String::new(),
             desktop: Default::default(),
@@ -498,6 +518,7 @@ impl Host {
         id: &str,
         op: &str,
         args: &Value,
+        identity_notice: &mut Option<Value>,
     ) -> Local<Value> {
         if policy::blocked() || self.change || policy::profile() != self.profile {
             return Err(PROFILE);
@@ -548,6 +569,7 @@ impl Host {
             Self::map_access(role)?;
         }
         if (op == "workplace.scope"
+            || op.starts_with("backup.")
             || records_cache::personal::OPS.contains(&op)
             || records_cache::population_book::OPS.contains(&op)
             || records_cache::terrain_book::OPS.contains(&op)
@@ -569,7 +591,10 @@ impl Host {
         }
         if matches!(
             op,
-            "calendar.suggest"
+            "identity.get"
+                | "identity.set"
+                | "identity.create"
+                | "calendar.suggest"
                 | "calendar.get"
                 | "calendar.summary"
                 | "calendar.item"
@@ -598,6 +623,13 @@ impl Host {
         }
         if op.starts_with("admin.") && role != Role::Admin {
             return Err("Cette action nécessite le profil Administrateur.");
+        }
+        if NATIVE.contains(&op) {
+            if role == Role::User || self.demo.is_some() || self.records_cache.testing() {
+                return Err(PROFILE);
+            }
+            self.check_live_grid(web)?;
+            return self.private_workplace(win, web, id, op, args);
         }
         if !OPS.contains(&op) {
             return Err(UNAVAILABLE);
@@ -1708,7 +1740,7 @@ impl Host {
         }
         if demo::identity::OPS.contains(&op) {
             if self.demo.is_none() {
-                return self.active_identity(web, op, args);
+                return self.active_identity(web, op, args, identity_notice);
             }
             if role == Role::User {
                 return Err(PROFILE);
@@ -2013,7 +2045,7 @@ impl Host {
         self.component_tick(web)?;
         for _ in 0..bridge::MAX_PENDING {
             let Some(msg) = web.receive() else { break };
-            let request = match Original::parse(&msg, &KNOWN) {
+            let request = match Original::parse(&msg, &ACCEPTED) {
                 Ok(r) => r,
                 Err(e) => {
                     if let Some(reply) = e.reply() {
@@ -2080,7 +2112,9 @@ impl Host {
                         || op == "dashboard.presentation.save")
                         .then(|| self.settings.value["dashboard"].clone());
                     let prior_revision = self.revision;
-                    let mut answer = self.call(win, web, &id, &op, &args);
+                    // Notice metadata is scoped to this request, never sent as part of the command response.
+                    let mut identity_notice = None;
+                    let mut answer = self.call(win, web, &id, &op, &args, &mut identity_notice);
                     web.sync_tiles(
                         self.revision,
                         self.profile.active(),
@@ -2192,7 +2226,9 @@ impl Host {
                                             json!({"settings":settings,"revision":self.revision})
                                         }
                                         "workplace.changed" => json!({"revision":self.revision}),
-                                        _ => json!({"identity":key}),
+                                        _ => identity_notice
+                                            .take()
+                                            .unwrap_or_else(|| json!({"identity":key})),
                                     };
                                     event(web, topic, value)?;
                                 }
@@ -2456,7 +2492,7 @@ pub(super) fn run(mut log: Option<&mut std::fs::File>) -> Result<()> {
     let win = Window::new(check, true)?;
     'reopen: loop {
         let mut host = Host::new(check)?;
-        let web = Original::new(Parent(win.hwnd), &KNOWN)?;
+        let web = Original::new(Parent(win.hwnd), &ACCEPTED)?;
         host.engine = web.engine.clone();
         resize(&win, &web)?;
         let mut test = check::Check::default();

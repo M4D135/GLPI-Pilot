@@ -95,6 +95,15 @@ pub fn require(actual: Role, admin: bool) -> Result<()> {
     }
     Ok(())
 }
+/// An operator can read the single approved sites manifest and its CSV
+/// without receiving the path or a handle to the software distribution.
+#[derive(PartialEq, Eq)]
+pub(crate) struct SitePatchSource(PathBuf);
+impl SitePatchSource {
+    pub(crate) fn read(&self, expected: Option<(&str, usize)>) -> Result<(String, Vec<u8>)> {
+        crate::atlas::draft::patch::sites::read(&self.0, expected)
+    }
+}
 impl Store {
     pub fn open(base: &Path, installation: &str, role: Role) -> Result<Self> {
         require(role, false)?;
@@ -289,6 +298,13 @@ impl Store {
     // Separate from the shared journal, its backups, and the original updater.
     pub fn distribution(&self, role: Role) -> Result<PathBuf> {
         require(role, true)?;
+        self.configured_distribution()
+    }
+    pub(crate) fn site_patch_source(&self, role: Role) -> Result<SitePatchSource> {
+        require(role, false)?;
+        self.configured_distribution().map(SitePatchSource)
+    }
+    fn configured_distribution(&self) -> Result<PathBuf> {
         let file = self.root.join("distribution.v1");
         if !file.try_exists().map_err(|_| IO)? {
             return Ok(PathBuf::new());

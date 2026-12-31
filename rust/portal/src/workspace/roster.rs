@@ -50,7 +50,8 @@ impl Resource {
     }
     fn check(&self) -> Result<()> {
         if !text(&self.key, 500)
-            || self.key.contains([';', ','])
+            // GLPI's structured identity may be « Nom, Prénom ».
+            || self.key.contains(';')
             || !text(&self.label, 300)
             || self.team_keys.len() > 100
             || self.team_keys.iter().any(|k| !text(k, 500))
@@ -255,6 +256,10 @@ impl Roster {
         let msg = match op {
             38 => {
                 let r: Resource = serde_json::from_str(raw).map_err(|_| BAD)?;
+                // Retain the old text-command restriction on comma-delimited input.
+                if r.key.contains(',') {
+                    return Err(BAD);
+                }
                 r.check()?;
                 let exists = self.people.contains_key(&r.key);
                 if self.people.len() >= 2000 && !exists {

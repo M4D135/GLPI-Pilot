@@ -5,6 +5,7 @@ use std::cell::Cell;
 use windows::{Win32::UI::Shell::SHCreateMemStream, core::w};
 const PAGE: &str = "https://glpi-pilot.local/index.html";
 
+mod comfort;
 mod tiles;
 type Modal = std::rc::Rc<std::cell::RefCell<Option<String>>>;
 pub(crate) struct Original {
@@ -40,7 +41,7 @@ fn resource(uri: &str, method: &str) -> Option<(&'static [u8], &'static str)> {
     if method != "GET" {
         return None;
     }
-    let mut body = bundle::asset(key)?;
+    let mut body = comfort::adapt(key, bundle::asset(key)?);
     if key == BENCH {
         static MODULE: std::sync::OnceLock<Vec<u8>> = std::sync::OnceLock::new();
         let script = std::str::from_utf8(body).ok()?;
@@ -206,6 +207,21 @@ if data.len()<=bridge::MAX_MESSAGE_CHARACTERS*3
         let confirmed = confirm();
         self.modal.take().as_deref() == Some(id) && confirmed
     }
+    pub(crate) fn test_bounds(&self) -> Result<RECT> {
+        let mut bounds = RECT::default();
+        unsafe { self.controller.Bounds(&mut bounds)? }
+        Ok(bounds)
+    }
+    pub(crate) fn test_scale(&self, scale: Option<f64>) -> Result<()> {
+        let control = self.controller.cast::<ICoreWebView2Controller3>()?;
+        unsafe {
+            control.SetShouldDetectMonitorScaleChanges(scale.is_none())?;
+            if let Some(scale) = scale {
+                control.SetRasterizationScale(scale)?;
+            }
+        }
+        Ok(())
+    }
     pub(crate) fn resize(&self, rect: RECT) -> Result<()> {
         unsafe { self.controller.SetBounds(rect)? }
         Ok(())
@@ -300,7 +316,7 @@ mod tests {
                     original
                 );
             } else {
-                assert_eq!(actual, original);
+                comfort::check_original(name, original, actual);
             }
             assert!(resource(&uri, "POST").is_none());
         }

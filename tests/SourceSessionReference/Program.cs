@@ -85,6 +85,9 @@ if (args.Length==2 && args[0]=="--tiledesk") {await TileDesk.Run(args[1]);return
 if (args.Length==2 && args[0]=="--opencodehp") {await OpenCodeHp.Run(args[1]);return;}
 if (args.Length==2 && args[0]=="--harnessdesk") {await HarnessDesk.Run(args[1]);return;}
 if (args.Length==2 && args[0]=="--ocrdesk") {await OcrDesk.Run(args[1]);return;}
+if (args.Length==2 && args[0]=="--identitybook") {await IdentityBook.Run(args[1]);return;}
+if (args.Length==2 && args[0]=="--techbackupdesk") {await BackupDesk.Run(args[1], technicianOnly: true);return;}
+if (args.Length==2 && args[0]=="--backupdesk") {await BackupDesk.Run(args[1]);return;}
 if (args.Length==2 && args[0]=="--sitedesk") {await SiteDesk.Run(args[1]);return;}
 if (args.Length==2 && args[0]=="--receipts") {await Receipts.Run(args[1]);return;}
 if (args.Length==2 && args[0]=="--panels") {await Panels.Run(args[1]);return;}

@@ -20,13 +20,20 @@ const SHARE: &str = "La consultation et le contrôle des mises à jour de ce pos
 const TTL: Duration = Duration::from_secs(30 * 60);
 
 pub(in crate::ui::original) fn access(role: Role, op: &str) -> Local<()> {
-    // The local distribution is an administrative capability in this client.
-    // 6.4 allowed a technician to use an already configured share. Do not
-    // silently grant access to either the path or its contents here.
+    // The 6.4 operator may consume an approved sites update. Administration,
+    // selecting the distribution and reading application packages stay separate.
     match role {
         Role::Admin => Ok(()),
         Role::User => Err(DENIED),
         Role::Tech if op == "admin.sites.export" => Err(ADMIN),
+        Role::Tech
+            if matches!(
+                op,
+                "update.sites.preview" | "update.sites.page" | "update.sites.apply"
+            ) =>
+        {
+            Ok(())
+        }
         Role::Tech => Err(SHARE),
     }
 }
@@ -37,7 +44,8 @@ struct Review {
     epoch: i64,
     revision: u64,
     source: String,
-    folder: PathBuf,
+    folder: workspace::SitePatchSource,
+    profile: Profile,
     hash: String,
     len: usize,
     baseline: String,
@@ -54,17 +62,18 @@ struct Context64<'a> {
     settings: &'a Value,
     editor: &'a Book,
     historical: bool,
-    role: Role,
+    profile: Profile,
     epoch: i64,
     revision: u64,
 }
 impl Context64<'_> {
-    fn folder(&self) -> Local<PathBuf> {
-        let db = workspace::Store::open(self.root, self.source, self.role)?;
-        db.distribution(self.role)
+    fn folder(&self) -> Local<workspace::SitePatchSource> {
+        let role = self.profile.active();
+        let db = workspace::Store::open(self.root, self.source, role)?;
+        db.site_patch_source(role)
     }
     fn check(&self, op: &str) -> Local<()> {
-        access(self.role, op)?;
+        access(self.profile.active(), op)?;
         if self.historical {
             return Err(HISTORY);
         }
@@ -87,12 +96,13 @@ trait Control {
 impl Review {
     fn open(ctx: &Context64<'_>) -> Local<Self> {
         let folder = ctx.folder()?;
-        let (hash, bytes) = files64::read(&folder, None)?;
+        let (hash, bytes) = folder.read(None)?;
         let (merged, changes) = codec::compare(&ctx.settings["cities"], &bytes)?;
         Ok(Self {
             token: team::guid()?,
             expires: Instant::now() + TTL,
             epoch: ctx.epoch,
+            profile: ctx.profile,
             revision: ctx.revision,
             source: ctx.source.to_owned(),
             folder,
@@ -106,6 +116,7 @@ impl Review {
     fn validate(&self, ctx: &Context64<'_>, a: &Value) -> Local<()> {
         if text(a, "token", 40)? != self.token
             || self.epoch != ctx.epoch
+            || self.profile != ctx.profile
             || self.revision != ctx.revision
             || self.source != ctx.source
             || Instant::now() > self.expires
@@ -222,7 +233,7 @@ impl State {
         review.validate(ctx, a)?;
         // Read the same pinned name again. A CSV can change independently of
         // its manifest. Keep the token on refusal so the review is still readable.
-        files64::read(&review.folder, Some((&review.hash, review.len)))?;
+        review.folder.read(Some((&review.hash, review.len)))?;
         let mut result = review.totals();
         let changed = review.changes.iter().any(|c| c["kind"] != "Identique");
         let revision = ctx
@@ -262,7 +273,8 @@ struct Native<'a> {
     pilot: &'a mut pilot::Pilot,
 }
 fn live(epoch: i64, profile: Profile, web: &Original) -> Local<()> {
-    if profile.active() != Role::Admin
+    if profile.active() == Role::User
+        || !policy::cap().choices().contains(&profile.active())
         || policy::blocked()
         || policy::generation() != epoch
         || policy::profile() != profile
@@ -278,6 +290,10 @@ impl Control for Native<'_> {
         self.pilot.unchanged().map_err(|_| EXPIRED)
     }
     fn choose(&self) -> Local<Option<PathBuf>> {
+        self.guard()?;
+        if self.profile.active() != Role::Admin {
+            return Err(ADMIN);
+        }
         let mut selected = None;
         if !self.web.confirming(self.id, || {
             selected = Some(crate::ui::folders::pick(self.win, false, 33));
@@ -331,6 +347,10 @@ impl Host {
         live(epoch, self.profile, web)?;
         let site = Site::parse(&archives::site(&self.settings.value)?).ok_or(PROFILE)?;
         let base = work::local(false)?;
+        let _source = team::exclusive(&base.join("source-bibliotheque.lock"))?;
+        if self.archives.source.is_none() || archives::read(&base)? != self.archives.source {
+            return Err(EXPIRED);
+        }
         let mut io = Native {
             profile: self.profile,
             win,
@@ -345,7 +365,7 @@ impl Host {
             settings: &self.settings.value,
             editor: &self.terrain_book,
             historical: false,
-            role,
+            profile: self.profile,
             epoch,
             revision: self.revision,
         };

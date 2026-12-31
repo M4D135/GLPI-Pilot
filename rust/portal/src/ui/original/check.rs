@@ -1,4 +1,5 @@
 use super::*;
+mod density;
 struct CheckCsv(std::path::PathBuf);
 impl Drop for CheckCsv {
     fn drop(&mut self) {
@@ -9,6 +10,7 @@ pub(super) struct Check {
     csv: Option<CheckCsv>,
     start: Instant,
     phase: u8,
+    density: density::Density,
     models_opened: bool,
     models_scrolled: bool,
     reviewed: u64,
@@ -20,6 +22,7 @@ impl Default for Check {
             csv: None,
             start: Instant::now(),
             phase: 0,
+            density: density::Density::default(),
             models_opened: false,
             models_scrolled: false,
             reviewed: 0,
@@ -328,7 +331,10 @@ impl Check {
                 {
                     return Ok(());
                 }
-                web.capture("tickets.png")?;
+                if !self.density.ready(web,f)? {
+                    self.last=Instant::now();
+                    return Ok(())
+                }
                 web.probe("(()=>{const t=document.querySelector('.tickets-search-rail input');t.value='indisponible';t.dispatchEvent(new Event('input',{bubbles:true}))})()");
             }
             27 => {
@@ -352,6 +358,17 @@ impl Check {
             30 => {
                 if web.probe("document.querySelector('.work-ticket-heading h2')?.innerText.includes('#4 ')&&document.querySelectorAll('.tickets-journal-event').length===4&&document.querySelector('.tickets-journal')?.innerText.includes('Solution')&&document.querySelector('.tickets-plan-link')?.innerText.includes('Application de formation indisponible')")!=Some(json!(true)){return Ok(())}
                 web.capture("fiche.png")?;
+                if web.probe(r#"(()=>{
+                  const root=document.documentElement;
+                  const title=document.querySelector('.tickets-detail-pane .tickets-path-title');
+                  const heading=document.querySelector('.work-ticket-heading h2');
+                  if(!title||!heading||root.classList.contains('pilot-dense-tickets'))return false;
+                  try {
+                    root.classList.add('pilot-dense-tickets');
+                    return getComputedStyle(title).display==='none'&&heading.getBoundingClientRect().height>0;
+                  } finally {root.classList.remove('pilot-dense-tickets');}
+                })()"#)!= Some(json!(true)) {return Err("Le titre unique de la fiche compacte n’est pas visible.".into())}
+                writeln!(f, "compact single ticket title ok")?;
                 web.probe("document.querySelector('.tickets-journal').scrollIntoView({block:'center',behavior:'instant'})");
             }
             31 => {

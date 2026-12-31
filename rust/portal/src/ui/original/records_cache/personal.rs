@@ -6,7 +6,11 @@ use demo::personal::{clean, save};
 use std::collections::BTreeSet;
 mod adapters;
 mod cache;
+mod calls;
 mod collection;
+mod continuity;
+mod notes;
+mod review;
 pub(in crate::ui::original) use collection::Selection;
 mod details;
 mod dispatch;
@@ -110,7 +114,7 @@ const LIMIT: &str = "Trop de rubriques favorites ou de modèles personnels.";
 const NOT_READ: &str =
     "Lisez cette fiche pour consulter ses rubriques, ou conservez une copie hors connexion.";
 const KEY: &str = "Champ texte invalide : ticketKey";
-fn fresh() -> Value {
+pub(in crate::ui::original) fn fresh() -> Value {
     json!({"version":1,"activeTicketKey":"","tickets":[],"openTicketKeys":[],
     "favoriteSections":["treatment","overview"],"defaultSection":"treatment","sectionOrder":[],
     "groupTimelineByDay":true,"desktopReminders":true,"daySearch":"","dayScope":0,
@@ -121,7 +125,7 @@ fn fresh() -> Value {
       "Passation":["Résumer le contexte","Préciser la prochaine action","Identifier le relais","Vérifier les échéances connues"]
     }})
 }
-pub(super) fn ticket(row: &Value) -> Value {
+pub(in crate::ui::original) fn ticket(row: &Value) -> Value {
     json!({"key":row["key"],"id":row["id"],"url":row["url"],"title":row["title"],
      "pinned":false,"offline":false,"queueOrder":null,"notes":"","checklist":[],
      "reminderAt":null,"reminderContact":"","reminderZone":"","reminderAcknowledgedAt":null,
@@ -131,7 +135,7 @@ pub(super) fn ticket(row: &Value) -> Value {
      "viewMode":0,"type":"","author":"","from":null,"to":null,"scrollOffset":0,"rowIndex":-1,"pageIndex":0},
      "waitingFor":"","waitingCorrectedAt":null,"latestAction":null})
 }
-fn valid(doc: &Value) -> Local<()> {
+pub(in crate::ui::original) fn valid(doc: &Value) -> Local<()> {
     let rows = doc["tickets"].as_array().ok_or(BAD)?;
     let tabs = doc["openTicketKeys"].as_array().ok_or(BAD)?;
     if doc["version"] != 1

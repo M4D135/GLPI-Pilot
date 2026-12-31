@@ -2,6 +2,7 @@
 //! A filter narrows a list, never changes authorization or GLPI assignments.
 use super::*;
 mod choices;
+mod directory;
 use crate::workspace::{Roster, Store};
 use glpi_pilot::context::technician_display;
 use std::collections::BTreeSet;
@@ -222,14 +223,23 @@ fn catalogue(
     if current_only {
         return (people, "");
     }
+    let message = from_table(&mut people, file);
+    (people, message)
+}
+
+fn from_table(people: &mut People, file: Option<&LocalFileState>) -> &'static str {
     let Some(f) = file else {
-        return (
-            people,
-            "Sélectionner ou ajouter une identité pour préparer les interventions, même sans relevé.",
-        );
+        return "Sélectionner ou ajouter une identité pour préparer les interventions, même sans relevé.";
     };
     let Some(&column) = f.mapping.indices(&f.table.headers).get("assignee") else {
-        return (people, MISSING);
+        if f.mapping
+            .bindings(&f.table.headers)
+            .iter()
+            .any(|b| b.key == "assignee" && b.state == "ambiguous")
+        {
+            return "Plusieurs colonnes peuvent désigner le technicien attribué. Choisissez la correspondance dans Réglages → Dashboard.";
+        }
+        return MISSING;
     };
     for i in 0..f.table.rows().len() {
         for name in f.members(i, "assignee", Some(column)) {
@@ -242,7 +252,7 @@ fn catalogue(
                 .count += 1;
         }
     }
-    (people, "")
+    ""
 }
 
 pub(in crate::ui::original) fn run(
@@ -259,68 +269,23 @@ pub(in crate::ui::original) fn run(
     {
         return Err(CHANGED);
     }
-    let current_only = a
-        .get("currentOnly")
-        .map_or(Some(false), Value::as_bool)
-        .ok_or(SCOPE)?
-        && op == "identity.get";
-    let (people, message) = catalogue(roster, file, current_only || op == "identity.clear");
     if op == "identity.get" {
-        use glpi_pilot::ticket::treatment::contains;
-        let q = text(a, "search", 300)?.trim();
-        let offset = a
-            .get("offset")
-            .map_or(Some(0), Value::as_u64)
-            .filter(|n| *n <= 1_000_000)
-            .ok_or(SCOPE)?;
-        let limit = a
-            .get("limit")
-            .map_or(Some(50), Value::as_u64)
-            .filter(|n| (1..=100).contains(n))
-            .ok_or(SCOPE)?;
-        let current = roster
-            .calendar_personal()
-            .ok()
-            .and_then(|k| people.get(k).map(|p| json!({"key":k,"label":p.label})));
-        let mut matches: Vec<_> = people
-            .iter()
-            .filter(|(k, p)| {
-                !current_only && (q.is_empty() || contains(&p.label, q) || contains(k, q))
-            })
-            .collect();
-        matches.sort_by(|(ka, a), (kb, b)| {
-            demo::vues::by_text(&a.label, &b.label).then_with(|| ka.cmp(kb))
-        });
-        let total = matches.len();
-        let page:Vec<_>=matches.into_iter().skip(offset as usize).take(limit as usize).map(|(k,p)|json!({
-            "key":k,"label":p.label,"fromSource":p.count>0,"fromCalendar":p.calendar,"ticketCount":(p.count>0).then_some(p.count)
-        })).collect();
-        return Ok(
-            json!({"current":current,"revision":revision,"total":total,"people":page,"hasSource":file.is_some(),"message":message,"offset":offset,"limit":limit}),
-        );
+        let page = directory::Page::parse(a)?;
+        let (people, message) = catalogue(roster, file, page.current_only);
+        return Ok(page.show(
+            &people,
+            roster.calendar_personal().ok(),
+            message,
+            file.is_some(),
+            revision,
+        ));
     }
+    let (people, _) = catalogue(roster, file, op == "identity.clear");
     let (id, label) = match op {
         "identity.clear" => (String::new(), String::new()),
         "identity.create" => {
-            let input = text(a, "label", 300)?;
-            if input.chars().any(char::is_control) {
-                return Err("Saisissez un nom ou un identifiant sur une seule ligne.");
-            }
-            let name = technician_display(input);
-            if name.is_empty() || crate::harvest::dispatch::labels(&name).len() != 1 {
-                return Err(ONE);
-            }
-            let id = key(&name);
-            let mut matching = people
-                .iter()
-                .filter(|(k, p)| key(k) == id || key(&p.label) == id);
-            let known = matching.next();
-            if matching.next().is_some() {
-                return Err(
-                    "Plusieurs identités correspondent à ce nom. Choisissez explicitement la bonne personne dans la liste.",
-                );
-            }
-            known.map_or((id, name), |(k, p)| (k.clone(), p.label.clone()))
+            let separators = file.map_or("", |f| f.mapping.separators());
+            directory::matching(&people, directory::create_label(a, separators)?)?
         }
         "identity.set" | "calendar.identity" => {
             let k = text(a, "key", 400)?;
@@ -386,6 +351,7 @@ impl Host {
         web: &Original,
         op: &str,
         a: &Value,
+        identity_notice: &mut Option<Value>,
     ) -> Local<Value> {
         let epoch = policy::generation();
         let profile = self.profile;
@@ -404,7 +370,12 @@ impl Host {
         };
         valid()?;
         let write = op != "identity.get";
-        if write && (self.relais_live.busy() || self.archives.busy() || self.pending.is_some()) {
+        if write
+            && (self.revision == u64::MAX
+                || self.relais_live.busy()
+                || self.archives.busy()
+                || self.pending.is_some())
+        {
             return Err(CHANGED);
         }
         let changed;
@@ -425,40 +396,53 @@ impl Host {
             let store = active_store(&self.settings.value, self.check, role)?;
             let mut roster = store.identity_roster(role)?;
             let previous = roster.calendar_personal().ok().map(str::to_owned);
-            let result = if op == "calendar.identity" {
+            let result = if op == "identity.clear" {
+                let output = run(
+                    &mut roster,
+                    self.records_cache.file.as_ref(),
+                    op,
+                    a,
+                    self.revision,
+                )?;
+                if previous.is_some() {
+                    store.save_identity_checked(role, &roster, valid)?
+                }
+                output
+            } else {
                 let site = if self.settings.value["portalUrl"] == "" {
                     "original:private-local".to_owned()
                 } else {
                     archives::site(&self.settings.value)?
                 };
                 let prefs = crate::library::sharing::Settings::load(&base, &site, role)?;
-                store.choose_calendar_person(
-                    role,
-                    &mut roster,
-                    a,
-                    prefs.calendar_author(&store)?,
-                    valid,
-                    (
-                        self.records_cache.file.as_ref(),
-                        &self.settings.value,
-                        &crate::library::local_zone_id(),
-                    ),
-                )?
-            } else {
-                run(
-                    &mut roster,
-                    self.records_cache.file.as_ref(),
-                    op,
-                    a,
-                    self.revision,
-                )?
+                let author = prefs.calendar_author(&store)?;
+                let zone = crate::library::local_zone_id();
+                let file = self.records_cache.file.as_ref();
+                if op == "calendar.identity" {
+                    store.choose_calendar_person(
+                        role,
+                        &mut roster,
+                        a,
+                        author,
+                        valid,
+                        (file, &self.settings.value, &zone),
+                    )?
+                } else {
+                    directory::Directory {
+                        store: &store,
+                        role,
+                        settings: &self.settings.value,
+                        file,
+                        author,
+                        local_zone: &zone,
+                        revision: self.revision,
+                    }
+                    .request(&mut roster, op, a, identity_notice, valid)?
+                }
             };
             valid()?;
             changed = previous.as_deref() != roster.calendar_personal().ok();
             if write && changed {
-                if op != "calendar.identity" {
-                    store.save_identity_checked(role, &roster, valid)?;
-                }
                 self.settings.value["dashboard"]["personalTechnician"] =
                     json!(roster.calendar_personal().unwrap_or(""));
             }

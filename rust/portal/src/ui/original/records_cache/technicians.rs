@@ -242,7 +242,12 @@ impl Host {
         if op == "workplace.technicians.me" {
             let technician = ctx.choose(role, a)?;
             valid()?;
-            self.active_identity(web, "calendar.identity", &json!({"key":technician}))?;
+            self.active_identity(
+                web,
+                "calendar.identity",
+                &json!({"key":technician}),
+                &mut None,
+            )?;
             return Ok(json!({"personalTechnician":technician}));
         }
         let answer = if self.records_cache.testing() {

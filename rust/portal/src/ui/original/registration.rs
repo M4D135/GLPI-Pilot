@@ -106,3 +106,16 @@ fn requester_allowlist_631_checks_every_operation() {
         allowed.len()
     );
 }
+
+#[test]
+fn continuity_routes_are_local_extensions_only() {
+    assert_eq!(ACCEPTED.len(), KNOWN.len() + NATIVE.len());
+    for operation in NATIVE {
+        assert!(!KNOWN.contains(operation));
+        assert!(!OPS.contains(operation));
+        assert!(!permissions::user_operation(operation));
+        let input = json!({"id":"extension","op":operation,"args":{"revision":4}}).to_string();
+        assert!(Original::parse(&input, &KNOWN).is_err());
+        assert!(Original::parse(&input, &ACCEPTED).is_ok());
+    }
+}

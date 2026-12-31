@@ -239,6 +239,9 @@ impl Pilot {
         }
         Ok(draft.next)
     }
+    pub(super) fn backup_present(&self) -> bool {
+        self.source.is_some()
+    }
     pub(super) fn unchanged(&self) -> Local<()> {
         if self.path.as_os_str().is_empty() {
             return Err(PROFILE);

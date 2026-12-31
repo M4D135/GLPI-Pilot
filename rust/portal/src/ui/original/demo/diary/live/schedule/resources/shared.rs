@@ -147,6 +147,104 @@ pub(in super::super) fn save_shared(
 }
 
 impl Store {
+    /// The private roster and the shared calendar are different scopes.
+    /// A remembered local label must never resurrect a removed shared item.
+    pub(in crate::ui::original) fn calendar_identity_labels(
+        &self,
+        role: Role,
+        roster: &Roster,
+        only: Option<&str>,
+    ) -> Local<BTreeMap<String, String>> {
+        slots::access(role)?;
+        let (cache, mode) = self.calendar_cache();
+        if cache.identity.is_empty() != (mode == "local") {
+            return Err(CHANGED);
+        }
+        if mode == "local" {
+            return Ok(roster
+                .identity_rows()
+                .filter(|(k, _, _)| only.is_none_or(|id| id == *k))
+                .map(|(k, name, _)| (k.to_owned(), name.to_owned()))
+                .collect());
+        }
+        let mut labels = BTreeMap::new();
+        let mut add = |item: &team::Item| -> Local<()> {
+            if item.kind != "calendar-resource" || item.deleted {
+                return Ok(());
+            }
+            item.validate()?;
+            let raw = serde_json::to_value(item).map_err(|_| INVALID_RESOURCE)?;
+            let doc = document(&raw["payload"])?;
+            let key = doc["key"].as_str().ok_or(INVALID_RESOURCE)?;
+            let name = doc["label"].as_str().ok_or(INVALID_RESOURCE)?;
+            if item.id != view::resource_id(key)
+                || only.is_some_and(|id| id != key)
+                || labels.insert(key.to_owned(), name.to_owned()).is_some()
+            {
+                return Err(INVALID_RESOURCE);
+            }
+            if labels.len() > 2000 {
+                return Err(LIMIT_PEOPLE);
+            }
+            Ok(())
+        };
+        if let Some(key) = only {
+            if !key.is_empty()
+                && let Some(item) = changes::current(cache, &view::resource_id(key))
+            {
+                add(item)?
+            }
+        } else {
+            for item in cache
+                .items
+                .values()
+                .filter(|item| !cache.pending.contains_key(&item.id))
+                .chain(cache.pending.values().map(|p| &p.item))
+            {
+                add(item)?;
+            }
+        }
+        Ok(labels)
+    }
+
+    pub(in crate::ui::original) fn retired_identity(&self, key: &str) -> bool {
+        changes::current(self.calendar_cache().0, &view::resource_id(key))
+            .is_some_and(|item| item.deleted)
+    }
+
+    /// The caller supplies only an engine-generated key, display label and
+    /// resolved local zone. Never forward a page's resource or expected version.
+    pub(in crate::ui::original) fn create_calendar_identity(
+        &self,
+        role: Role,
+        roster: &mut Roster,
+        resource: &Value,
+        author: &str,
+        guard: impl Fn() -> Local<()>,
+    ) -> Local<()> {
+        slots::access(role)?;
+        guard()?;
+        let zone = resource["timeZoneId"].as_str().ok_or(INVALID_RESOURCE)?;
+        if resource["key"].as_str().is_none_or(str::is_empty) {
+            return Err(INVALID_RESOURCE);
+        }
+        let edit = Edit::parse(
+            &json!({"resource":resource,"expectedRevision":0,"chooseAsMe":true}),
+            zone,
+        )?;
+        let (cache, mode) = self.calendar_cache();
+        if cache.identity.is_empty() != (mode == "local") {
+            return Err(CHANGED);
+        }
+        if mode == "local" {
+            edit.save(roster)?;
+            self.save_identity_checked(role, roster, guard)?;
+        } else {
+            save_shared(self, role, roster, edit, author, guard)?;
+        }
+        Ok(())
+    }
+
     // The selection remains private. Publish only the validated resource
     // and couple its commit with any change to the local choice.
     pub(in crate::ui::original) fn choose_calendar_person(

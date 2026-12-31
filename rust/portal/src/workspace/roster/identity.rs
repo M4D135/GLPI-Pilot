@@ -36,8 +36,11 @@ pub(crate) struct People {
     message: &'static str,
 }
 fn accepted(label: &str) -> bool {
+    !label.contains(',') && structured_label(label)
+}
+fn structured_label(label: &str) -> bool {
     text(label, 300)
-        && !label.contains([',', ';'])
+        && !label.contains(';')
         && !label
             .chars()
             .any(|c| matches!(c,'\u{202a}'..='\u{202e}'|'\u{2066}'..='\u{2069}'))
@@ -244,10 +247,15 @@ impl Roster {
             }
             _ => return Err(PICK),
         };
+        // Keep the command-line parser conservative. The original interface
+        // has already split assignees using the configured GLPI separators.
+        if !accepted(&label) || k.contains(',') {
+            return Err(SINGLE);
+        }
         self.select_known(k, label)
     }
     fn select_known(&mut self, k: String, label: String) -> Result<String> {
-        if !accepted(&label) || !text(&k, 400) {
+        if !structured_label(&label) || !text(&k, 400) {
             return Err(SINGLE);
         }
         let next = self.revision.checked_add(1).ok_or(BAD)?;

@@ -1,6 +1,7 @@
 //! User-scoped encrypted recovery points. Never replace the cache, advance
 //! the synchronization cursor, or bypass the ordinary outbox.
 use super::*;
+pub(crate) mod shelf;
 use crate::document::hash;
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Write as _;

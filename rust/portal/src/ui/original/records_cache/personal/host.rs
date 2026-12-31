@@ -300,6 +300,20 @@ impl Host {
             guard()?;
             return Ok(result);
         }
+        if crate::ui::original::NATIVE.contains(&op) {
+            if testing || self.check || a["revision"].as_u64() != Some(self.revision) {
+                return Err(PROFILE);
+            }
+            let base = work::local(false)?;
+            let _lease = team::exclusive(&base.join("source-bibliotheque.lock"))?;
+            if archives::read(&base)? != self.archives.source {
+                return Err(PROFILE);
+            }
+            guard()?;
+            let result = continuity::run(&work, op, a, &base)?;
+            guard()?;
+            return Ok(result);
+        }
         let reminder = op == "workplace.reminders.check";
         let local = if testing {
             None

@@ -838,7 +838,7 @@ impl Host {
         let Some(j) = self.archives.job.as_ref() else {
             if let Some(q) = self.archives.queue.pop_front() {
                 let result = if q.epoch == policy::generation() && q.revision == self.revision {
-                    self.call(win, web, &q.id, &q.op, &q.args)
+                    self.call(win, web, &q.id, &q.op, &q.args, &mut None)
                 } else {
                     Err(STALE)
                 };

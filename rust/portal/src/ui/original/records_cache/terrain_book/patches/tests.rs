@@ -1,5 +1,5 @@
 //! Windows reference, pinned to a disposable directory and an unpublished
-//! fixture. The four technician differences are measured, never skipped.
+//! fixture. Include each technician request, response and verified write.
 use super::*;
 use base64::{Engine as _, engine::general_purpose::STANDARD};
 use std::cell::Cell;
@@ -120,7 +120,7 @@ fn settings(r: &Value) -> Value {
 }
 
 #[test]
-fn sitedesk_76_steps_compare_72_responses_and_measure_four_narrower_technician_permissions() {
+fn sitedesk_76_steps_include_registered_technician_and_protect_admin_export() {
     let oracle = session();
     let mut io = Fixture::new();
     let mut state = State::default();
@@ -130,7 +130,7 @@ fn sitedesk_76_steps_compare_72_responses_and_measure_four_narrower_technician_p
     let mut unique = BTreeSet::<String>::new();
     let mut folders = BTreeSet::new();
     let mut revision = 11_u64;
-    let (mut matched, mut refused, mut restricted) = (0, 0, vec![]);
+    let (mut matched, mut refused) = (0, 0);
     let calls = oracle["calls"].as_array().unwrap();
     assert_eq!(calls.len(), 76);
     for (i, c) in calls.iter().enumerate() {
@@ -179,7 +179,7 @@ fn sitedesk_76_steps_compare_72_responses_and_measure_four_narrower_technician_p
         let ctx = Context64 {
             root: &root,
             source: HOME,
-            role,
+            profile: Profile::from_assignment(Some((role, role, false)), None),
             settings: &current,
             editor: &editor,
             historical: c["historical"] == true,
@@ -190,19 +190,6 @@ fn sitedesk_76_steps_compare_72_responses_and_measure_four_narrower_technician_p
         let written = io.writes;
         let result = state.request(&ctx, op, &args, &mut io);
         assert_eq!(c["picks"], io.picks.get(), "picker #{i}");
-        if role == Role::Tech && op != "admin.sites.export" {
-            assert!(matches!(result, Err(SHARE)), "role #{i}");
-            if i == 5 {
-                assert!(s(c, "error").starts_with("Choisissez un dossier"));
-            } else {
-                assert!(c["answer"].is_object() && s(c, "error").is_empty());
-            }
-            assert_eq!(io.writes, written);
-            assert!(state.review.is_none());
-            assert_eq!(&current["cities"], before);
-            restricted.push(i);
-            continue;
-        }
         let (mut answer, error) = match result {
             Ok(out) => {
                 revision = out.revision;
@@ -294,8 +281,91 @@ fn sitedesk_76_steps_compare_72_responses_and_measure_four_narrower_technician_p
         );
         matched += 1;
     }
-    assert_eq!(restricted, [5, 68, 69, 70]);
-    assert_eq!((matched, refused, io.writes, folders.len()), (72, 53, 2, 2));
+    assert_eq!((matched, refused, io.writes, folders.len()), (76, 54, 3, 2));
+}
+
+#[test]
+fn sitedesk_technician_applies_compared_sites_only_on_configured_installation() {
+    let oracle = session();
+    let mut io = Fixture::new();
+    io.publish(&oracle["payloads"]["valid"]);
+    io.distribution(&io.folder);
+    {
+        let store = workspace::Store::open(&io.root, HOME, Role::Tech).unwrap();
+        assert!(store.distribution(Role::Tech).is_err());
+        assert!(store.update_policy(Role::Tech).is_err());
+        assert!(store.set_distribution(Role::Tech, &io.old).is_err());
+        assert!(store.site_patch_source(Role::User).is_err());
+    }
+    let root = io.root.clone();
+    let current = settings(&oracle);
+    let editor = Book::default();
+    let mut ctx = Context64 {
+        root: &root,
+        source: HOME,
+        settings: &current,
+        editor: &editor,
+        historical: false,
+        profile: Profile::from_assignment(Some((Role::Tech, Role::Tech, false)), Some("admin")),
+        epoch: 71,
+        revision: 8,
+    };
+    assert_eq!(ctx.profile.active(), Role::Tech);
+    let mut state = State::default();
+    let row = state
+        .request(
+            &ctx,
+            "update.sites.preview",
+            &json!({"folder":io.old}),
+            &mut io,
+        )
+        .unwrap();
+    let mut args = json!({"token":row.reply["token"],"confirmed":true,"folder":io.old,"settings":{"portalUrl":"https://other.invalid"}});
+    assert!(row.reply.get("folder").is_none());
+    assert!(matches!(
+        state.request(&ctx, "admin.sites.export", &args, &mut io),
+        Err(ADMIN)
+    ));
+    assert_eq!(io.picks.get(), 0);
+    ctx.profile = Profile::from_assignment(Some((ADMIN_ROLE, Role::Tech, false)), None);
+    assert!(matches!(
+        state.request(&ctx, "update.sites.page", &args, &mut io),
+        Err(EXPIRED)
+    ));
+    ctx.profile = Profile::from_assignment(Some((Role::Tech, Role::Tech, false)), None);
+    io.distribution(&io.old);
+    assert!(matches!(
+        state.request(&ctx, "update.sites.apply", &args, &mut io),
+        Err(EXPIRED)
+    ));
+    io.distribution(&io.folder);
+    args["confirmed"] = json!(false);
+    assert!(matches!(
+        state.request(&ctx, "update.sites.apply", &args, &mut io),
+        Err(CONFIRM)
+    ));
+    args["confirmed"] = json!(true);
+    io.refuse = true;
+    assert!(matches!(
+        state.request(&ctx, "update.sites.apply", &args, &mut io),
+        Err("Choix annulé.")
+    ));
+    assert_eq!(io.writes, 0);
+    assert!(io.backups().is_empty());
+    io.refuse = false;
+    let out = state
+        .request(&ctx, "update.sites.apply", &args, &mut io)
+        .unwrap();
+    assert_eq!(io.writes, 1);
+    assert_eq!(io.backups().len(), 1);
+    let next = out.settings.unwrap();
+    assert_ne!(next["cities"], current["cities"]);
+    assert_eq!(next["portalUrl"], current["portalUrl"]);
+    assert_eq!(io.read()["cities"], next["cities"]);
+    assert!(matches!(
+        state.request(&ctx, "update.sites.apply", &args, &mut io),
+        Err(EXPIRED)
+    ));
 }
 
 #[test]
@@ -313,7 +383,7 @@ fn sitedesk_confirmation_authority_and_persistence_failures_never_advance_the_re
         settings: &current,
         editor: &editor,
         historical: false,
-        role: ADMIN_ROLE,
+        profile: Profile::from_assignment(Some((ADMIN_ROLE, ADMIN_ROLE, false)), None),
         epoch: 41,
         revision: 7,
     };
@@ -322,8 +392,12 @@ fn sitedesk_confirmation_authority_and_persistence_failures_never_advance_the_re
         .request(&ctx, "update.sites.preview", &Value::Null, &mut io)
         .unwrap();
     let a = json!({"token":preview.reply["token"],"confirmed":true});
-    for variant in ["epoch", "revision", "installation", "token"] {
+    let authorized = ctx.profile;
+    for variant in ["profile", "epoch", "revision", "installation", "token"] {
         match variant {
+            "profile" => {
+                ctx.profile = Profile::from_assignment(Some((Role::Tech, Role::Tech, false)), None)
+            }
             "epoch" => ctx.epoch += 1,
             "revision" => ctx.revision += 1,
             "installation" => ctx.source = "https://alt.example/glpi/",
@@ -335,6 +409,7 @@ fn sitedesk_confirmation_authority_and_persistence_failures_never_advance_the_re
             state.request(&ctx, "update.sites.apply", key, &mut io),
             Err(EXPIRED)
         ));
+        ctx.profile = authorized;
         ctx.epoch = 41;
         ctx.revision = 7;
         ctx.source = HOME;
