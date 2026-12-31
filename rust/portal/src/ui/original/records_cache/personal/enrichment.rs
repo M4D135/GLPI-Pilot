@@ -100,7 +100,7 @@ fn label(a: &Value, default: &str) -> Local<String> {
     }
     .to_owned())
 }
-fn source_key(session: &Value) -> Option<String> {
+pub(super) fn source_key(session: &Value) -> Option<String> {
     let proof = &session["provenance"];
     if proof["searchVerified"] != true {
         return None;

@@ -34,7 +34,7 @@ fn ambiguous(path: &str) -> bool {
         .any(|needle| encoded.contains(needle))
 }
 
-fn id(value: &str) -> Local<String> {
+pub(in crate::ui::original::records_cache::personal) fn id(value: &str) -> Local<String> {
     if value.trim().is_empty() || value.trim().encode_utf16().count() > 64 {
         return Err(
             "L’identifiant du ticket doit être un entier strictement positif, sans titre ni autre texte.",

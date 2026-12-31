@@ -14,12 +14,14 @@ mod enrichment;
 mod host;
 pub(in crate::ui) mod inspection;
 mod intelligence;
+mod ledger;
 mod observed;
 pub(in crate::ui::original) mod opening;
 mod panels;
 mod queue;
 mod receipts;
 mod recheck;
+mod recurrence;
 mod sections;
 #[cfg(test)]
 mod session;
@@ -34,6 +36,11 @@ pub(in crate::ui::original) const OPS: &[&str] = &[
     "workplace.ticket.tab",
     "workplace.ticket.intelligence",
     "workplace.ticket.insights",
+    "workplace.ticket.recurrence",
+    "history.archive",
+    "history.list",
+    "history.ticket",
+    "history.protect",
     "workplace.ticket.browser",
     "workplace.actions.invalidate",
     "workplace.actions.review",

@@ -179,6 +179,22 @@ impl Host {
                 && settings["ticketDetails"]["autoLoadOnSelection"] != false
                 && source["provenance"]["method"] != "ticket-library",
         };
+        if op.starts_with("history.")
+            || op == "workplace.ticket.recurrence"
+            || op.starts_with("workplace.enrichment.")
+            || op.starts_with("workplace.actions.")
+        {
+            // A configured search may supply a key only when this revision
+            // was actually read through that verified search.
+            let expected = adapters::reference::source_key(&settings["portalUrl"]);
+            if expected.is_some()
+                && self.relais_live.verified_grid(self.revision, |url| {
+                    adapters::reference::source_key(&json!(url)) == expected
+                })
+            {
+                source["provenance"]["requestedUrl"] = settings["portalUrl"].clone();
+            }
+        }
         let reminder = op == "workplace.reminders.check";
         let local = if testing {
             None
@@ -198,6 +214,24 @@ impl Host {
             .or_else(|| self.personal.exercise.clone())
             .unwrap_or_else(fresh);
         valid(&doc)?;
+        if op.starts_with("history.") || op == "workplace.ticket.recurrence" {
+            if testing || file.is_some_and(|f| f.test_mode || f.cached || f.browser.is_none()) {
+                return Err(FILE_DETAIL);
+            }
+            let base = work::local(self.check)?;
+            let home = archives::site(settings)?;
+            let mut book = ledger::Book::open(&base, &home, role, &guard)?;
+            let result = if op == "workplace.ticket.recurrence" {
+                recurrence::request(&work, a, &doc, &source, book.list(), |meta| book.read(meta))?
+            } else {
+                book.request(&work, &source, op, a, team::guid)?
+            };
+            guard()?;
+            if op == "history.archive" {
+                event(web, "history.changed", json!({"id":result["id"]})).map_err(|_| BAD)?
+            }
+            return Ok(result);
+        }
         let scope = local
             .as_ref()
             .map_or("exercise", |(_, _, before)| before.scope());
@@ -325,17 +359,6 @@ impl Host {
             } else {
                 before.registry.clone()
             };
-            // The archive stores the installation root. A configured search
-            // may qualify instead only if its path and filters agree with
-            // the browser that supplied this exact revision.
-            let expected = adapters::reference::source_key(&settings["portalUrl"]);
-            if expected.is_some()
-                && self.relais_live.verified_grid(self.revision, |url| {
-                    adapters::reference::source_key(&json!(url)) == expected
-                })
-            {
-                source["provenance"]["requestedUrl"] = settings["portalUrl"].clone();
-            }
             if op.starts_with("workplace.enrichment.") {
                 use enrichment::{Action, ReadingQueue};
                 let mut queue = ReadingQueue::load(&profiles, settings)?;
