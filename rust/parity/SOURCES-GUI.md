@@ -289,3 +289,11 @@ Trois sondes reproduisent 127 appels de la version 6.4 sur des données fictives
 - `--calendarcoverage` compare 37 appels dont 10 refus concernant les plages horaires, les sites et les conflits. Le premier choix d’une identité inactive, la compensation en cas d’erreur d’écriture et les indicateurs du partage nécessitent des contrôles complémentaires.
 
 Les impacts sur les tournées déjà enregistrées, la restauration à froid des anciennes archives avec corrections et les parcours complets dans la fenêtre restent à vérifier.
+
+## Choix du technicien, créneaux, tickets personnels et rappels
+
+La sonde `--calendaradvice` recharge cinq tickets d’une installation fictive, trois lieux et les interventions d’un calendrier partagé. Les 39 appels comprennent 15 refus. Les essais comparent aussi l’identité locale, les événements, les mutations en attente et les révisions. Une erreur de désérialisation est comparée par type et chemin du champ. La valeur de l’horloge est commune aux deux relectures.
+
+Une ressource inactive peut être choisie dans le calendrier sans devenir disponible pour une intervention. Le technicien choisi retrouve deux tickets dont un seul reste à planifier. Le filtre des tickets réservés tient compte des interventions masquées par la page et de l’installation d’origine. Les suggestions comparent les horaires d’ouverture et les salles compatibles. Aucun rappel système n’est envoyé durant ces contrôles.
+
+Deux autres tests Rust vérifient la conservation des indisponibilités sur le poste et l’interruption entre l’enregistrement de la ressource et celui du choix privé. Le rétablissement ne peut écraser une publication concurrente. La reprise après arrêt brutal entre les deux fichiers, les notifications Windows réelles et le registre complet des tournées restent à éprouver.
