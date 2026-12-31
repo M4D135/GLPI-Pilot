@@ -83,6 +83,7 @@ Concerne `collect.*`, `cache.*`, `session.get`, `library.collection.*`,
 `library.capture`, et par ricochet `library.index.*` et `library.history.*`.
 Recommandation : **aligner**. C'est le premier verrou : une quarantaine
 d'opérations en dépendent directement ou non.
+État — lot 72 : `collect.startup` raccordé, non exercé sur un GLPI réel.
 
 **D6 — Exécution en arrière-plan** (environ 6)
 La 6.4 répète les collectes et les recettes par des services. Le client Rust ne

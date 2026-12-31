@@ -276,7 +276,7 @@ impl Host {
                     .nth(1)
                     .is_some_and(|s| s == "--check-gui-ai"),
             distribution_draft: None,
-            startup: startup::Offer::cold(&settings.value, check)?,
+            startup: startup::Offer::new(),
             settings,
             profile,
             pilot,
@@ -531,6 +531,7 @@ impl Host {
         if policy::blocked() || self.change || policy::profile() != self.profile {
             return Err(PROFILE);
         }
+        self.startup_other(web, op)?;
         if self.admin_backup.maintaining()
             && !matches!(op, "operations.cancel" | "app.closeReady" | "app.ready")
         {
@@ -979,10 +980,10 @@ impl Host {
             return self.collect_history(win, web, id, args);
         }
         if op == "collect.startup" {
-            return self.startup.skip(args, &self.settings.value, self.check);
+            return self.collect_on_startup(win, web, id, args);
         }
         if op == "collect.startup.interrupt" {
-            return Ok(self.startup.interrupt(args));
+            return self.startup_interrupt(web, args);
         }
         if demo::COLLECT_OPS.contains(&op) && op != "collect.captureDownload" {
             if role == Role::User || self.pending.is_some() || self.assistant.busy() {
@@ -1920,8 +1921,9 @@ impl Host {
                 {
                     let mut data = bootstrap(self.profile, self.revision, &self.settings.value);
                     data["session"] = self.current();
+                    let offer = self.startup_open(web)?;
                     if role != Role::User {
-                        data["startupCollection"] = self.startup.state();
+                        data["startupCollection"] = offer;
                         if let Ok(mut snapshot) = self.operations(false)
                             && let Some(entries) = snapshot["entries"].as_array_mut()
                         {
@@ -2443,6 +2445,10 @@ impl Host {
         Ok(())
     }
     fn close(&mut self, web: &Original) -> Result<()> {
+        if let Some(job) = self.startup.held_job() {
+            self.startup.forget(&job);
+            let _ = self.stop_job(web, &job, true);
+        }
         self.relais_live.clear();
         self.guides_state.clear();
         self.admin_backup.stop();
@@ -2477,8 +2483,10 @@ fn resize(win: &Window, web: &Original) -> Result<()> {
 pub(super) fn run(mut log: Option<&mut std::fs::File>) -> Result<()> {
     let check = log.is_some();
     let win = Window::new(check, true)?;
+    let mut launch = startup::Offer::new();
     'reopen: loop {
         let mut host = Host::new(check)?;
+        host.startup = std::mem::replace(&mut launch, startup::Offer::new());
         let web = Original::new(Parent(win.hwnd), &ACCEPTED)?;
         host.engine = web.engine.clone();
         resize(&win, &web)?;
@@ -2486,6 +2494,8 @@ pub(super) fn run(mut log: Option<&mut std::fs::File>) -> Result<()> {
         loop {
             let cmd = win.next();
             if policy::needs_clear() || policy::profile() != host.profile {
+                let _ = host.startup.release();
+                launch = std::mem::replace(&mut host.startup, startup::Offer::new());
                 drop(host);
                 drop(web);
                 while policy::blocked() {
@@ -2517,6 +2527,8 @@ pub(super) fn run(mut log: Option<&mut std::fs::File>) -> Result<()> {
                 TICK if !policy::blocked() => {
                     host.tick(&win, &web, &mut log)?;
                     if host.change {
+                        let _ = host.startup.release();
+                        launch = std::mem::replace(&mut host.startup, startup::Offer::new());
                         continue 'reopen;
                     }
                     if let Some(f) = &mut log {

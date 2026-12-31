@@ -1,6 +1,7 @@
 //! Freeze the offer per launch. Only the owner of the launch claim can interrupt it.
 //! The admission follows PilotApplication.StartupCollection.cs of 6.4 step by step.
-use super::{Local, Value, json, team};
+use super::relais_live::connection::CLOSED;
+use super::{Host, Local, Original, Value, Window, json, policy, team};
 use serde::Deserialize;
 use std::sync::{
     Arc,
@@ -99,6 +100,10 @@ const FOREIGN: Decision = (
     "not-ready",
     "Cette demande ne correspond pas à l’ouverture courante de l’interface.",
 );
+const DECLINED: Decision = (
+    "declined",
+    "La collecte à l’ouverture n’a pas été confirmée ; lancez-la depuis la recherche choisie.",
+);
 /// What the host observes when a request arrives. The two stamps identify
 /// the settings and the displayed reading without exposing their content.
 pub(super) struct Live {
@@ -107,6 +112,106 @@ pub(super) struct Live {
     context: Context,
     configuration: String,
     source: String,
+}
+impl Live {
+    /// `session` is the description sent to the page. The stamps stay in
+    /// memory and only tell whether the settings or the reading changed.
+    #[allow(clippy::too_many_arguments)]
+    fn seen(
+        s: &Value,
+        session: &Value,
+        simulation: bool,
+        configured: bool,
+        locked: bool,
+        editor: bool,
+        busy: bool,
+        online: bool,
+    ) -> Self {
+        let kind = session["sourceKind"].as_str().unwrap_or_default();
+        let cached = session["cachedSource"] == true;
+        Self {
+            enabled: s["automation"]["collectOnStartup"] == true,
+            configured,
+            context: Context {
+                simulation: simulation
+                    || session["testMode"] == true
+                    || matches!(kind, "demo" | "simulation"),
+                local_source: session["loaded"] == true
+                    && (session["fileSource"] == true
+                        || cached && !matches!(kind, "glpi" | "browser")),
+                historical_source: session["historical"] == true && !cached,
+                already_collected: false,
+                session_locked: locked,
+                editor_open: editor,
+                busy,
+                // The private WebView2 window is the collector of this client.
+                browser_available: true,
+                network_available: online,
+            },
+            configuration: json!([s["portalUrl"], s["sources"]]).to_string(),
+            source: json!([
+                session["revision"],
+                session["loaded"],
+                kind,
+                session["provenance"]["runId"],
+                session["historical"],
+                cached,
+                session["testMode"]
+            ])
+            .to_string(),
+        }
+    }
+}
+fn online() -> bool {
+    use windows_sys::Win32::Foundation::ERROR_BUFFER_OVERFLOW;
+    use windows_sys::Win32::NetworkManagement::{
+        IpHelper::{self, IP_ADAPTER_ADDRESSES_LH},
+        Ndis,
+    };
+    use windows_sys::Win32::Networking::WinSock;
+    let mut size: u32 = 0;
+    let mut buffer: Vec<u64> = Vec::new();
+    loop {
+        let addresses = if buffer.is_empty() {
+            std::ptr::null_mut()
+        } else {
+            buffer.as_mut_ptr() as *mut IP_ADAPTER_ADDRESSES_LH
+        };
+        // SAFETY: `size` is a valid out pointer; `addresses` is null on the
+        // probe or points to `buffer`, 8-byte aligned and `size` bytes long.
+        let status = unsafe {
+            IpHelper::GetAdaptersAddresses(
+                WinSock::AF_UNSPEC as u32,
+                0,
+                std::ptr::null(),
+                addresses,
+                &mut size,
+            )
+        };
+        if status == 0 {
+            if buffer.is_empty() {
+                return false;
+            }
+            let mut current = buffer.as_mut_ptr() as *mut IP_ADAPTER_ADDRESSES_LH;
+            while !current.is_null() {
+                // SAFETY: `current` walks the list returned for `buffer`.
+                let adapter = unsafe { &*current };
+                if adapter.OperStatus == Ndis::IfOperStatusUp
+                    && adapter.IfType != IpHelper::IF_TYPE_SOFTWARE_LOOPBACK
+                    && adapter.IfType != IpHelper::IF_TYPE_TUNNEL
+                {
+                    return true;
+                }
+                current = adapter.Next;
+            }
+            return false;
+        }
+        if status != ERROR_BUFFER_OVERFLOW || size == 0 {
+            return false;
+        }
+        let bytes = size.div_ceil(8) * 8;
+        buffer = vec![0u64; (bytes / 8) as usize];
+    }
 }
 pub(super) struct Offer {
     decision: Option<Decision>,
@@ -117,9 +222,10 @@ pub(super) struct Offer {
     configuration: String,
     source: String,
     cancel: Option<Arc<AtomicBool>>,
+    job: Option<String>,
 }
 impl Offer {
-    fn new() -> Self {
+    pub(super) fn new() -> Self {
         Self {
             decision: None,
             token: String::new(),
@@ -129,6 +235,7 @@ impl Offer {
             configuration: String::new(),
             source: String::new(),
             cancel: None,
+            job: None,
         }
     }
     fn evaluate(&self, live: &Live) -> Decision {
@@ -149,35 +256,6 @@ impl Offer {
             self.decision = Some(decision);
         }
         Ok(self.state())
-    }
-    pub(super) fn cold(s: &Value, check: bool) -> Local<Self> {
-        // This WebView is the local renderer. It owns no authenticated portal
-        // controller. Do not silently create one on the first bootstrap.
-        let mut offer = Self::new();
-        offer.prepare(&Self::unattached(s, check))?;
-        Ok(offer)
-    }
-    fn unattached(s: &Value, check: bool) -> Live {
-        let configured = ["portalUrl", "exportFolder"]
-            .iter()
-            .all(|k| s[k].as_str().is_some_and(|x| !x.trim().is_empty()));
-        Live {
-            enabled: s["automation"]["collectOnStartup"] == true,
-            configured,
-            context: Context {
-                simulation: check,
-                local_source: false,
-                historical_source: false,
-                already_collected: false,
-                session_locked: false,
-                editor_open: false,
-                busy: false,
-                browser_available: false,
-                network_available: false,
-            },
-            configuration: String::new(),
-            source: String::new(),
-        }
     }
     fn state_for(&self, (reason, message): Decision) -> Value {
         json!({"reason":reason,"message":message,"eligible":reason=="ready"&&!self.attempted,"attempted":self.attempted,"token":self.token})
@@ -288,20 +366,16 @@ impl Offer {
             self.cancel = None;
         }
     }
-    #[cfg(test)]
     fn started(&self, result: Value) -> Value {
         json!({"started":true,"skipped":false,"startupCollection":self.state(),"result":result})
     }
     // Reading tickets stops the automatic collection. Any other collection
     // requested during this launch disarms the offer.
-    #[cfg(test)]
-    fn other(&mut self, op: &str) {
-        if matches!(
+    fn other(&mut self, op: &str) -> bool {
+        let stopped = matches!(
             op,
             "records.list" | "workplace.ticket.list" | "workplace.ticket.open"
-        ) {
-            self.interrupt_for_tickets();
-        }
+        ) && self.interrupt_for_tickets();
         if matches!(
             op,
             "collect.run"
@@ -313,17 +387,55 @@ impl Offer {
         ) {
             self.other = true;
         }
+        stopped
     }
-    pub(super) fn skip(&mut self, a: &Value, s: &Value, check: bool) -> Local<Value> {
-        if let Err(reply) = self.admit(a, false, false, false) {
-            return Ok(reply);
+    fn claim(
+        &mut self,
+        a: &Value,
+        busy: bool,
+        locked: bool,
+        editor: bool,
+        live: &Live,
+    ) -> Result<Arc<AtomicBool>, Value> {
+        self.admit(a, busy, locked, editor)?;
+        self.begin(a, live)
+    }
+    // The reading answers later. Its reply is wrapped as the reply of the
+    // startup request; a refusal answers skipped, not a failure.
+    fn hold(&mut self, id: &str) {
+        self.job = Some(id.to_owned());
+    }
+    pub(super) fn release(&mut self) -> Option<String> {
+        self.cancel = None;
+        self.job.take()
+    }
+    pub(super) fn forget(&mut self, id: &str) {
+        if self.job.as_deref() == Some(id) {
+            self.release();
         }
-        match self.begin(a, &Self::unattached(s, check)) {
-            Err(reply) => Ok(reply),
-            Ok(signal) => {
-                self.end(&signal);
-                Err("Le navigateur de collecte n’est pas attaché à cette fenêtre.")
-            }
+    }
+    pub(super) fn held_job(&self) -> Option<String> {
+        self.job.clone()
+    }
+    fn declined(&self) -> Value {
+        self.skipped(Some(DECLINED))
+    }
+    // Immediate answer: a refusal is a skipped launch, not a failure.
+    fn immediate(&mut self, signal: &Arc<AtomicBool>, result: Local<Value>) -> Local<Value> {
+        self.end(signal);
+        match result {
+            Err(reason) if reason == CLOSED => Ok(self.declined()),
+            result => result.map(|value| self.started(value)),
+        }
+    }
+    pub(super) fn settle(&mut self, id: &str, result: Local<Value>) -> Local<Value> {
+        if self.job.as_deref() != Some(id) {
+            return result;
+        }
+        self.release();
+        match result {
+            Err(reason) if reason == CLOSED => Ok(self.declined()),
+            result => result.map(|value| self.started(value)),
         }
     }
     // Only the automatic startup owns this signal. The ordinary execution
@@ -344,6 +456,79 @@ impl Offer {
     pub(super) fn interrupt(&mut self, a: &Value) -> Value {
         let interrupted = self.valid(a) && self.interrupt_for_tickets();
         json!({"interrupted":interrupted,"startupCollection":self.state()})
+    }
+}
+impl Host {
+    fn startup_busy(&self) -> bool {
+        self.pending.is_some()
+            || self.assistant.busy()
+            || self.relais_live.busy()
+            || self.journal.active()
+            || self.admin_backup.preparing()
+    }
+    fn startup_seen(&self, web: &Original) -> Live {
+        let mut status = json!({});
+        self.live_status(&mut status);
+        Live::seen(
+            &self.settings.value,
+            &self.current(),
+            self.check || self.demo.is_some() || self.records_cache.testing(),
+            web.local_source().is_some() && status["canConnect"] == true,
+            policy::blocked(),
+            self.editing,
+            self.startup_busy(),
+            online(),
+        )
+    }
+    pub(super) fn startup_open(&mut self, web: &Original) -> Local<Value> {
+        let live = self.startup_seen(web);
+        self.startup.prepare(&live)
+    }
+    // As in 6.4, the startup asks for the displayed search. The private
+    // window and its confirmation are those of an ordinary collection.
+    pub(super) fn collect_on_startup(
+        &mut self,
+        win: &Window,
+        web: &Original,
+        id: &str,
+        a: &Value,
+    ) -> Local<Value> {
+        let live = self.startup_seen(web);
+        let busy = self.startup_busy();
+        let signal = match self
+            .startup
+            .claim(a, busy, policy::blocked(), self.editing, &live)
+        {
+            Ok(signal) => signal,
+            Err(reply) => return Ok(reply),
+        };
+        match self.collect_history(win, web, id, &json!({"displayedSearch":true})) {
+            Ok(value) if self.deferred(id) => {
+                self.startup.hold(id);
+                Ok(value)
+            }
+            other => self.startup.immediate(&signal, other),
+        }
+    }
+    pub(super) fn startup_interrupt(&mut self, web: &Original, a: &Value) -> Local<Value> {
+        let reply = self.startup.interrupt(a);
+        if reply["interrupted"] == true {
+            let _ = self.startup_stop(web);
+        }
+        Ok(reply)
+    }
+    // Reading tickets has priority over the collection of the launch.
+    pub(super) fn startup_other(&mut self, web: &Original, op: &str) -> Local<()> {
+        if self.startup.other(op) {
+            let _ = self.startup_stop(web);
+        }
+        Ok(())
+    }
+    fn startup_stop(&mut self, web: &Original) -> Local<()> {
+        match self.startup.release() {
+            Some(job) => self.stop_job(web, &job, true),
+            None => Ok(()),
+        }
     }
 }
 #[cfg(test)]
@@ -367,25 +552,140 @@ mod tests {
             );
         }
         let settings = super::super::preferences::defaults();
-        let mut offer = Offer::cold(&settings, false).unwrap();
-        let a = offer.state();
+        let mut offer = Offer::new();
+        assert_eq!(offer.state()["reason"], "not-ready");
+        let live = Live::seen(
+            &settings,
+            &json!({}),
+            false,
+            false,
+            false,
+            false,
+            false,
+            false,
+        );
+        let a = offer.prepare(&live).unwrap();
         assert_eq!(a["eligible"], false);
+        let refused = |offer: &mut Offer, a: &Value| {
+            offer.claim(a, false, false, false, &live).unwrap_err()["startupCollection"].clone()
+        };
+        assert_eq!(refused(&mut offer, &json!({}))["reason"], "not-ready");
+        assert_eq!(refused(&mut offer, &a)["attempted"], true);
+        assert_eq!(refused(&mut offer, &a)["reason"], "already-attempted");
+    }
+    #[test]
+    fn original_startup_reads_the_window_and_owns_its_deferred_reply() {
+        let mut settings = super::super::preferences::defaults();
+        settings["automation"]["collectOnStartup"] = json!(true);
+        let seen = |session: Value, configured: bool, online: bool| {
+            let live = Live::seen(
+                &settings, &session, false, configured, false, false, false, online,
+            );
+            Offer::new().evaluate(&live).0
+        };
+        assert_eq!(seen(json!({}), true, true), "ready");
+        assert_eq!(seen(json!({}), false, true), "configuration-incomplete");
+        assert_eq!(seen(json!({}), true, false), "offline");
         assert_eq!(
-            offer.skip(&json!({}), &settings, false).unwrap()["startupCollection"]["reason"],
-            "not-ready"
+            seen(json!({"loaded":true,"fileSource":true}), true, true),
+            "local-source"
         );
         assert_eq!(
-            offer.skip(&a, &settings, false).unwrap()["startupCollection"]["attempted"],
-            true
+            seen(
+                json!({"loaded":true,"cachedSource":true,"sourceKind":"browser"}),
+                true,
+                true
+            ),
+            "ready"
         );
         assert_eq!(
-            offer.skip(&a, &settings, false).unwrap()["startupCollection"]["reason"],
-            "already-attempted"
+            seen(json!({"loaded":true,"historical":true}), true, true),
+            "history-source"
         );
+        assert_eq!(seen(json!({"testMode":true}), true, true), "simulation");
+        let mut offer = Offer::new();
+        let live = clear("c", "s");
+        let a = offer.prepare(&live).unwrap();
+        assert_eq!(a["eligible"], true);
+        assert!(!offer.other("records.list"));
+        offer.claim(&a, false, false, false, &live).unwrap();
+        offer.hold("7");
+        assert_eq!(offer.settle("8", Ok(json!(1))), Ok(json!(1)));
+        let reply = offer.settle("7", Ok(json!({"rows":3}))).unwrap();
+        assert_eq!(reply["started"], true);
+        assert_eq!(reply["result"]["rows"], 3);
+        assert_eq!(reply["startupCollection"]["reason"], "already-attempted");
+        assert_eq!(offer.settle("7", Err("x")), Err("x"));
+        // An interrupted reading releases its request once.
+        let mut offer = Offer::new();
+        let a = offer.prepare(&live).unwrap();
+        offer.claim(&a, false, false, false, &live).unwrap();
+        offer.hold("9");
+        assert!(offer.other("workplace.ticket.open"));
+        assert_eq!(offer.release().as_deref(), Some("9"));
+        assert_eq!(offer.release(), None);
+        assert_eq!(offer.state()["reason"], "ticket-consultation");
+    }
+    #[test]
+    fn original_startup_offer_survives_rebuild_as_already_attempted() {
+        let mut offer = Offer::new();
+        let live = clear("c", "s");
+        let a = offer.prepare(&live).unwrap();
+        offer.claim(&a, false, false, false, &live).unwrap();
+        offer.hold("7");
+        assert!(offer.settle("7", Ok(json!({"rows":1}))).is_ok());
+        // Rebuild: the offer is moved, not recreated.
+        let mut resumed = std::mem::replace(&mut offer, Offer::new());
+        assert_eq!(resumed.state()["reason"], "already-attempted");
+        assert_eq!(resumed.state()["eligible"], false);
+        assert_eq!(resumed.state()["attempted"], true);
+        let refused = resumed.claim(&a, false, false, false, &live).unwrap_err();
+        assert_eq!(refused["startupCollection"]["reason"], "already-attempted");
+        assert_eq!(refused["startupCollection"]["eligible"], false);
+        resumed.forget("7");
+        assert_eq!(resumed.release(), None);
+    }
+    #[test]
+    fn original_startup_refusal_is_skipped_on_both_paths() {
+        let live = clear("c", "s");
+        // Immediate path: refusal before any job is held.
+        let mut offer = Offer::new();
+        let a = offer.prepare(&live).unwrap();
+        let signal = offer.claim(&a, false, false, false, &live).unwrap();
+        let reply = offer.immediate(&signal, Err(CLOSED)).unwrap();
+        assert_eq!(reply["started"], false);
+        assert_eq!(reply["skipped"], true);
+        assert_eq!(reply["startupCollection"]["reason"], "declined");
+        assert_eq!(reply["startupCollection"]["eligible"], false);
+        assert_eq!(
+            reply["startupCollection"]["message"],
+            "La collecte à l’ouverture n’a pas été confirmée ; lancez-la depuis la recherche choisie."
+        );
+        // Deferred path: private window closed before the reading answers.
+        let mut offer = Offer::new();
+        let a = offer.prepare(&live).unwrap();
+        offer.claim(&a, false, false, false, &live).unwrap();
+        offer.hold("7");
+        let reply = offer.settle("7", Err(CLOSED)).unwrap();
+        assert_eq!(reply["started"], false);
+        assert_eq!(reply["skipped"], true);
+        assert_eq!(reply["startupCollection"]["reason"], "declined");
+        assert_eq!(reply["startupCollection"]["eligible"], false);
+        // Other errors stay errors on both paths.
+        let mut offer = Offer::new();
+        let a = offer.prepare(&live).unwrap();
+        let signal = offer.claim(&a, false, false, false, &live).unwrap();
+        assert_eq!(offer.immediate(&signal, Err("x")), Err("x"));
+        let mut offer = Offer::new();
+        let a = offer.prepare(&live).unwrap();
+        offer.claim(&a, false, false, false, &live).unwrap();
+        offer.hold("9");
+        assert_eq!(offer.settle("9", Err("x")), Err("x"));
     }
     #[test]
     fn original_interrupt_only_claimed_launch_and_never_ordinary_requests() {
-        let mut offer = Offer::cold(&Value::Null, false).unwrap();
+        let mut offer = Offer::new();
+        offer.prepare(&clear("", "")).unwrap();
         offer.decision = Some(("ready", "test"));
         let a = offer.state();
         offer.admit(&a, false, false, false).unwrap();

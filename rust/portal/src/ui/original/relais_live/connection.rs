@@ -4,7 +4,7 @@ use super::*;
 use crate::workspace::operations::State as JobState;
 use crate::{ui::collect::live::original::Reader, workspace::sources};
 const LOST: &str = "Session GLPI fermée ou modifiée. Reconnectez-vous.";
-const CLOSED: &str = "Connexion interrompue.";
+pub(in crate::ui::original) const CLOSED: &str = "Connexion interrompue.";
 mod capture;
 mod displayed;
 mod outgoing;
@@ -608,18 +608,15 @@ impl Host {
                                 Err(reason) => JobState::error(reason),
                             };
                             let saved = self.jobs.finish(&id, outcome, Some(rows)).and(evaluation);
-                            reply(
-                                web,
-                                &id,
-                                saved.map(|_| json!({"rows":rows,"session":session})),
-                            )?;
+                            let answer = saved.map(|_| json!({"rows":rows,"session":session}));
+                            reply(web, &id, self.startup.settle(&id, answer))?;
                             event(web, "session.changed", session)?;
                             event(web, "relais.agent.changed", json!({"available":true}))?;
                         }
                         Err(err) => {
                             self.relais_live.connection = None;
                             let saved = self.jobs.finish(&id, JobState::error(err), None);
-                            reply(web, &id, saved.and(Err(err)))?;
+                            reply(web, &id, self.startup.settle(&id, saved.and(Err(err))))?;
                         }
                     }
                     return Ok(());
@@ -670,7 +667,7 @@ impl Host {
                 self.relais_live.connection = None;
                 self.forget_grid(web)?;
                 if let Some(id) = id {
-                    reply(web, &id, Err(reason))?;
+                    reply(web, &id, self.startup.settle(&id, Err(reason)))?;
                 }
                 if valid {
                     event(web, "relais.agent.changed", json!({"available":false}))?;

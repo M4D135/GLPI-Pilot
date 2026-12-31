@@ -436,10 +436,16 @@ L’option `--sourcedesk` de SourceSessionReference produit un fichier sur une d
 
 L’option `--collectdesk` enregistre 25 situations de démarrage et d’interruption de la collecte, identiques sur deux exécutions. Sous Windows, exécuter les tests du portail avec le filtre `collectdesk_`.
 
-- Les 163 appels sont rejoués par l’admission Rust : offre figée au premier affichage, jeton du lancement, demande consommée une seule fois, y compris si le poste est occupé, verrouillé ou en cours de saisie.
-- Une fois l’exécution réservée, les réglages, le relevé affiché, le navigateur et le réseau sont contrôlés une seconde fois. Un changement depuis l’ouverture annule la collecte automatique sans la reporter. Une autre collecte demandée pendant le lancement désarme l’offre.
-- Seul le détenteur du lancement peut l’interrompre. La lecture des tickets arrête la collecte automatique et n’aboutit qu’après la remise en état de la vue.
-- Comme dans la référence, la collecte ordinaire et la lecture des tickets sont fictives. La fenêtre d’origine n’attache toujours pas de collecteur authentifié : elle ne démarre aucune collecte GLPI réelle à l’ouverture.
+- Les 163 appels sont rejoués en pilotant `startup::Offer` directement, pas le répartiteur : offre unique par lancement, jeton du lancement, demande consommée une seule fois, y compris si le poste est occupé ou en cours de saisie.
+- Une fois l’exécution réservée, les réglages, le relevé affiché, le poste et l’état des interfaces réseau sont contrôlés une seconde fois. Un changement depuis l’ouverture annule la collecte automatique sans la reporter. Une autre collecte demandée pendant le lancement désarme l’offre.
+- Seul le détenteur du lancement peut l’interrompre. La lecture des tickets arrête la collecte automatique avant de poursuivre.
+- Comme dans la référence, la collecte ordinaire et la lecture des tickets sont fictives dans cette comparaison.
+
+### Raccordement au collecteur de la fenêtre
+
+Depuis la décision D5 du 31/12/2026, l’offre de démarrage lit l’état réel de la fenêtre d’origine : réglage du poste, source GLPI utilisable, relevé affiché, formulaire ouvert, traitement en cours et état des interfaces Windows. L’offre est unique par lancement. Une offre admise ne lit rien tant que l’opérateur n’a pas réglé la recherche puis cliqué sur « Charger cette recherche » dans la fenêtre GLPI privée, ouverte après confirmation ; l’attente expire après 15 minutes. Le client ne conserve aucune session GLPI. La réponse de la lecture devient celle de `collect.startup`. Un refus de la confirmation ou la fermeture de la fenêtre privée répond `skipped` avec le motif `declined`, sans échec. La consultation des tickets ou `collect.startup.interrupt` arrête la lecture en cours. Tant que la copie locale ne conserve pas un relevé GLPI, l’offre ne s’ouvre que si aucun relevé local ou historique n’est affiché au lancement.
+
+Le test `original_startup_reads_the_window_and_owns_its_deferred_reply` couvre `Live::seen` et la reprise de la réponse par `Offer` (`hold`, `settle`, `release`), pas les fonctions de `Host`. Les parcours Windows tournent en simulation, où l’offre reste fermée. Le lancement et l’arrêt réels n’ont pas été exercés sur un GLPI.
 
 L’export du diagnostic de collecte reproduit l’écriture indentée de .NET sous Windows : deux espaces, fins de ligne CRLF et échappements `\uXXXX` hors ASCII imprimable.
 

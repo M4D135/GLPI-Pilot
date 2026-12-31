@@ -205,6 +205,7 @@ impl Host {
     /// control still owes a response to each request removed immediately.
     /// Do not anticipate the final outcome of a transaction already committing.
     pub(super) fn stop_job(&mut self, web: &Original, id: &str, notify: bool) -> Local<()> {
+        self.startup.forget(id);
         let mut answered = false;
         if self.relais_live.pending(id) {
             answered = self
