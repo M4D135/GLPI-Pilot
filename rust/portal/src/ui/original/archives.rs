@@ -1,5 +1,6 @@
 //! Library actions from the original Data and Library screens. Portal addresses
 //! establish the local scope. Exchanges require a separately approved destination.
+mod profiles;
 mod retention;
 pub(super) mod sharing;
 use super::*;
@@ -131,12 +132,17 @@ pub(super) fn prepare_settings(
             "Seuls la connexion, les limites de collecte et la conservation des archives peuvent être modifiés ici.",
         );
     }
+    if current["portalUrl"] != updated["portalUrl"] && current.get("activeSourceId").is_some() {
+        updated["activeSourceId"] = json!("");
+        updated["expectedTotal"] = Value::Null;
+    }
+    profiles::project(&updated, &mut info)?;
     Ok((info, updated))
 }
 pub(super) fn read(base: &Path) -> Local<Option<Vec<u8>>> {
     let p = base.join(CONNECTION);
     if p.try_exists().map_err(|_| team::IO)? {
-        Ok(Some(team::read(&p, 65536)?))
+        Ok(Some(team::read(&p, profiles::MAX_BYTES)?))
     } else {
         Ok(None)
     }
@@ -214,6 +220,7 @@ impl Archives {
                 let info = connection(&saved)?;
                 launch::limits(&saved, s, true)?;
                 retention::load(&saved, s)?;
+                profiles::project(&saved, s)?;
                 for k in FIELDS {
                     s[k] = info[k].clone()
                 }
@@ -427,7 +434,7 @@ impl Host {
             }
             team::make_local(&base)?;
             let _lock = team::exclusive(&base.join("source-bibliotheque.lock"))?;
-            let bytes = workspace::sealed(&info)?;
+            let bytes = profiles::seal(&info)?;
             team::write_checked(
                 &base.join(CONNECTION),
                 &bytes,

@@ -87,6 +87,8 @@ if (args.Length==2 && args[0]=="--harnessdesk") {await HarnessDesk.Run(args[1]);
 if (args.Length==2 && args[0]=="--ocrdesk") {await OcrDesk.Run(args[1]);return;}
 if (args.Length==2 && args[0]=="--identitybook") {await IdentityBook.Run(args[1]);return;}
 if (args.Length==2 && args[0]=="--receiptrecovery") {await ReceiptRecovery.Run(args[1]);return;}
+if (args.Length==2 && args[0]=="--sourcedesk") {await SourceDesk.Run(args[1]);return;}
+if (args.Length==2 && args[0]=="--collectdesk") {await CollectDesk.Run(args[1]);return;}
 if (args.Length==2 && args[0]=="--retentiondesk") {await RetentionDesk.Run(args[1]);return;}
 if (args.Length==2 && args[0]=="--mapexport") {await MapExport.Run(args[1]);return;}
 if (args.Length==2 && args[0]=="--librarytotal") {await LibraryTotal.Run(args[1]);return;}

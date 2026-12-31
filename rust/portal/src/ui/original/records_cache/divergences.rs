@@ -229,7 +229,9 @@ impl Report {
         if self.total == 0 {
             return Err(NO_REPORT);
         }
-        let bytes = serde_json::to_vec_pretty(&self.document()).map_err(|_| INVALID)?;
+        let mut text = String::new();
+        indented(&self.document(), 0, &mut text);
+        let bytes = text.into_bytes();
         if bytes.len() > MAX_BYTES {
             return Err(INVALID);
         }
@@ -278,6 +280,66 @@ impl Report {
     }
 }
 
+// The .NET export uses System.Text.Json with its default encoder and
+// WriteIndented on Windows: two spaces, CRLF, and \uXXXX (upper-case, UTF-16
+// units) for everything outside printable ASCII and for " & ' + < > `.
+fn quoted(value: &str, out: &mut String) {
+    out.push('"');
+    for c in value.chars() {
+        match c {
+            '\\' => out.push_str("\\\\"),
+            '\u{8}' => out.push_str("\\b"),
+            '\t' => out.push_str("\\t"),
+            '\n' => out.push_str("\\n"),
+            '\u{c}' => out.push_str("\\f"),
+            '\r' => out.push_str("\\r"),
+            ' '..='~' if !matches!(c, '"' | '&' | '\'' | '+' | '<' | '>' | '`') => out.push(c),
+            _ => {
+                let mut units = [0u16; 2];
+                for unit in c.encode_utf16(&mut units) {
+                    out.push_str(&format!("\\u{unit:04X}"));
+                }
+            }
+        }
+    }
+    out.push('"');
+}
+fn indented(value: &Value, depth: usize, out: &mut String) {
+    let line = |out: &mut String, depth: usize| {
+        out.push_str("\r\n");
+        out.push_str(&"  ".repeat(depth));
+    };
+    match value {
+        Value::String(text) => quoted(text, out),
+        Value::Array(items) if !items.is_empty() => {
+            out.push('[');
+            for (i, item) in items.iter().enumerate() {
+                if i > 0 {
+                    out.push(',');
+                }
+                line(out, depth + 1);
+                indented(item, depth + 1, out);
+            }
+            line(out, depth);
+            out.push(']');
+        }
+        Value::Object(members) if !members.is_empty() => {
+            out.push('{');
+            for (i, (key, item)) in members.iter().enumerate() {
+                if i > 0 {
+                    out.push(',');
+                }
+                line(out, depth + 1);
+                quoted(key, out);
+                out.push_str(": ");
+                indented(item, depth + 1, out);
+            }
+            line(out, depth);
+            out.push('}');
+        }
+        other => out.push_str(&other.to_string()),
+    }
+}
 fn only(v: &Value, known: &[&str]) -> Local<()> {
     let object = v.as_object().ok_or(INVALID)?;
     if object.keys().any(|key| !known.contains(&key.as_str())) {
@@ -763,6 +825,34 @@ mod tests {
         );
         assert!(r.add("x", Cell::default()).is_err());
         assert_eq!(r.total, 82);
+    }
+    #[test]
+    fn export_bytes_follow_the_dotnet_indented_writer() {
+        let mut text = String::new();
+        indented(
+            &json!({"a":"é+<\u{1F600}\"\\\n\u{7f}/","b":[],"c":{},"d":[1,true,null]}),
+            0,
+            &mut text,
+        );
+        assert_eq!(
+            text,
+            "{\r\n  \"a\": \"\\u00E9\\u002B\\u003C\\uD83D\\uDE00\\u0022\\\\\\n\\u007F/\",\r\n  \"b\": [],\r\n  \"c\": {},\r\n  \"d\": [\r\n    1,\r\n    true,\r\n    null\r\n  ]\r\n}"
+        );
+        let mut r = report();
+        r.add(
+            "final",
+            Cell {
+                category: "empty",
+                raw_display: "privé",
+                ..Default::default()
+            },
+        )
+        .unwrap();
+        let raw = r.export(&args(), 5, RUN, Role::Tech).unwrap();
+        assert!(raw.is_ascii() && raw.starts_with(b"{\r\n  \"version\": 1,\r\n"));
+        let text = String::from_utf8(raw).unwrap();
+        assert!(text.contains("\"rawDisplay\": \"priv\\u00E9\""));
+        assert!(!text.replace("\r\n", "").contains('\n'));
     }
     #[test]
     fn only_a_current_technical_profile_and_matching_run_can_read_or_export() {

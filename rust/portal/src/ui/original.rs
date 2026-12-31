@@ -1610,6 +1610,9 @@ impl Host {
                 .collecteur(op, args, self.revision);
         }
         if demo::sources::OPS.contains(&op) {
+            if self.demo.is_none() {
+                return self.source_request(win, web, id, op, args);
+            }
             if role == Role::User {
                 return Err(PROFILE);
             }

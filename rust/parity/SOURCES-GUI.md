@@ -425,3 +425,15 @@ Les options `--calendarroles`, `--calendarroutes`, `--mapexport`, `--librarytota
 - Les 29 appels de planification lisent et enregistrent la même planification chiffrée que le panneau Sources. Lire ou enregistrer ne rattache ni navigateur, ni partage, ni tâche de fond. Une source non vérifiée, un conflit ou une annulation n’activent jamais de collecte. Le journal des services et la santé des sources ne sont pas couverts.
 
 Le tri privé expliqué, la relecture d’une journée et le mode compact sont des extensions du client Rust. Ils ne modifient pas le décompte des 537 commandes. Les extensions de la fenêtre d’origine sont contrôlées avec des fins de ligne Windows et Unix.
+
+## Recherches mémorisées et démarrage de la collecte
+
+L’option `--sourcedesk` de SourceSessionReference produit un fichier sur une destination neuve. Sous Windows, exécuter les tests du portail avec le filtre `sourcedesk_`.
+
+- Les 39 commandes, dont 21 refus, rejouent l’enregistrement, la sélection, la capture et le retrait pour les trois profils. Chaque état persistant est scellé puis relu avant d’être comparé. L’identifiant généré est remplacé par son rang dans les deux programmes.
+- La sélection, les limites et la connexion sont enregistrées en une seule écriture chiffrée, après confirmation. Un changement de portail efface la recherche active et le total attendu. Le catalogue de veille séparé n’est pas modifié et aucune collecte n’est lancée.
+- La fenêtre ne reprend que sept réglages d’acquisition. Une recherche qui contient des sélecteurs ou d’autres réglages est refusée et la source précédente est conservée. La 6.4 compte aussi un retrait sans effet sur une liste vide, le client Rust ne compte que les changements réels.
+
+L’option `--collectdesk` enregistre 25 cas de démarrage et d’interruption de la collecte, identiques sur deux exécutions. Ce jeu est contrôlé par la référence C# seule. Sa relecture par le client Rust reste à écrire.
+
+L’export du diagnostic de collecte reproduit l’écriture indentée de .NET sous Windows : deux espaces, fins de ligne CRLF et échappements `\uXXXX` hors ASCII imprimable.
