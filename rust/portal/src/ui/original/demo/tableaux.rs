@@ -9,7 +9,7 @@ mod layouts;
 pub(super) use indicateurs::UNSUP;
 mod matrices;
 mod meteo;
-mod participation;
+pub(in crate::ui::original) mod participation;
 pub(in crate::ui::original) mod saved;
 mod slides;
 mod source;

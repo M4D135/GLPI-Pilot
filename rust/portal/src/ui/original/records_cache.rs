@@ -37,6 +37,7 @@ const LIVE_DETAIL: &str =
     "Utilisez Relais pour interroger les conversations du relevé en lecture seule.";
 const FILE_DETAIL: &str = "Cette source CSV / Excel contient la liste des tickets, sans leurs fiches détaillées. Utilisez la collecte GLPI par navigateur pour lire les suivis, tâches, solutions et documents.";
 const OFFLINE: &str = "Ce relevé conservé est consulté hors connexion. Lancez explicitement une nouvelle collecte GLPI pour retrouver les lectures et actions en ligne.";
+pub(super) mod alerts;
 mod calendar_tickets;
 mod diagnostic;
 pub(super) mod divergences;

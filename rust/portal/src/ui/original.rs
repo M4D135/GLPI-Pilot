@@ -170,6 +170,7 @@ struct Host {
     calendar_reminders: Option<demo::diary::live::schedule::reminders::Queue>,
     power: power::Power,
     fichier: Option<copies::Work>,
+    alert_book: records_cache::alerts::Book,
     personal: records_cache::personal::Session,
     records_cache: records_cache::State,
     suspended: Option<Box<records_cache::State>>,
@@ -261,6 +262,7 @@ impl Host {
             calendar_reminders: None,
             power: Default::default(),
             fichier: None,
+            alert_book: Default::default(),
             personal: Default::default(),
             records_cache: Default::default(),
             suspended: None,
@@ -510,7 +512,9 @@ impl Host {
         if overview {
             demo::tableaux::check_access(role, op)?;
         }
-        if (op == "workplace.scope" || records_cache::personal::OPS.contains(&op))
+        if (op == "workplace.scope"
+            || records_cache::personal::OPS.contains(&op)
+            || records_cache::alerts::OPS.contains(&op))
             && role == Role::User
         {
             return Err(records_cache::personal::DENIED);
@@ -535,6 +539,9 @@ impl Host {
         }
         if !matches!(op, "operations.cancel" | "app.closeReady") {
             self.check_live_grid(web)?;
+        }
+        if self.demo.is_none() && records_cache::alerts::OPS.contains(&op) {
+            return self.alert_request(web, op, args);
         }
         if self.demo.is_none() && records_cache::personal::OPS.contains(&op) {
             return self.private_workplace(win, web, id, op, args);

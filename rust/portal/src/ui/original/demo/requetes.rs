@@ -2133,7 +2133,7 @@ impl Demo {
 }
 
 impl super::tableaux::Source<'_> {
-    pub(super) fn query_widget(
+    pub(in crate::ui::original) fn query_widget(
         &self,
         id: &str,
         indices: &[usize],

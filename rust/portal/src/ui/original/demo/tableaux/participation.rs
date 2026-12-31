@@ -371,7 +371,7 @@ fn regroup(roster: &[Value], actors: Vec<Person>, warnings: &mut Vec<String>) ->
 
 // The unassigned metric checks the complete group cell. In contrast,
 // without-group and active-multiple-groups examine the parsed member list.
-pub(super) fn is_missing(raw: &str) -> bool {
+pub(in crate::ui::original) fn is_missing(raw: &str) -> bool {
     matches!(
         glpi_pilot::copies::lists::mapping::norm(raw).as_str(),
         "" | "aucun"
@@ -390,7 +390,7 @@ pub(super) fn is_missing(raw: &str) -> bool {
     )
 }
 
-pub(super) fn members(d: &Source<'_>, row: usize, k: usize) -> Vec<String> {
+pub(in crate::ui::original) fn members(d: &Source<'_>, row: usize, k: usize) -> Vec<String> {
     let role = match k {
         7 => "assignee",
         9 => "followupAuthor",

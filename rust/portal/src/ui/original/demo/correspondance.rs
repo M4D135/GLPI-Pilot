@@ -268,6 +268,9 @@ impl State {
             .and_then(|dict| dict.get(raw))
             .map_or(raw, String::as_str)
     }
+    pub(in crate::ui::original) fn source_number(&self, raw: &str) -> Option<f64> {
+        values::number(raw, &self.settings.number_culture)
+    }
     pub(in crate::ui::original) fn preview_number(&self, raw: &str) -> Option<f64> {
         if raw.contains(['e', 'E']) {
             return None;

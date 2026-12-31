@@ -6,6 +6,21 @@ void (async () => {
     const source = await api.call('records.import', {token});
     if (!source.fileSource || !source.fileReadComplete || source.complete || source.testMode || source.rows !== 3)
         throw Error('import');
+    // The operator's alert book is outside the exercise used earlier. The
+    // isolated file has a real mapping but must never trigger incidents.
+    const bookBefore=await api.call('alerts.get',{});
+    const measuresHere=await api.call('alerts.measures',{});
+    if (bookBefore.rules.length || bookBefore.incidents.length ||
+        measuresHere.length<109 || !measuresHere.some(m=>m.key==='active')) throw Error('alerts-catalogue');
+    const rule={id:'abababababababababababababababab',name:'Contrôle du seuil',enabled:true,
+        metricKey:'active',operator:'gt',evaluationMode:'value',threshold:1,
+        recoveryThreshold:null,consecutiveSamples:1,minimumSample:1,requireComplete:false};
+    await api.call('alerts.rules',{rules:[rule]});
+    const persistedAlerts=await api.call('alerts.get',{});
+    if (persistedAlerts.rules.length!==1 || persistedAlerts.rules[0].name!==rule.name ||
+        (await api.call('alerts.evaluate',{})).length) throw Error('alerts-file');
+    await api.call('alerts.rules',{rules:[]});
+    if ((await api.call('alerts.get',{})).rules.length) throw Error('alerts-clear');
     const privateBefore=await api.call('workplace.get',{});
     const privateChoice=await api.call('workplace.preferences.save',{dayScope:4,daySearch:'filtre local',desktopReminders:false});
     const daily=await api.call('workplace.day.get',{});
