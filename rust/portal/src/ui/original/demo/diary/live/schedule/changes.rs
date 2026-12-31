@@ -51,7 +51,7 @@ impl Edit {
             detail: detail.into(),
         });
         history.drain(..history.len().saturating_sub(200));
-        self.value.valid(false).then_some(()).ok_or(INVALID)
+        self.value.validate_edit(false)
     }
 }
 
@@ -82,6 +82,35 @@ pub(super) fn current<'a>(cache: &'a Cache, id: &str) -> Option<&'a team::Item> 
 fn read_visit(cache: &Cache, id: &str) -> Local<Intervention> {
     serde_json::from_value(lookup(cache, id)?["intervention"].take()).map_err(|_| INVALID)
 }
+// Text() validates the original UTF-16 length and returns the raw value.
+// Trimming an unknown scope could turn it into a valid, wider edit.
+fn field<'a>(a: &'a Value, name: &str) -> Local<&'a str> {
+    let (limit, default, error) = match name {
+        "scope" => (20, "series", "Champ texte invalide : scope"),
+        "originalStartLocal" => (16, "", "Champ texte invalide : originalStartLocal"),
+        "id" => (32, "", FIELD),
+        "token" => (32, "", "Champ texte invalide : token"),
+        "conflictFingerprint" => (64, "", "Champ texte invalide : conflictFingerprint"),
+        _ => return Err(INVALID),
+    };
+    match &a[name] {
+        Value::Null => Ok(default),
+        Value::String(s) if s.encode_utf16().count() <= limit => Ok(s),
+        _ => Err(error),
+    }
+}
+fn flag(a: &Value, name: &str) -> Local<bool> {
+    match a.get(name) {
+        None => Ok(false),
+        Some(Value::Bool(b)) => Ok(*b),
+        _ => Err(match name {
+            "allowConflicts" => "Choix invalide : allowConflicts",
+            "reviewExceptions" => "Choix invalide : reviewExceptions",
+            _ => INVALID,
+        }),
+    }
+}
+
 fn expected(a: &Value) -> Local<Option<u64>> {
     match &a["expectedRevision"] {
         Value::Null => Ok(None),
@@ -177,7 +206,7 @@ impl Edits {
             return Err(LOCAL);
         }
         let token = if matches!(op, "calendar.shift" | "calendar.undo") {
-            param(a, "token", 32, "")?
+            field(a, "token")?
         } else {
             ""
         };
@@ -235,8 +264,8 @@ impl Edits {
             }
             if preview
                 || review["requiresConfirmation"] == true
-                    && (a["allowConflicts"] != true
-                        || a["conflictFingerprint"] != review["conflictFingerprint"])
+                    && (!flag(a, "allowConflicts")?
+                        || review["conflictFingerprint"] != field(a, "conflictFingerprint")?)
             {
                 review["saved"] = json!(false);
                 review["preview"] = json!(preview || shift);
@@ -388,7 +417,15 @@ impl Host {
             let prefs = crate::library::sharing::Settings::load(&base, &site, role)?;
             let author = prefs.calendar_author(store)?;
             state.bind(crate::hash(
-                json!([site, author, epoch, cache.identity, store.destination()]).to_string(),
+                json!([
+                    site,
+                    author,
+                    role,
+                    epoch,
+                    cache.identity,
+                    store.destination()
+                ])
+                .to_string(),
             ));
             let tx = Transaction {
                 view,

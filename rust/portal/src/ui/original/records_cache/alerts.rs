@@ -34,7 +34,7 @@ mod storage;
 mod tests;
 // Internal command, never added to OPS or accepted from the WebView.
 const AFTER_COLLECTION: &str = "post-collection";
-pub(in crate::ui::original) use storage::Book;
+pub(in crate::ui::original) use storage::{Book, routine_health};
 
 pub(in crate::ui::original) const OPS: &[&str] = &[
     "alerts.get",

@@ -212,7 +212,18 @@ impl Book {
 }
 
 pub(super) fn health(ctx: &Context<'_>) -> Vec<String> {
-    let conf = &ctx.settings["automation"];
+    service_alerts(ctx.settings, ctx.now)
+}
+
+pub(in crate::ui::original) fn routine_health(
+    settings: &Value,
+    operations: &Value,
+) -> Local<Vec<String>> {
+    Ok(service_alerts(&health_view(settings, operations)?, now()?))
+}
+
+fn service_alerts(settings: &Value, current: Time) -> Vec<String> {
+    let conf = &settings["automation"];
     let failures = conf["failureAlertThreshold"]
         .as_u64()
         .unwrap_or(3)
@@ -220,7 +231,7 @@ pub(super) fn health(ctx: &Context<'_>) -> Vec<String> {
     let freshness =
         chrono::TimeDelta::hours(conf["freshnessHours"].as_i64().unwrap_or(24).clamp(1, 720));
     let mut result = Vec::new();
-    for source in ctx.settings["sources"]
+    for source in settings["sources"]
         .as_array()
         .into_iter()
         .flatten()
@@ -250,7 +261,7 @@ pub(super) fn health(ctx: &Context<'_>) -> Vec<String> {
             if e["lastSuccess"]
                 .as_str()
                 .and_then(|v| at(v).ok())
-                .is_some_and(|t| ctx.now - t <= freshness)
+                .is_some_and(|t| current - t <= freshness)
             {
                 continue;
             }

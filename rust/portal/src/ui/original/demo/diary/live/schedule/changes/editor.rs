@@ -15,6 +15,8 @@ fn reference() -> Value {
 
 mod advice;
 mod coverage;
+mod roles;
+mod routes;
 struct Bench {
     sites: Value,
     zone: String,
@@ -163,7 +165,15 @@ impl Bench {
             return ctx.render(&name, args, None);
         }
         self.session.bind(crate::hash(
-            json!([store.scope(), author, 0, book.identity, store.destination()]).to_string(),
+            json!([
+                store.scope(),
+                author,
+                role,
+                0,
+                book.identity,
+                store.destination()
+            ])
+            .to_string(),
         ));
         let tx = Transaction {
             view: ctx,

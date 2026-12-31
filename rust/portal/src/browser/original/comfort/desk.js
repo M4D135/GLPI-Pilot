@@ -541,7 +541,11 @@ async function pilesDesk(ctx,navigate){
       const jump=button(label(t),()=>open(t));
       const sort=button('Classer',()=>perform('move',t.ticket,choices.value,index));
       const pin=button(t.pinned?'Libérer':'Épingler',()=>perform(t.pinned?'release':'pin',t.ticket,undefined,index));
-      const line=deskBar(jump,choices,sort,pin);
+      const tier=['Nouvelle urgence depuis le précédent relevé consulté','Urgence déjà visible ou premier relevé','Autres tickets'][t.sortClass];
+      const why=el('details',{},el('summary',{text:'Pourquoi ce rang ?'}),
+        deskMessage('Rang '+t.rank+' dans cette sélection · '+tier+'.'),
+        deskMessage('Source du classement · statut et priorité du relevé actif. Nouvelles urgences, autres urgences, puis reste de la file. À égalité, numéro croissant.'));
+      const line=deskBar(jump,choices,sort,pin,why);
       controls.push(jump);
       line.addEventListener('keydown',e=>{
         if(e.defaultPrevented||e.isComposing||e.repeat||e.altKey||e.ctrlKey||e.metaKey||

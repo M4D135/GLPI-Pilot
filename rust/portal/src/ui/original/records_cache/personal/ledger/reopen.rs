@@ -7,6 +7,13 @@ struct Receipt {
     file: LocalFileState,
 }
 impl Receipt {
+    fn latest(book: &Book<'_>) -> Local<Option<LocalFileState>> {
+        let Some(first) = book.list().next() else {
+            return Ok(None);
+        };
+        let receipt = Self::fetch(book, &json!({"id":first["id"]}))?;
+        Ok(Some(receipt.file))
+    }
     fn fetch(book: &Book<'_>, a: &Value) -> Local<Self> {
         let id = field(a, "id", 96, "Champ texte invalide : id")?;
         if !team::identifier(id) || id.bytes().all(|v| v == b'0') {
@@ -54,6 +61,114 @@ impl Receipt {
 }
 
 impl Host {
+    // Match manual re-opening: this supplies no online identity or write access.
+    // The usual startup cache always takes precedence over an archive.
+    pub(in crate::ui::original) fn last_history(&mut self) -> Local<()> {
+        if self.check
+            || self.started
+            || self.demo.is_some()
+            || self.records_cache.file.is_some()
+            || self.profile.active() == Role::User
+            || self.settings.value["history"]["restoreLastOnStartup"] != true
+            || self.archives.source.is_none()
+        {
+            return Ok(());
+        }
+        let base = work::local(false)?;
+        let home = archives::site(&self.settings.value)?;
+        let profile = self.profile;
+        let epoch = policy::generation();
+        let guard = || {
+            if policy::blocked()
+                || policy::profile() != profile
+                || policy::generation() != epoch
+                || archives::read(&base)? != self.archives.source
+            {
+                return Err(PROFILE);
+            }
+            Ok(())
+        };
+        let _lock = team::exclusive(&base.join("source-bibliotheque.lock"))?;
+        let file = {
+            let book = Book::open(&base, &home, profile.active(), &guard)?;
+            Receipt::latest(&book)?
+        };
+        if let Some(file) = file {
+            let revision = self.revision.checked_add(1).ok_or(BROKEN)?;
+            guard()?;
+            self.records_cache.file = Some(file);
+            self.personal.after_reopen();
+            self.revision = revision;
+        }
+        Ok(())
+    }
+
+    pub(in crate::ui::original) fn archive_after_collection(
+        &self,
+        web: &Original,
+        session: &Value,
+    ) -> Local<()> {
+        let profile = self.profile;
+        let role = profile.active();
+        let settings = &self.settings.value;
+        if self.check
+            || self.demo.is_some()
+            || self.records_cache.testing()
+            || role == Role::User
+            || settings["history"]["enabled"] != true
+            || session["historical"] == true
+            || self.archives.source.is_none()
+        {
+            return Ok(());
+        }
+        let mut source = session.clone();
+        self.bind_verified_search(&mut source);
+        let work = Work {
+            role,
+            revision: self.revision,
+            identity: "",
+            settings,
+            now: host::local_now()?,
+            file: self.records_cache.file.as_ref(),
+            auto_read: false,
+        };
+        if !adapters::reference::can_write(&work, &source) {
+            return Ok(());
+        }
+        let base = work::local(false)?;
+        let site = archives::site(settings)?;
+        let epoch = policy::generation();
+        let guard = || {
+            if policy::blocked()
+                || policy::profile() != profile
+                || policy::generation() != epoch
+                || web.local_source().is_none()
+                || archives::read(&base)? != self.archives.source
+            {
+                return Err(PROFILE);
+            }
+            Ok(())
+        };
+        let saved = {
+            let _lock = team::exclusive(&base.join("source-bibliotheque.lock"))?;
+            let mut book = Book::open(&base, &site, role, &guard)?;
+            book.request(
+                &work,
+                &source,
+                "history.archive",
+                &json!({"revision":self.revision}),
+                team::guid,
+            )?
+        };
+        guard()?;
+        event(
+            web,
+            "history.changed",
+            json!({"id":saved["id"],"rows":saved["rows"]}),
+        )
+        .map_err(|_| BROKEN)
+    }
+
     pub(in crate::ui::original::records_cache::personal) fn read_receipt(
         &mut self,
         win: &Window,
@@ -221,4 +336,113 @@ fn readreceipts_640_opens_readonly_and_compares_actual_csv_and_excel_cells() {
     }
     assert_eq!((revision, exported), (3, 4));
     std::fs::remove_dir_all(&root).unwrap();
+}
+
+#[test]
+fn retentiondesk_640_encrypted_restart_and_capture_refuse_unverified_sources() {
+    let root = std::env::temp_dir().join(format!("glpi-archive-auto-{}", team::guid().unwrap()));
+    std::fs::create_dir(&root).unwrap();
+    let fixture: Value = serde_json::from_str(include_str!(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../parity/retentiondesk-session.json"
+    )))
+    .unwrap();
+    let data: Value = serde_json::from_str(include_str!(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../parity/archivebook-session.json"
+    )))
+    .unwrap();
+    let raw = &data["sources"][0];
+    let site = "https://recurrence.invalid/glpi";
+    let mut settings = json!({"portalUrl":format!("{site}/front/ticket.php"),"history":{"storageBudgetMb":32,"retentionDays":3650,"maximumSnapshots":2}});
+    let mut count = 0;
+    for c in fixture["calls"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|v| v["op"] == "capture")
+    {
+        let index = c["index"].as_i64().unwrap();
+        let now =
+            DateTime::parse_from_rfc3339(&format!("2026-01-{index:02}T12:00:00+00:00")).unwrap();
+        settings["history"]["enabled"] = c["enabled"].clone();
+        let mut f = LocalFileState::new(
+            "source fictive".into(),
+            List::from_snapshot(
+                serde_json::from_value(raw["headers"].clone()).unwrap(),
+                serde_json::from_value(raw["rows"].clone()).unwrap(),
+            )
+            .unwrap(),
+            false,
+        );
+        f.loaded_at = now.to_rfc3339();
+        f.browser = Some(format!("{site}/"));
+        f.mapping = demo::correspondance::State::restored(
+            &json!({"columnMappings":data["columnMappings"]}),
+        )
+        .unwrap();
+        let mut source = json!({"complete":raw["complete"],"expectedTotal":raw["expectedTotal"],
+            "provenance":{"method":raw["method"],"sourceKind":"browser","scopeVerified":true,"searchVerified":true,
+                "requestedUrl":raw["requestedUrl"],"runId":format!("{index:032}"),"scopeFingerprint":raw["scopeFingerprint"]}});
+        let work = Work {
+            file: Some(&f),
+            identity: "",
+            role: Role::Tech,
+            revision: 7,
+            now,
+            settings: &settings,
+            auto_read: false,
+        };
+        {
+            let mut book = Book::open(&root, site, Role::Tech, &|| Ok(())).unwrap();
+            if work.settings["history"]["enabled"] == true {
+                book.request(
+                    &work,
+                    &source,
+                    "history.archive",
+                    &json!({"revision":7}),
+                    team::guid,
+                )
+                .unwrap();
+            }
+            source["provenance"]["searchVerified"] = json!(false);
+            assert!(
+                book.request(
+                    &work,
+                    &source,
+                    "history.archive",
+                    &json!({"revision":7}),
+                    team::guid
+                )
+                .is_err()
+            );
+        }
+        let book = Book::open(&root, site, Role::Tech, &|| Ok(())).unwrap();
+        let mut runs = book
+            .list()
+            .map(|m| m["runId"].as_str().unwrap())
+            .collect::<Vec<_>>();
+        runs.sort();
+        assert_eq!(json!(runs), c["runs"]);
+        let restored = Receipt::latest(&book).unwrap();
+        if let Some(archive) = restored {
+            assert!(archive.cached && archive.browser.is_none());
+            assert_eq!(
+                archive.archive.as_ref().unwrap()["runId"],
+                format!("{index:032}")
+            );
+            assert_eq!(archive.table.rows(), f.table.rows());
+        } else {
+            assert!(runs.is_empty());
+        }
+        count += 1;
+    }
+    assert_eq!(count, 5);
+    assert!(Book::open(&root, site, Role::User, &|| Ok(())).is_err());
+    let other = "https://elsewhere.invalid/glpi";
+    {
+        let book = Book::open(&root, other, Role::Tech, &|| Ok(())).unwrap();
+        assert!(Receipt::latest(&book).unwrap().is_none());
+    }
+    std::fs::remove_dir_all(root).unwrap();
 }

@@ -138,7 +138,20 @@ impl Context<'_> {
             }
         }
         if let Some(tours) = self.tours {
-            keys.extend(tours.book.scheduled_people())
+            keys.extend(tours.book.scheduled_people());
+            // Register-only technicians are resources too, including completed
+            // tours. The technician on a stop overrides the default assignee.
+            for tour in tours.scheduled.saved_tours() {
+                for stop in list(&tour["stops"]) {
+                    let person = match text(&stop["technicianKey"]) {
+                        "" => text(&tour["technicianKey"]),
+                        key => key,
+                    };
+                    if !person.is_empty() {
+                        keys.insert(person.to_owned());
+                    }
+                }
+            }
         }
         let mut out = Vec::new();
         for key in keys {
@@ -227,6 +240,45 @@ impl Context<'_> {
         }
         data
     }
+    // Both the tickets picker and suggestions need even the stops hidden by
+    // display filters. Scheduled::read has already bound the private journal
+    // to the current installation. Do not query another site's register.
+    pub(super) fn append_tours(&self, w: &Range, all: &mut Vec<Event>) -> Local<Vec<Value>> {
+        let Some(tours) = self.tours else {
+            return Ok(Vec::new());
+        };
+        let (mut stops, mut alerts) = tours.book.calendar_stops(
+            w.start,
+            w.end,
+            zone(self.zone)?.name(),
+            self.catalog,
+            &tours.home,
+            &tours.places,
+        )?;
+        tours
+            .scheduled
+            .append(w.start, w.end, self.catalog, &mut stops, &mut alerts)?;
+        if all.len() + stops.len() > 25_000 {
+            return Err(LIMIT);
+        }
+        let mut ids = all.iter().map(|e| e.key.clone()).collect::<BTreeSet<_>>();
+        for record in stops {
+            let key = text(&record["key"]).to_owned();
+            if key.is_empty() || !ids.insert(key.clone()) {
+                return Err(INVALID);
+            }
+            let time = |k: &str| text(&record[k]).parse::<Instant>().map_err(|_| INVALID);
+            all.push(Event {
+                key,
+                start: time("startUtc")?,
+                end: time("endUtc")?,
+                record,
+            });
+        }
+        all.sort_by(|a, b| (a.start, &a.key).cmp(&(b.start, &b.key)));
+        Ok(alerts)
+    }
+
     pub(super) fn render(
         &self,
         op: &str,
@@ -255,39 +307,7 @@ impl Context<'_> {
         let mut all = self
             .plan
             .expand_checked(&w, self.plan.visits.iter(), &mut invalid)?;
-        let mut tour_issues = Vec::new();
-        if let Some(tours) = self.tours {
-            let (mut stops, mut alerts) = tours.book.calendar_stops(
-                w.start,
-                w.end,
-                zone(self.zone)?.name(),
-                self.catalog,
-                &tours.home,
-                &tours.places,
-            )?;
-            tours
-                .scheduled
-                .append(w.start, w.end, self.catalog, &mut stops, &mut alerts)?;
-            if all.len() + stops.len() > 25_000 {
-                return Err(LIMIT);
-            }
-            let mut ids = all.iter().map(|e| e.key.clone()).collect::<BTreeSet<_>>();
-            for record in stops {
-                let key = text(&record["key"]).to_owned();
-                if key.is_empty() || !ids.insert(key.clone()) {
-                    return Err(INVALID);
-                }
-                let time = |k: &str| text(&record[k]).parse::<Instant>().map_err(|_| INVALID);
-                all.push(Event {
-                    key,
-                    start: time("startUtc")?,
-                    end: time("endUtc")?,
-                    record,
-                });
-            }
-            tour_issues = alerts;
-            all.sort_by(|a, b| (a.start, &a.key).cmp(&(b.start, &b.key)));
-        }
+        let tour_issues = self.append_tours(&w, &mut all)?;
         let (sites, cities) = self.sites();
         self.annotate(&mut all, &sites);
         if related {

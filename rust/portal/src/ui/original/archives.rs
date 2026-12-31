@@ -1,5 +1,6 @@
 //! Library actions from the original Data and Library screens. Portal addresses
 //! establish the local scope. Exchanges require a separately approved destination.
+mod retention;
 pub(super) mod sharing;
 use super::*;
 use crate::{
@@ -118,9 +119,16 @@ pub(super) fn prepare_settings(
     for k in FIELDS {
         updated[k] = info[k].clone()
     }
-    if updated != *new {
+    let mut submitted = new.clone();
+    if let Some(h) = new.get("history") {
+        let history = retention::read(h)?;
+        submitted["history"] = history.clone();
+        updated["history"] = history.clone();
+        info["history"] = history;
+    }
+    if updated != submitted {
         return Err(
-            "Seuls les paramètres de connexion et les limites de collecte peuvent être modifiés ici.",
+            "Seuls la connexion, les limites de collecte et la conservation des archives peuvent être modifiés ici.",
         );
     }
     Ok((info, updated))
@@ -205,6 +213,7 @@ impl Archives {
                 let saved: Value = workspace::unseal(raw)?;
                 let info = connection(&saved)?;
                 launch::limits(&saved, s, true)?;
+                retention::load(&saved, s)?;
                 for k in FIELDS {
                     s[k] = info[k].clone()
                 }
@@ -406,7 +415,16 @@ impl Host {
                 records_cache::interpretation::load_active(&mut updated, self.check, role)?;
                 records_cache::people::hydrate(&mut updated, self.check, role)?;
             }
-            if !web.confirming(id,||win.confirm(&format!("Associer la bibliothèque locale à {root} pour ce compte ? Aucune connexion ni collecte ne sera lancée."))) || !valid(){return Err(CANCELLED)}
+            if !web.confirming(id, || {
+                win.confirm(&retention::confirmation(
+                    &root,
+                    &self.settings.value,
+                    &updated,
+                ))
+            }) || !valid()
+            {
+                return Err(CANCELLED);
+            }
             team::make_local(&base)?;
             let _lock = team::exclusive(&base.join("source-bibliotheque.lock"))?;
             let bytes = workspace::sealed(&info)?;

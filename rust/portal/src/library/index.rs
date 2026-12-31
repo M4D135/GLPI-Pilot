@@ -409,6 +409,45 @@ impl Library {
         check(active, &role)?;
         Ok(h)
     }
+    /// A local replica never proves a GLPI total. Report its title coverage
+    /// only when an independently verified full-history reader has the same
+    /// keys and titles. Never infer identity from the number of records.
+    pub(crate) fn covered_titles(
+        &self,
+        inventory: &[Entry],
+        role: impl Fn() -> Role,
+    ) -> Result<(usize, bool)> {
+        let active = role();
+        let h = self.checkpoint(active)?;
+        if h.total != inventory.len()
+            || h.filter != Filter::parse("")?
+            || h.seen == 0
+            || h.seen != h.included
+        {
+            return Err(STALE);
+        }
+        let mut titles: std::collections::BTreeMap<_, _> =
+            inventory.iter().map(|e| (e.id, e.title.as_str())).collect();
+        if titles.len() != inventory.len() {
+            return Err(STALE);
+        }
+        let deadline = std::time::Instant::now() + Duration::from_millis(300);
+        let read = self.visit_index(&role, |hit| {
+            if std::time::Instant::now() > deadline {
+                return Err(STALE);
+            }
+            let title = titles.remove(&hit.id).ok_or(STALE)?;
+            let doc = self.latest(&hit.id.to_string())?;
+            if doc.central_revision != hit.revision || doc.searchable()?.title != title {
+                return Err(STALE);
+            }
+            Ok(())
+        })?;
+        if read.run != h.run || read.included != h.included || active != role() {
+            return Err(STALE);
+        }
+        Ok((h.included, titles.is_empty()))
+    }
     fn indexed_search(
         &self,
         raw: &str,
@@ -536,6 +575,33 @@ mod tests {
         };
         let rows = Library::revision_rows(&mut lib.state, rev, change, first).unwrap();
         lib.commit(&rows, None, tech).unwrap();
+    }
+
+    #[test]
+    fn library_total_requires_exact_title_inventory_and_scope() {
+        let root = Fixture::new();
+        let mut db = root.open();
+        for id in 1..=2 {
+            receive(&mut db, id, "Encre", true)
+        }
+        let inventory: Vec<_> = (1..=2)
+            .map(|id| db.latest(&id.to_string()).unwrap().searchable().unwrap())
+            .collect();
+        assert!(db.covered_titles(&inventory, tech).is_err());
+        db.build(Some(""), tech).unwrap();
+        assert_eq!(db.covered_titles(&inventory, tech), Ok((2, true)));
+        assert!(db.covered_titles(&inventory, || Role::User).is_err());
+        assert!(db.covered_titles(&inventory, || Role::Admin).is_err());
+        assert!(db.covered_titles(&inventory[0..1], tech).is_err());
+        let mut wrong = inventory;
+        wrong[0].id = 92;
+        assert!(db.covered_titles(&wrong, tech).is_err());
+        wrong[0].id = 1;
+        wrong[1].title.push('!');
+        assert!(db.covered_titles(&wrong, tech).is_err());
+        wrong[1].title.pop();
+        db.build(Some("all;Encre"), tech).unwrap();
+        assert!(db.covered_titles(&wrong, tech).is_err());
     }
 
     #[test]

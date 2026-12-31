@@ -105,8 +105,12 @@ impl Host {
         {
             return Ok(());
         }
-        match self.restore_snapshot() {
-            Ok(()) | Err(ERR_NO_CACHE) => Ok(()),
+        let loaded = match self.restore_snapshot() {
+            Err(ERR_NO_CACHE) => self.last_history(),
+            other => other,
+        };
+        match loaded {
+            Ok(()) => Ok(()),
             Err(PROFILE) => Err(PROFILE),
             Err(e) => {
                 self.records_cache.cache_error = e.to_owned();

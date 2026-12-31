@@ -313,6 +313,19 @@ impl Scheduled {
         )))
     }
     #[cfg(test)]
+    pub(in crate::ui::original) fn fixture_routes(root: &Path, routes: &[Value]) -> Local<()> {
+        journal::transact(
+            Some(root),
+            &mut journal::Register::default(),
+            || Ok(()),
+            |register| {
+                register.saved = routes.to_vec();
+                Ok(((), true))
+            },
+        )
+    }
+
+    #[cfg(test)]
     pub(in crate::ui::original) fn labels(&self) -> BTreeMap<String, String> {
         self.source
             .iter()

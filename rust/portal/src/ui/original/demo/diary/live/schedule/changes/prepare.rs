@@ -6,7 +6,7 @@ const UNKNOWN: &str = "L’occurrence à modifier n’appartient pas à cette s�
 const SPLIT: &str = "Le point de séparation n’appartient pas à cette série.";
 
 fn original(a: &Value) -> Local<&str> {
-    let s = param(a, "originalStartLocal", 16, "")?;
+    let s = field(a, "originalStartLocal")?;
     if s.is_empty() {
         Err("L’occurrence à modifier doit être précisée ; rechargez le rendez-vous.")
     } else {
@@ -33,9 +33,7 @@ fn change_one(
         next.exceptions.clear();
         next.history.clear();
         next.merge_base = None;
-        if !next.valid(true) {
-            return Err(INVALID);
-        }
+        next.validate_edit(true)?;
     }
     v.exceptions.retain(|e| e.original_start_local != anchor);
     v.exceptions.push(Exception {
@@ -100,7 +98,7 @@ fn shift_visit(v: &mut Intervention, minutes: i64) -> Local<()> {
 
 impl Transaction<'_> {
     fn previous(&self, a: &Value) -> Local<Intervention> {
-        let id = param(a, "id", 32, "")?;
+        let id = field(a, "id")?;
         let visit = read_visit(self.cache, id)?;
         check_revision(self.cache, current(self.cache, id), expected(a)?)?;
         Ok(visit)
@@ -111,9 +109,18 @@ impl Transaction<'_> {
         if incoming.id.is_empty() {
             incoming.id = team::guid()?
         }
-        let compact = incoming.id.replace('-', "").to_ascii_lowercase();
+        // A stray hyphen is not an alias for an existing appointment. Only
+        // collapse the canonical 8-4-4-4-12 shape accepted by Guid.TryParse.
+        let raw = incoming.id.trim();
+        let compact =
+            if raw.len() == 36 && [8, 13, 18, 23].iter().all(|&n| raw.as_bytes()[n] == b'-') {
+                raw.replace('-', "")
+            } else {
+                raw.to_owned()
+            }
+            .to_ascii_lowercase();
         if team::identifier(&compact) {
-            incoming.id = compact
+            incoming.id = compact;
         }
         let current = current(self.cache, &incoming.id);
         if current.is_some_and(|item| item.kind != "calendar-intervention") {
@@ -121,7 +128,7 @@ impl Transaction<'_> {
         }
         check_revision(self.cache, current, expected(a)?)?;
         let previous = current.map(|p| read_visit(self.cache, &p.id)).transpose()?;
-        let mut scope = param(a, "scope", 20, "series")?;
+        let mut scope = field(a, "scope")?;
         if !matches!(scope, "series" | "occurrence" | "following") {
             return Err("Choisissez cette occurrence, les suivantes ou la série entière.");
         }
@@ -145,11 +152,9 @@ impl Transaction<'_> {
                 )?;
                 return Ok(vec![edit]);
             }
-            if old.recurrence.is_some() && scope != "occurrence" && a["reviewExceptions"] == true {
+            if old.recurrence.is_some() && scope != "occurrence" && flag(a, "reviewExceptions")? {
                 old.exceptions = std::mem::take(&mut incoming.exceptions);
-                if !old.valid(false) {
-                    return Err(INVALID);
-                }
+                old.validate_edit(false)?;
             }
             if scope == "following" {
                 let anchor = original(a)?;
@@ -212,7 +217,7 @@ impl Transaction<'_> {
 
     pub(super) fn remove(&self, a: &Value) -> Local<Edit> {
         let mut edit = Edit::new(self.previous(a)?);
-        let scope = param(a, "scope", 20, "series")?;
+        let scope = field(a, "scope")?;
         match scope {
             "occurrence" if edit.value.recurrence.is_some() => {
                 change_one(&mut edit.value, original(a)?, None)?;
@@ -261,7 +266,12 @@ impl Transaction<'_> {
         let mut selected = BTreeSet::new();
         let mut changes: Vec<Edit> = vec![];
         for item in rows {
-            let old = self.previous(item)?;
+            // A shift validates the expected revision before consulting the
+            // stored item, even if the selected appointment no longer exists.
+            let id = field(item, "id")?;
+            let wanted = expected(item)?;
+            let old = read_visit(self.cache, id)?;
+            check_revision(self.cache, current(self.cache, id), wanted)?;
             let pos = changes
                 .iter()
                 .position(|e| e.value.id == old.id)

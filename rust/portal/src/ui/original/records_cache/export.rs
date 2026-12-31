@@ -430,6 +430,26 @@ pub(super) mod tests {
             }
         }
     }
+    pub(in crate::ui::original::records_cache) fn from_map(
+        file: &LocalFileState,
+        revision: u64,
+        args: &Value,
+        case: &Value,
+    ) {
+        let session = file.describe(home::session(revision), false);
+        let result = file.prepare_export(args, &session);
+        if let Some(error) = case["error"].as_str() {
+            assert_eq!(result.err(), Some(error));
+            return;
+        }
+        let output = result.unwrap();
+        assert_eq!(case["count"], output.truncated);
+        if output.format == "csv" {
+            assert_eq!(case["csv"].as_str().unwrap().as_bytes(), output.bytes);
+        } else {
+            check_book(&output.bytes, case);
+        }
+    }
     #[test]
     fn original_640_exports_typed_cells_visible_order_basket_and_empty_views() {
         let data: Value =

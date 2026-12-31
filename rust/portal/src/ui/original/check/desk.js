@@ -26,7 +26,7 @@
       if(op==='pilot.calls'&&a.action==='piles'){
         if(a.verb!=='read'&&a.version!==moveVersion)fail();
         gesture=a;
-        const row={ticket:'42',title:'<em>Test</em>',rowIndex:4,pinned:a.verb==='pin',pile:a.pile};
+        const row={ticket:'42',rank:1,sortClass:0,title:'<em>Test</em>',rowIndex:4,pinned:a.verb==='pin',pile:a.pile};
         return {focus:row.pinned?[row]:[],rows:[row],urgent:1,incoming:1,count:1,version:++moveVersion,undo:moveVersion>1};
       }
       if(op==='pilot.calls'&&a.action==='load'){
@@ -234,7 +234,17 @@
     const row=()=>[...top().querySelectorAll('button')].filter(e=>e.textContent.startsWith('#42 ·')).at(-1);
     const key=(where,k)=>where.dispatchEvent(new KeyboardEvent('keydown',{key:k,bubbles:true,cancelable:true}));
     if(!row()||top().querySelector('em')||gesture.verb!=='read')fail();
-    key(row().closest('.toolbar').querySelector('select'),'1');await tick();
+    const toolbar=row().closest('.toolbar');
+    if(!toolbar.querySelector('details').textContent.includes('Rang 1')||!toolbar.textContent.includes('numéro croissant'))fail();
+    key(toolbar.querySelector('select'),'1');
+    for(const entry of [document.createElement('input'),document.createElement('textarea'),document.createElement('span'),document.createElement('div')]){
+      if(entry.tagName==='SPAN')entry.setAttribute('role','textbox');
+      if(entry.tagName==='DIV')entry.contentEditable='true';
+      toolbar.append(entry);
+      for(const k of ['1','2','3','4','f','u'])if(!key(entry,k))fail();
+      entry.remove();
+    }
+    await tick();
     if(gesture.verb!=='read'||operations.length!==1)fail();
     key(row(),'3');await tick();
     if(gesture.verb!=='move'||gesture.pile!=='pass'||gesture.ticket!=='42')fail();
@@ -242,10 +252,41 @@
     if(gesture.verb!=='pin'||!top().textContent.includes('En cours · 1 / 5'))fail();
     key(row(),'u');await tick();
     if(gesture.verb!=='undo'||operations.join()!=='pilot.calls,pilot.calls,pilot.calls,pilot.calls')fail();
+    for(let i=0;i<20;i++){
+      key(row(),String(i%4+1));await tick();
+      if(gesture.verb!=='move'||gesture.pile!==['take','clarify','pass','watch'][i%4])fail();
+    }
+    if(operations.length!==24||operations.some(op=>op!=='pilot.calls'))fail();
     page.abort();
     window.pilotDeskCheck='marques';
     const {watchDraftMarks,pendingRepliesAction}=await import('/js/pages/records.js');
-    const {inspectObservedTickets}=await import('/js/pages/analytics-history.js');
+    const {inspectObservedTickets,observedTimeline}=await import('/js/pages/analytics-history.js');
+    window.pilotDeskCheck='timeline';
+    {
+      const first=Date.parse('2026-03-10T10:00:00+01:00');
+      const sample=(minutes,active,events)=>({at:new Date(first+minutes*60000).toISOString(),
+        verified:true,total:91,active,unknown:0,events});
+      const a=sample(0,37),b=sample(30,21,{moves:3,returns:1,uncertain:0});
+      const playback=observedTimeline({samples:[a,b]});
+      const bar=playback.querySelector('input[type=range]');
+      if(!playback.textContent.includes('1 retour')||!playback.textContent.includes('21 ticket'))fail();
+      const time=playback.querySelector('input[type=datetime-local]');
+      const target=new Date(first+15*60000);
+      time.value=new Date(target.getTime()-target.getTimezoneOffset()*60000).toISOString().slice(0,16);
+      time.dispatchEvent(new Event('change'));
+      if(Number(bar.value)!==target.getTime())fail();
+      time.value='2000-01-01T10:15';
+      time.dispatchEvent(new Event('change'));
+      if(Number(bar.value)!==target.getTime()||!playback.textContent.includes('Choisissez un instant'))fail();
+      bar.dispatchEvent(new Event('input'));
+      if(!playback.textContent.includes('37 ticket')||!playback.textContent.includes('État inconnu')||playback.textContent.includes('21 ticket'))fail();
+      bar.dispatchEvent(new KeyboardEvent('keydown',{key:'ArrowRight'}));
+      if(Number(bar.value)!==first+16*60000)fail();
+      playback.querySelectorAll('button')[1].click();
+      if(Number(bar.value)!==first+30*60000||playback.textContent.includes('État inconnu'))fail();
+      if(observedTimeline({samples:[b,a]}).querySelector('input'))fail();
+      if(observedTimeline({samples:[{...a,verified:false}]}).textContent.includes('37 ticket'))fail();
+    }
     page=new AbortController();
     const grid=document.createElement('div');
     grid.innerHTML='<table><tbody><tr data-focus-key="row-12"><td class="tickets-list-reference"></td></tr><tr data-focus-key="row-17"><td class="tickets-list-reference"></td></tr></tbody></table>';

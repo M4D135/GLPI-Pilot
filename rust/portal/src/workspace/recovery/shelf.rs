@@ -423,6 +423,11 @@ impl Shelf {
         }
         Ok(true)
     }
+    // Same marker as backup.list, without opening personal backup contents.
+    pub(crate) fn version_ready(&self) -> Result<bool> {
+        self.stable()?;
+        Ok(self.index.ready == BUILD)
+    }
     fn state(&self) -> Result<Value> {
         self.stable()?;
         let mut copies = vec![];
@@ -446,7 +451,7 @@ impl Shelf {
             .map(|r| r.name.as_str())
             .unwrap_or_default();
         Ok(
-            json!({"copies":copies,"maximum":MAX,"requested":requested,"refused":self.index.refused,"upToDate":self.index.ready==BUILD}),
+            json!({"copies":copies,"maximum":MAX,"requested":requested,"refused":self.index.refused,"upToDate":self.version_ready()?}),
         )
     }
     fn create(&mut self, current: &Preferences, guard: &impl Fn() -> bool) -> Result<Value> {

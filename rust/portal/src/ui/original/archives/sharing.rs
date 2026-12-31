@@ -105,6 +105,35 @@ impl Host {
         }
         Ok(view)
     }
+    pub(in super::super) fn service_state(
+        &self,
+        base: &std::path::Path,
+        site: &str,
+        role: Role,
+    ) -> Local<(&'static str, &'static str)> {
+        let prefs = Settings::load(base, site, role)?;
+        if prefs.public(false)?["sharingEnabled"] != true {
+            return Ok(("off", "Aucun partage n’est activé sur ce poste."));
+        }
+        if !prefs.auto_sync {
+            return Ok(("off", "Partage à lancer à la main."));
+        }
+        if self
+            .archives
+            .session
+            .as_ref()
+            .and_then(|s| s.deadline(site, role))
+            .is_some_and(|(active, _)| active == prefs)
+        {
+            Ok(("active", "Échange programmé pour cette session."))
+        } else {
+            Ok((
+                "attention",
+                "Le partage automatique attend votre accord pour cette session.",
+            ))
+        }
+    }
+
     pub(in super::super) fn due_sync(&self) -> bool {
         !self.check
             && self.demo.is_none()

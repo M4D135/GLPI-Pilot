@@ -219,3 +219,84 @@ fn mapdesk_640_planned_visits_use_the_observed_installation_and_personal_filter(
     .unwrap();
     assert_eq!(model["visits"], json!([]));
 }
+
+// The shipped records page converts selected places into a list of indices.
+// Feed the real Rust map result to both writers. No location name, search
+// token or client-side locationScope is accepted as an export authorization.
+#[test]
+fn mapexport_640_current_view_csv_and_xlsx_use_only_the_selected_places() {
+    let fixture: Value = serde_json::from_str(include_str!(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../parity/mapexport-session.json"
+    )))
+    .unwrap();
+    let data = &fixture["source"];
+    let mut file = super::super::super::tests::source(data);
+    file.loaded_at = s(data, "extractedAt").to_owned();
+    file.browser = overrides::canonical(s(data, "url"));
+    file.fingerprint = file.browser.as_deref().map(crate::hash);
+    let rev = fixture["revision"].as_u64().unwrap();
+    let tmp = Temp(std::env::temp_dir().join(format!("glpi-map-export-{}", team::guid().unwrap())));
+    let mut book = Book::default();
+    let cities = &fixture["cities"];
+    let mut settings = preferences::defaults();
+    settings["cities"] = cities.clone();
+    let source = overrides::source(
+        &json!({"provenance":{"sourceKind":"browser","requestedUrl":data["url"]}}),
+    );
+    let mut request = |command: &str, args: &Value, file: &LocalFileState| {
+        let ctx = Context {
+            role: Role::Tech,
+            revision: rev,
+            saved: cities,
+            effective: cities,
+            file: Some(file),
+            historical: false,
+        };
+        let access = Access {
+            root: Some(&tmp.0),
+            source: &source,
+            search: None,
+            prefs: None,
+        };
+        let token = team::guid().unwrap();
+        let choice = Choice {
+            command,
+            arguments: args,
+            token: &token,
+            settings: &settings,
+            personal: s(data, "personal"),
+            epoch: 2,
+            focus: None,
+        };
+        book.map_request(&ctx, access, choice, || Ok(()), |_| panic!("clipboard"))
+            .unwrap()
+    };
+    let map = request("get", &json!({"includeEmptySites":true}), &file);
+    file.table.add(&[0, 2, 4]).unwrap();
+    let cases = fixture["calls"].as_array().unwrap();
+    assert_eq!(cases.len(), 40);
+    let selections = fixture["selections"].as_array().unwrap();
+    assert_eq!(selections.len(), 4);
+    for (i, pick) in selections.iter().enumerate() {
+        let mut args = json!({"token":map["token"]});
+        if pick["keys"] != json!([]) {
+            args["placeKeys"] = pick["keys"].clone();
+        }
+        let result = request("search", &args, &file);
+        assert_eq!(result["indices"], pick["indices"], "selection {i}");
+        for case in &cases[i * 10..i * 10 + 10] {
+            let mut input = case["a"].clone();
+            let ids = &result["indices"];
+            if input["indices"] != *ids {
+                let mut invalid = ids.clone();
+                invalid.as_array_mut().unwrap().push(json!(1000));
+                assert_eq!(input["indices"], invalid);
+                assert!(case["error"].is_string());
+            } else {
+                input["indices"] = ids.clone();
+            }
+            crate::ui::original::records_cache::export::tests::from_map(&file, rev, &input, case);
+        }
+    }
+}

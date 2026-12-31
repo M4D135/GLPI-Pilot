@@ -40,6 +40,13 @@ fn open(base: &Path, site: &Site, profile: Profile) -> Local<Shelf> {
     let key = crate::hash(serde_json::to_vec(&(profile, site.home())).map_err(|_| PROFILE)?);
     Shelf::open(store, profile.active(), key)
 }
+pub(in crate::ui::original) fn version_ready(
+    base: &Path,
+    site: &Site,
+    profile: Profile,
+) -> Local<bool> {
+    open(base, site, profile)?.version_ready()
+}
 // Take only the validated business, dashboard and city projection that
 // Pilot itself knows how to restore, never arbitrary application settings.
 fn projection(settings: &Value) -> Local<Value> {

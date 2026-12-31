@@ -87,6 +87,12 @@ if (args.Length==2 && args[0]=="--harnessdesk") {await HarnessDesk.Run(args[1]);
 if (args.Length==2 && args[0]=="--ocrdesk") {await OcrDesk.Run(args[1]);return;}
 if (args.Length==2 && args[0]=="--identitybook") {await IdentityBook.Run(args[1]);return;}
 if (args.Length==2 && args[0]=="--receiptrecovery") {await ReceiptRecovery.Run(args[1]);return;}
+if (args.Length==2 && args[0]=="--retentiondesk") {await RetentionDesk.Run(args[1]);return;}
+if (args.Length==2 && args[0]=="--mapexport") {await MapExport.Run(args[1]);return;}
+if (args.Length==2 && args[0]=="--librarytotal") {await LibraryTotal.Run(args[1]);return;}
+if (args.Length==2 && args[0]=="--calendarroles") {await CalendarRoles.Run(args[1]);return;}
+if (args.Length==2 && args[0]=="--routinedesk") {await RoutineDesk.Run(args[1]);return;}
+if (args.Length==2 && args[0]=="--calendarroutes") {await CalendarRoutes.Run(args[1]);return;}
 if (args.Length==2 && args[0]=="--alertseries") {await AlertSeries.Run(args[1]);return;}
 if (args.Length==2 && args[0]=="--calendarpairs") {await CalendarPairs.Run(args[1]);return;}
 if (args.Length==2 && args[0]=="--calendarclock") {await CalendarClock.Run(args[1]);return;}

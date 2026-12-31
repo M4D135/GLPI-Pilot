@@ -1,6 +1,7 @@
 use super::*;
 use chrono::{Duration, NaiveDate};
 use comparison::Grid;
+mod playback;
 mod variations;
 use glpi_pilot::ticket::normalize_id;
 use std::collections::{BTreeMap, HashMap, HashSet, VecDeque};
@@ -115,6 +116,7 @@ impl Session {
             docs.push(item);
             notify(json!({"operation":"history","done":docs.len(),"total":metas.len()}))?;
         }
+        let replay = (a["replay"] == true).then(|| playback::observe(&docs, cadence_hours));
         let report = analyze_documents(work, docs, cadence_hours, work.now)?;
         let id = generate()?;
         let freshness = if report.freshness_hours.is_finite() {
@@ -122,7 +124,7 @@ impl Session {
         } else {
             Value::Null
         };
-        let value = json!({
+        let mut value = json!({
             "reportId": id,
             "sourceKey": report.source_key,
             "snapshotCount": report.snapshot_count,
@@ -137,6 +139,9 @@ impl Session {
             "scenarios": report.scenarios,
             "sections": ["movements", "calendar", "transfers", "cohorts", "durations", "intervals", "variations", "anomalies", "scenarios"]
         });
+        if let Some(data) = replay {
+            value["replay"] = data;
+        }
         self.report = Some((id, report));
         Ok(value)
     }

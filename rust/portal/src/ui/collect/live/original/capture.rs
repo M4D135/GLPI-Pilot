@@ -3,6 +3,7 @@
 //! detail before the original full-history reader requests any ticket.
 use super::*;
 use glpi_pilot::copies::lists::List;
+mod count;
 
 pub(in crate::ui) struct IndexRead {
     browser: Browser,

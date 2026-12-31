@@ -592,14 +592,12 @@ impl view::Context<'_> {
             return Err("Champ texte invalide : siteId");
         }
         // The visible page and its technician filters may never hide a booking.
-        booked(
-            self.plan,
-            &range,
-            &self.plan.expand(&range)?,
-            self.tours,
-            self.catalog,
-            self.now,
-        )
+        // A stop can begin on the previous local day or have its own date.
+        // Match CalendarBookedAsync: use all overlapping occurrences before
+        // applying the separate forward-looking reservation rule.
+        let mut all = self.plan.expand(&range)?;
+        self.append_tours(&range, &mut all)?;
+        booked(self.plan, &range, &all, self.tours, self.catalog, self.now)
     }
 }
 

@@ -40,6 +40,7 @@ pub(super) use records_cache::personal::inspection::check_on_fixture as check_ac
 #[cfg(test)]
 mod registration;
 pub(super) mod relais_live;
+mod routine;
 mod startup;
 mod updates;
 mod weather_sites;
@@ -205,6 +206,7 @@ struct Host {
     feedback: Option<memory::Citations>,
     proposed: Option<memory::Proposal>,
     jobs: jobs::Desk,
+    routine: routine::Desk,
     journal: journal::State,
     update: Option<updates::Selection>,
     shared: Option<Box<updates::shared::Shared>>,
@@ -252,6 +254,7 @@ impl Host {
         let mut settings = preferences::Settings::load(check)?;
         let profile = policy::profile();
         let archives = archives::Archives::load(&mut settings.value, check, profile.active())?;
+        routine::hydrate(&mut settings.value, check, profile.active());
         records_cache::interpretation::load_active(&mut settings.value, check, profile.active())?;
         records_cache::people::hydrate(&mut settings.value, check, profile.active())?;
         let mut pilot =
@@ -312,6 +315,7 @@ impl Host {
             feedback: None,
             proposed: None,
             jobs: Default::default(),
+            routine: Default::default(),
             journal: Default::default(),
             update: None,
             shared: None,
@@ -573,7 +577,8 @@ impl Host {
         if matches!(op, "maps.preview" | "maps.tiles") || demo::terrain::MAP_OPS.contains(&op) {
             Self::map_access(role)?;
         }
-        if (op == "workplace.scope"
+        if (op == "library.tickets.total"
+            || op == "workplace.scope"
             || op.starts_with("backup.")
             || records_cache::personal::OPS.contains(&op)
             || records_cache::population_book::OPS.contains(&op)
@@ -1476,6 +1481,11 @@ impl Host {
                 .ok_or("Aucun relevé chargé.")?
                 .enrichissement(op, args, self.revision);
         }
+        if self.demo.is_none()
+            && matches!(op, "automation.get" | "automation.save" | "automation.tick")
+        {
+            return self.routine_request(win, web, id, op, args);
+        }
         if demo::automate::OPS.contains(&op)
             || self.demo.is_some() && matches!(op, "alerts.get" | "alerts.measures" | "alerts.rows")
         {
@@ -1576,8 +1586,8 @@ impl Host {
                 .documents(op, args, self.revision)?;
             return self.save_document(win, file);
         }
-        if op == "library.tickets.total" && role != Role::User {
-            return Ok(demo::resolution::unavailable());
+        if op == "library.tickets.total" {
+            return self.ticket_total(web, id, args);
         }
         if demo::resolution::OPS.contains(&op) {
             if role == Role::User {

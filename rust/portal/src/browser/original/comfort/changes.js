@@ -60,3 +60,79 @@ export function inspectObservedTickets(ctx,source,openArchive) {
   modal.element.addEventListener('pilot:closed',()=>{active++;ctx.signal?.removeEventListener('abort',close);},{once:true});
   return page(0).catch(e=>{close();throw e;});
 }
+
+// Playback is a local read of the aggregate report. Never infer a ticket
+// status, a resolution or a transfer between two observed snapshots.
+export function observedTimeline(data){
+  if(!Array.isArray(data?.samples)||!data.samples.length)return null;
+  const samples=data.samples.map(row=>({...row,ms:Date.parse(row.at)}));
+  if(samples.some((row,i)=>!Number.isFinite(row.ms)||(i&&row.ms<=samples[i-1].ms))){
+    return caption('Les dates ne permettent pas de rejouer cette période.','warning');
+  }
+  const first=samples[0].ms,last=samples.at(-1).ms;
+  const output=el('div',{class:'stack','aria-live':'polite','aria-atomic':'true'});
+  const slider=el('input',{type:'range',min:String(first),max:String(last),step:'1',value:String(last),disabled:first===last,
+    style:{width:'100%'},'aria-label':'Instant à examiner'});
+  const clock=ms=>new Date(ms).toLocaleString('fr-FR',{dateStyle:'short',timeStyle:'medium'});
+  const local=ms=>{
+    const d=new Date(ms);
+    return new Date(ms-d.getTimezoneOffset()*60000).toISOString().slice(0,19);
+  };
+  const time=el('input',{type:'datetime-local',step:'1','aria-label':'Choisir la date et l’heure de lecture'});
+  const problem=caption('','warning');
+  time.addEventListener('change',()=>{
+    const chosen=Date.parse(time.value);
+    const entered=time.value.length===16?time.value+':00':time.value;
+    if(!Number.isFinite(chosen)||local(chosen)!==entered||chosen<first||chosen>last){
+      problem.textContent='Choisissez un instant local valide entre le '+clock(first)+' et le '+clock(last)+'.';
+      return;
+    }
+    // A repeated local time cannot select a unique instant. The slider
+    // remains unambiguous because it uses the epoch, even across a fold.
+    if([30,60,90,120].some(m=>[chosen+m*60000,chosen-m*60000].some(t=>local(t)===entered))){
+      problem.textContent='Cette heure apparaît deux fois. Sélectionnez le relevé avec le curseur.';
+      return;
+    }
+    show(chosen);
+  });
+  function show(ms){
+    const row=samples.findLast(s=>s.ms<=ms);
+    const next=samples.find(s=>s.ms>ms);
+    problem.textContent='';time.value=local(ms);
+    slider.value=String(ms);
+    slider.setAttribute('aria-valuetext',clock(ms));
+    const gap=ms>row.ms;
+    const message=gap?'Dernière observation à '+clock(row.ms)+'. État inconnu entre cette collecte et celle du '+clock(next.ms)+'.':'Relevé observé à '+clock(row.ms)+'.';
+    output.replaceChildren(el('strong',{text:'Instant choisi · '+clock(ms)}),caption(message,gap?'warning':''));
+    if(!row.verified){
+      output.append(caption('Relevé incomplet ou périmètre à vérifier. Aucun total déduit.','warning'));
+      return;
+    }
+    output.append(caption(formatNumber(row.active)+' ticket(s) actif(s) sur '+formatNumber(row.total)+' observé(s). '+formatNumber(row.unknown)+' statut(s) inconnu(s).'));
+    if(row.events){
+      output.append(caption('Depuis le relevé précédent · '+formatNumber(row.events.moves)+' changement(s) de groupe, dont '+formatNumber(row.events.returns)+' retour(s) dans un groupe déjà observé.'));
+      if(row.events.uncertain)output.append(caption(formatNumber(row.events.uncertain)+' parcours non attribuables.','warning'));
+    }else if(row.ms!==first){
+      output.append(caption('La continuité des relevés ou des groupes n’est pas établie.','warning'));
+    }
+  }
+  const jump=direction=>{
+    const current=Number(slider.value);
+    const match=direction<0?samples.findLast(s=>s.ms<current):samples.find(s=>s.ms>current);
+    if(match)show(match.ms);
+  };
+  slider.addEventListener('input',()=>show(Number(slider.value)));
+  slider.addEventListener('keydown',e=>{
+    if(!['ArrowLeft','ArrowRight','ArrowDown','ArrowUp'].includes(e.key))return;
+    e.preventDefault();
+    const sign=['ArrowLeft','ArrowDown'].includes(e.key)?-1:1;
+    const step=e.shiftKey?3600000:60000;
+    show(Math.max(first,Math.min(last,Number(slider.value)+sign*step)));
+  });
+  const result=details('Rejouer les relevés et voir les retours entre groupes',
+    caption('Utilisez les flèches pour avancer ou reculer d’une minute. Maintenez Maj pour une heure.'),
+    field('Date et heure du poste',time),problem,slider,toolbar(button('Relevé précédent',()=>jump(-1)),button('Relevé suivant',()=>jump(1))),output,
+    caption('Un retour signifie qu’un ticket a changé de groupe puis est revenu dans un groupe observé plus tôt. Une absence ou une rupture interrompt le parcours.'));
+  show(last);
+  return result;
+}

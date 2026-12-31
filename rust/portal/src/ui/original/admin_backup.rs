@@ -16,7 +16,7 @@ use std::{
     },
     time::{Duration, Instant},
 };
-pub(super) use vault::on_open as restore_on_open;
+pub(super) use vault::{on_open as restore_on_open, version_ready};
 
 pub(super) const OPS: &[&str] = &[
     "admin.local.preview",

@@ -250,7 +250,19 @@ impl Desk {
         }
         let mut rows = Vec::new();
         let mut count = 0u64;
-        for (&n, &i) in &keys {
+        // A ticket's urgency is derived solely from the current status
+        // and priority. A stable number, never a title, breaks ties.
+        let class = |n: &u64| {
+            if self.incoming.contains(n) {
+                0
+            } else if self.urgent.contains(n) {
+                1
+            } else {
+                2
+            }
+        };
+        let ordered = (0..3).flat_map(|tier| keys.iter().filter(move |(n, _)| class(n) == tier));
+        for (&n, &i) in ordered {
             let Some(i) = i else { continue };
             let include = match filter {
                 "all" => true,
@@ -262,7 +274,10 @@ impl Desk {
                 continue;
             }
             if count / 20 == page {
-                rows.push(describe(n, i))
+                let mut row = describe(n, i);
+                row["rank"] = json!(count + 1);
+                row["sortClass"] = json!(class(&n));
+                rows.push(row)
             }
             count += 1;
         }
@@ -312,6 +327,89 @@ mod tests {
         assert!(d.focus.is_empty() && d.piles.is_empty() && d.incoming.is_empty());
     }
     #[test]
+    fn piles_rank_across_pages_keeps_focus_order_and_hides_lost_tickets() {
+        let mut settings = crate::ui::original::preferences::defaults();
+        let home = "https://centre.example.invalid/glpi/";
+        settings["portalUrl"] = json!(home);
+        let sample = |updated: bool| {
+            let rows = (1..=25)
+                .rev()
+                .filter(|n| !updated || *n != 2)
+                .map(|id| {
+                    let title = if updated && id == 3 {
+                        "Révisé"
+                    } else {
+                        "Incident"
+                    };
+                    let high = matches!(id, 20 | 25) || (updated && id == 22);
+                    vec![
+                        id.to_string(),
+                        title.into(),
+                        "Nouveau".into(),
+                        if high { "Majeure" } else { "Moyenne" }.into(),
+                    ]
+                })
+                .collect();
+            let columns = ["ID", "Titre", "Statut", "Priorité"]
+                .into_iter()
+                .map(String::from)
+                .collect();
+            let mut file = LocalFileState::new(
+                "source".into(),
+                List::from_snapshot(columns, rows).unwrap(),
+                false,
+            );
+            file.browser = Some(home.into());
+            file.fingerprint = Some("confirmed".into());
+            file
+        };
+        let mut board = Desk::default();
+        let mut run = |file: &LocalFileState, revision: u64, args: Value| {
+            let work = Work {
+                file: Some(file),
+                identity: "Personne fictive",
+                role: Role::Tech,
+                revision,
+                now: "2026-12-30T12:00:00+01:00".parse().unwrap(),
+                settings: &settings,
+                auto_read: false,
+            };
+            board.request(&work, &args, 1).unwrap()
+        };
+        let original = sample(false);
+        let mut first = run(&original, 4, json!({"revision":4,"verb":"read"}));
+        let tickets = |list: &Value| {
+            list.as_array()
+                .unwrap()
+                .iter()
+                .map(|t| t["ticket"].as_str().unwrap().parse::<usize>().unwrap())
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(&tickets(&first["rows"])[..4], &[20, 25, 1, 2]);
+        let last = run(&original, 4, json!({"revision":4,"verb":"read","page":1}));
+        assert_eq!(tickets(&last["rows"]), [19, 21, 22, 23, 24]);
+        assert_eq!(last["rows"][0]["rank"], 21);
+        for id in ["3", "2", "1"] {
+            first = run(
+                &original,
+                4,
+                json!({"revision":4,"verb":"pin","ticket":id,"version":first["version"]}),
+            );
+        }
+        let changed = sample(true);
+        let read = json!({"revision":5,"verb":"read"});
+        let second = run(&changed, 5, read.clone());
+        assert_eq!(second, run(&changed, 5, read));
+        assert_eq!(tickets(&second["focus"]), [3, 1]);
+        assert_eq!(second["gone"], 1);
+        assert_eq!(second["focus"][0]["changed"], true);
+        assert_eq!(second["focus"][1]["changed"], false);
+        assert_eq!(&tickets(&second["rows"])[..4], &[22, 20, 25, 1]);
+        assert_eq!(second["rows"][0]["sortClass"], 0);
+        assert_eq!(second["rows"][1]["sortClass"], 1);
+        assert_eq!(second["rows"][3]["sortClass"], 2);
+    }
+    #[test]
     fn piles_real_request_rejects_stale_roles_and_ambiguous_numbers() {
         let mut settings = crate::ui::original::preferences::defaults();
         let home = "https://centre.example.invalid/glpi/";
@@ -352,6 +450,8 @@ mod tests {
         let result = run(Role::Tech, &read).unwrap();
         assert_eq!(result["count"], 1);
         assert_eq!(result["urgent"], 1);
+        assert_eq!(result["rows"][0]["rank"], 1);
+        assert_eq!(result["rows"][0]["sortClass"], 1);
         let mut q = json!({"revision":4,"verb":"pin","version":result["version"],"ticket":"2"});
         assert!(run(Role::Tech, &q).is_err());
         q["ticket"] = json!("1");

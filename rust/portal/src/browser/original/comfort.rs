@@ -39,15 +39,26 @@ impl Extension {
         };
         let mut text = raw.to_owned();
         for &(from, to, count) in self.changes {
-            if text.matches(from).count() != count {
+            let from = anchor(raw, from);
+            if text.matches(from.as_ref()).count() != count {
                 return original.to_vec();
             }
-            text = text.replace(from, to);
+            text = text.replace(from.as_ref(), to);
         }
         text.push_str(self.addition);
         text.into_bytes()
     }
 }
+// Rust literals use LF even in Windows builds. Match multiline anchors
+// against the checkout without rewriting any unrelated bytes of the asset.
+fn anchor<'a>(raw: &str, from: &'a str) -> std::borrow::Cow<'a, str> {
+    if from.contains('\n') && raw.contains("\r\n") {
+        from.replace('\n', "\r\n").into()
+    } else {
+        from.into()
+    }
+}
+
 fn extension(key: &str) -> Option<&'static Extension> {
     static TOOLS: Extension = Extension::new(&[(COMMANDS, AUGMENT, 1)], DESK);
     static SHEET: Extension = Extension::new(&[], CSS);
@@ -171,11 +182,23 @@ fn extension(key: &str) -> Option<&'static Extension> {
         AGE,
     );
     static CHANGES: Extension = Extension::new(
-        &[(
-            "await loadChanges(0); switchTab('compare');",
-            "compareSummary.append(command(ctx,'Évolutions par ticket',()=>inspectObservedTickets(ctx,()=>currentComparison,openArchive))); await loadChanges(0); switchTab('compare');",
-            1,
-        )],
+        &[
+            (
+                "snapshotId: analysisSource.value, count:",
+                "snapshotId: analysisSource.value, replay: true, count:",
+                1,
+            ),
+            (
+                "await loadAnalysis(0); switchTab('analysis');",
+                "const playback = observedTimeline(report.replay); if(playback) analysisSummary.append(playback); await loadAnalysis(0); switchTab('analysis');",
+                1,
+            ),
+            (
+                "await loadChanges(0); switchTab('compare');",
+                "compareSummary.append(command(ctx,'Évolutions par ticket',()=>inspectObservedTickets(ctx,()=>currentComparison,openArchive))); await loadChanges(0); switchTab('compare');",
+                1,
+            ),
+        ],
         include_str!("comfort/changes.js"),
     );
     static HOME: Extension = Extension::new(
@@ -240,11 +263,9 @@ fn extension(key: &str) -> Option<&'static Extension> {
                 1,
             ),
             (
-                r###"  async function load() {
-    if (!selected)"###,
+                "  async function load() {",
                 r###"  async function load(expectedReadAt) {
-    const requestId=++readingRequest;
-    if (!selected)"###,
+    const requestId=++readingRequest;"###,
                 1,
             ),
             (
@@ -315,11 +336,27 @@ pub(super) fn check_original(key: &str, original: &[u8], actual: &[u8]) {
     let mut unwrapped = std::str::from_utf8(actual)
         .unwrap()
         .strip_suffix(layer.addition)
-        .unwrap()
+        .unwrap_or_else(|| panic!("Missing extension for {key}"))
         .to_owned();
     for &(from, to, count) in layer.changes.iter().rev() {
         assert_eq!(unwrapped.matches(to).count(), count, "{key} · {from}");
-        unwrapped = unwrapped.replace(to, from);
+        let source = std::str::from_utf8(original).unwrap();
+        unwrapped = unwrapped.replace(to, &anchor(source, from));
     }
     assert_eq!(unwrapped.as_bytes(), original, "{key}");
+}
+
+#[cfg(test)]
+#[test]
+fn original_extensions_round_trip_both_windows_and_unix_line_endings() {
+    for name in super::bundle::resources() {
+        let Some(layer) = extension(name) else {
+            continue;
+        };
+        let original = std::str::from_utf8(super::bundle::asset(name).unwrap()).unwrap();
+        let lf = original.replace("\r\n", "\n");
+        for text in [lf.replace('\n', "\r\n"), lf] {
+            check_original(name, text.as_bytes(), &layer.render(text.as_bytes()));
+        }
+    }
 }

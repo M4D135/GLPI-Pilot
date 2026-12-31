@@ -207,9 +207,13 @@ impl Ticket {
 
 impl Intervention {
     fn valid(&self, replacement: bool) -> bool {
+        self.validate_edit(replacement).is_ok()
+    }
+    // Preserve 6.4's specific edit diagnostics without relaxing validation of
+    // stored items, local links or generated synchronization metadata.
+    fn validate_edit(&self, replacement: bool) -> Local<()> {
         let mut participants = BTreeSet::new();
-        let mut links = BTreeSet::new();
-        guid(&self.id)
+        let fields = guid(&self.id)
             && self.revision <= i64::MAX as u64
             && (self.series_id.is_empty() || guid(&self.series_id))
             && self.occurrence_offset <= 1_000_000
@@ -239,56 +243,72 @@ impl Intervention {
             && self.required_skills.len() <= 50
             && self.required_skills.iter().all(|s| label(s, 300))
             && self.tickets.len() <= 2000
-            && self
-                .tickets
-                .iter()
-                .all(|t| t.valid() && links.insert(&t.key))
             && self.history.len() <= 500
-            && self.history.iter().all(|h| {
-                DateTime::parse_from_rfc3339(&h.at_utc).is_ok()
-                    && text(&h.actor, 500, false)
-                    && text(&h.action, 100, false)
-                    && text(&h.detail, 2000, true)
-            })
-            && self.merge_base.as_ref().is_none_or(|base| {
-                base.revision > 0
-                    && base.revision <= i64::MAX as u64
-                    && base.fields.len() == 5
-                    && ["schedule", "place", "participants", "notes", "details"]
-                        .iter()
-                        .all(|name| {
-                            base.fields.get(*name).is_some_and(|s| {
-                                s.len() == 64 && s.bytes().all(|b| b.is_ascii_hexdigit())
-                            })
-                        })
-            })
-            && (!replacement || self.recurrence.is_none() && self.exceptions.is_empty())
-            && self.valid_schedule().is_ok()
-    }
-
-    fn valid_schedule(&self) -> Local<()> {
+            && self.exceptions.len() <= 1000
+            && [self.start_offset_minutes, self.end_offset_minutes]
+                .into_iter()
+                .flatten()
+                .all(|v| (-840..=840).contains(&v));
+        if !fields {
+            return Err(
+                "Intervention invalide : vérifiez son identité, son titre, ses participants, ses champs et ses limites.",
+            );
+        }
         let zone: chrono_tz::Tz = match self.time_zone_id.as_str() {
             "Romance Standard Time" => chrono_tz::Europe::Paris,
             name => name.parse().map_err(|_| INVALID)?,
         };
-        if [self.start_offset_minutes, self.end_offset_minutes]
-            .into_iter()
-            .flatten()
-            .any(|m| !(-840..=840).contains(&m))
+        let start = calendar::parse_local(&self.start_local)?;
+        let end = calendar::parse_local(&self.end_local)?;
+        let begin = calendar::resolve_local(start, &zone, self.start_offset_minutes)?;
+        let elapsed = calendar::resolve_local(end, &zone, self.end_offset_minutes)? - begin;
+        if elapsed <= TimeDelta::zero() || elapsed > TimeDelta::days(31) {
+            return Err("La fin doit suivre le début ; une intervention est limitée à 31 jours.");
+        }
+        if self.all_day && (start.time() != NaiveTime::MIN || end.time() != NaiveTime::MIN) {
+            return Err(
+                "Une intervention sur la journée entière commence à minuit et se termine au minuit exclusif du jour suivant.",
+            );
+        }
+        let mut links = BTreeSet::new();
+        if self
+            .tickets
+            .iter()
+            .any(|t| !t.valid() || !links.insert(&t.key))
+        {
+            return Err(
+                "Chaque ticket lié doit avoir une référence unique, son installation et son identifiant ; une URL éventuelle doit être HTTP ou HTTPS.",
+            );
+        }
+        if !self.history.iter().all(|h| {
+            DateTime::parse_from_rfc3339(&h.at_utc).is_ok()
+                && text(&h.actor, 500, false)
+                && text(&h.action, 100, false)
+                && text(&h.detail, 2000, true)
+        }) {
+            return Err("Une entrée de l’historique est invalide.");
+        }
+        if let Some(base) = &self.merge_base
+            && !(base.revision > 0
+                && base.revision <= i64::MAX as u64
+                && base.fields.len() == 5
+                && ["schedule", "place", "participants", "notes", "details"]
+                    .iter()
+                    .all(|name| {
+                        base.fields.get(*name).is_some_and(|s| {
+                            s.len() == 64 && s.bytes().all(|b| b.is_ascii_hexdigit())
+                        })
+                    }))
         {
             return Err(INVALID);
         }
-        let start = calendar::parse_local(&self.start_local)?;
-        let end = calendar::parse_local(&self.end_local)?;
-        let elapsed = calendar::resolve_local(end, &zone, self.end_offset_minutes)?
-            - calendar::resolve_local(start, &zone, self.start_offset_minutes)?;
-        if elapsed <= TimeDelta::zero()
-            || elapsed > TimeDelta::days(31)
-            || self.all_day && (start.time() != NaiveTime::MIN || end.time() != NaiveTime::MIN)
-            || self.exceptions.len() > 1000
-            || self.recurrence.is_none() && !self.exceptions.is_empty()
-        {
-            return Err(INVALID);
+        if replacement && (self.recurrence.is_some() || !self.exceptions.is_empty()) {
+            return Err("Une exception ne peut pas contenir une autre série.");
+        }
+        if self.recurrence.is_none() && !self.exceptions.is_empty() {
+            return Err(
+                "Une intervention sans récurrence ne peut pas porter d’exceptions de série.",
+            );
         }
         // Verify all original occurrence identities in one pass, even if a
         // replacement moved across the date window or a daylight saving change.
@@ -296,9 +316,13 @@ impl Intervention {
         for change in &self.exceptions {
             if change.cancelled == change.replacement.is_some()
                 || !originals.insert(calendar::parse_local(&change.original_start_local)?)
-                || change.replacement.as_ref().is_some_and(|v| !v.valid(true))
             {
-                return Err(INVALID);
+                return Err(
+                    "Une exception doit annuler ou remplacer exactement une occurrence, sans doublon.",
+                );
+            }
+            if let Some(replacement) = &change.replacement {
+                replacement.validate_edit(true)?;
             }
         }
         let through = originals.last().copied().unwrap_or(start);
@@ -306,7 +330,7 @@ impl Intervention {
             originals.remove(&at);
         }
         if !originals.is_empty() {
-            return Err(INVALID);
+            return Err("L’exception ne correspond pas à une occurrence de cette série.");
         }
         Ok(())
     }

@@ -9,6 +9,7 @@ mod capture;
 mod displayed;
 mod outgoing;
 mod private_ticket;
+mod totals;
 pub(in crate::ui::original) use outgoing::Destination;
 use private_ticket::PendingRead;
 const COLLECT_DISPLAYED: usize = 0x4c32;
@@ -92,6 +93,8 @@ pub(super) struct Connection {
     outgoing: Option<outgoing::View>,
     ticket: Option<PendingRead>,
     capture: Option<Box<capture::Pass>>,
+    counting: Option<Box<totals::Counting>>,
+    last_total: Option<totals::Observation>,
     monitor: crate::library::capture::desktop::Desk,
     inspection: Option<private_ticket::CheckedForms>,
     browser: Browser,
@@ -127,6 +130,8 @@ impl Connection {
             outgoing: None,
             ticket: None,
             capture: None,
+            counting: None,
+            last_total: None,
             monitor: Default::default(),
             inspection: None,
             browser,
@@ -242,6 +247,9 @@ impl Connection {
             }
             return Ok(None);
         }
+        if self.counting.is_some() {
+            return self.advance_total();
+        }
         if self.capture.is_some() {
             return self.advance_library();
         }
@@ -324,7 +332,10 @@ impl State {
     pub(in crate::ui::original) fn cancel(&mut self, id: &str) {
         if self.pending(id) {
             if let Some(c) = self.connection.as_mut()
-                && (c.capture.take().is_some() || c.ticket.take().is_some() || c.abort_outgoing())
+                && (c.counting.take().is_some()
+                    || c.capture.take().is_some()
+                    || c.ticket.take().is_some()
+                    || c.abort_outgoing())
             {
                 c.monitor.interrupt();
                 c.request = None;
@@ -476,7 +487,8 @@ impl Host {
             self.forget_grid(web)?;
             return Ok(());
         };
-        let verify_source = c.source_checked.elapsed() >= Duration::from_secs(2);
+        let verify_source =
+            c.counting.is_some() || c.source_checked.elapsed() >= Duration::from_secs(2);
         let valid = c.revision == self.revision
             && c.reader.valid()
             && !self.change
@@ -505,6 +517,11 @@ impl Host {
             Ok(None) => (),
             Ok(Some(mut value)) => {
                 let id = c.request.take().ok_or(LOST)?;
+                if let Some(counting) = c.counting.take() {
+                    let result = self.finish_total(web, *counting);
+                    reply(web, &id, result)?;
+                    return Ok(());
+                }
                 if c.capture.take().is_some() {
                     event(
                         web,
@@ -569,7 +586,15 @@ impl Host {
                             self.feedback = None;
                             self.proposed = None;
                             self.memory_review = None;
-                            let session = self.current();
+                            let mut session = self.current();
+                            if self.jobs.current(&site).is_some()
+                                && self.archive_after_collection(web, &session).is_err()
+                            {
+                                // A retention failure never causes a second collection.
+                                self.records_cache.cache_error =
+                                    "Archivage impossible. Le relevé reste disponible.".into();
+                                session = self.current();
+                            }
                             // Both qualified history refreshes and displayed searches
                             // reach this point once. Reads, reconnects and failed captures
                             // never feed the rules. Fail closed if the profile changed.
@@ -631,7 +656,10 @@ impl Host {
                     }
                     return Ok(());
                 }
-                if (c.capture.take().is_some() || c.ticket.take().is_some() || c.abort_outgoing())
+                if (c.counting.take().is_some()
+                    || c.capture.take().is_some()
+                    || c.ticket.take().is_some()
+                    || c.abort_outgoing())
                     && valid
                     && c.ticket_ready()
                     && let Some(id) = &id
@@ -953,6 +981,16 @@ pub(in crate::ui) fn check_live(file: &mut std::fs::File) -> Result<()> {
         return Err(LOST.into());
     }
     let active = c.browser.current();
+    totals::check_on_fixture(&mut c, |c| {
+        wait(&win, c).map_err(|e| {
+            let _ = writeln!(file, "LIVE total · {e}");
+            "Lecture privée du total interrompue."
+        })
+    })?;
+    writeln!(
+        file,
+        "LIVE total · first all-status page, 2 tickets, active list unchanged, 0 POST"
+    )?;
     capture::check_on_fixture(&mut c, |c| {
         wait(&win, c).map_err(|e| {
             let _ = writeln!(file, "LIVE library · {e}");
