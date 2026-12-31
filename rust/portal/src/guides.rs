@@ -259,6 +259,9 @@ impl Hub {
         }
         Ok(Self { db, catalog, role })
     }
+    pub(crate) fn any_enabled(&self) -> bool {
+        self.catalog.items.iter().any(|g| g.enabled)
+    }
     pub fn revision(&self) -> u64 {
         self.catalog.revision
     }

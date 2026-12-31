@@ -4,13 +4,17 @@ use super::*;
 use std::collections::BTreeSet;
 use std::path::Path;
 mod adjust;
+mod allocate;
 mod calendar;
 mod capacity;
 pub(in crate::ui::original) use calendar::Scheduled;
 mod document;
+pub(super) mod grouping;
 mod impacts;
 mod journal;
 mod schedule;
+mod transition;
+pub(super) use transition::Permit;
 mod source;
 #[cfg(test)]
 mod tests;
@@ -32,7 +36,9 @@ struct Session {
 pub(super) struct Tours {
     session: Session,
     exercise: journal::Register,
+    grouping: grouping::Projection,
 }
+#[derive(Clone, Copy)]
 pub(super) struct Access<'a> {
     pub root: Option<&'a Path>,
     pub prefs: Option<&'a crate::harvest::dispatch::Book>,
@@ -40,6 +46,7 @@ pub(super) struct Access<'a> {
     pub search: Option<&'a BTreeSet<usize>>,
 }
 pub(super) struct Reply {
+    pending: Option<transition::Review>,
     proposal: Option<Scheduled>,
     pub value: Value,
     pub changed: Option<Value>,
@@ -142,6 +149,17 @@ impl Book {
         a: &Value,
         guard: impl Fn() -> Local<()>,
     ) -> Local<Reply> {
+        self.tour_checked(ctx, access, op, a, guard, None)
+    }
+    pub(super) fn tour_checked(
+        &mut self,
+        ctx: &Context<'_>,
+        access: Access<'_>,
+        op: &str,
+        a: &Value,
+        guard: impl Fn() -> Local<()>,
+        permit: Option<Permit>,
+    ) -> Local<Reply> {
         if ctx.role == Role::User {
             return Err(personal::DENIED);
         }
@@ -159,6 +177,7 @@ impl Book {
         let key = access.source;
         let mut changed = None;
         let mut proposal = None;
+        let mut pending = None;
         let read = || {
             let decisions = if let Some(root) = access.root {
                 overrides::Snapshot::open(root)?.load()?
@@ -219,6 +238,46 @@ impl Book {
                 }
                 _ => {
                     let mut tour = next.checked(a)?;
+                    if command == "transition" {
+                        capacity::refresh(&mut tour, access.prefs)?;
+                        let src = read()?;
+                        if text(a, "state", 20)? == "ready" {
+                            let seal =
+                                transition::Review::proposed(ctx, &src, &tour, db, access.prefs)?;
+                            if let Some(approval) = permit {
+                                seal.check(approval)?
+                            } else {
+                                pending = Some(seal);
+                                proposal = Some(Scheduled::proposed(
+                                    ctx,
+                                    src,
+                                    &db.saved,
+                                    tour,
+                                    access.prefs,
+                                )?);
+                                return Ok((Value::Null, false));
+                            }
+                        }
+                        transition::transition(ctx, &src, &mut tour, a, &now)?;
+                        changed = Some(json!({"id":tour["id"],"state":tour["state"]}));
+                        db.commit(&mut next, tour, &now, false)?;
+                        db.keep(&mut next, &now)?;
+                        return Ok((next.state(ctx), true));
+                    }
+                    if command == "allocate" {
+                        let source = read()?;
+                        let available = capacity::available(a, &tour, &source, access.prefs)?;
+                        let (updated, assigned, unassigned) =
+                            allocate::distribute(ctx, &source, &tour, &available, &now)?;
+                        next.replace(Some(updated), true)?;
+                        db.keep(&mut next, &now)?;
+                        return Ok((
+                            json!({"state":next.state(ctx),"assignedStops":assigned,"unassigned":unassigned,
+                            "unknownCapacity":available.iter().filter(|v|v["capacityMinutes"].is_null()).count(),
+                            "method":"Proposition heuristique : échéances, charge et territoires déclarés. Les absences, compétences, présences, budgets par demi-journée et étapes verrouillées restent des contraintes."}),
+                            true,
+                        ));
+                    }
                     if command == "capacity" {
                         return Ok((
                             capacity::capacity(ctx, a, &tour, &read()?, access.prefs)?,
@@ -310,6 +369,7 @@ impl Book {
         })?;
         self.tours.session = next;
         Ok(Reply {
+            pending,
             value,
             changed,
             proposal,

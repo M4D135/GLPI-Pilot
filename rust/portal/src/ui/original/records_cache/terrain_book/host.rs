@@ -61,6 +61,39 @@ struct Windows<'a> {
     accepted: Option<Value>,
 }
 impl Windows<'_> {
+    fn export_cities(&self, table: List) -> Local<Value> {
+        self.guard()?;
+        let cancel = || json!({"cancelled":true});
+        if self.check {
+            return Ok(cancel());
+        }
+        let path = match files::dialog(
+            self.window,
+            Some("xlsx"),
+            "GLPI-Tournee-villes.xlsx",
+            "Classeur Excel\0*.xlsx\0CSV\0*.csv\0",
+        ) {
+            Ok(p) => p,
+            Err("Choix annulé.") => return Ok(cancel()),
+            Err(e) => return Err(e),
+        };
+        self.guard()?;
+        let name = path.to_str().ok_or(team::IO)?;
+        let ext = tours::grouping::extension(&path)?;
+        let target = metrics::file_path(name, ext)?;
+        let n = table.rows().len();
+        if !self.web.confirming(self.id, || {
+            self.window.confirm(&format!(
+                "Créer un nouveau fichier en clair avec {n} lignes de la tournée ?\n{name}"
+            ))
+        }) {
+            return Ok(cancel());
+        }
+        self.guard()?;
+        let bytes = tours::grouping::encode(&table, ext)?;
+        team::write_checked(target, &bytes, false, || self.guard())?;
+        Ok(json!({"path":name,"rows":n}))
+    }
     fn guard(&self) -> Local<()> {
         if self.profile.active() == Role::User
             || policy::profile() != self.profile
@@ -164,6 +197,24 @@ impl Host {
         op: &str,
         a: &Value,
     ) -> Local<Value> {
+        self.terrain_step(win, web, id, op, a, None)
+    }
+    fn terrain_step(
+        &mut self,
+        win: &Window,
+        web: &Original,
+        id: &str,
+        op: &str,
+        a: &Value,
+        approval: Option<(i64, tours::Permit)>,
+    ) -> Local<Value> {
+        let epoch = policy::generation();
+        if approval
+            .as_ref()
+            .is_some_and(|(issued, _)| *issued != epoch)
+        {
+            return Err(PROFILE);
+        }
         let role = self.profile.active();
         if role == Role::User {
             return Err(personal::DENIED);
@@ -243,6 +294,8 @@ impl Host {
                         | "terrain.tours.calculate"
                         | "terrain.tours.stops"
                         | "terrain.tours.capacity"
+                        | "terrain.tours.allocate"
+                        | "terrain.tours.transition"
                         | "terrain.tours.delay"
                         | "terrain.tours.compare"
                 ) {
@@ -263,7 +316,25 @@ impl Host {
                 root: root.as_deref(),
                 search: search.as_ref(),
             };
-            let mut response = book.tour(&ctx, access, op, a, || io.guard())?;
+            if op.starts_with("terrain.tours.projection") {
+                return book.group(
+                    &ctx,
+                    access,
+                    op,
+                    a,
+                    || io.guard(),
+                    |table| io.export_cities(table),
+                );
+            }
+            let mut response = match approval {
+                Some((_, permit)) => {
+                    book.tour_checked(&ctx, access, op, a, || io.guard(), Some(permit))?
+                }
+                None => book.tour(&ctx, access, op, a, || io.guard())?,
+            };
+            if let Some(permit) = response.permit(a, |proposal| self.tour_alerts(web, proposal))? {
+                return self.terrain_step(win, web, id, op, a, Some((epoch, permit)));
+            }
             response.review(|proposal| self.tour_alerts(web, proposal))?;
             if let Some(changed) = response.changed {
                 event(web, "tours.changed", changed).map_err(|_| FAILED)?;

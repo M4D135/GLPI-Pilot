@@ -48,10 +48,10 @@ fn ceil_minutes(diff: TimeDelta) -> i64 {
     let sec = diff.num_seconds();
     if sec >= 0 { (sec + 59) / 60 } else { sec / 60 }
 }
-fn tz_for(name: &str) -> Local<Tz> {
+pub(super) fn tz_for(name: &str) -> Local<Tz> {
     demo::diary::live::schedule::zone(name).map_err(|_| ERR_TZ)
 }
-fn parse_due_at(v: &Value, tz: &Tz) -> Option<NaiveDateTime> {
+pub(super) fn parse_due_at(v: &Value, tz: &Tz) -> Option<NaiveDateTime> {
     let s = v.get("dueAt").and_then(|x| x.as_str())?.trim();
     if s.is_empty() {
         return None;
@@ -64,7 +64,7 @@ fn parse_due_at(v: &Value, tz: &Tz) -> Option<NaiveDateTime> {
         .or_else(|| NaiveDateTime::parse_from_str(s, "%Y-%m-%dT%H:%M").ok())
         .or_else(|| NaiveDateTime::parse_from_str(s, "%Y-%m-%d %H:%M:%S").ok())
 }
-fn token_key(s: &str) -> String {
+pub(super) fn token_key(s: &str) -> String {
     s.split(|c: char| !c.is_alphanumeric())
         .filter(|t| !t.is_empty())
         .map(|t| t.to_lowercase())
@@ -192,7 +192,7 @@ fn pt_value(v: &Value) -> Pt {
         Pt::default()
     }
 }
-fn build_maps(effective: &Value) -> (HashMap<String, &Value>, HashMap<String, &Value>) {
+pub(super) fn build_maps(effective: &Value) -> (HashMap<String, &Value>, HashMap<String, &Value>) {
     let mut cities = HashMap::new();
     let mut sites = HashMap::new();
     if let Some(a) = effective
@@ -220,6 +220,14 @@ fn build_maps(effective: &Value) -> (HashMap<String, &Value>, HashMap<String, &V
         }
     }
     (cities, sites)
+}
+pub(super) fn place_name(
+    city: &str,
+    site: &str,
+    cities: &HashMap<String, &Value>,
+    sites: &HashMap<String, &Value>,
+) -> String {
+    location(city, site, cities, sites).0
 }
 fn location<'a>(
     city_id: &str,
@@ -349,11 +357,11 @@ fn weather_for_stop<'a>(
         .cloned()
 }
 
-struct Tech {
+pub(super) struct Tech {
     key: String,
     name: String,
 }
-fn build_techs(source_info: &Value) -> Vec<Tech> {
+pub(super) fn build_techs(source_info: &Value) -> Vec<Tech> {
     arr(source_info, "technicians")
         .iter()
         .filter_map(|t| {
@@ -370,7 +378,7 @@ fn build_techs(source_info: &Value) -> Vec<Tech> {
         })
         .collect()
 }
-fn tech_name(key: &str, techs: &[Tech]) -> String {
+pub(super) fn tech_name(key: &str, techs: &[Tech]) -> String {
     if key.is_empty() {
         "À attribuer".to_string()
     } else {
@@ -381,7 +389,7 @@ fn tech_name(key: &str, techs: &[Tech]) -> String {
             .unwrap_or_else(|| key.to_string())
     }
 }
-fn id_map(rows: &[Value]) -> HashMap<String, Vec<usize>> {
+pub(super) fn id_map(rows: &[Value]) -> HashMap<String, Vec<usize>> {
     let mut map: HashMap<String, Vec<usize>> = HashMap::new();
     for (pos, row) in rows.iter().enumerate() {
         map.entry(get_s(row, "id").trim().to_string())
@@ -555,22 +563,22 @@ fn find_road(
 }
 
 #[derive(Clone)]
-struct Visit {
+pub(super) struct Visit {
     number: i64,
     stop_id: String,
     place: String,
     address: String,
-    technician: String,
+    pub(super) technician: String,
     arrival: NaiveDateTime,
-    start: NaiveDateTime,
+    pub(super) start: NaiveDateTime,
     finish: NaiveDateTime,
     wait: i64,
-    late: bool,
+    pub(super) late: bool,
     straight: Option<f64>,
     road_km: Option<f64>,
     travel_used: i64,
-    site_closed: bool,
-    tech_unavailable: bool,
+    pub(super) site_closed: bool,
+    pub(super) tech_unavailable: bool,
     due_exceeded: bool,
     warning: String,
     locked: bool,
@@ -582,11 +590,11 @@ fn visit_json(v: &Visit) -> Value {
     "travelMinutesUsed":v.travel_used,"siteClosed":v.site_closed,
     "technicianUnavailable":v.tech_unavailable,"dueExceeded":v.due_exceeded,"warning":v.warning})
 }
-struct ScheduleData {
-    visits: Vec<Visit>,
-    technicians: Vec<Value>,
+pub(super) struct ScheduleData {
+    pub(super) visits: Vec<Visit>,
+    pub(super) technicians: Vec<Value>,
     warnings: Vec<String>,
-    can_export: bool,
+    pub(super) can_export: bool,
     work: i64,
     travel: i64,
     waiting: i64,
@@ -743,7 +751,7 @@ impl<'a> Planner<'a> {
     }
 }
 
-fn calculate<'a>(
+pub(super) fn calculate<'a>(
     tour: &Value,
     rows: &[Value],
     cities: &HashMap<String, &'a Value>,

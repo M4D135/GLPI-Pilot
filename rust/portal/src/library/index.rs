@@ -4,6 +4,9 @@
 //! role or revision makes every old batch unusable before a query starts.
 use super::*;
 mod original;
+pub(crate) use original::{
+    access as original_access, admission as original_admission, running as original_running,
+};
 mod vectors;
 use crate::conversations::{Entry, Query};
 use glpi_pilot::{connector, ticket::Search};
@@ -139,10 +142,18 @@ struct Head {
     seen: usize,
     included: usize,
     held: bool,
+    #[serde(default)]
+    receipt: original::Receipt,
 }
 impl Head {
     fn pages(&self) -> usize {
-        self.seen.div_ceil(PAGE)
+        self.seen.div_ceil(self.width())
+    }
+    fn width(&self) -> usize {
+        match self.receipt.first_rows {
+            0 => PAGE,
+            n => n,
+        }
     }
     fn summary(&self) -> String {
         let phase = if self.seen == self.total {
@@ -209,7 +220,8 @@ impl Library {
             || h.total as u64 != self.state.count
             || h.included > h.seen
             || h.seen > h.total
-            || (h.seen < h.total && !h.seen.is_multiple_of(PAGE))
+            || h.width() > PAGE
+            || (h.seen < h.total && !h.seen.is_multiple_of(h.width()))
             || !team::identifier(&h.run)
         {
             return Err(STALE);
@@ -260,6 +272,7 @@ impl Library {
             seen: 0,
             included: 0,
             held: false,
+            receipt: original::Receipt::begin(),
         };
         // Clear only the old derived pages for this Windows role. The old
         // checkpoint and pages remain usable if this transaction is aborted.
@@ -284,15 +297,22 @@ impl Library {
         active: Role,
         role: &impl Fn() -> Role,
     ) -> Result<()> {
-        if keys.len() != (h.total - h.seen).min(PAGE) || keys.is_empty() {
+        if keys.len() != (h.total - h.seen).min(h.width()) || keys.is_empty() {
             return Err(IO);
         }
         let mut rows = Vec::new();
+        let mut source = Vec::with_capacity(keys.len());
         for key in keys {
             check(active, role)?;
             let id = key.strip_prefix("ticket/").ok_or(IO)?;
             let d = self.latest(id)?;
             let e = d.searchable()?;
+            if serde_json::to_vec(&d.seed).map_err(|_| IO)?.len() > 256 * 1024 {
+                return Err(
+                    "Une ligne du tableau dépasse 256 Kio ; elle n’a pas été tronquée ni comptée comme indexée.",
+                );
+            }
+            source.push(d.seed.ticket.clone());
             if h.filter.accepts(&d, &e) {
                 rows.push(Hit {
                     id: e.id,
@@ -304,32 +324,35 @@ impl Library {
             }
         }
         let k = page_key(&h.scope, h.pages());
+        h.receipt.record(h.seen, &source)?;
         h.seen += keys.len();
         h.included += rows.len();
         h.held = h.seen < h.total;
-        self.commit(
-            &[
-                (
-                    k.clone(),
-                    encoded(
-                        &k,
-                        &Batch {
-                            run: h.run.clone(),
-                            rows,
-                        },
-                    )?,
-                ),
-                (h.scope.clone(), encoded(&h.scope, h)?),
-            ],
-            None,
-            || if role() == active { active } else { Role::User },
-        )
+        let mut entries = vec![
+            (
+                k.clone(),
+                encoded(
+                    &k,
+                    &Batch {
+                        run: h.run.clone(),
+                        rows,
+                    },
+                )?,
+            ),
+            (h.scope.clone(), encoded(&h.scope, h)?),
+        ];
+        let mut schedule = original::schedule::Schedule::read(self, &h.scope)?;
+        schedule.after(!h.held);
+        entries.push(schedule.row(&h.scope)?);
+        self.commit(&entries, None, || {
+            if role() == active { active } else { Role::User }
+        })
     }
     fn build(&self, input: Option<&str>, role: impl Fn() -> Role) -> Result<String> {
         let active = role();
         check(active, &role)?;
         let wait = self.pacing()?;
-        let keys = self.keys("ticket/")?;
+        let mut keys = self.keys("ticket/")?;
         if keys.len() as u64 != self.state.count {
             return Err(IO);
         }
@@ -337,11 +360,14 @@ impl Library {
             Some(raw) => self.start_index(raw, active, &role)?,
             None => self.checkpoint(active)?,
         };
+        if !h.receipt.start.is_empty() {
+            keys.sort_unstable_by_key(|k| k[7..].parse::<u64>().unwrap_or(u64::MAX));
+        }
         if h.total == h.seen {
             return Err("Index déjà complet. Relancez pour changer de filtre.");
         }
         while h.seen < h.total {
-            let end = (h.seen + PAGE).min(h.total);
+            let end = (h.seen + h.width()).min(h.total);
             let page = &keys[h.seen..end];
             self.save_page(&mut h, page, active, &role)?;
             if h.seen < h.total {
@@ -368,7 +394,7 @@ impl Library {
         for i in 0..h.pages() {
             check(active, &role)?;
             let page = get::<Batch>(&self.db, &page_key(&h.scope, i))?.ok_or(IO)?;
-            if page.run != h.run || page.rows.len() > PAGE.min(h.seen - i * PAGE) {
+            if page.run != h.run || page.rows.len() > h.width().min(h.seen - i * h.width()) {
                 return Err(IO);
             }
             for hit in page.rows {
@@ -479,14 +505,14 @@ mod tests {
     fn tech() -> Role {
         Role::Tech
     }
-    struct Fixture(std::path::PathBuf);
+    pub(super) struct Fixture(pub(super) std::path::PathBuf);
     impl Fixture {
-        fn new() -> Self {
+        pub(super) fn new() -> Self {
             Self(
                 std::env::temp_dir().join(format!("glpi-index-Été test-{}", team::guid().unwrap())),
             )
         }
-        fn open(&self) -> Library {
+        pub(super) fn open(&self) -> Library {
             Library::open(&self.0, SITE, tech()).unwrap()
         }
     }
@@ -499,7 +525,7 @@ mod tests {
         let doc = crate::document::index_example(id, term);
         receive_doc(lib, doc, first);
     }
-    fn receive_doc(lib: &mut Library, mut doc: Doc, first: bool) {
+    pub(super) fn receive_doc(lib: &mut Library, mut doc: Doc, first: bool) {
         lib.state.cursor += 1;
         let rev = lib.state.cursor;
         doc.central_revision = rev;

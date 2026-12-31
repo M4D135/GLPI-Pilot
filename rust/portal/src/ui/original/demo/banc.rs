@@ -26,7 +26,7 @@ pub(in crate::ui::original) struct State {
     rows: Vec<Value>,
     report: Option<Vec<u8>>,
 }
-fn exam_settings(a: &Value) -> Local<(usize, usize)> {
+pub(in crate::ui::original) fn exam_settings(a: &Value) -> Local<(usize, usize)> {
     let whole = |key: &str, default: usize, max: usize| match a.get(key) {
         None | Some(Value::Null) => Ok(default),
         Some(n) => n
@@ -177,7 +177,8 @@ impl State {
         role: Role,
         rev: u64,
     ) -> Option<Value> {
-        if !self.replay
+        if self.uses_library()
+            || !self.replay
             || self.run.is_some()
             || self.revision != rev
             || self.engine.check(site, role).is_err()

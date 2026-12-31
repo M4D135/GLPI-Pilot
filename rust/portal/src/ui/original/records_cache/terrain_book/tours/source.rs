@@ -7,10 +7,10 @@ pub(super) struct Source {
     pub rows: Vec<Value>,
     pub info: Value,
     pub stamp: String,
-    has_status: bool,
-    assignee: bool,
-    applied: bool,
-    message: String,
+    pub(super) has_status: bool,
+    pub(super) assignee: bool,
+    pub(super) applied: bool,
+    pub(super) message: String,
 }
 impl Source {
     pub fn read(ctx: &Context<'_>, key: &str, corrections: &Value) -> Local<Self> {
@@ -69,7 +69,7 @@ impl Source {
             };
             rows.push(json!({"index":index,"id":cell("id"),"title":cell("title"),"status":cell("status"),"code":crate::signals::status(cell("status")),
        "priority":cell("priority"),"due":cell("due"),"dueAt":due,"technician":cell("assignee"),"assignees":assignees,
-       "group":cell("group"),"cityId":city,"siteId":site,"city":city_name,"site":s(place,"siteName"),
+       "group":cell("group"),"cityState":place["state"].as_u64().unwrap_or(1),"cityId":city,"siteId":site,"city":city_name,"site":s(place,"siteName"),
        "placeKey":place_key,"fingerprint":fingerprint}));
         }
         let mut techs = BTreeMap::new();

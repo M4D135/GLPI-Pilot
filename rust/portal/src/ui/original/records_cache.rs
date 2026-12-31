@@ -1,10 +1,10 @@
 //! Original WebView handlers for offline source cache (`cache.clear`, `cache.restore`),
 //! local file & test imports (`records.import`, `records.file.close`, `records.test.import`),
 //! cell divergence diagnostics (`records.divergences`, `records.divergences.export`),
-//! and local history package inspection (`library.history.package`).
+//! and rejection of expired historical package offers (`library.history.package`).
 //! Strict separation: an imported file or cache never asserts live GLPI provenance.
 use super::*;
-use crate::{library::package::Offer, site::Site};
+use crate::site::Site;
 use glpi_pilot::copies::{
     LIMIT,
     lists::{List, mapping},
@@ -458,6 +458,18 @@ impl State {
         }
         Ok(())
     }
+    pub(super) fn title_source(&self, root: &str) -> bool {
+        self.file.as_ref().is_none_or(|f| {
+            !f.test_mode
+                && !f.cached
+                && f.shelf.is_none()
+                && f.browser.as_deref().is_some_and(|home| {
+                    Site::parse(home)
+                        .zip(Site::parse(root))
+                        .is_some_and(|(a, b)| a.home() == b.home())
+                })
+        })
+    }
     pub(super) fn live(&self) -> bool {
         self.file.as_ref().is_some_and(|f| f.browser.is_some())
     }
@@ -780,48 +792,8 @@ impl Host {
                 self.diagnostic_action(win, op, a)
             }
             "library.history.package" => {
-                if self.demo.is_some() || self.check {
-                    return Ok(json!({
-                        "available": false,
-                        "matched": 0,
-                        "message": "L’inspection d’un paquet historique exige une session locale hors simulation."
-                    }));
-                }
-                let site = Site::parse(&archives::site(&self.settings.value)?)
-                    .ok_or("Configurez une installation GLPI valide.")?;
-                let path = match files::dialog(
-                    win,
-                    None,
-                    "",
-                    "Paquet historique SQLite (*.sqlite;*.db)\0*.sqlite;*.db\0",
-                ) {
-                    Ok(p) => p,
-                    Err("Choix annulé.") => return Ok(json!({ "cancelled": true })),
-                    Err(e) => return Err(e),
-                };
-                if policy::blocked() || policy::profile() != self.profile {
-                    return Err(PROFILE);
-                }
-                let dir = path.parent().ok_or("Dossier de paquet introuvable.")?;
-                let visible: BTreeMap<u64, String> = BTreeMap::new();
-                let pack = Offer::read(
-                    dir,
-                    site.home().trim_end_matches('/'),
-                    role,
-                    &visible,
-                    || {
-                        if policy::blocked() || policy::profile() != self.profile {
-                            Err(PROFILE)
-                        } else {
-                            Ok(())
-                        }
-                    },
-                )?;
-                Ok(json!({
-                    "available": true,
-                    "matched": pack.titles().len(),
-                    "verified": true
-                }))
+                crate::library::index::original_access(role, op, false)?;
+                Err(UNAVAILABLE)
             }
             _ => Err(UNAVAILABLE),
         }

@@ -12,7 +12,7 @@ fn stable(v: &mut Value, aliases: &mut BTreeMap<String, String>, fixed: &BTreeSe
                 if let Some(text) = v.as_str() {
                     if matches!(
                         k.as_str(),
-                        "updatedUtc" | "createdUtc" | "atUtc" | "recoveredAt"
+                        "updatedUtc" | "createdUtc" | "atUtc" | "recoveredAt" | "at"
                     ) {
                         chrono::DateTime::parse_from_rfc3339(text).unwrap();
                         *v = json!("<time>");
@@ -49,6 +49,9 @@ fn stable(v: &mut Value, aliases: &mut BTreeMap<String, String>, fixed: &BTreeSe
     }
 }
 fn run(data: &Value) -> usize {
+    run_with(data, None)
+}
+fn run_with(data: &Value, prefs: Option<&crate::harvest::dispatch::Book>) -> usize {
     let temp = Temp(std::env::temp_dir().join(format!("glpi-tours-{}", team::guid().unwrap())));
     let mut book = Book::default();
     let mut aliases = BTreeMap::<String, String>::new();
@@ -124,18 +127,25 @@ fn run(data: &Value) -> usize {
                 } else {
                     None
                 };
-            book.tour(
-                &ctx,
-                Access {
-                    root: Some(&temp.0),
-                    source: &source,
-                    search: search.as_ref(),
-                    prefs: None,
-                },
-                &op,
-                &args,
-                || Ok(()),
-            )
+            let access = Access {
+                root: Some(&temp.0),
+                source: &source,
+                search: search.as_ref(),
+                prefs,
+            };
+            let mut reply = book.tour(&ctx, access, &op, &args, || Ok(()))?;
+            if let Some(permit) = reply.permit(&args, |proposal| {
+                demo::diary::live::schedule::proposal::compare_proposal(
+                    proposal,
+                    file.as_ref().unwrap(),
+                    &json!({"cities":cities,"portalUrl":source}),
+                    prefs,
+                )
+            })? {
+                book.tour_checked(&ctx, access, &op, &args, || Ok(()), Some(permit))
+            } else {
+                Ok(reply)
+            }
         })();
         match result {
             Ok(mut reply) => {
@@ -146,6 +156,7 @@ fn run(data: &Value) -> usize {
                             proposal,
                             file.as_ref().unwrap(),
                             &json!({"cities":cities,"portalUrl":source}),
+                            prefs,
                         )
                     })
                     .unwrap();
@@ -158,7 +169,7 @@ fn run(data: &Value) -> usize {
                 );
                 assert_eq!(
                     reply.changed.is_some(),
-                    matches!(s(c, "name"), "save" | "delete")
+                    matches!(s(c, "name"), "save" | "delete" | "transition")
                 );
             }
             Err(err) => {
@@ -395,4 +406,43 @@ fn tour_selection_640_replays_24_scoped_searches_and_geographic_order_calls() {
     .unwrap();
     assert_eq!(rows(&data, "calls").unwrap().len(), 24);
     assert_eq!(run(&data), 9);
+}
+
+#[test]
+fn assigned_visits_require_capacity_and_respect_the_locked_stop() {
+    let source: Value = serde_json::from_str(include_str!(
+        "../../../../../../../parity/tourassignment-session.json"
+    ))
+    .unwrap();
+    assert_eq!(rows(&source, "calls").unwrap().len(), 24);
+    assert_eq!(run(&source), 9);
+    let known: Value = serde_json::from_str(include_str!(
+        "../../../../../../../parity/tourstaffing-session.json"
+    ))
+    .unwrap();
+    assert_eq!(rows(&known, "calls").unwrap().len(), 24);
+    let mut prefs = crate::harvest::dispatch::Book::new("local");
+    prefs
+        .set_workload_preference(
+            "TEST UN",
+            &json!({"dailyCapacityMinutes":120,"skills":["Réseau"],"primaryTerritories":["Alpha"]}),
+        )
+        .unwrap();
+    prefs
+        .set_workload_preference(
+            "TEST DEUX",
+            &json!({"dailyCapacityMinutes":60,"skills":["Support"],"primaryTerritories":["Beta"]}),
+        )
+        .unwrap();
+    assert_eq!(run_with(&known, Some(&prefs)), 9);
+}
+
+#[test]
+fn transition_640_replays_29_calls_including_reopening_and_calendar_review() {
+    let source: Value = serde_json::from_str(include_str!(
+        "../../../../../../../parity/tourstates-session.json"
+    ))
+    .unwrap();
+    assert_eq!(rows(&source, "calls").unwrap().len(), 29);
+    assert_eq!(run(&source), 10);
 }

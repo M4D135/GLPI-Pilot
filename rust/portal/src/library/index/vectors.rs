@@ -10,7 +10,7 @@ struct Embedding {
     text: String,
     vector: Vec<u8>,
 }
-fn text(d: &Doc) -> String {
+pub(super) fn text(d: &Doc) -> String {
     let flat = format!("{}. {}", d.seed.title, d.seed.category)
         .split_whitespace()
         .collect::<Vec<_>>()
@@ -77,7 +77,7 @@ impl Library {
         let active = role();
         let h = self.checkpoint(active)?;
         let mut batch = Vec::<(Hit, String)>::new();
-        let mut retained = 0;
+        let retained = std::cell::Cell::new(0usize);
         let mut written = 0;
         let mut save = |batch: &mut Vec<(Hit, String)>| -> Result<()> {
             if batch.is_empty() {
@@ -107,15 +107,20 @@ impl Library {
                 )?;
                 rows.push((k, bytes));
             }
+            // The persisted progress must never lag an acknowledged vector batch.
+            let count = rows.len();
+            let key = format!("{}/vectors", h.scope);
+            let receipt = encoded(&key, &(&h.run, written + retained.get() + count))?;
+            rows.push((key, receipt));
             self.commit(&rows, None, || {
                 if role() == active { active } else { Role::User }
             })?;
-            written += rows.len();
+            written += count;
             Ok(())
         };
         self.with_titles(&h, active, &role, |hit, source, _| {
             if stored(self, &h, &hit, &source)?.is_some() {
-                retained += 1;
+                retained.set(retained.get() + 1);
                 return Ok(());
             }
             batch.push((hit, source));
@@ -127,6 +132,7 @@ impl Library {
         save(&mut batch)?;
         check(active, &role)?;
         let key = format!("{}/vectors", h.scope);
+        let retained = retained.get();
         let receipt = encoded(&key, &(&h.run, written + retained))?;
         self.commit(&[(key, receipt)], None, || {
             if role() == active { active } else { Role::User }

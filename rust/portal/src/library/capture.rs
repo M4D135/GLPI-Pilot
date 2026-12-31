@@ -12,7 +12,7 @@ mod report;
 mod tests;
 pub(crate) mod update;
 
-const CATALOG: &str = "capture-v1/runs";
+pub(super) const CATALOG: &str = "capture-v1/runs";
 const PAGE: usize = 128;
 const MAX: usize = 1_000_000;
 const LIMIT: usize = 20;

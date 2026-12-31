@@ -530,8 +530,12 @@ impl Host {
         {
             return Err(records_cache::personal::DENIED);
         }
+        if op.starts_with("library.index.") || op.starts_with("library.history.") {
+            crate::library::index::original_access(role, op, false)?;
+        }
         if (records_cache::technicians::OPS.contains(&op)
             || archives::READ.contains(&op)
+            || demo::banc::OPS.contains(&op)
             || op == "library.conflicts")
             && role == Role::User
         {
@@ -1598,7 +1602,7 @@ impl Host {
                 return Err(PROFILE);
             }
             if self.demo.is_none() {
-                return self.local_bench(win, op, args);
+                return self.local_bench(win, id, op, args);
             }
             let demo = self.demo.as_mut().ok_or("Aucun relevé chargé.")?;
             if matches!(op, "relais.bench.save" | "relais.bench.template") {
@@ -1962,6 +1966,7 @@ impl Host {
         self.briefing_tick(win, web)?;
         self.private_tick(web);
         self.journal_tick(web)?;
+        self.exam_tick(web)?;
         self.live_tick(web)?;
         self.guide_tick(web)?;
         self.model_tick(web)?;
@@ -1982,6 +1987,7 @@ impl Host {
             match request {
                 Request::Cancel { id } => {
                     self.personal.stop_request(&id);
+                    self.journal.cancel_exam(&id);
                     if !self.interrupt_queue(web, Some(&id))? {
                         self.relais_live.cancel(&id);
                     }
@@ -2008,6 +2014,7 @@ impl Host {
                         || self.personal.pending(&id)
                         || self.relais_live.pending(&id)
                         || self.admin_backup.pending(&id)
+                        || self.journal.exam_pending(&id)
                         || self.archives.pending(&id)
                         || self.catalogue.pending(&id)
                         || self.pending.as_deref() == Some(&id)
@@ -2046,6 +2053,7 @@ impl Host {
                         || self.personal.pending(&id)
                         || self.relais_live.pending(&id)
                         || self.admin_backup.pending(&id)
+                        || self.journal.exam_pending(&id)
                         || self.archives.pending(&id)
                         || self.catalogue.pending(&id)
                         || self.pending.as_deref() == Some(&id)

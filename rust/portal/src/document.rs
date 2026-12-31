@@ -884,6 +884,34 @@ pub fn precedent_example(input: &V) -> Doc {
     d
 }
 #[cfg(test)]
+pub(crate) fn bench_example(v: &V) -> Doc {
+    let id = v["id"].as_str().unwrap().parse::<u64>().unwrap();
+    let mut d =
+        precedent_example(&json!({"n":id,"title":v["title"],"category":"Catégorie 1","status":6}));
+    d.detail.as_mut().unwrap().sections[0]["data"]["rows"] = json!([
+        [
+            "Description initiale",
+            "2026-10-19",
+            "Fictif",
+            v["problem"],
+            "",
+            "Publique"
+        ],
+        [
+            "Solution",
+            "2026-10-20",
+            "Fictif",
+            v["solution"],
+            "",
+            "Publique"
+        ]
+    ]);
+    d.content_hash = d.fingerprint().unwrap();
+    d.confirmed_content_hash = d.content_hash.clone();
+    d.validate(&d.installation).unwrap();
+    d
+}
+#[cfg(test)]
 pub fn public_index_example(id: u64) -> Doc {
     let mut d = index_example(id, "Synthèse BGE");
     d.detail.as_mut().unwrap().sections[0]["data"]["rows"]

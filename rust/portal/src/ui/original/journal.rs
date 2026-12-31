@@ -1,6 +1,7 @@
 //! Explicit, site-scoped trials. Only the operator's question, timing and
 //! optional judgement are private. The original interface gets a redacted report.
 use super::*;
+mod exam;
 use crate::{
     site::Site,
     workspace::{self, trial::recording::Recorder},
@@ -24,7 +25,7 @@ fn now() -> u64 {
     workspace::automation::now().max(0) as u64
 }
 
-#[derive(PartialEq)]
+#[derive(Clone, PartialEq)]
 struct Scope {
     home: String,
     role: Role,
@@ -56,6 +57,7 @@ pub(super) struct State {
     recorder: Recorder,
     status: Value,
     bank: demo::banc::State,
+    exam: exam::State,
 }
 impl State {
     pub(super) fn active(&self) -> bool {
@@ -250,10 +252,11 @@ impl Host {
         match op {
             "relais.journal.status" if a["bench"] == true => {
                 let scope = self.journal.scope.as_ref().ok_or(CLOSED)?;
-                if let Some(set) =
-                    self.journal
-                        .bank
-                        .replay_view(&scope.home, scope.role, self.revision)
+                if !self.journal.exam.running()
+                    && let Some(set) =
+                        self.journal
+                            .bank
+                            .replay_view(&scope.home, scope.role, self.revision)
                 {
                     value["benchSet"] = set;
                 }
@@ -261,15 +264,18 @@ impl Host {
             }
             "relais.journal.replay" => {
                 let scope = self.journal.scope.as_ref().ok_or(CLOSED)?;
+                let raw = crate::analytics::bytes(&value, 1024 * 1024)?;
+                self.journal.exam.load("Journal d’essai", &raw, true)?;
                 self.journal.bank.load(
                     &scope.home,
                     scope.role,
                     self.revision,
-                    &crate::analytics::bytes(&value, 1024 * 1024)?,
+                    &raw,
                     "Journal d’essai",
                 )
             }
             "relais.journal.delete" => {
+                self.journal.exam = Default::default();
                 self.journal.bank = Default::default();
                 Ok(value)
             }
@@ -301,66 +307,6 @@ impl Host {
         }
         team::write_checked(target, bytes, false, || scope.check())?;
         Ok(json!({"cancelled":false,"path":file}))
-    }
-    pub(super) fn local_bench(&mut self, win: &Window, op: &str, args: &Value) -> Local<Value> {
-        self.journal.bind(self.journal_scope()?)?;
-        let scope = self.journal.scope.as_ref().ok_or(CLOSED)?;
-        let (role, rev) = (scope.role, self.revision);
-        let bank = &mut self.journal.bank;
-        match op {
-            "relais.bench.save" => {
-                let report = bank.report(&scope.home, rev, role)?;
-                self.journal_export(win, &report)
-            }
-            "relais.bench.template" => self.journal_export(win, bench::template().as_bytes()),
-            "relais.bench.starter" => bank.load(
-                &scope.home,
-                role,
-                rev,
-                bench::template().as_bytes(),
-                "Questions de démarrage",
-            ),
-            "relais.bench.load" => {
-                let path = match files::dialog(win, None, "", "Questions JSON\0*.json\0") {
-                    Ok(path) => path,
-                    Err(CANCELLED) => return Ok(json!({"cancelled":true})),
-                    Err(e) => return Err(e),
-                };
-                scope.check()?;
-                let path = metrics::file_path(path.to_str().ok_or(team::IO)?, "json")?;
-                let data = team::read(path, 1024 * 1024)?;
-                scope.check()?;
-                bank.load(&scope.home, role, rev, &data, "Questions JSON")
-            }
-            "relais.bench.start"
-            | "relais.bench.next"
-            | "relais.bench.finish"
-            | "relais.bench.generate"
-            | "relais.bench.exam" => {
-                let db = (bank.uses_library()
-                    || matches!(op, "relais.bench.generate" | "relais.bench.exam"))
-                .then(|| {
-                    crate::library::Library::open(
-                        &scope.base,
-                        scope.home.trim_end_matches('/'),
-                        role,
-                    )
-                })
-                .transpose()?;
-                let current = || {
-                    if policy::blocked() || policy::generation() != scope.epoch {
-                        Role::User
-                    } else {
-                        policy::profile().active()
-                    }
-                };
-                let source = db.as_ref().map(|db| (db, &current as &dyn Fn() -> Role));
-                let value = bank.step(&scope.home, role, rev, op, args, source)?;
-                scope.check()?;
-                Ok(value)
-            }
-            _ => Err(UNAVAILABLE),
-        }
     }
 }
 

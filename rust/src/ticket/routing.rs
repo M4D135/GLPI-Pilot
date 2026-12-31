@@ -27,6 +27,11 @@ fn command(text: &str) -> Command {
     }
 }
 
+/// Same read-only boundary as the assistant, before interpreting a question.
+pub fn requests_action(q: &str) -> bool {
+    NEW_TICKET.is_match(q) || includes_action(q) || command(q) == Command::Action
+}
+
 fn includes_action(q: &str) -> bool {
     if q.contains(['«', '"']) || QUERY.is_match(q) {
         return false;

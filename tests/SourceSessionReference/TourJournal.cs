@@ -9,7 +9,7 @@ internal static class TourJournal
     const string A="aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",B="bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb";
     const string S="cccccccccccccccccccccccccccccccc",T="dddddddddddddddddddddddddddddddd";
     const string Day="2026-03-26",Home="https://terrain.invalid/glpi/front/ticket.php?is_deleted=0";
-    public static async Task Run(string path, bool planning=false, bool adjustments=false, bool selection=false)
+    public static async Task Run(string path, bool planning=false, bool adjustments=false, bool selection=false, bool assignment=false, bool states=false, bool staffing=false)
     {
         if(File.Exists(path))throw new IOException("Expected a new output file");
         CultureInfo.CurrentCulture=CultureInfo.GetCultureInfo("fr-FR");
@@ -41,7 +41,7 @@ internal static class TourJournal
             if(n is not JsonObject obj)return;
             foreach(var pair in obj.ToArray()){
                 if(pair.Value is JsonValue leaf&&leaf.TryGetValue<string>(out var text)){
-                    if(pair.Key is "updatedUtc" or "createdUtc" or "atUtc" or "recoveredAt"){
+                    if(pair.Key is "updatedUtc" or "createdUtc" or "atUtc" or "recoveredAt" or "at"){
                         if(!DateTimeOffset.TryParse(text,out var t)||t==default)throw new InvalidDataException("A tour clock must be an instant");
                         obj[pair.Key]="<time>";
                     }
@@ -86,15 +86,73 @@ internal static class TourJournal
             {error=e.Message;}
             finally{f.App.UseOperatorFixture("tech");}
             var changed=!(File.Exists(file)?File.ReadAllBytes(file):Array.Empty<byte>()).SequenceEqual(before);
-            if(changed&&(error!=""||name is not ("save" or "delete")))throw new InvalidDataException("Unexpected change at "+name);
+            if(changed&&(error!=""||name is not ("save" or "delete" or "transition")))throw new InvalidDataException("Unexpected change at "+name);
             Stable(result);
             if(name=="stops"&&result?["items"] is JsonArray {Count:>0} visits)stop=visits[0]!["stop"]!["id"]!.GetValue<string>();
             if(result?["draftVersion"] is JsonNode v)version=v.GetValue<int>();
+            if(name=="allocate"&&result?["state"]?["draftVersion"] is JsonNode nextVersion)version=nextVersion.GetValue<int>();
             if(result?["draft"]?["id"] is JsonNode key)id=key.GetValue<string>();
             var saved=ScheduledTourStore.Load(file).Tours.Select(t=>new {t.Id,t.Name,t.Date,t.State,tickets=t.Tickets.Count,stops=t.Stops.Count}).ToArray();
             var register=JsonSerializer.SerializeToNode(saved,json);
             Stable(register);
             calls.Add(new{name,source=sources.Count-1,revision,next=f.App.Revision,role,input,result,error,register,draftOnDisk=File.Exists(temp)});
+        }
+        if(staffing) {
+            var directory=new TechnicianPreferences();
+            void Seed(string key,object input) {
+                var value=JsonSerializer.Deserialize<TechnicianPreference>(JsonSerializer.Serialize(input,json),json)!;
+                directory=directory.With(key,value);
+            }
+            Seed("TEST UN",new{dailyCapacityMinutes=120,skills=new[]{"Réseau"},primaryTerritories=new[]{"Alpha"}});
+            Seed("TEST DEUX",new{dailyCapacityMinutes=60,skills=new[]{"Support"},primaryTerritories=new[]{"Beta"}});
+            directory.Save(Path.Combine(root,"technician-preferences.json"));
+        }
+        if(assignment||states){
+            Load();
+            var action=assignment?"allocate":"transition";
+            await Step(action,role:"user");await Step(action);
+            await Step("select",new{rows=new[]{0,1,4}});
+            await Step("create",new{name="Matinée",date=Day,technician="Test Un"});
+            await Step("stops"); var firstPoint=stop;
+            await Step(action,new{draftVersion=-1});
+            if(assignment){
+                await Step("allocate");
+                await Step("allocate",new{technicians=Array.Empty<string>()});
+                await Step("allocate",new{technicians=new[]{"Autre"}});
+                await Step("allocate",new{technicians=new[]{"Test Un"},days=15});
+                await Step("allocate",new{technicians=new[]{"Test Un","test un"},days=2});
+                await Step("state");await Step("stops");await Step("save");
+                await Step("stopEdit",new{stopId=firstPoint,fields=new{date=Day,technicianKey="TEST UN",durationMinutes=45,travelMinutes=22,
+                    earliest="10:30",latest="12:30",locked=true,notes="Matin",contact="Accueil",equipment="Écran",requiredSkills=new[]{"Réseau"}}});
+                await Step("allocate",new{technicians=new[]{"Test Deux","test un"},days=1});
+                await Step("stops");await Step("calculate");
+                await Step("allocate",new{technicians=new[]{"Test Deux"},days=5});
+                await Step("stops");await Step("state");await Step("save");
+                await Step("day",new{date=Day});
+                await Step("list");
+            }else{
+                await Step("transition",new{state="bad"});
+                await Step("transition",new{state="draft",reason="Rouvrir"});
+                await Step("transition",new{state="done",reason="Trop tôt"});
+                await Step("transition",new{state="ready",reason=" "});
+                await Step("transition",new{state="ready",reason="Préparation terminée"});
+                await Step("state");await Step("list");await Step("stops");
+                await Step("transition",new{state="ready",reason="Encore"});
+                await Step("transition",new{state="done",reason="Visites effectuées"});
+                await Step("state");await Step("list");
+                await Step("transition",new{state="ready",reason="Retour"});
+                await Step("transition",new{state="draft",reason="Replanifier"});
+                await Step("transition",new{state="ready",reason="Tout est prêt"});
+                await Step("stopEdit",new{stopId=firstPoint,fields=new{date=Day,technicianKey="TEST UN",durationMinutes=45,travelMinutes=22,
+                    earliest="10:30",latest="12:30",locked=false,notes="Matin",contact="Accueil",equipment="Écran",requiredSkills=Array.Empty<string>()}});
+                await Step("save");await Step("list");
+                await Step("select",new{rows=new[]{2}});
+                await Step("create",new{name="Sans adresse",date=Day,technician="Test Deux"});
+                await Step("transition",new{state="ready",reason="Impossible"});
+                await Step("list");await Step("state");
+            }
+            await File.WriteAllTextAsync(path,JsonSerializer.Serialize(new{cities,sources,calls},json));
+            return;
         }
         if(selection){
             cities.Cities[0].Latitude=44;cities.Cities[0].Longitude=2;

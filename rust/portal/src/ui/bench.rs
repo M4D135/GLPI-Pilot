@@ -176,6 +176,9 @@ struct Question {
     linked: bool,
     online: bool,
 }
+pub(super) fn validate_set(raw: &[u8]) -> Local<()> {
+    parse(raw).map(|_| ())
+}
 fn parse(bytes: &[u8]) -> Local<Vec<Question>> {
     let data: Value = crate::analytics::parse(bytes, 1024 * 1024).map_err(|_| BAD)?;
     let raw = data["questions"].as_array().ok_or(BAD)?;

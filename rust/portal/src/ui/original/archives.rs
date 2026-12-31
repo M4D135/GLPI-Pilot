@@ -117,6 +117,10 @@ struct Job {
     trial: Option<super::journal::Capture>,
     maintenance: bool,
     history: bool,
+    history_changed: bool,
+    index_changed: bool,
+    index_controls: bool,
+    automatic: bool,
     index_page: bool,
     index_running: bool,
     id: String,
@@ -147,6 +151,7 @@ struct NextPage {
     epoch: i64,
     revision: u64,
     run: String,
+    automatic: bool,
 }
 #[derive(Default)]
 pub(super) struct Archives {
@@ -154,6 +159,7 @@ pub(super) struct Archives {
     page: Option<NextPage>,
     queue: std::collections::VecDeque<Waiting>,
     due: Option<std::time::Instant>,
+    automatic: Option<(std::time::Instant, i64)>,
     pub(super) source: Option<Vec<u8>>,
     review: Option<Review>,
     job: Option<Job>,
@@ -171,6 +177,12 @@ impl Archives {
                 for k in FIELDS {
                     s[k] = info[k].clone()
                 }
+                // Restore an existing local timer after restart. Never start a
+                // portal, collect live pages or invoke a model from this path.
+                state.automatic = Some((
+                    std::time::Instant::now() + Duration::from_secs(8),
+                    policy::generation(),
+                ));
             }
         }
         Ok(state)
@@ -191,6 +203,7 @@ impl Archives {
     }
     pub(super) fn cancel(&mut self) {
         self.page = None;
+        self.automatic = None;
         if let Some(j) = &self.job {
             j.stop.store(true, Ordering::Release)
         }
@@ -241,13 +254,27 @@ impl Host {
         if op.starts_with("relais.documents.") && !scoped {
             return Err(PROFILE);
         }
-        if op == "library.index.get" && !scoped {
-            return Ok(json!({"available":false}));
+        let title_source = scoped
+            && site(&self.settings.value).is_ok_and(|root| self.records_cache.title_source(&root));
+        if op == "library.index.get" && !title_source {
+            return Ok(
+                json!({"available":false,"message":"Sélectionnez une source GLPI pour préparer son index de recherche."}),
+            );
         }
-        if (op.starts_with("library.index.") || op == "advance_index") && !scoped {
-            return Err(PROFILE);
+        if (op.starts_with("library.index.") || matches!(op, "advance_index" | "refresh_index"))
+            && !title_source
+            && !(op == "library.index.pause" && scoped)
+        {
+            return Err("L’index nécessite une source GLPI et sa session active.");
+        }
+        if (op.starts_with("library.history.") || op == "advance") && !title_source {
+            if op == "library.history.get" {
+                return Ok(json!({"available":false}));
+            }
+            return Err("L’index nécessite une source GLPI et sa session active.");
         }
         if op == "library.index.pause" {
+            self.archives.automatic = None;
             self.archives.page = None;
             if let Some(job) = &self.archives.job
                 && job.index_running
@@ -255,16 +282,17 @@ impl Host {
                 job.stop.store(true, Ordering::Release)
             }
         }
-        if self.archives.page.is_some()
-            && matches!(
+        if op.starts_with("library.index.") {
+            crate::library::index::original_access(
+                role,
                 op,
-                "library.index.start"
-                    | "library.index.resume"
-                    | "library.index.settings"
-                    | "library.index.embed"
-            )
-        {
-            return Err("Mettez en pause le passage en cours.");
+                self.archives.page.is_some()
+                    || self
+                        .archives
+                        .job
+                        .as_ref()
+                        .is_some_and(|job| job.index_running),
+            )?;
         }
         if op == "library.history.get"
             && (self.demo.is_some() || self.check || site(&self.settings.value).is_err())
@@ -374,6 +402,9 @@ impl Host {
                 },
             )?;
             self.archives.due = None;
+            self.archives.page = None;
+            self.archives.automatic =
+                Some((std::time::Instant::now() + Duration::from_secs(8), epoch));
             self.archives.session = None;
             self.update = None;
             self.settings.value = updated;
@@ -598,9 +629,12 @@ impl Host {
                         Ok((p.apply(&db, role, epoch, &check)?, None))
                     }
                     Action::Read(name, args)
-                        if name == "advance_index" || name.starts_with("library.index.") =>
+                        if matches!(name.as_str(),"advance_index"|"refresh_index") || name.starts_with("library.index.") =>
                     {
-                        let db = run()?;
+                        let db=if name=="refresh_index" {
+                            let Some(db)=Library::existing_local(&base,&root,role)? else{return Ok((json!({"idle":true}),None));};
+                            db
+                        }else{run()?};
                         let active = || {
                             if !policy::blocked()
                                 && policy::generation() == epoch
@@ -612,12 +646,15 @@ impl Host {
                                 Role::User
                             }
                         };
-                        let mut v = if name == "library.index.embed" {
-                            let message = db.index_command(39, "", active)?;
-                            json!({"started":true,"message":message})
-                        } else {
-                            db.original_index(&name, &args, active)?
-                        };
+                        let mut v=db.original_index(&name,&args,active)?;
+                        if (matches!(name.as_str(),"library.index.start"|"library.index.resume") || name=="advance_index"&&args["scheduled"]!=true) &&
+                            v["state"]["complete"]==true && v["state"]["indexed"].as_u64().unwrap_or(0)>0 && bge::available() {
+                            db.index_command(39,"",active)?;
+                            v["state"]=db.original_index("library.index.get",&Value::Null,active)?["state"].take();
+                        }
+                        if v["suspended"]!=true && matches!(name.as_str(),"advance_index"|"refresh_index"|"library.index.start"|"library.index.resume"|"library.index.pause"){
+                            v["_schedule"]=db.title_schedule(role)?;
+                        }
                         if name == "library.index.get" {
                             v["meaningAvailable"] = json!(bge::available());
                         }
@@ -654,7 +691,13 @@ impl Host {
                     }
                     Action::Read(name, args) => {
                         let db = run()?;
-                        let mut result = db.original_read(&name, &args, role, &publish)?;
+                        let checked=||{
+                            if (name.starts_with("library.history.")||name=="advance")&&(policy::blocked()||policy::generation()!=epoch||policy::profile().active()!=role){
+                                return Err(STALE);
+                            }
+                            publish()
+                        };
+                        let mut result = db.original_read(&name, &args, role, &checked)?;
                         if name == "library.get" {
                             let prefs =
                                 crate::library::sharing::Settings::load(&base, &root, role)?;
@@ -681,15 +724,24 @@ impl Host {
             query: (op == "library.relais.ask")
                 .then(|| super::memory::Query::new(role, self.revision, args)),
             history: op.starts_with("library.history."),
+            history_changed: matches!(op, "library.history.pause" | "library.history.resume"),
+            automatic: op == "refresh_index" || op == "advance_index" && args["scheduled"] == true,
+            index_controls: op.starts_with("library.index.")
+                || matches!(op, "advance_index" | "refresh_index"),
+            index_changed: matches!(
+                op,
+                "library.index.pause" | "library.index.settings" | "library.index.embed"
+            ),
             index_page: matches!(
                 op,
-                "library.index.start" | "library.index.resume" | "advance_index"
+                "library.index.start" | "library.index.resume" | "advance_index" | "refresh_index"
             ),
             index_running: matches!(
                 op,
                 "library.index.start"
                     | "library.index.resume"
                     | "advance_index"
+                    | "refresh_index"
                     | "library.index.embed"
             ),
             maintenance: op == "advance",
@@ -734,7 +786,38 @@ impl Host {
                     && policy::profile() == self.profile
                     && web.local_source().is_some()
                     && self
-                        .archive_action(win, web, "", "advance_index", &json!({"runId":p.run}))
+                        .archive_action(
+                            win,
+                            web,
+                            "",
+                            "advance_index",
+                            &json!({"runId":p.run,"scheduled":p.automatic}),
+                        )
+                        .is_err()
+                {
+                    event(web, "library.index.progress", json!({"state":"attention"}))?;
+                }
+            } else if self.archives.page.is_none()
+                && self
+                    .archives
+                    .automatic
+                    .is_some_and(|(at, _)| at <= std::time::Instant::now())
+                && !self.change
+                && !policy::blocked()
+                && policy::profile() == self.profile
+                && self.demo.is_none()
+                && !self.check
+                && web.local_source().is_some()
+                && self.pending.is_none()
+                && !self.assistant.busy()
+                && !self.admin_backup.maintaining()
+                && site(&self.settings.value)
+                    .is_ok_and(|root| self.records_cache.title_source(&root))
+            {
+                if let Some((_, epoch)) = self.archives.automatic.take()
+                    && epoch == policy::generation()
+                    && self
+                        .archive_action(win, web, "", "refresh_index", &Value::Null)
                         .is_err()
                 {
                     event(web, "library.index.progress", json!({"state":"attention"}))?;
@@ -772,7 +855,7 @@ impl Host {
             return Ok(());
         }
         let mut job = self.archives.job.take().unwrap();
-        let result = job.worker.take().unwrap().join().unwrap_or(Err(team::IO));
+        let mut result = job.worker.take().unwrap().join().unwrap_or(Err(team::IO));
         if !valid || job.stop.load(Ordering::Acquire) {
             if job.maintenance || (job.index_page && job.id.is_empty()) {
                 return Ok(());
@@ -789,6 +872,36 @@ impl Host {
             self.proposed = None;
             event(web, "library.changed", json!({"simulated":false}))?;
             event(web, "calendar.changed", json!({}))?;
+        }
+        if job.history_changed && result.is_ok() {
+            event(web, "library.history.progress", json!({}))?;
+        }
+        if job.index_changed && result.is_ok() {
+            event(web, "library.index.progress", json!({}))?;
+        }
+        if job.index_controls
+            && let Ok((v, _)) = &mut result
+        {
+            let private = v.as_object_mut().and_then(|o| o.remove("_schedule"));
+            if let Some(s) = private.as_ref().or_else(|| v.get("schedule"))
+                && s.get("delayMilliseconds").is_some()
+            {
+                self.archives.automatic = s["nextAt"]
+                    .as_str()
+                    .and_then(|d| chrono::DateTime::parse_from_rfc3339(d).ok())
+                    .and_then(|d| {
+                        if s["automatic"] != true || s["held"] == true {
+                            return None;
+                        }
+                        let seconds = (d.timestamp() - workspace::automation::now()).max(1) as u64;
+                        std::time::Instant::now()
+                            .checked_add(Duration::from_secs(seconds))
+                            .map(|at| (at, job.epoch))
+                    });
+            }
+            if job.index_page && job.id.is_empty() && v["idle"] == true {
+                return Ok(());
+            }
         }
         if job.history || job.maintenance {
             let running = result.as_ref().is_ok_and(|(v, _)| v["running"] == true);
@@ -812,6 +925,7 @@ impl Host {
                         epoch: job.epoch,
                         revision: job.revision,
                         run: run.into(),
+                        automatic: job.automatic,
                         at: std::time::Instant::now()
                             + Duration::from_millis(v["delay"].as_u64().unwrap_or(3000)),
                     });
@@ -823,6 +937,9 @@ impl Host {
             }
         }
         let mut answer = result.map(|(mut v, review)| {
+            if job.index_page {
+                crate::library::index::original_admission(&mut v);
+            }
             self.guides_state.status(&mut v);
             if v.get("meaningAvailable").is_some()
                 && self.archives.page.as_ref().is_some_and(|p| {
@@ -831,8 +948,7 @@ impl Host {
                         && p.revision == job.revision
                 })
             {
-                v["activity"]["running"] = json!(true);
-                v["state"]["state"] = json!("running");
+                crate::library::index::original_running(&mut v);
             }
             if review.is_some() {
                 self.archives.review = review

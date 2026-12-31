@@ -33,6 +33,22 @@ pub(super) fn capacity(
     src: &Source,
     prefs: Option<&Preferences>,
 ) -> Local<Value> {
+    let list = available(a, t, src, prefs)?;
+    let mut value = paged(&list, a)?;
+    value["unknown"] = json!(
+        list.iter()
+            .filter(|v| v["capacityMinutes"].is_null())
+            .count()
+    );
+    value["revision"] = json!(ctx.revision);
+    Ok(value)
+}
+pub(super) fn available(
+    a: &Value,
+    t: &Value,
+    src: &Source,
+    prefs: Option<&Preferences>,
+) -> Local<Vec<Value>> {
     let raw = a["technicians"]
         .as_array()
         .filter(|_| a["technicians"].to_string().encode_utf16().count() <= 16000)
@@ -80,12 +96,5 @@ pub(super) fn capacity(
             list.push(tour_day(prefs, key, from + TimeDelta::days(offset)));
         }
     }
-    let mut value = paged(&list, a)?;
-    value["unknown"] = json!(
-        list.iter()
-            .filter(|v| v["capacityMinutes"].is_null())
-            .count()
-    );
-    value["revision"] = json!(ctx.revision);
-    Ok(value)
+    Ok(list)
 }

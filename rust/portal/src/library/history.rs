@@ -90,7 +90,14 @@ impl Library {
         check()?;
         let (key, source) = self.scope_key(role)?;
         let old = get::<Receipt>(&self.db, &key)?;
-        let enabled = old.as_ref().is_some_and(|p| p.enabled);
+        // The on/off decision belongs to the source. Never share pages or
+        // text between operators. Preserve the legacy role receipt on upgrade.
+        let switch = format!(
+            "history-switch/v1/{}",
+            hash(serde_json::to_vec(&(&self.state.site, &self.state.identity)).map_err(|_| IO)?)
+        );
+        let setting = get::<bool>(&self.db, &switch)?;
+        let enabled = setting.unwrap_or_else(|| old.as_ref().is_none_or(|p| p.enabled));
         let mut p = match old {
             Some(r) if r.source == source => r,
             _ => Receipt {
@@ -103,6 +110,7 @@ impl Library {
                 updated: String::new(),
             },
         };
+        p.enabled = enabled;
         if p.done > p.total
             || p.details > p.done
             || (p.done != p.total && !p.done.is_multiple_of(PAGE))
@@ -151,26 +159,50 @@ impl Library {
                 chrono::DateTime::<chrono::Utc>::from(std::time::SystemTime::now()).to_rfc3339();
             entries.push((pk.clone(), encoded(&pk, &page)?));
         }
+        if matches!(op, "library.history.pause" | "library.history.resume") {
+            entries.push((switch.clone(), encoded(&switch, &p.enabled)?));
+        }
         if !entries.is_empty() || enabled != p.enabled {
             entries.push((key.clone(), encoded(&key, &p)?));
             self.commit(&entries, None, || {
                 if check().is_ok() { role } else { Role::User }
             })?
         }
+        check()?;
         let running = p.enabled && p.done < p.total;
+        let empty = p.total == 0;
         let phase = if !p.enabled {
             "paused"
         } else if running {
             "index"
+        } else if empty {
+            if setting.is_some() || op == "library.history.resume" {
+                "paused"
+            } else {
+                "waiting"
+            }
         } else {
             "current"
         };
+        let message = if !p.enabled {
+            "Synchronisation suspendue sur ce poste. Les données déjà lues sont conservées."
+        } else if phase == "paused" {
+            "Synchronisation suspendue. La progression est conservée."
+        } else if empty {
+            "Démarrage automatique dès que la session GLPI est ouverte."
+        } else {
+            "Titres et conversations des copies locales. Aucune synchronisation avec le serveur."
+        };
+        let stamp = (!p.updated.is_empty()).then_some(&p.updated);
         Ok(
-            json!({"available":p.total!=0,"enabled":p.enabled,"running":running,"suspended":false,
-   "phase":phase,"total":p.total,"indexed":p.done,"details":p.details,"failed":0,"pending":p.done-p.details,
-   "lastScanAt":(!p.updated.is_empty()).then_some(p.updated),"nextAt":null,
-   "contentBge":{"state":"disabled","reason":"Index lexical local uniquement."},
-   "message":"Titres et conversations des copies locales. Aucune synchronisation avec le serveur."}),
+            json!({"available":true,"enabled":p.enabled,"running":running,"suspended":false,
+          "embedded":null,"phase":phase,"total":(!empty).then_some(p.total),"indexed":p.done,
+          "details":p.details,"failed":0,"pending":p.done-p.details,
+          "lastScanAt":stamp,"lastCompletedAt":if p.done==p.total{stamp}else{None},"nextAt":null,
+          "contentBge":{"state":if empty{"waiting"}else{"disabled"},"reason":(!empty).then_some("Index lexical local uniquement."),
+            "tickets":null,"readyTickets":null,"passages":null,"readyPassages":null,
+            "solutions":null,"readySolutions":null,"queued":null,"skipped":null,"reviewed":null},
+          "message":message}),
         )
     }
     // Only exclude IDs in completed pages for this exact revision. A stale

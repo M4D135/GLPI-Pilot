@@ -272,7 +272,7 @@ impl Offer {
         })
     }
     pub(crate) fn count(&self) -> usize {
-        self.titles.len()
+        self.titles().len()
     }
     pub(crate) fn decide(
         self,

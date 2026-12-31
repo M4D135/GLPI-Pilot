@@ -14,6 +14,7 @@ struct Hit {
 pub(crate) struct Search {
     terms: Vec<Word>,
     hits: Vec<Hit>,
+    limit: usize,
     count: usize,
 }
 impl Search {
@@ -27,6 +28,7 @@ impl Search {
         Ok(Self {
             terms: words,
             hits: Vec::new(),
+            limit: MAX_HITS,
             count: 0,
         })
     }
@@ -75,7 +77,7 @@ impl Search {
         });
         self.hits
             .sort_by_key(|h| (Reverse(h.score), Reverse(h.number)));
-        self.hits.truncate(MAX_HITS);
+        self.hits.truncate(self.limit);
     }
     pub(crate) fn answer(self, simulation: bool) -> Value {
         let sources: Vec<_> = self.hits.into_iter().map(|h| h.source).collect();
@@ -135,13 +137,31 @@ impl Library {
         role: Role,
         check: impl Fn() -> Result<()>,
     ) -> Result<Value> {
+        self.filtered_answer(q, role, check, |_| false, false)
+    }
+
+    /// The exam never offers its solution, copies or later tickets to the reader.
+    pub(crate) fn filtered_answer(
+        &self,
+        q: &str,
+        role: Role,
+        check: impl Fn() -> Result<()>,
+        hidden: impl Fn(&str) -> bool,
+        wide: bool,
+    ) -> Result<Value> {
         require(role, false)?;
         check()?;
         let mut search = Search::new(q)?;
+        if wide {
+            search.limit = 10;
+        }
         if !search.terms.is_empty() {
             for name in self.keys("ticket/")? {
                 check()?;
                 let id = name.strip_prefix("ticket/").ok_or(STALE)?;
+                if hidden(id) {
+                    continue;
+                }
                 let doc = self.latest(id)?;
                 if !doc.eligible_precedent()
                     || doc.pending

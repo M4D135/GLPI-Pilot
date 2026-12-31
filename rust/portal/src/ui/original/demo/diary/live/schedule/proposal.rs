@@ -66,11 +66,15 @@ pub(in crate::ui::original) fn compare_proposal(
     proposal: &Scheduled,
     file: &LocalFileState,
     settings: &Value,
+    preferences: Option<&crate::harvest::dispatch::Book>,
 ) -> Local<Vec<Value>> {
     let mut plan = Plan::collect(&Cache::default(), "local")?;
     let catalog = file.calendar_catalog(settings)?;
     let due = issues::deadlines(file, &catalog)?;
     let teams = file.calendar_teams(settings)?;
+    if let Some(book) = preferences {
+        plan.directory = book.clone().calendar_directory();
+    }
     plan.directory.names = proposal.labels();
     review(
         view::Context {

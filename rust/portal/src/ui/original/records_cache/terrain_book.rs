@@ -19,6 +19,10 @@ pub(in crate::ui::original) use tours::Scheduled;
 mod transfers;
 
 pub(in crate::ui::original) const OPS: &[&str] = &[
+    "terrain.tours.projection",
+    "terrain.tours.projectionMove",
+    "terrain.tours.projectionSave",
+    "terrain.tours.projectionExport",
     "terrain.tours.point",
     "terrain.tours.move",
     "terrain.tours.stopEdit",
@@ -38,6 +42,8 @@ pub(in crate::ui::original) const OPS: &[&str] = &[
     "terrain.tours.calculate",
     "terrain.tours.reconciliation",
     "terrain.tours.capacity",
+    "terrain.tours.allocate",
+    "terrain.tours.transition",
     "terrain.tours.save",
     "terrain.tours.duplicate",
     "terrain.tours.delete",
@@ -96,9 +102,14 @@ fn text<'a>(v: &'a Value, k: &str, max: usize) -> Local<&'a str> {
         .filter(|s| s.encode_utf16().count() <= max)
         .ok_or(match k {
             "id" => "Champ texte invalide : id",
+            "technician" => "Champ texte invalide : technician",
+            "order" => "Champ texte invalide : order",
+            "firstCity" => "Champ texte invalide : firstCity",
             "cityId" => "Champ texte invalide : cityId",
             "siteId" => "Champ texte invalide : siteId",
             "reason" => "Champ texte invalide : reason",
+            "state" => "Champ texte invalide : state",
+            "calendarConflictFingerprint" => "Champ texte invalide : calendarConflictFingerprint",
             "filter" => "Champ texte invalide : filter",
             "token" => "Champ texte invalide : token",
             "kind" => "Champ texte invalide : kind",
@@ -120,6 +131,8 @@ fn flag(a: &Value, k: &str, default: bool) -> Local<bool> {
             "saved" => "Choix invalide : saved",
             "confirmed" => "Choix invalide : confirmed",
             "enabled" => "Choix invalide : enabled",
+            "allStatuses" => "Choix invalide : allStatuses",
+            "allowCalendarConflicts" => "Choix invalide : allowCalendarConflicts",
             _ => INVALID,
         })
 }

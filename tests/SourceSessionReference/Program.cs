@@ -59,6 +59,12 @@ if (args.Length==2 && args[0]=="--tourselection") {await TourSelection.Run(args[
 if (args.Length==2 && args[0]=="--libraryshelf") {await LibraryShelf.Run(args[1]);return;}
 if (args.Length==2 && args[0]=="--captureledger") {await CaptureLedger.Run(args[1]);return;}
 if (args.Length==2 && args[0]=="--relaismemorybook") {await RelaisMemoryBook.Run(args[1]);return;}
+if (args.Length==2 && args[0]=="--tourgrouping") {await TourGrouping.Run(args[1]);return;}
+if (args.Length==2 && args[0]=="--relaisexam") {await RelaisExam.Run(args[1]);return;}
+if (args.Length==2 && args[0]=="--tourassignment") {await TourAssignment.Run(args[1]);return;}
+if (args.Length==2 && args[0]=="--tourstaffing") {await TourStaffing.Run(args[1]);return;}
+if (args.Length==2 && args[0]=="--tourstates") {await TourStates.Run(args[1]);return;}
+if (args.Length==2 && args[0]=="--titleindex") {await TitleIndex.Run(args[1]);return;}
 if (args.Length==2 && args[0]=="--receipts") {await Receipts.Run(args[1]);return;}
 if (args.Length==2 && args[0]=="--panels") {await Panels.Run(args[1]);return;}
 if (args.Length==2 && args[0]=="--drafting") {await Drafting.Run(args[1]);return;}

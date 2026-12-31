@@ -11,7 +11,7 @@ use std::{
 type Words = BTreeSet<String>;
 const LIMIT: &str =
     "Bibliothèque trop grande pour le banc local. Aucun jeu tronqué n’a été chargé.";
-const EMPTY: &str = "Aucune solution publique confirmée exploitable pour cette série.";
+pub(crate) const EMPTY: &str = "Aucune solution publique confirmée exploitable pour cette série.";
 struct Row {
     id: String,
     title: String,
@@ -318,7 +318,7 @@ struct Trace {
     failed: bool,
 }
 impl Item {
-    fn hidden(&self, id: &str) -> bool {
+    pub(crate) fn hidden(&self, id: &str) -> bool {
         id.is_empty()
             || !id.bytes().all(|c| c.is_ascii_digit())
             || id.parse::<u64>().is_err()
@@ -438,6 +438,7 @@ pub(crate) struct Paper {
     pub items: Vec<Item>,
     version: String,
     pub setting: Option<(usize, usize)>,
+    encounters: Vec<usize>,
 }
 impl Library {
     pub fn assessment(&self, n: usize, role: impl Fn() -> Role) -> Result<Option<Paper>> {
@@ -446,6 +447,22 @@ impl Library {
             Err(EMPTY) => Ok(None),
             Err(e) => Err(e),
         }
+    }
+    pub(crate) fn has_sources(&self) -> bool {
+        self.state.count > 0
+    }
+    pub(crate) fn bench_stamp(&self) -> Result<String> {
+        // Also invalidate a previously approved answer when an import or a
+        // capture changed the local overlay without moving the central cursor.
+        let read = self.db.begin_read().map_err(|_| IO)?;
+        let table = read.open_table(TABLE).map_err(|_| IO)?;
+        let mut stamp = self.paper_version();
+        for key in [capture::CATALOG, history::IMPORT_EPOCH] {
+            if let Some(record) = table.get(key).map_err(|_| IO)? {
+                stamp.push_str(&hash(record.value()));
+            }
+        }
+        Ok(hash(stamp))
     }
     pub fn paper_version(&self) -> String {
         hash(format!(
@@ -510,7 +527,28 @@ impl Library {
         if items.is_empty() {
             return Err(EMPTY);
         }
+        // Count only encounters matching the exercise topic, once per hidden
+        // ticket, from the title/description index. The engine never receives it.
+        let mut encounters = vec![0; items.len()];
+        if setting.is_some() {
+            let queries = items.iter().map(|q| words(&q.question)).collect::<Vec<_>>();
+            for r in &rows {
+                check()?;
+                let title = words(&r.title);
+                let topic = words(&r.problem);
+                for (i, q) in items.iter().enumerate() {
+                    let asked = &queries[i];
+                    if q.hidden(&r.id)
+                        && (!asked.is_disjoint(&title)
+                            || asked.intersection(&topic).nth(1).is_some())
+                    {
+                        encounters[i] += 1;
+                    }
+                }
+            }
+        }
         Ok(Paper {
+            encounters,
             items,
             setting,
             version: self.paper_version(),
@@ -519,6 +557,30 @@ impl Library {
 }
 type AssessmentMark = (&'static str, &'static str, &'static str);
 impl Paper {
+    pub(crate) fn grade(
+        &self,
+        index: usize,
+        answer: &str,
+        candidates: &[String],
+        cited: &[String],
+        failed: bool,
+    ) -> Result<Value> {
+        let q = self.items.get(index).filter(|q| q.exam()).ok_or(BAD)?;
+        let mut mark = q.mark(&Trace {
+            answer: answer.to_owned(),
+            candidates: candidates.to_vec(),
+            read: candidates.to_vec(),
+            cited: cited.to_vec(),
+            claims: !cited.is_empty(),
+            failed,
+            ..Trace::default()
+        });
+        mark["cachesRencontres"] = json!(self.encounters[index]);
+        Ok(mark)
+    }
+    pub(crate) fn contains_code(q: &str) -> bool {
+        super::resolution::terms(q).iter().any(|w| w.code)
+    }
     pub fn assess(
         &self,
         i: usize,
@@ -789,9 +851,12 @@ pub(crate) mod tests {
         assert_eq!(totals(&[honest])["note"], 100);
     }
     pub(crate) fn insert(db: &mut Library, id: u64, status: u8) {
-        let mut doc = crate::document::precedent_example(
+        let doc = crate::document::precedent_example(
             &json!({"n":id,"title":"Atlas bloqué","category":"Test","status":status}),
         );
+        insert_document(db, doc);
+    }
+    pub(crate) fn insert_document(db: &mut Library, mut doc: Doc) {
         db.state.cursor += 1;
         let rev = db.state.cursor;
         doc.central_revision = rev;
