@@ -4,6 +4,13 @@ use super::*;
 use crate::{harvest::dispatch::Book, workspace::Store};
 
 pub(in crate::ui::original) const OPS: &[&str] = &[
+    "workplace.planning.save",
+    "workplace.planning.get",
+    "workplace.planning.assign",
+    "workplace.planning.remove",
+    "workplace.planning.recommend",
+    "workplace.planning.export",
+    "workplace.planning.handover",
     "workplace.technicians.get",
     "workplace.technicians.rows",
     "workplace.technicians.preference",
@@ -31,7 +38,7 @@ fn execute(
     let before = store.dispatch(role, &key())?;
     let mut next = before.clone();
     let result = context.request(role, op, a, &mut next)?;
-    if op == SAVE {
+    if op == SAVE || workload::planning::writes(op, a) {
         store.save_dispatch_checked(role, &before, next, valid)?;
     } else {
         valid()?;
@@ -45,6 +52,7 @@ impl Host {
         web: &Original,
         id: &str,
         a: &Value,
+        proposals: bool,
     ) -> Local<Value> {
         let epoch = policy::generation();
         let profile = self.profile;
@@ -75,17 +83,32 @@ impl Host {
             let file = self.records_cache.file.as_ref();
             let session = self.current();
             let data = file.map(|f| f.workload_source(&session)).transpose()?;
+            let catalog = if proposals {
+                file.map(|f| f.dispatch_catalog(&self.settings.value))
+                    .transpose()?
+                    .unwrap_or_default()
+            } else {
+                vec![]
+            };
             let ctx = workload::Context {
                 data: data.as_ref(),
-                catalog: &[],
+                historical: session["historical"] == true,
+                catalog: &catalog,
                 today: demo::now()?.date(),
                 identity: "",
                 extracted_at: "",
                 revision: self.revision,
             };
+            let render = |prefs: &Book| {
+                if proposals {
+                    workload::planning::csv(&ctx, prefs, a)
+                } else {
+                    ctx.csv(role, a, prefs)
+                }
+            };
             if self.records_cache.testing() {
                 let draft = file.and_then(|f| f.simulated_technicians.as_ref());
-                return ctx.csv(role, a, draft.unwrap_or(&Book::new(&key())));
+                return render(draft.unwrap_or(&Book::new(&key())));
             }
             let base = work::local(self.check)?;
             let _guard = team::exclusive(&base.join("source-bibliotheque.lock"))?;
@@ -94,7 +117,7 @@ impl Host {
             }
             let store = people::active_store(&self.settings.value, self.check, role)?;
             let prefs = store.dispatch(role, &key())?;
-            ctx.csv(role, a, &prefs)
+            render(&prefs)
         };
         let doc = build()?;
         if self.check {
@@ -114,8 +137,18 @@ impl Host {
             .file_name()
             .and_then(|n| n.to_str())
             .ok_or(team::IO)?;
-        if !web.confirming(id,||win.confirm(&format!("Créer un nouveau CSV en clair contenant la charge et la capacité de {} technicien(s) ?\n{file}",doc.rows))){
-            return Ok(cancel())
+        let description = if proposals {
+            "proposition(s) locale(s), notes incluses"
+        } else {
+            "technicien(s) avec leur charge et leur capacité"
+        };
+        if !web.confirming(id, || {
+            win.confirm(&format!(
+                "Créer un nouveau CSV en clair contenant {} {description} ?\n{file}",
+                doc.rows
+            ))
+        }) {
+            return Ok(cancel());
         }
         if doc != build()? {
             return Err(CHANGED);
@@ -164,7 +197,10 @@ impl Host {
             },
             |f| f.calendar_person(settings),
         );
-        let catalog = if op.ends_with(".coverage") || op.ends_with(".relief") {
+        let catalog = if op.ends_with(".coverage")
+            || op.ends_with(".relief")
+            || op.starts_with("workplace.planning.")
+        {
             file.map(|f| f.dispatch_catalog(settings))
                 .transpose()?
                 .unwrap_or_default()
@@ -172,6 +208,7 @@ impl Host {
             Vec::new()
         };
         let ctx = workload::Context {
+            historical: session["historical"] == true,
             catalog: &catalog,
             data: data.as_ref(),
             extracted_at: file.map_or("", LocalFileState::workload_date),
@@ -192,7 +229,7 @@ impl Host {
                 .unwrap_or_else(|| Book::new(&key()));
             let result = ctx.request(role, op, a, &mut draft)?;
             valid()?;
-            if op == SAVE {
+            if op == SAVE || workload::planning::writes(op, a) {
                 self.records_cache
                     .file
                     .as_mut()
@@ -226,6 +263,7 @@ mod tests {
         let role = Role::Tech;
         let ctx = workload::Context {
             data: None,
+            historical: false,
             catalog: &[],
             extracted_at: "",
             today: "2026-10-22".parse().unwrap(),

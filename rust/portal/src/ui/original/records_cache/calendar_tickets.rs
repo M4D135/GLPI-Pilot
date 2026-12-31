@@ -275,7 +275,7 @@ fn teams(file: &LocalFileState, settings: &Value) -> Local<TeamIndex> {
 
 // Never infer a ticket URL from free text or accept a custom action, origin,
 // deployment or route. An unprovable template leaves a local snapshot.
-fn ticket_pattern(site: &Site, template: &str) -> Option<String> {
+pub(super) fn ticket_pattern(site: &Site, template: &str) -> Option<String> {
     let path = format!("{}front/ticket.form.php", site.home());
     if template.is_empty() {
         return Some(format!("{path}?id={{id}}"));
@@ -327,7 +327,7 @@ fn file_key(s: &str) -> bool {
 }
 
 impl LocalFileState {
-    fn calendar_site(&self, settings: &Value) -> Local<Option<Site>> {
+    pub(super) fn calendar_site(&self, settings: &Value) -> Local<Option<Site>> {
         let Some(home) = self
             .browser
             .as_deref()

@@ -37,7 +37,11 @@ impl Check {
         if self.start.elapsed() > Duration::from_secs(320)
             || (self.phase >= 14
                 && self.last.elapsed()
-                    > Duration::from_secs(if self.phase == 122 { 40 } else { 12 }))
+                    > Duration::from_secs(if matches!(self.phase, 122 | 130) {
+                        40
+                    } else {
+                        12
+                    }))
         {
             let details = web.probe("document.body.innerText.slice(0,1200)");
             writeln!(f, "gui stage {} {details:?}", self.phase)?;
@@ -1031,7 +1035,7 @@ impl Check {
                     Some(stage)=>{writeln!(f,"source failure {stage}")?;return Err("Échec du relevé local.".into())},
                     None=>return Ok(())
                 }
-                writeln!(f,"original CSV import reordered columns filtered grid active rows, mapped quality, personal identity, persisted query reopened and removed, packs and hierarchy, linked query widget and undo, saved slides, diagnostic scope and business profile, live ticket agenda, resources and reminders, indicator catalogue, calendar files, participation details, slot proposals and matrices, appointment edits, repeated identity and ticket chronology, technician workload, coverage and team CSV, CSV and XLSX projection, source restoration and board undo without data ok")?;
+                writeln!(f,"original CSV import reordered columns filtered grid active rows, mapped quality, personal identity, persisted query reopened and removed, packs and hierarchy, linked query widget and undo, saved slides, diagnostic scope and business profile, live ticket agenda, resources and reminders, indicator catalogue, calendar files, participation details, slot proposals and matrices, appointment edits, repeated identity and ticket chronology, technician workload, coverage and team CSV, local dispatch and priorities, private day and ticket list, file-only detail refusals, CSV and XLSX projection, source restoration and board undo without data ok")?;
                 web.probe(include_str!("check-selections.js"));
             }
             131=>{

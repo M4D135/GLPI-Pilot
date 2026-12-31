@@ -25,6 +25,13 @@ if (args.Length==2 && args[0]=="--matrices") {await Matrices.Run(args[1]);return
 if (args.Length==2 && args[0]=="--workload") {await Workload.Run(args[1]);return;}
 if (args.Length==2 && args[0]=="--coverage") {await Coverage.Run(args[1]);return;}
 if (args.Length==2 && args[0]=="--technicianfiles") {await TechnicianFiles.Run(args[1]);return;}
+if (args.Length==2 && args[0]=="--personal") {await Personal.Run(args[1]);return;}
+if (args.Length==2 && args[0]=="--opening") {await Opening.Run(args[1]);return;}
+if (args.Length==2 && args[0]=="--sections") {await Sections.Run(args[1]);return;}
+if (args.Length==2 && args[0]=="--tabs") {await Tabs.Run(args[1]);return;}
+if (args.Length==2 && args[0]=="--day") {await Day.Run(args[1]);return;}
+if (args.Length==2 && args[0]=="--planning") {await Planning.Run(args[1]);return;}
+if (args.Length==2 && args[0]=="--overview") {await Overview.Run(args[1]);return;}
 if (args.Length==2 && args[0]=="--agendachanges") {await AgendaChanges.Run(args[1]);return;}
 if (args.Length==2 && args[0]=="--chronology") {await Chronology.Run(args[1]);return;}
 if (args.Length==2 && args[0]=="--choice") {await People.Run(args[1],true);return;}

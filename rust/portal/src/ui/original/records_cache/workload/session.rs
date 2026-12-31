@@ -42,6 +42,7 @@ fn workload_640_replays_64_activity_and_preference_commands() {
             &mapping,
         );
         let context = Context {
+            historical: true,
             catalog: &[],
             data: (mode != "noSource").then_some(&source),
             extracted_at: extracted,
@@ -153,6 +154,7 @@ fn export_and_choose_current_technician_replay_csv_and_identity_640() {
         for (i, step) in case["calls"].as_array().unwrap().iter().enumerate() {
             let ctx = Context {
                 data: (case["mode"] != "noSource").then_some(&source),
+                historical: true,
                 catalog: &[],
                 today: source.opened.date(),
                 identity: "",
@@ -210,4 +212,22 @@ fn export_and_choose_current_technician_replay_csv_and_identity_640() {
         }
     }
     assert_eq!(total, 18);
+}
+
+pub(super) fn archive_source(case: &Value) -> LocalFileState {
+    let mut file = LocalFileState::new(
+        "relevé fictif".into(),
+        List::from_snapshot(
+            serde_json::from_value(case["headers"].clone()).unwrap(),
+            serde_json::from_value(case["rows"].clone()).unwrap(),
+        )
+        .unwrap(),
+        false,
+    );
+    file.mapping =
+        demo::correspondance::State::restored(&json!({"columnMappings":case["mappings"]})).unwrap();
+    if case["mode"] != "file" && case["mode"] != "noSource" {
+        file.browser = case["home"].as_str().map(str::to_owned);
+    }
+    file
 }

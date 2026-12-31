@@ -9,6 +9,7 @@ pub mod field;
 pub mod model;
 pub mod objects;
 pub mod operations;
+pub(crate) mod personal;
 pub mod providers;
 pub(crate) mod ratings;
 pub mod reading;

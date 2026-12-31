@@ -567,6 +567,37 @@ impl Doc {
     pub(crate) fn mark_disputed(&mut self) {
         self.conflicts = self.conflicts.max(1);
     }
+    /// Local original-GUI body and main-read receipt, never the seed alone.
+    pub(crate) fn workplace_copy(&self, personal: &V) -> Result<Option<(V, V)>> {
+        let Some(detail) = self.detail.as_ref() else {
+            return Ok(None);
+        };
+        if personal["id"] != detail.ticket.id || personal["url"] != detail.ticket.url {
+            return Err(BAD);
+        }
+        let confirmed = self.confirmed();
+        let mut d = serde_json::to_value(detail).map_err(|_| BAD)?;
+        let warning = if confirmed {
+            "Copie chargée depuis la bibliothèque locale ; sa version est comparée au relevé courant."
+        } else {
+            "Copie chargée depuis la bibliothèque locale ; sa version ou sa couverture reste à vérifier."
+        };
+        d["warnings"]
+            .as_array_mut()
+            .ok_or(BAD)?
+            .push(json!(warning));
+        let complete = confirmed
+            && !detail.sections.is_empty()
+            && detail
+                .sections
+                .iter()
+                .all(|s| s["data"]["complete"] == true);
+        let receipt = json!({"hasContent":true,"readAt":detail.read_at,"fromLibrary":true,"version":{
+            "ticketKey":personal["key"],"modifiedRaw":self.detail_modified_raw,"modifiedAt":self.detail_modified_at,
+            "precision":self.seed.last_modified_precision,"reliable":confirmed&&self.seed.last_modified_reliable,
+            "observedAt":self.seed.observed_at,"mainReadComplete":complete,"mainReadAt":detail.read_at}});
+        Ok(Some((d, receipt)))
+    }
     pub(crate) fn complete(&self) -> bool {
         self.detail_complete
     }

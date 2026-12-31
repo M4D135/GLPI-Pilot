@@ -330,6 +330,10 @@ pub struct Book {
     pub revision: u64,
     me: String,
     preferences: BTreeMap<String, Preference>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    preference_order: Vec<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) original_plan: Option<serde_json::Value>,
     date: String,
     name: String,
     proposals: BTreeMap<u64, Proposal>,
@@ -341,13 +345,20 @@ impl Book {
             revision: 0,
             me: String::new(),
             preferences: BTreeMap::new(),
+            preference_order: Vec::new(),
+            original_plan: None,
             date: String::new(),
             name: "Répartition préparée".into(),
             proposals: BTreeMap::new(),
         }
     }
     pub(crate) fn preferred_people(&self) -> impl Iterator<Item = String> + '_ {
-        self.preferences.keys().cloned()
+        let mut keys = BTreeSet::new();
+        self.preference_order
+            .iter()
+            .chain(self.preferences.keys())
+            .filter(move |s| self.preferences.contains_key(*s) && keys.insert(*s))
+            .cloned()
     }
     pub(crate) fn with_agenda(&self, person: Option<&str>) -> Self {
         let mut view = self.clone();
@@ -364,6 +375,7 @@ impl Book {
     pub fn check(&self, scope: &str) -> Result<()> {
         if scope != self.key
             || !valid_label(&self.name, 200)
+            || self.preference_order.len() > 2000
             || self.preferences.len() > 2000
             || self.proposals.len() > 5000
         {

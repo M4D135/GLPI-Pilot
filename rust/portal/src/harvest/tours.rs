@@ -152,6 +152,33 @@ pub struct Book {
     order: Vec<String>,
 }
 impl Book {
+    /// Group each saved tour by appointment day and assignee before filtering.
+    pub(crate) fn day_items(&self, day: &str) -> Vec<serde_json::Value> {
+        let mut out = Vec::new();
+        for tour in &self.saved {
+            let mut owners: Vec<(&str, Vec<String>)> = Vec::new();
+            for stop in tour.stops.iter().filter(|s| s.date == day) {
+                let pos = owners
+                    .iter()
+                    .position(|(k, _)| *k == stop.tech)
+                    .unwrap_or_else(|| {
+                        owners.push((&stop.tech, Vec::new()));
+                        owners.len() - 1
+                    });
+                owners[pos].1.extend(stop.ids.iter().map(u64::to_string));
+            }
+            let state = match tour.state {
+                State::Draft => "draft",
+                State::Ready => "ready",
+                State::Done => "done",
+            };
+            for (tech, ids) in owners {
+                out.push(serde_json::json!({"tourId":tour.id,"name":tour.name,"date":day,"state":state,
+                    "startTime":clock(tour.begin),"endTime":clock(tour.end),"technicianKey":tech,"ticketIds":ids}));
+            }
+        }
+        out
+    }
     pub(crate) fn calendar_ids(&self, from: &str, to: &str, ahead: &str) -> BTreeSet<u64> {
         self.saved
             .iter()

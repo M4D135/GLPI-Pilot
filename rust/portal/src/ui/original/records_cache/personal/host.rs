@@ -1,0 +1,317 @@
+use super::*;
+use crate::workspace::Store;
+use workload::day;
+
+#[derive(Default)]
+pub(in crate::ui::original) struct Session {
+    bodies: opening::Bodies,
+    previous: Option<(String, Value)>,
+    exercise: Option<Value>,
+    notifications: demo::diary::live::schedule::reminders::PersonalNotices,
+}
+fn local_now() -> Local<DateTime<FixedOffset>> {
+    let utc: DateTime<chrono::Utc> = std::time::SystemTime::now().into();
+    let local = crate::schedule::local_time(utc.timestamp()).ok_or(BAD)?;
+    let seconds = local.and_utc().timestamp() - utc.timestamp();
+    Ok(utc.with_timezone(&FixedOffset::east_opt(seconds.try_into().map_err(|_| BAD)?).ok_or(BAD)?))
+}
+fn scope(work: &Work<'_>, session: &Value) -> String {
+    let Some(f) = work.file else {
+        return String::new();
+    };
+    let proof = &session["provenance"];
+    let Some(fingerprint) = f.calendar_scope().filter(|s| !s.is_empty()) else {
+        return String::new();
+    };
+    if proof["searchVerified"] != true || proof["scopeVerified"] != true || f.cached || f.test_mode
+    {
+        return String::new();
+    }
+    crate::hash(
+        json!([
+            f.browser,
+            fingerprint,
+            work.identity,
+            f.table.headers,
+            f.settings(work.settings)["dashboard"],
+            f.settings(work.settings)["ticketDetails"],
+            f.settings(work.settings)["cities"]
+        ])
+        .to_string(),
+    )
+}
+impl Work<'_> {
+    fn daily(
+        &self,
+        store: Option<&Store>,
+        session: &Value,
+        op: &str,
+        a: &Value,
+        doc: &mut Value,
+        previous: &Value,
+    ) -> Local<Value> {
+        let file = self.file;
+        let data = file.map(|f| f.workload_source(session)).transpose()?;
+        let catalog = file
+            .map(|f| f.dispatch_catalog(self.settings))
+            .transpose()?
+            .unwrap_or_default();
+        let ctx = workload::Context {
+            data: data.as_ref(),
+            historical: session["historical"] == true,
+            catalog: &catalog,
+            today: self.now.date_naive(),
+            extracted_at: file.map_or("", LocalFileState::workload_date),
+            identity: self.identity,
+            revision: self.revision,
+        };
+        let tours = match (store, file.and_then(LocalFileState::calendar_scope)) {
+            (Some(store), Some(key)) if op == "workplace.day.get" => {
+                let date = a["date"]
+                    .as_str()
+                    .filter(|s| !s.is_empty())
+                    .map_or_else(|| ctx.today.to_string(), String::from);
+                store.tours(self.role, key)?.day_items(&date)
+            }
+            _ => Vec::new(),
+        };
+        let input = day::Input {
+            now: self.now,
+            previous,
+            scope: &scope(self, session),
+            tours: &tours,
+            actions: &Value::Null,
+        };
+        day::request(&ctx, self.role, op, a, doc, &input)
+    }
+}
+pub(super) fn writes(op: &str, a: &Value) -> bool {
+    matches!(
+        op,
+        "workplace.ticket.open"
+            | "workplace.ticket.close"
+            | "workplace.ticket.position"
+            | "workplace.preferences.save"
+            | "workplace.template.save"
+            | "workplace.template.remove"
+            | "workplace.personal.save"
+            | "workplace.personal.remove"
+            | "workplace.queue.move"
+            | "workplace.queue.add"
+    ) || op == "workplace.day.handover" && a.get("waitingFor").is_some()
+}
+impl Host {
+    pub(in crate::ui::original) fn private_workplace(
+        &mut self,
+        win: &Window,
+        web: &Original,
+        op: &str,
+        a: &Value,
+    ) -> Local<Value> {
+        let epoch = policy::generation();
+        let profile = self.profile;
+        let role = profile.active();
+        let guard = || {
+            if role == Role::User
+                || policy::blocked()
+                || policy::generation() != epoch
+                || policy::profile() != profile
+                || web.local_source().is_none()
+            {
+                return Err(PROFILE);
+            }
+            Ok(())
+        };
+        guard()?;
+        if self.demo.is_some()
+            || self.change
+            || self.archives.busy()
+            || self.relais_live.busy()
+            || self.journal.active()
+        {
+            return Err(PROFILE);
+        }
+        let source = self.current();
+        let settings = &self.settings.value;
+        let file = self.records_cache.file.as_ref();
+        let testing = self.records_cache.testing();
+        let identity = file.map_or_else(
+            || {
+                settings["dashboard"]["personalTechnician"]
+                    .as_str()
+                    .unwrap_or_default()
+            },
+            |f| f.calendar_person(settings),
+        );
+        let work = Work {
+            role,
+            revision: self.revision,
+            identity,
+            settings,
+            now: local_now()?,
+            file,
+            auto_read: file.is_none_or(|f| f.browser.is_some() && !f.cached && !f.test_mode)
+                && settings["ticketDetails"]["autoLoadOnSelection"] != false
+                && source["provenance"]["method"] != "ticket-library",
+        };
+        let reminder = op == "workplace.reminders.check";
+        let local = if testing {
+            None
+        } else {
+            let base = work::local(self.check)?;
+            let lock = team::exclusive(&base.join("source-bibliotheque.lock"))?;
+            if archives::read(&base)? != self.archives.source {
+                return Err(PROFILE);
+            }
+            let store = people::active_store(settings, self.check, role)?;
+            let before = store.private_records(role, fresh)?;
+            Some((lock, store, before))
+        };
+        let mut doc = local
+            .as_ref()
+            .map(|(_, _, before)| before.document.clone())
+            .or_else(|| self.personal.exercise.clone())
+            .unwrap_or_else(fresh);
+        valid(&doc)?;
+        let scope = local
+            .as_ref()
+            .map_or("exercise", |(_, _, before)| before.scope());
+        let prior = self
+            .personal
+            .previous
+            .as_ref()
+            .filter(|(site, _)| site == scope);
+        let first = prior.is_none() && !reminder;
+        let old = first.then(|| doc.clone());
+        if first {
+            doc["lastSessionStartedAt"] = json!(work.now.to_rfc3339());
+        }
+        let historical = source["historical"] == true;
+        let bodies = &mut self.personal.bodies;
+        bodies.bind(scope, epoch);
+        let mut save_body = None;
+        let mut result = if op == "workplace.ticket.open" {
+            if testing || file.is_some_and(|f| !f.cached && f.browser.is_none()) {
+                return Err(FILE_DETAIL);
+            }
+            let target = opening::remember(&work, historical, &mut doc, a)?;
+            let record = doc["tickets"]
+                .as_array()
+                .and_then(|rows| rows.iter().find(|r| r["key"] == target.key))
+                .ok_or(MISSING)?;
+            let mut failed = false;
+            if let Some((_, store, before)) = &local {
+                failed = bodies.restore(&work, record, store, before)?;
+                if let Ok(site) = archives::site(settings) {
+                    let base = work::local(self.check)?;
+                    let incoming =
+                        crate::library::Library::private_copy(&base, &site, role, record);
+                    if let Ok(Some((detail, receipt))) = incoming {
+                        bodies.offer(&work, record, detail, receipt)?;
+                    } else if incoming.is_err() {
+                        failed = true;
+                    }
+                }
+            }
+            bodies.present(&work, historical, &doc, &target, failed)?
+        } else if matches!(
+            op,
+            "workplace.ticket.section" | "workplace.ticket.cell" | "workplace.ticket.search"
+        ) {
+            if testing || file.is_some_and(|f| !f.cached && f.browser.is_none()) {
+                return Err(FILE_DETAIL);
+            }
+            let record = &doc["tickets"][index(&doc, a)?];
+            opening::verified(settings, record)?;
+            if let Some((_, store, before)) = &local {
+                bodies.restore(&work, record, store, before)?;
+            }
+            sections::request(role, op, a, &doc, &bodies.details, &bodies.changes)?
+        } else if op == "workplace.personal.save" && a["offline"] == true {
+            let record = &doc["tickets"][index(&doc, a)?];
+            if record["offline"] != true {
+                let key = record["key"].as_str().ok_or(MISSING)?;
+                if testing || bodies.details[key].is_null() {
+                    return Err(NOT_READ);
+                }
+                save_body = Some((key.to_owned(), &bodies.details[key]));
+            }
+            update(&mut doc, a, work.now, true)?
+        } else if op.starts_with("workplace.day.") {
+            let previous = old.as_ref().or_else(|| prior.map(|(_, v)| v)).ok_or(BAD)?;
+            work.daily(
+                local.as_ref().map(|(_, s, _)| s),
+                &source,
+                op,
+                a,
+                &mut doc,
+                previous,
+            )?
+        } else {
+            work.request(&mut doc, op, a)?
+        };
+        valid(&doc)?;
+        let notify = writes(op, a)
+            || (op == "workplace.day.get"
+                && local.as_ref().is_some_and(|(_, _, before)| {
+                    ["dayBaselineAt", "dayBaselineScope"]
+                        .iter()
+                        .any(|k| before.document[*k] != doc[*k])
+                }));
+        guard()?;
+        if notify || first {
+            if let Some((_, store, before)) = &local {
+                if let Some((key, body)) = save_body {
+                    store.save_personal_with_copy(
+                        role,
+                        before,
+                        doc.clone(),
+                        Some((&key, body)),
+                        guard,
+                    )?;
+                } else {
+                    store.save_private_records(role, before, doc.clone(), guard)?;
+                }
+            } else {
+                self.personal.exercise = Some(doc.clone());
+            }
+            if op == "workplace.personal.remove"
+                && let Some(key) = a["ticketKey"].as_str()
+            {
+                bodies.forget(key);
+            }
+            if let Some(old) = old {
+                self.personal.previous = Some((scope.to_owned(), old));
+            }
+        }
+        if reminder {
+            let due = work.due(&doc)?;
+            event(web, "workplace.reminders.due", json!({"count":due.len()})).map_err(|_| BAD)?;
+            if doc["desktopReminders"] == true && !self.check && !testing {
+                let (notified, deferred) =
+                    self.personal.notifications.show(win, &due, scope, settings);
+                result["notified"] = json!(notified);
+                result["deferred"] = json!(deferred);
+            }
+        } else if notify {
+            event(web, "workplace.changed", json!({"revision":self.revision})).map_err(|_| BAD)?;
+        }
+        Ok(result)
+    }
+    pub(in crate::ui::original) fn private_tick(&mut self, web: &Original) {
+        let enabled = !self.check
+            && self.demo.is_none()
+            && !self.records_cache.testing()
+            && !policy::blocked()
+            && self.profile.active() != Role::User
+            && self.profile == policy::profile()
+            && web.local_source().is_some();
+        if policy::blocked()
+            || self.profile != policy::profile()
+            || self.profile.active() == Role::User
+        {
+            self.personal = Session::default();
+        }
+        self.personal.notifications.tick(enabled);
+    }
+}

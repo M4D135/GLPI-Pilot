@@ -41,7 +41,7 @@ pub(super) use sharing::OPS as SHARED_OPS;
 mod forms;
 pub(super) use forms::OPS as FORM_OPS;
 pub(in crate::ui::original) mod diary;
-mod personal;
+pub(super) mod personal;
 mod reader;
 use super::{Local, grid, home, team};
 use chrono::NaiveDateTime;

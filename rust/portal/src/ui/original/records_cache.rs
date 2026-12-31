@@ -46,14 +46,16 @@ mod import;
 pub(super) mod interpretation;
 mod offline;
 pub(super) mod people;
+pub(super) mod personal;
 mod queries;
 pub(super) mod technicians;
-mod workload;
+pub(super) mod workload;
 
 pub(super) struct LocalFileState {
     name: String,
     test_mode: bool,
     pub(super) simulated_roster: crate::workspace::Roster,
+    overview: Option<workload::overview::Selection>,
     simulated_technicians: Option<crate::harvest::dispatch::Book>,
     queries: Option<demo::requetes::State>,
     // Only the private reader can install an online table. It must not be
@@ -94,6 +96,7 @@ impl LocalFileState {
             name,
             test_mode,
             simulated_roster: Default::default(),
+            overview: None,
             simulated_technicians: None,
             queries: None,
             browser: None,

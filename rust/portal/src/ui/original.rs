@@ -169,6 +169,7 @@ struct Host {
     calendar_reminders: Option<demo::diary::live::schedule::reminders::Queue>,
     power: power::Power,
     fichier: Option<copies::Work>,
+    personal: records_cache::personal::Session,
     records_cache: records_cache::State,
     suspended: Option<Box<records_cache::State>>,
     relais_live: relais_live::State,
@@ -259,6 +260,7 @@ impl Host {
             calendar_reminders: None,
             power: Default::default(),
             fichier: None,
+            personal: Default::default(),
             records_cache: Default::default(),
             suspended: None,
             relais_live: Default::default(),
@@ -500,6 +502,16 @@ impl Host {
         ) {
             demo::tableaux::check_access(role, op)?;
         }
+        let overview = matches!(
+            op,
+            "workplace.overview" | "workplace.overview.rows" | "workplace.day.outages"
+        );
+        if overview {
+            demo::tableaux::check_access(role, op)?;
+        }
+        if records_cache::personal::OPS.contains(&op) && role == Role::User {
+            return Err(records_cache::personal::DENIED);
+        }
         if records_cache::technicians::OPS.contains(&op) && role == Role::User {
             return Err("Cette opération nécessite le profil Technicien ou Administrateur.");
         }
@@ -520,6 +532,9 @@ impl Host {
         }
         if !matches!(op, "operations.cancel" | "app.closeReady") {
             self.check_live_grid(web)?;
+        }
+        if self.demo.is_none() && records_cache::personal::OPS.contains(&op) {
+            return self.private_workplace(win, web, op, args);
         }
         self.records_cache.check_operation(op)?;
         if (self.demo.is_some() || self.records_cache.testing())
@@ -839,8 +854,39 @@ impl Host {
             }
             return Ok(result);
         }
-        if self.demo.is_none() && op == "workplace.technicians.export" {
-            return self.export_technicians(win, web, id, args);
+        if self.demo.is_none() && overview {
+            let generation = policy::generation();
+            let valid = || {
+                !policy::blocked()
+                    && policy::profile() == self.profile
+                    && policy::generation() == generation
+                    && web.local_source().is_some()
+            };
+            if !valid() {
+                return Err(PROFILE);
+            }
+            let session = self.current();
+            let result = records_cache::workload::overview::request(
+                self.records_cache.file.as_mut(),
+                &session,
+                &self.settings.value,
+                self.revision,
+                role,
+                op,
+                args,
+            );
+            if !valid() {
+                return Err(PROFILE);
+            }
+            return result;
+        }
+        if self.demo.is_none()
+            && matches!(
+                op,
+                "workplace.technicians.export" | "workplace.planning.export"
+            )
+        {
+            return self.export_technicians(win, web, id, args, op == "workplace.planning.export");
         }
         if matches!(
             op,
@@ -1554,7 +1600,12 @@ impl Host {
             );
         }
         if self.demo.is_none() && records_cache::technicians::OPS.contains(&op) {
-            return self.technicians(web, op, args);
+            let answer = self.technicians(web, op, args)?;
+            if op == "workplace.planning.handover" && args["copy"] == true {
+                let text = answer["text"].as_str().ok_or(UNAVAILABLE)?;
+                win.copy_value(self.check, || Ok(text.to_owned()), "la passation préparée")?;
+            }
+            return Ok(answer);
         }
         if self.demo.is_none() && op == "workplace.scope" {
             return self.workplace_scope();
@@ -1856,6 +1907,7 @@ impl Host {
         }
         let _ = self.power.poll();
         self.calendar_reminders_tick(web);
+        self.private_tick(web);
         self.journal_tick(web)?;
         self.live_tick(web)?;
         self.guide_tick(web)?;
@@ -2210,7 +2262,15 @@ impl Host {
                             reply(web, &pending, Err(glpi_pilot::models::local::CANCELLED))?;
                         }
                     }
-                    reply(web, &id, answer)?;
+                    if op == "workplace.ticket.open"
+                        && let Err(reason) = &answer
+                        && let Some(message) =
+                            records_cache::personal::opening::numbered_error(&args, reason)
+                    {
+                        web.send(&json!({"id":id,"ok":false,"error":{"code":"OPERATION_FAILED","message":message}}).to_string())?;
+                    } else {
+                        reply(web, &id, answer)?;
+                    }
                     if self.change || self.close.ready() {
                         break;
                     }

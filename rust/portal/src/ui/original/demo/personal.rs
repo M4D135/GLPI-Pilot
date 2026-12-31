@@ -5,7 +5,7 @@ use chrono::{DateTime, NaiveDateTime};
 const INVALID: &str = "La position de lecture est invalide.";
 const LIMIT: &str = "Les limites d’un ticket personnel sont dépassées.";
 
-fn clean(raw: &Value, n: usize, multiline: bool) -> Local<String> {
+pub(in crate::ui::original) fn clean(raw: &Value, n: usize, multiline: bool) -> Local<String> {
     let s = if raw.is_null() {
         ""
     } else {
@@ -50,7 +50,7 @@ fn read_text(raw: &Value, max: usize, invalid: &'static str) -> Local<String> {
     }
     clean(raw, max, matches!(max, 8000 | 1200))
 }
-pub(super) fn position(input: &Value) -> Local<Value> {
+pub(in crate::ui::original) fn position(input: &Value) -> Local<Value> {
     if !input.is_object() {
         return Err(INVALID);
     }
@@ -102,7 +102,11 @@ fn date(raw: &Value, err: &'static str) -> Local<Value> {
     Ok(json!(dt.to_utc().to_rfc3339()))
 }
 
-pub(super) fn save(personal: &Value, args: &Value, next_order: u64) -> Local<Value> {
+pub(in crate::ui::original) fn save(
+    personal: &Value,
+    args: &Value,
+    next_order: u64,
+) -> Local<Value> {
     let mut next = personal.clone();
     for (k, err) in [
         ("pinned", "Choix invalide : pinned"),

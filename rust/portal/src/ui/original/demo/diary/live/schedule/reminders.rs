@@ -179,7 +179,7 @@ struct Balloon {
     shown: bool,
 }
 impl Balloon {
-    fn request(hwnd: HWND, notice: Notice) -> Option<Self> {
+    fn request(hwnd: HWND, notice: Notice, title: &str) -> Option<Self> {
         let mut state = 0;
         // The icon and callback live on the same thread as the parent window.
         // LoadIconW with a predefined resource returns a shared icon.
@@ -211,7 +211,7 @@ impl Balloon {
             }
             data.uFlags = NIF_INFO | NIF_REALTIME;
             data.dwInfoFlags = NIIF_INFO | NIIF_RESPECT_QUIET_TIME;
-            data.szInfoTitle = wide("Intervention à préparer");
+            data.szInfoTitle = wide(title);
             data.szInfo = wide(&notice.when);
             data.Anonymous = NOTIFYICONDATAW_0 { uTimeout: 5000 };
             (Shell_NotifyIconW(NIM_MODIFY, &data) != 0).then_some(balloon)
@@ -340,8 +340,86 @@ impl Host {
             queue.current = None;
         }
         if let Some(notice) = queue.delivery.next(now) {
-            queue.current = Balloon::request(queue.hwnd, notice);
+            queue.current = Balloon::request(queue.hwnd, notice, "Intervention à préparer");
         }
+    }
+}
+
+/// One coalesced count for private ticket reminders. The window callback is
+/// the only evidence of delivery. A failed or suppressed request is retryable.
+#[derive(Default)]
+pub(in crate::ui::original) struct PersonalNotices {
+    site: String,
+    generation: i64,
+    active: Option<Balloon>,
+    pending: Vec<String>,
+    delivered: BTreeSet<String>,
+    confirmed: bool,
+}
+impl PersonalNotices {
+    pub(in crate::ui::original) fn tick(&mut self, enabled: bool) {
+        if !enabled || self.generation != policy::generation() {
+            *self = Self::default();
+            return;
+        }
+        if let Some(b) = self.active.as_mut() {
+            let ended = b.finished(&mut BTreeSet::new());
+            if b.shown && !self.pending.is_empty() {
+                self.delivered.extend(self.pending.drain(..));
+                self.confirmed = true;
+            }
+            if ended {
+                self.active = None;
+                self.pending.clear();
+            }
+        }
+    }
+    pub(in crate::ui::original) fn show(
+        &mut self,
+        win: &Window,
+        due: &[String],
+        site: &str,
+        settings: &Value,
+    ) -> (bool, bool) {
+        self.tick(true);
+        if self.site != site {
+            *self = Self {
+                site: site.to_owned(),
+                generation: policy::generation(),
+                ..Self::default()
+            };
+        }
+        self.delivered.retain(|key| due.contains(key));
+        let confirmed = std::mem::take(&mut self.confirmed);
+        if due.is_empty() {
+            self.active = None;
+            self.pending.clear();
+            return (false, false);
+        }
+        let now = Instant::from(SystemTime::now());
+        if crate::schedule::local_time(now.timestamp()).is_none_or(|t| quiet(settings, t.hour())) {
+            return (confirmed, true);
+        }
+        let pending = due
+            .iter()
+            .filter(|key| !self.delivered.contains(key.as_str()))
+            .cloned()
+            .collect::<Vec<_>>();
+        if pending.is_empty() {
+            return (confirmed, false);
+        }
+        if self.active.is_none() {
+            let notice = Notice {
+                token: String::new(),
+                when: format!("{} rappel(s) à traiter dans l’Accueil.", pending.len()),
+                end: now,
+            };
+            self.active = Balloon::request(win.hwnd, notice, "GLPI Pilot · rappels personnels");
+            if self.active.is_some() {
+                self.pending = pending;
+            }
+        }
+        (confirmed, true)
     }
 }
 

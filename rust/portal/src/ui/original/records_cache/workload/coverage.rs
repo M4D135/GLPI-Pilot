@@ -13,17 +13,17 @@ const SKILL: &str = "Champ texte invalide : skill";
 const DAYS: &str = "Valeur numérique hors limites : days";
 type Capacity = [Option<u32>; 3];
 
-struct Ticket<'a> {
-    row: usize,
-    id: &'a str,
-    key: &'a str,
-    category: &'a str,
-    territory: &'a str,
+pub(super) struct Ticket<'a> {
+    pub(super) row: usize,
+    pub(super) id: &'a str,
+    pub(super) key: &'a str,
+    pub(super) category: &'a str,
+    pub(super) territory: &'a str,
 }
 
 // calendar_catalog already excludes every occurrence of a repeated ticket.
 // Unlike the calendar, dispatch cannot fall back to a file-local identifier.
-fn dispatch<'a>(ctx: &'a Context<'_>) -> Vec<Ticket<'a>> {
+pub(super) fn dispatch<'a>(ctx: &'a Context<'_>) -> Vec<Ticket<'a>> {
     let Some(data) = ctx
         .data
         .filter(|d| !d.cached && !d.test && d.demo.is_none())
@@ -61,13 +61,13 @@ fn label(v: &str) -> String {
         .join(" ")
         .to_uppercase()
 }
-fn values<'a>(p: &'a Value, k: &str) -> impl Iterator<Item = &'a str> {
+pub(super) fn values<'a>(p: &'a Value, k: &str) -> impl Iterator<Item = &'a str> {
     p[k].as_array()
         .into_iter()
         .flatten()
         .filter_map(Value::as_str)
 }
-fn distinct<'a>(list: impl Iterator<Item = &'a str>, limit: usize) -> Vec<String> {
+pub(super) fn distinct<'a>(list: impl Iterator<Item = &'a str>, limit: usize) -> Vec<String> {
     let mut seen = BTreeSet::new();
     list.filter(|s| seen.insert(s.to_uppercase()))
         .take(limit)
@@ -109,13 +109,13 @@ impl<'a> Member<'a> {
     }
 }
 
-struct Roster<'a> {
+pub(super) struct Roster<'a> {
     members: Vec<Member<'a>>,
     skills: Vec<String>,
-    territories: Vec<String>,
+    pub(super) territories: Vec<String>,
 }
 impl<'a> Roster<'a> {
-    fn read(
+    pub(super) fn read(
         activity: &'a Activity,
         book: &Book,
         tickets: &[Ticket<'_>],
@@ -125,13 +125,18 @@ impl<'a> Roster<'a> {
         for identity in book.preferred_people() {
             declarations.insert(identity.clone(), book.workload_preference(&identity)?);
         }
+        let ordered = book.preferred_people().collect::<Vec<_>>();
         let skills = distinct(
-            declarations.values().flat_map(|p| values(p, "skills")),
+            ordered
+                .iter()
+                .filter_map(|k| declarations.get(k))
+                .flat_map(|p| values(p, "skills")),
             if relief { usize::MAX } else { 50 },
         );
         let territories = distinct(
-            declarations
-                .values()
+            ordered
+                .iter()
+                .filter_map(|k| declarations.get(k))
                 .flat_map(|p| values(p, "primaryTerritories").chain(values(p, "backupTerritories")))
                 .chain(tickets.iter().map(|t| t.territory))
                 .filter(|s| !s.is_empty()),
@@ -157,7 +162,7 @@ impl<'a> Roster<'a> {
         })
     }
 
-    fn summary(&mut self, date: NaiveDate) -> Local<Vec<Value>> {
+    pub(super) fn summary(&mut self, date: NaiveDate) -> Local<Vec<Value>> {
         let mut ordered = self
             .territories
             .iter()

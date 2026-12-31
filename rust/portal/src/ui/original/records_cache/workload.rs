@@ -11,7 +11,10 @@ use glpi_pilot::{
 use std::collections::{BTreeMap, BTreeSet};
 
 mod coverage;
+pub(in crate::ui::original) mod day;
 pub(super) mod export;
+pub(in crate::ui::original) mod overview;
+pub(super) mod planning;
 #[cfg(test)]
 mod session;
 
@@ -59,6 +62,7 @@ pub(in crate::ui::original) struct Context<'a> {
     pub extracted_at: &'a str,
     pub today: NaiveDate,
     pub identity: &'a str,
+    pub historical: bool,
     pub revision: u64,
 }
 
@@ -270,6 +274,7 @@ impl Worker {
 
 #[derive(Default)]
 struct Activity {
+    complete: bool,
     people: BTreeMap<String, Worker>,
     assigned: Vec<usize>,
     unassigned: Vec<usize>,
@@ -281,6 +286,7 @@ struct Activity {
 impl Activity {
     fn read(d: &Source<'_>) -> Self {
         let mut result = Self {
+            complete: d.complete,
             soon: d.interpretation()["dueSoonHours"].as_i64().unwrap_or(24),
             ..Self::default()
         };
@@ -449,6 +455,7 @@ impl Context<'_> {
     ) -> Local<Value> {
         demo::tableaux::check_access(role, op)?;
         match op {
+            name if name.starts_with("workplace.planning.") => planning::request(self, book, op, a),
             "workplace.technicians.rows"
             | "workplace.technicians.get"
             | "workplace.technicians.coverage"

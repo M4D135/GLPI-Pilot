@@ -179,6 +179,13 @@ impl Book {
         if serde_json::to_vec_pretty(&next).map_err(|_| BAD)?.len() > 2 * 1024 * 1024 {
             return Err("Le fichier des préférences des techniciens est trop volumineux.");
         }
+        let mut order = self.preferred_people().collect::<Vec<_>>();
+        if !next.contains_key(technician) {
+            order.retain(|s| s != technician)
+        } else if !self.preferences.contains_key(technician) {
+            order.push(technician.to_owned())
+        }
+        self.preference_order = order;
         self.preferences = next;
         Ok(response)
     }

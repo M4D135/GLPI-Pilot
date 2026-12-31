@@ -6,6 +6,27 @@ void (async () => {
     const source = await api.call('records.import', {token});
     if (!source.fileSource || !source.fileReadComplete || source.complete || source.testMode || source.rows !== 3)
         throw Error('import');
+    const privateBefore=await api.call('workplace.get',{});
+    const privateChoice=await api.call('workplace.preferences.save',{dayScope:4,daySearch:'filtre local',desktopReminders:false});
+    const daily=await api.call('workplace.day.get',{});
+    const watch=await api.call('workplace.reminders.check',{});
+    const waiting=await api.call('workplace.day.handover',{revision:source.revision,hours:6});
+    const ticketsHere=await api.call('workplace.ticket.list',{revision:source.revision,search:'Rappel'});
+    const savedHere=await api.call('workplace.ticket.list',{saved:true});
+    // An imported row must never turn into a live ticket or a private body.
+    // Verify that refusing the whole group leaves the user's tabs alone.
+    for(const action of ['open','section','cell','search']) {
+        const denied=await api.call('workplace.ticket.'+action,{rowIndex:2,revision:source.revision})
+            .then(()=>false,e=>e?.message?.startsWith('Cette source CSV / Excel contient la liste des tickets'));
+        if(!denied) throw Error('private');
+    }
+    const afterRefusal=await api.call('workplace.ticket.list',{saved:true});
+    if (JSON.stringify(savedHere)!==JSON.stringify(afterRefusal)) throw Error('private');
+    const privateRestore=await api.call('workplace.preferences.save',{dayScope:privateBefore.dayScope,daySearch:privateBefore.daySearch,desktopReminders:privateBefore.desktopReminders});
+    if (privateChoice.dayScope!==4 || daily.scope!==4 || daily.search!=='filtre local' || daily.desktopReminders ||
+        !watch.deferred || watch.notified || watch.count!==0 || !Array.isArray(waiting.items) || waiting.items.length ||
+        ticketsHere.saved || ticketsHere.total!==1 || ticketsHere.rows[0].rowIndex!==2 || !savedHere.saved ||
+        privateBefore.dayScope!==privateRestore.dayScope || privateBefore.daySearch!==privateRestore.daySearch) throw Error('private');
     const grid = await api.call('records.list', {search:'Rappel'});
     if (grid.total !== 1 || grid.rows[0].index !== 2 || grid.rows[0].cells[3] !== '20') throw Error('grid');
     const model = await api.call('dashboard.get',{businessView:'weather'});
@@ -116,6 +137,25 @@ void (async () => {
     const roster=await api.call('identity.get',{limit:50,search:'Rappel'});
     if (roster.total!==1 || roster.people[0].key!=='RAPPEL' || roster.people[0].ticketCount!==1 ||
         roster.people[0].fromCalendar || !roster.people[0].fromSource) throw Error('roster');
+    // The test dictionary above changes Nouveau into Ouvert, an unknown
+    // status in 6.4. Only En attente remains in the list of active rows.
+    const overview=await api.call('workplace.overview',{});
+    const priorities=await api.call('workplace.overview.rows',{token:overview.token,key:'active'});
+    const incidents=await api.call('workplace.day.outages',{revision:applied.revision});
+    if(!overview.hasSource || overview.total!==3 || overview.sourceTotal!==3 || !overview.token ||
+       String(priorities.rows)!=='2' || !overview.warnings.some(w=>w.includes('statuts absents ou non reconnus')) || incidents.groups!==undefined ||
+       incidents.message!=='Un service explicite et une date d’ouverture identifiables sont nécessaires. Aucun regroupement déduit des seuls titres.') throw Error('overview');
+    const planning='workplace.planning.';
+    const savedScenario=await api.call(planning+'save',{name:'Préparation équipe',date:'2026-10-22'});
+    const planArgs={revision:applied.revision};
+    const dispatch=await api.call(planning+'get',planArgs);
+    const handoff=await api.call(planning+'handover',{...planArgs,technicianKey:'Rappel'});
+    const filePlan=await api.call(planning+'export',planArgs);
+    const removedProposal=await api.call(planning+'remove',{ticketKey:'absent'});
+    if (!savedScenario.saved || savedScenario.count!==0 || dispatch.name!=='Préparation équipe' ||
+        dispatch.total!==0 || dispatch.technicians.length!==3 || handoff.proposed!==0 ||
+        !handoff.text.includes('Rappel') || filePlan.saved || filePlan.preparedRows!==0 ||
+        !(filePlan.preparedBytes>50) || !removedProposal.saved) throw Error('planning');
     const technician='workplace.technicians.';
     const techKey={technicianKey:'Rappel'};
     const pickTech=await api.call(technician+'save',{...techKey,preference:{favorite:true,activeTarget:4,primaryTerritories:['Nord'],skills:['Réseau'],unavailableFrom:'2026-10-22',unavailableUntil:'2026-10-23'}});
@@ -258,4 +298,4 @@ void (async () => {
     if((await api.call('dashboard.layout.get',{personal:true})).activeBoardId!==id.boardId) throw Error('redo');
     await api.call('dashboard.layout.undo',{personal:true});
     document.body.dataset.localSourceTest = 'ok';
-})().catch(err=>{document.body.dataset.localSourceTest=['coverage','workload','chronology','appointment','matrix','slots','participants','exportagenda','catalog','rostersave','reminders','ticketagenda','agenda','linkedagenda','diagnostic','weatherprofile','import','grid','metrics','rows','restore','view','export','mapping','isolation','quality','query','querysave','queryrun','queryrestore','querycopy','querypack','querypackrestore','queryimport','querywidget','querywidgetrows','queryundo','deckwidget','deckread','deckreset','roster','choose','mine','personalexport','clear','board','undo','redo'].includes(err.message)?err.message:'bridge'});
+})().catch(err=>{document.body.dataset.localSourceTest=['private','planning','overview','coverage','workload','chronology','appointment','matrix','slots','participants','exportagenda','catalog','rostersave','reminders','ticketagenda','agenda','linkedagenda','diagnostic','weatherprofile','import','grid','metrics','rows','restore','view','export','mapping','isolation','quality','query','querysave','queryrun','queryrestore','querycopy','querypack','querypackrestore','queryimport','querywidget','querywidgetrows','queryundo','deckwidget','deckread','deckreset','roster','choose','mine','personalexport','clear','board','undo','redo'].includes(err.message)?err.message:'bridge'});

@@ -2,26 +2,6 @@
 //! calendar catalog and preference store. No access to live profiles or GLPI.
 use super::*;
 use crate::ui::original::preferences;
-use glpi_pilot::copies::lists::List;
-
-fn source(case: &Value) -> LocalFileState {
-    let mut file = LocalFileState::new(
-        "relevé fictif".into(),
-        List::from_snapshot(
-            serde_json::from_value(case["headers"].clone()).unwrap(),
-            serde_json::from_value(case["rows"].clone()).unwrap(),
-        )
-        .unwrap(),
-        false,
-    );
-    file.mapping =
-        demo::correspondance::State::restored(&json!({"columnMappings":case["mappings"]})).unwrap();
-    if case["mode"] != "file" && case["mode"] != "noSource" {
-        file.browser = case["home"].as_str().map(str::to_owned);
-    }
-    file
-}
-
 #[test]
 fn workload_640_replays_41_coverage_and_relief_commands() {
     let reference: Value = serde_json::from_str(
@@ -34,7 +14,7 @@ fn workload_640_replays_41_coverage_and_relief_commands() {
     let mut count = 0;
     for case in cases {
         let mode = case["mode"].as_str().unwrap();
-        let file = source(case);
+        let file = super::super::session::archive_source(case);
         let mut settings = preferences::defaults();
         settings["portalUrl"] = case["home"].clone();
         let catalog = if mode == "noSource" {
@@ -54,6 +34,7 @@ fn workload_640_replays_41_coverage_and_relief_commands() {
         let data = Source::local(&file.table, &session, "", opened, &file.mapping);
         let context = Context {
             data: (mode != "noSource").then_some(&data),
+            historical: true,
             catalog: &catalog,
             extracted_at: extracted,
             today: opened.date(),

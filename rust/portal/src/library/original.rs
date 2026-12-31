@@ -134,6 +134,28 @@ pub(crate) fn lookup(
     }
 }
 impl Library {
+    /// Do not create an empty ticket collection just to inspect one dossier.
+    pub(crate) fn private_copy(
+        base: &std::path::Path,
+        site: &str,
+        role: Role,
+        personal: &Value,
+    ) -> Result<Option<(Value, Value)>> {
+        require(role, false)?;
+        let dir = sharing::Settings::load(base, site, role)?.directory(base, site)?;
+        if !dir.join("tickets.redb").try_exists().map_err(|_| IO)? {
+            return Ok(None);
+        }
+        let id = personal["id"]
+            .as_str()
+            .filter(|s| s.parse::<u64>().is_ok_and(|n| n > 0))
+            .ok_or(BAD)?;
+        let db = Self::open(base, site, role)?;
+        match db.local_copy(id)? {
+            None => Ok(None),
+            Some(doc) => doc.workplace_copy(personal),
+        }
+    }
     pub(crate) fn original_read(
         &self,
         op: &str,
