@@ -11,7 +11,7 @@ use postgres::{Client, Config, Transaction, config::SslMode};
 use serde::{Deserialize, Serialize};
 use std::time::Duration;
 use zeroize::Zeroizing;
-const DB: &str = "PostgreSQL indisponible, accès refusé ou schéma incompatible. La file locale reste récupérable.";
+pub(crate) const DB: &str = "PostgreSQL indisponible, accès refusé ou schéma incompatible. La file locale reste récupérable.";
 const ID: &str = "Identité centrale ou révision inattendue. Aucune bascule automatique.";
 const LOCK: &str = "SET LOCAL search_path=pg_catalog,public; SET LOCAL lock_timeout='8s'; SET LOCAL statement_timeout='30s'; SELECT pg_advisory_xact_lock(7273459411307858)";
 const SCHEMA: &str = include_str!("library.sql");

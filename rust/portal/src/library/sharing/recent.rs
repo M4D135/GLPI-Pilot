@@ -86,6 +86,70 @@ impl Settings {
     }
 }
 
+/// What the last exchange of this session left behind. Kept in memory only:
+/// after a restart the stored success is shown again, never an old failure.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) enum Outcome {
+    Done {
+        sent: u64,
+        received: u64,
+        pending: u64,
+    },
+    Interrupted,
+    Unreachable,
+    Unreadable,
+}
+impl Outcome {
+    pub(crate) fn of(result: std::result::Result<&Value, &str>) -> Self {
+        let count = |v: &Value| v.as_u64().unwrap_or(0);
+        match result {
+            Ok(v) => Self::Done {
+                sent: count(&v["exchanged"]["sent"]),
+                received: count(&v["exchanged"]["received"]),
+                pending: count(&v["pendingTickets"]) + count(&v["pendingTeam"]),
+            },
+            // Only a missing destination is reported as unavailable. Any
+            // other refusal asks a person to check the share.
+            Err(e) if e == crate::team::IO || e == crate::central::DB => Self::Unreachable,
+            Err(_) => Self::Unreadable,
+        }
+    }
+    /// Same states and labels as the 6.4 calendar after a manual exchange.
+    pub(crate) fn show(&self, postgres: bool, view: &mut Value) {
+        let (state, label) = match self {
+            Self::Done {
+                sent,
+                received,
+                pending,
+            } => {
+                let mut label = format!("Synchronisé · {sent} envois, {received} réceptions");
+                if *pending > 0 {
+                    label.push_str(&format!(" · {pending} en attente"));
+                }
+                ("ready", label)
+            }
+            Self::Interrupted => (
+                "paused",
+                "Synchronisation interrompue · reprise possible".to_owned(),
+            ),
+            Self::Unreachable if postgres => (
+                "offline",
+                "Central indisponible · modifications conservées localement".to_owned(),
+            ),
+            Self::Unreachable => (
+                "offline",
+                "Dossier partagé indisponible · modifications conservées localement".to_owned(),
+            ),
+            Self::Unreadable => (
+                "attention",
+                "Partage à vérifier · données locales conservées".to_owned(),
+            ),
+        };
+        view["state"] = json!(state);
+        view["label"] = json!(label);
+    }
+}
+
 pub(crate) fn exchange_clock(
     shared: bool,
     issue: bool,

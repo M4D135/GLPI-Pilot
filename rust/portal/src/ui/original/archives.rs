@@ -202,6 +202,7 @@ pub(super) struct Archives {
     pub(super) source: Option<Vec<u8>>,
     review: Option<Review>,
     job: Option<Job>,
+    outcome: Option<sharing::Mark>,
 }
 impl Archives {
     pub(super) fn busy(&self) -> bool {
@@ -972,6 +973,15 @@ impl Host {
         }
         let mut job = self.archives.job.take().unwrap();
         let mut result = job.worker.take().unwrap().join().unwrap_or(Err(team::IO));
+        if job.synchronizing {
+            use crate::library::sharing::Outcome;
+            let outcome = if !valid || job.stop.load(Ordering::Acquire) {
+                Outcome::Interrupted
+            } else {
+                Outcome::of(result.as_ref().map(|(v, _)| v).map_err(|e| *e))
+            };
+            self.archives.outcome = self.archives.session.as_ref().map(|s| s.mark(outcome));
+        }
         if !valid || job.stop.load(Ordering::Acquire) {
             if job.maintenance || (job.index_page && job.id.is_empty()) {
                 return Ok(());

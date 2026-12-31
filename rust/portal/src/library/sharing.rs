@@ -2,6 +2,7 @@
 //! approved session password never belongs to the serialized projection.
 use super::*;
 mod recent;
+pub(crate) use recent::Outcome;
 #[cfg(test)]
 pub(crate) use recent::exchange_clock;
 #[cfg(test)]
@@ -260,6 +261,16 @@ impl Settings {
             workspace::Store::open(base, Site::parse(site).ok_or(INVALID)?.home(), role)?;
         let pending = lib.keys("pending/")?;
         let send_team = store.cache().is_ok_and(|cache| !cache.pending.is_empty());
+        // Counted on this workstation only: what left its two queues and how
+        // far both registers advanced, its own documents included as in 6.4.
+        let team_marks = |store: &mut workspace::Store| {
+            store.cache().map_or((0, 0), |cache| {
+                let read = cache.items.values().map(|item| item.central_revision);
+                (cache.pending.len() as u64, read.max().unwrap_or(0))
+            })
+        };
+        let (queued, read) = team_marks(&mut store);
+        let (sequence, cursor) = (lib.state.sequence, lib.state.cursor);
         // Before publishing either queue, compare both persisted bindings and
         // refresh the journals. A retry reuses each outstanding mutation id.
         let (library, team) = match self.sync_mode.as_str() {
@@ -341,8 +352,18 @@ impl Settings {
         // Both replicas are committed. A failed local receipt must never
         // turn this success into a retry of the exchange.
         let _ = self.completed(base, site, &store, role, &active);
+        let (left, now) = team_marks(&mut store);
+        let sent = pending.len() as u64 + queued.saturating_sub(left);
+        // The folder journal and the central cursor describe the same
+        // ticket entries. Never add one to the other.
+        let tickets = lib
+            .state
+            .sequence
+            .saturating_sub(sequence)
+            .max(u64::try_from(lib.state.cursor.saturating_sub(cursor)).unwrap_or(0));
+        let received = tickets + now.saturating_sub(read);
         Ok(
-            json!({"success":true,"simulated":false,"sent":pending.len(),"message":format!("{library} • {team}"),"pendingTickets":lib.keys("pending/")?.len(),"pendingTeam":store.cache()?.pending.len()}),
+            json!({"success":true,"simulated":false,"exchanged":{"sent":sent,"received":received},"sent":pending.len(),"message":format!("{library} • {team}"),"pendingTickets":lib.keys("pending/")?.len(),"pendingTeam":store.cache()?.pending.len()}),
         )
     }
 }

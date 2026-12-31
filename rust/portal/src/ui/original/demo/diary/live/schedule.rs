@@ -720,6 +720,81 @@ mod tests {
     }
 
     #[test]
+    fn calendarfaults_640_labels_after_success_unavailable_and_damaged_share() {
+        use crate::library::sharing::{Outcome, exchange_clock};
+        let cases: Value = serde_json::from_str(include_str!(
+            "../../../../../../../parity/calendarfaults-session.json"
+        ))
+        .unwrap();
+        let data = fixture();
+        let visits = cases["visits"].as_array().unwrap();
+        assert_eq!(visits.len(), 19);
+        let mut outcome: Option<Outcome> = None;
+        let mut seen = 0;
+        for c in visits {
+            let phase = c["phase"].as_str().unwrap();
+            if c["op"] == "library.sync" {
+                // A request cancelled before its admission exchanged nothing
+                // and keeps the previous outcome on screen.
+                if c["cancelled"] == true {
+                    continue;
+                }
+                outcome = Some(if c["failed"] == true {
+                    Outcome::of(Err(if phase == "unavailable" {
+                        crate::team::IO
+                    } else {
+                        crate::team::INVALID
+                    }))
+                } else {
+                    // The reference counts its own entries when it reads
+                    // the register back: one, then the two queued documents.
+                    let n = if phase == "sent" { 2 } else { 1 };
+                    let done = json!({"exchanged":{"sent":n,"received":n},"pendingTickets":0,"pendingTeam":0});
+                    let shown = Outcome::of(Ok(&done));
+                    let mut view = json!({});
+                    shown.show(false, &mut view);
+                    assert_eq!(view["label"], c["message"], "{phase}");
+                    shown
+                });
+                continue;
+            }
+            let mut p = plan(&data, 0);
+            p.mode = "folder";
+            // The two queues are read from the local register in the window.
+            p.pending = c["sync"]["pending"].as_u64().unwrap() as usize;
+            let last = outcome
+                .is_some()
+                .then(|| "2026-01-02T10:00:00+00:00".to_owned());
+            let mut timing = exchange_clock(true, false, last, None);
+            if let Some(shown) = &outcome {
+                shown.show(false, &mut timing);
+            }
+            p.timing = Some(timing);
+            let context = view::Context {
+                plan: &p,
+                tours: None,
+                settings: &Value::Null,
+                catalog: &[],
+                teams: &[],
+                due: &[],
+                personal: "",
+                loaded: false,
+                revision: 0,
+                now: now(),
+                zone: "Romance Standard Time",
+                simulated: false,
+            };
+            let args = json!({"from":"2040-01-03","to":"2040-01-10","timeZoneId":"Europe/Paris"});
+            let v = context
+                .render(c["op"].as_str().unwrap(), &args, None)
+                .unwrap();
+            assert_eq!(v["sync"], c["sync"], "{phase}");
+            seen += 1;
+        }
+        assert_eq!(seen, 14);
+    }
+
+    #[test]
     fn agenda_640_replays_twenty_one_sqlite_calls() {
         let f = fixture();
         let calls = f["calls"].as_array().unwrap();

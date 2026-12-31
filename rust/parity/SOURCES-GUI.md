@@ -442,3 +442,13 @@ L’option `--collectdesk` enregistre 25 situations de démarrage et d’interru
 - Comme dans la référence, la collecte ordinaire et la lecture des tickets sont fictives. La fenêtre d’origine n’attache toujours pas de collecteur authentifié : elle ne démarre aucune collecte GLPI réelle à l’ouverture.
 
 L’export du diagnostic de collecte reproduit l’écriture indentée de .NET sous Windows : deux espaces, fins de ligne CRLF et échappements `\uXXXX` hors ASCII imprimable.
+
+## Issue des échanges dans le planning
+
+L’option `--calendarfaults` de SourceSessionReference lance de vrais échanges 6.4 sur un dossier partagé jetable, puis relit le planning. Seule la date de la dernière réussite est fixée. Deux exécutions donnent les mêmes octets. Sous Windows, exécuter les tests du portail avec les filtres `calendarfaults_` et `sharing::tests`.
+
+- Les 14 relevés de `calendar.get` et `calendar.summary` sont rejoués après une réussite, deux documents en attente, un dossier remplacé par un fichier, la reprise et un registre endommagé. L’état, le libellé, les files, la dernière réussite et l’échéance sont comparés.
+- Le client Rust garde l’issue du dernier échange en mémoire, pour un site, un profil et une destination. Un changement de réglages la masque. Après un redémarrage, seule la dernière réussite enregistrée réapparaît.
+- Les envois et réceptions comptent les documents, y compris ceux que le poste relit après les avoir publiés, comme la 6.4. Un test échange un ticket et une visite entre deux postes sur un vrai dossier.
+- Une destination absente est signalée comme indisponible. Tout autre refus demande de vérifier le partage. Une demande annulée avant son admission ne change pas le libellé. L’interruption en cours d’échange n’est pas couverte par la référence.
+- Deux écarts volontaires demeurent. La 6.4 publie les réglages métier au premier échange et annonce donc un envoi que le client Rust ne fait pas. Après un échec, la 6.4 réessaie seule à l’échéance suivante, le client Rust attend un nouvel accord.

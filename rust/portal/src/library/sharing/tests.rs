@@ -98,9 +98,18 @@ fn sync_exchanges_tickets_and_meetings_without_replay_or_silent_rebinding() {
         store.save(TECH, false).unwrap();
     }
     assert!(prefs.sync(&a, SITE, TECH, None, || Role::User).is_err());
-    assert_eq!(sync(&a).unwrap()["sent"], 1);
-    assert_eq!(sync(&a).unwrap()["sent"], 0);
-    sync(&b).unwrap();
+    // One ticket and one visit leave the two queues. Reading the registers
+    // back counts both documents, as the 6.4 label does.
+    let first = sync(&a).unwrap();
+    assert_eq!(first["sent"], 1);
+    assert_eq!(first["exchanged"], json!({"sent":2,"received":2}));
+    let again = sync(&a).unwrap();
+    assert_eq!(again["sent"], 0);
+    assert_eq!(again["exchanged"], json!({"sent":0,"received":0}));
+    assert_eq!(
+        sync(&b).unwrap()["exchanged"],
+        json!({"sent":0,"received":2})
+    );
     {
         let lib = Library::open(&b, SITE, TECH).unwrap();
         assert_eq!(
@@ -177,6 +186,26 @@ fn sync_timing_survives_reopen_and_never_crosses_replicas() {
     assert!(show(&prefs, TECH)["lastSuccess"].is_null());
     let result = prefs.sync(&dir, SITE, TECH, None, || TECH).unwrap();
     assert_eq!(result["success"], true);
+    // Nothing was queued: the first exchange only reads the new register.
+    assert_eq!(result["exchanged"]["sent"], 0);
+    assert_eq!(Outcome::of(Err(crate::team::IO)), Outcome::Unreachable);
+    assert_eq!(Outcome::of(Err(OTHER)), Outcome::Unreadable);
+    let mut shown = json!({});
+    Outcome::of(Ok(
+        &json!({"exchanged":{"sent":3,"received":4},"pendingTickets":1,"pendingTeam":1}),
+    ))
+    .show(false, &mut shown);
+    assert_eq!(
+        shown["label"],
+        "Synchronisé · 3 envois, 4 réceptions · 2 en attente"
+    );
+    Outcome::Interrupted.show(true, &mut shown);
+    assert_eq!(shown["state"], "paused");
+    Outcome::Unreachable.show(true, &mut shown);
+    assert_eq!(
+        shown["label"],
+        "Central indisponible · modifications conservées localement"
+    );
     let status = show(&prefs, TECH);
     assert_eq!(status["state"], "idle");
     assert_eq!(status["nextSync"], json!(next));

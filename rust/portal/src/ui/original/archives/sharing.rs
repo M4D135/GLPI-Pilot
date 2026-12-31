@@ -1,7 +1,10 @@
 //! Bind credentials and automatic exchange to a confirmed, current document.
 //! The serialized settings never include a password or permission to send.
 use super::*;
-use crate::{library::sharing::Settings, ui::folders};
+use crate::{
+    library::sharing::{Outcome, Settings},
+    ui::folders,
+};
 use std::time::Instant;
 use zeroize::Zeroizing;
 type Password = Option<Zeroizing<String>>;
@@ -41,6 +44,24 @@ impl Session {
     fn schedule(&mut self) {
         self.next =
             Instant::now() + Duration::from_secs(u64::from(self.settings.interval_minutes) * 60);
+    }
+}
+/// The outcome belongs to one site, profile and destination. Changing any
+/// of them hides it instead of describing another share.
+pub(super) struct Mark {
+    site: String,
+    role: Role,
+    settings: Settings,
+    outcome: Outcome,
+}
+impl Session {
+    pub(super) fn mark(&self, outcome: Outcome) -> Mark {
+        Mark {
+            site: self.site.clone(),
+            role: self.role,
+            settings: self.settings.clone(),
+            outcome,
+        }
     }
 }
 pub(super) struct Request {
@@ -94,6 +115,14 @@ impl Host {
             .filter(|(p, _)| p == &prefs)
             .map(|(_, due)| due);
         let mut view = prefs.timing(base, site, db, role, next);
+        if view["state"] == "idle"
+            && let Some(mark) = &self.archives.outcome
+            && mark.site == site
+            && mark.role == role
+            && mark.settings == prefs
+        {
+            mark.outcome.show(prefs.postgres(), &mut view);
+        }
         if self
             .archives
             .job
