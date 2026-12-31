@@ -221,7 +221,7 @@ pub(super) struct Bodies {
     epoch: i64,
     pub details: Value,
     pub changes: Value,
-    library: Value,
+    pub(super) library: Value,
 }
 impl Bodies {
     pub fn bind(&mut self, site: &str, epoch: i64) {

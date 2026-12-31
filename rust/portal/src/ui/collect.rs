@@ -241,6 +241,7 @@ impl Session {
                 limited,
                 treatment,
                 scope,
+                ..
             } => {
                 if let Some(prior) = &self.scope {
                     if *prior != scope {
@@ -306,6 +307,14 @@ impl Session {
         b: &Browser,
         address: &str,
     ) -> std::result::Result<Option<(&'static str, Scan)>, &'static str> {
+        self.scan_in_view(b, address, None)
+    }
+    fn scan_in_view(
+        &mut self,
+        b: &Browser,
+        address: &str,
+        workplace: Option<&serde_json::Value>,
+    ) -> std::result::Result<Option<(&'static str, Scan)>, &'static str> {
         let role = policy::profile().active();
         if role == Role::User || role != self.role {
             return Err(PROFILE);
@@ -344,7 +353,14 @@ impl Session {
                     if !b.at(address) || self.revision != b.current() {
                         return Err(INTERRUPT);
                     }
-                    b.read_page(phase).map_err(|_| INTERRUPT)?;
+                    let requested = match (workplace.is_some(), phase) {
+                        (false, p) => p,
+                        (true, "landing") => "private-landing",
+                        (true, "open") => "private-open",
+                        (true, "wait") => "private-wait",
+                        _ => return Err(INTERRUPT),
+                    };
+                    b.read_panel(requested, workplace).map_err(|_| INTERRUPT)?;
                     self.phase = Action::Reading(phase)
                 }
                 _ => (),

@@ -24,6 +24,21 @@ pub fn script(site: &Site, page: Page) -> Option<String> {
 }
 
 pub fn build(site: &Site, page: Page, phase: &str) -> Option<String> {
+    build_panel(site, page, phase, None)
+}
+pub(crate) fn build_panel(
+    site: &Site,
+    page: Page,
+    phase: &str,
+    panel: Option<&serde_json::Value>,
+) -> Option<String> {
+    let target = match panel.filter(|p| !p.is_null()) {
+        Some(value) if matches!(page, Page::Ticket(_)) && phase.starts_with("private-") => {
+            Some(json!({"key":value["key"].as_str()?,"name":value["name"].as_str()?}))
+        }
+        Some(_) => return None,
+        None => None,
+    };
     let (adapter, code, id) = match page {
         Page::Portal => return None,
         Page::List => (
@@ -67,14 +82,35 @@ return {total,more,sections:[{kind:'list',name:'Tickets',headers,rows,keys,warni
         Page::Ticket(n) => (
             DETAILS,
             r#"
-const api=window.__glpiPilotTicket, info=api.inspect(arg);
+const api=window.__glpiPilotTicket; let info=api.inspect(arg);
 if(info.authentication) return 'login';
 if(info.wrongId) return 'id';
 if(!info.ready || info.busy) return 'busy';
 if(!info.identityConfirmed) return 'unverified';
+if(arg.panel){
+    // Use only a newly discovered, unique control from this ticket.
+    const found=api.tabs(arg).filter(t=>t.key===arg.panel.key);
+    if(found.length!==1 || found[0].name!==arg.panel.name)return 'panel';
+    const proof=api.tab({...arg,selector:found[0].selector});
+    if(!proof.allowed || proof.matches!==1 || proof.key!==arg.panel.key || !proof.targetSelector ||
+       !['local-ticket-tab-panel','glpi-common-ticket-tab'].includes(proof.proof))return 'panel';
+    if(arg.phase==='landing'){
+        if(!proof.alreadyActive){
+            const element=document.querySelector(proof.selector);
+            if(!element || element.matches('[onclick]'))return 'panel';
+            element.click();
+        }
+        return 'opened';
+    }
+    if(arg.phase!=='wait' || !proof.alreadyActive)return 'busy';
+    const current=api.inspect({...arg,scopeSelector:proof.targetSelector});
+    if(current.authentication || current.wrongId)return 'id';
+    if(!current.identityConfirmed || !current.ready || current.busy)return 'busy';
+    info={...current,title:info.title};
+}
 if(info.sections.length>48)return 'limit';
 let treatment=false,limited=false;
-if(arg.phase){
+if(arg.phase && !arg.panel){
     const tabs=api.tabs(arg).filter(tab=>tab.category==='treatment');
     const timeline=info.sections.some(s=>s.kind==='timeline');
     if(tabs.length>1) limited=true;
@@ -94,13 +130,24 @@ if(arg.phase){
     if(document.querySelector('.timeline_history .pagination,.timeline_history [data-load-more],.timeline-load-more'))limited=true;
 }
 const sections=[];
+const detail=arg.workplace?{tabs:api.tabs(arg),items:[],selectors:[]}:null;
 let count=0;
 for(const {selector,kind,name} of info.sections) {
-    if(arg.phase && (kind!=='fields'&&kind!=='timeline'||arg.phase==='wait'&&kind!=='timeline'))continue;
+    if(arg.phase && !detail && (kind!=='fields'&&kind!=='timeline'||arg.phase==='wait'&&kind!=='timeline'))continue;
     const a={...arg, selector,kind,decode:true,maxRows:arg.phase?4000:1000};
     const part=api.read(a);
     if(!part.found || part.matches!==1) return 'section';
     if(arg.phase && (part.warnings.length || part.totalRows>part.rows.length))limited=true;
+    if(detail){
+        detail.selectors.push(selector);
+        for(const item of api.observe(a)) {
+            if(detail.items.length>=6000)return 'limit';
+            const {kind,identity,relatedType,title,url,due,plannedEnd,status,owner,waitingEnd,waitingStart,
+                   waitingReason,requestedAt,completedAt,date,author,authorRole}=item;
+            detail.items.push({kind,identity,relatedType,title,url,due,plannedEnd,status,owner,waitingEnd,waitingStart,
+                   waitingReason,requestedAt,completedAt,date,author,authorRole,sourceSection:selector});
+        }
+    }
     const observations=arg.phase?[]:api.observe(a).filter(o=>['document','relation','task','validation','waiting'].includes(o.kind))
         .map(({kind,identity,relatedType,title,url,due,plannedEnd,status,owner,waitingEnd,waitingStart,waitingReason,requestedAt,completedAt})=>
             ({kind,identity,relatedType,title,url,due,plannedEnd,status,owner,waitingEnd,waitingStart,waitingReason,requestedAt,completedAt}));
@@ -108,12 +155,13 @@ for(const {selector,kind,name} of info.sections) {
     if(count>4000) return 'limit';
     sections.push({kind,name,headers:part.headers,rows:part.rows,frames:part.frames,warnings:part.warnings,observations});
 }
-return {title:info.title,sections,limited,treatment};
+return {title:info.title,sections,limited,treatment,detail};
 "#,
             n.to_string(),
         ),
     };
-    let arg = json!({"phase":phase,"id":id,"origin":site.origin(),"ticketPath":format!("{}front/ticket.form.php", &site.home()[site.origin().len()..])});
+    let body = phase.strip_prefix("private-");
+    let arg = json!({"phase":body.unwrap_or(phase),"workplace":body.is_some(),"panel":target,"id":id,"origin":site.origin(),"ticketPath":format!("{}front/ticket.form.php", &site.home()[site.origin().len()..])});
     let path = if page == Page::List {
         "ticket.php"
     } else {
@@ -325,7 +373,7 @@ fn list(s: Section) -> Read<View> {
     })
 }
 
-fn observation(site: &Site, id: u64, v: &serde_json::Value) -> Option<Vec<String>> {
+pub(crate) fn observation(site: &Site, id: u64, v: &serde_json::Value) -> Option<Vec<String>> {
     let get = |key: &str| v.get(key).and_then(|v| v.as_str()).unwrap_or("");
     let kind = get("kind");
     if matches!(kind, "task" | "validation" | "waiting") {
@@ -398,16 +446,24 @@ fn observation(site: &Site, id: u64, v: &serde_json::Value) -> Option<Vec<String
     })
 }
 
+#[derive(Deserialize)]
+pub(crate) struct TicketPanel {
+    pub tabs: Vec<serde_json::Value>,
+    pub items: Vec<serde_json::Value>,
+    pub selectors: Vec<String>,
+}
+
 pub enum Scan {
     Busy,
     Opened,
     Page {
-        view: View,
+        view: Box<View>,
         total: Option<usize>,
         more: bool,
         limited: bool,
         treatment: bool,
         scope: Vec<[String; 2]>,
+        detail: Option<Box<TicketPanel>>,
     },
 }
 pub fn scan(site: &Site, page: Page, raw: &str) -> Read<Scan> {
@@ -416,6 +472,9 @@ pub fn scan(site: &Site, page: Page, raw: &str) -> Read<Scan> {
     }
     match raw {
         "\"busy\"" => return Ok(Scan::Busy),
+        "\"panel\"" => {
+            return Err("Cet onglet n’est plus disponible en consultation sur ce ticket.");
+        }
         "\"opened\"" => return Ok(Scan::Opened),
         "\"scope\"" => {
             return Err(
@@ -433,16 +492,18 @@ pub fn scan(site: &Site, page: Page, raw: &str) -> Read<Scan> {
         limited: bool,
         treatment: bool,
         scope: Vec<[String; 2]>,
+        detail: Option<Box<TicketPanel>>,
     }
     let view = parse(site, page, raw, true)?;
     let c: Coverage = serde_json::from_str(raw).map_err(|_| INVALID)?;
     Ok(Scan::Page {
-        view,
+        view: Box::new(view),
         total: c.total,
         more: c.more,
         limited: c.limited,
         treatment: c.treatment,
         scope: c.scope,
+        detail: c.detail,
     })
 }
 pub fn decode(site: &Site, page: Page, raw: &str) -> Read<View> {

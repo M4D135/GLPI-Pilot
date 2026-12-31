@@ -26,6 +26,10 @@ if (args.Length==2 && args[0]=="--workload") {await Workload.Run(args[1]);return
 if (args.Length==2 && args[0]=="--coverage") {await Coverage.Run(args[1]);return;}
 if (args.Length==2 && args[0]=="--technicianfiles") {await TechnicianFiles.Run(args[1]);return;}
 if (args.Length==2 && args[0]=="--personal") {await Personal.Run(args[1]);return;}
+if (args.Length==2 && args[0]=="--panels") {await Panels.Run(args[1]);return;}
+if (args.Length==2 && args[0]=="--drafting") {await Drafting.Run(args[1]);return;}
+if (args.Length==2 && args[0]=="--observed") {await Observed.Run(args[1]);return;}
+if (args.Length==2 && args[0]=="--waiting") {await Waiting.Run(args[1]);return;}
 if (args.Length==2 && args[0]=="--opening") {await Opening.Run(args[1]);return;}
 if (args.Length==2 && args[0]=="--sections") {await Sections.Run(args[1]);return;}
 if (args.Length==2 && args[0]=="--tabs") {await Tabs.Run(args[1]);return;}

@@ -534,7 +534,7 @@ impl Host {
             self.check_live_grid(web)?;
         }
         if self.demo.is_none() && records_cache::personal::OPS.contains(&op) {
-            return self.private_workplace(win, web, op, args);
+            return self.private_workplace(win, web, id, op, args);
         }
         self.records_cache.check_operation(op)?;
         if (self.demo.is_some() || self.records_cache.testing())

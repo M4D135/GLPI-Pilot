@@ -1,6 +1,8 @@
 use super::*;
 use crate::workspace::Store;
 use workload::day;
+mod reading;
+pub(in crate::ui::original) use reading::ReadTarget;
 
 #[derive(Default)]
 pub(in crate::ui::original) struct Session {
@@ -48,7 +50,7 @@ impl Work<'_> {
         op: &str,
         a: &Value,
         doc: &mut Value,
-        previous: &Value,
+        history: (&Value, &opening::Bodies),
     ) -> Local<Value> {
         let file = self.file;
         let data = file.map(|f| f.workload_source(session)).transpose()?;
@@ -75,12 +77,18 @@ impl Work<'_> {
             }
             _ => Vec::new(),
         };
+        let (previous, bodies) = history;
+        let actions = if op == "workplace.day.handover" {
+            bodies.actions()
+        } else {
+            Value::Null
+        };
         let input = day::Input {
             now: self.now,
             previous,
             scope: &scope(self, session),
             tours: &tours,
-            actions: &Value::Null,
+            actions: &actions,
         };
         day::request(&ctx, self.role, op, a, doc, &input)
     }
@@ -94,6 +102,7 @@ pub(super) fn writes(op: &str, a: &Value) -> bool {
             | "workplace.preferences.save"
             | "workplace.template.save"
             | "workplace.template.remove"
+            | "workplace.draft.compose"
             | "workplace.personal.save"
             | "workplace.personal.remove"
             | "workplace.queue.move"
@@ -105,6 +114,7 @@ impl Host {
         &mut self,
         win: &Window,
         web: &Original,
+        id: &str,
         op: &str,
         a: &Value,
     ) -> Local<Value> {
@@ -190,7 +200,70 @@ impl Host {
         let bodies = &mut self.personal.bodies;
         bodies.bind(scope, epoch);
         let mut save_body = None;
-        let mut result = if op == "workplace.ticket.open" {
+        let mut result = if matches!(op, "workplace.draft.compose" | "workplace.draft.copy") {
+            let record = &doc["tickets"][index(&doc, a)?];
+            let key = record["key"].as_str().ok_or(MISSING)?.to_owned();
+            if op == "workplace.draft.compose"
+                && let Some((_, store, before)) = &local
+            {
+                bodies.restore(&work, record, store, before)?;
+            }
+            let mut answer = drafting::request(role, op, a, &mut doc, &bodies.details[&key])?;
+            if op == "workplace.draft.copy" {
+                let private = answer
+                    .as_object_mut()
+                    .and_then(|o| o.remove("_text"))
+                    .ok_or(BAD)?;
+                let text = private.as_str().ok_or(BAD)?;
+                win.copy_value(
+                    self.check || testing,
+                    || {
+                        guard()?;
+                        if let Some((_, store, before)) = &local
+                            && store.private_records(role, fresh)? != *before
+                        {
+                            return Err(crate::analytics::STALE);
+                        }
+                        Ok(text.to_owned())
+                    },
+                    "le brouillon de suivi",
+                )?;
+            }
+            answer
+        } else if matches!(op, "workplace.ticket.read" | "workplace.ticket.tab") {
+            if testing || file.is_some_and(|f| !f.cached && f.browser.is_none()) {
+                return Err(FILE_DETAIL);
+            }
+            if file.is_some_and(|f| f.cached) {
+                return Err(OFFLINE);
+            }
+            let (_, store, before) = local.as_ref().ok_or(PROFILE)?;
+            let record = &doc["tickets"][index(&doc, a)?];
+            opening::verified(settings, record)?;
+            let automatic = op == "workplace.ticket.read"
+                && a.get("automatic")
+                    .map_or(Some(false), Value::as_bool)
+                    .ok_or("Choix invalide : automatic")?;
+            let mut wanted = ReadTarget::new(record, before, epoch, self.revision)?;
+            if op == "workplace.ticket.tab" {
+                bodies.restore(&work, record, store, before)?;
+                let old = &bodies.details[&wanted.key];
+                if old.is_null() {
+                    return Err(NOT_READ);
+                }
+                wanted.tab = panels::select(old, a)?.clone();
+            } else if automatic {
+                let failed = bodies.load_copy(&work, record, store, before, self.check)?;
+                let view = bodies.present(&work, historical, &doc, &wanted.view(), failed)?;
+                if view["cache"]["autoRead"] != true {
+                    guard()?;
+                    return Ok(view);
+                }
+            }
+            guard()?;
+            drop(local);
+            return self.start_ticket_read(web, id, wanted);
+        } else if op == "workplace.ticket.open" {
             if testing || file.is_some_and(|f| !f.cached && f.browser.is_none()) {
                 return Err(FILE_DETAIL);
             }
@@ -201,17 +274,7 @@ impl Host {
                 .ok_or(MISSING)?;
             let mut failed = false;
             if let Some((_, store, before)) = &local {
-                failed = bodies.restore(&work, record, store, before)?;
-                if let Ok(site) = archives::site(settings) {
-                    let base = work::local(self.check)?;
-                    let incoming =
-                        crate::library::Library::private_copy(&base, &site, role, record);
-                    if let Ok(Some((detail, receipt))) = incoming {
-                        bodies.offer(&work, record, detail, receipt)?;
-                    } else if incoming.is_err() {
-                        failed = true;
-                    }
-                }
+                failed = bodies.load_copy(&work, record, store, before, self.check)?;
             }
             bodies.present(&work, historical, &doc, &target, failed)?
         } else if matches!(
@@ -245,7 +308,7 @@ impl Host {
                 op,
                 a,
                 &mut doc,
-                previous,
+                (previous, bodies),
             )?
         } else {
             work.request(&mut doc, op, a)?

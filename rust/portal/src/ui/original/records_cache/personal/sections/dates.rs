@@ -68,7 +68,9 @@ fn display(at: NaiveDateTime, suffix: &str) -> String {
     stamp
 }
 
-pub(super) fn occurrence(raw: &str) -> Option<(NaiveDate, String)> {
+pub(in crate::ui::original::records_cache::personal) fn occurrence(
+    raw: &str,
+) -> Option<(NaiveDate, String)> {
     let s = raw.trim();
     if s.is_empty() {
         return None;

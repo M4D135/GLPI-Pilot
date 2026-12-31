@@ -2,7 +2,7 @@
 //! network call or automatic reading of an absent ticket is allowed here.
 use super::*;
 use glpi_pilot::ticket::treatment::contains;
-mod dates;
+pub(super) mod dates;
 mod page;
 #[cfg(test)]
 mod session;

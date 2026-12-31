@@ -101,7 +101,9 @@ pub struct Browser {
     web: ICoreWebView2,
     state: Rc<RefCell<State>>,
     pub site: Site,
-    _folder: Folder,
+    env: ICoreWebView2Environment,
+    check: bool,
+    _folder: Rc<Folder>,
     hidden: std::cell::Cell<bool>,
     table: std::cell::Cell<Option<(u64, bool)>>,
 }
@@ -122,6 +124,7 @@ fn source(web: &ICoreWebView2) -> windows::core::Result<String> {
 }
 
 mod original;
+mod quiet;
 pub(crate) use original::Original;
 
 fn private_view(
@@ -147,6 +150,14 @@ fn private_view(
         }),
     )?;
     let env = rx.recv()?.ok_or("Environnement WebView2 indisponible")?;
+    let (controller, web) = private_controller(parent, &env)?;
+    Ok((folder, env, controller, web))
+}
+
+fn private_controller(
+    parent: HWND,
+    env: &ICoreWebView2Environment,
+) -> Result<(ICoreWebView2Controller, ICoreWebView2)> {
     let private = env.cast::<ICoreWebView2Environment10>()?;
     let (tx, rx) = mpsc::channel();
     CreateCoreWebView2ControllerCompletedHandler::wait_for_async_operation(
@@ -166,7 +177,7 @@ fn private_view(
     let controller = rx.recv()?.ok_or("Contrôleur WebView2 indisponible")?;
     let web = unsafe { controller.CoreWebView2()? };
 
-    Ok((folder, env, controller, web))
+    Ok((controller, web))
 }
 
 fn lockdown(web: &ICoreWebView2) -> windows::core::Result<()> {
@@ -215,7 +226,44 @@ fn lockdown(web: &ICoreWebView2) -> windows::core::Result<()> {
 impl Browser {
     pub fn new(parent: HWND, site: Site, check: bool) -> Result<Self> {
         let (folder, env, controller, web) = private_view(parent)?;
+        Self::configured(site, check, Rc::new(folder), env, controller, web)
+    }
+
+    /// Keep the verified list in place while a second private view reads one
+    /// ticket. Both controllers die with this connection. The native host never
+    /// exports or replays cookies, and the fixture remains intercepted.
+    pub(crate) fn ticket_view(&self, parent: HWND) -> Result<Self> {
+        let (controller, web) = private_controller(parent, &self.env)?;
+        let child = Self::configured(
+            self.site.clone(),
+            self.check,
+            self._folder.clone(),
+            self.env.clone(),
+            controller,
+            web,
+        )?;
+        quiet::restrict(&child)?;
+        child.bounds(RECT {
+            left: 0,
+            top: 0,
+            right: 1280,
+            bottom: 900,
+        })?;
+        child.set_displayed(false)?;
+        Ok(child)
+    }
+
+    fn configured(
+        site: Site,
+        check: bool,
+        folder: Rc<Folder>,
+        env: ICoreWebView2Environment,
+        controller: ICoreWebView2Controller,
+        web: ICoreWebView2,
+    ) -> Result<Self> {
         let browser = Self {
+            env: env.clone(),
+            check,
             web,
             controller,
             site,
@@ -554,6 +602,9 @@ impl Browser {
         self.read_page("")
     }
     pub fn read_page(&self, phase: &'static str) -> Result<()> {
+        self.read_panel(phase, None)
+    }
+    pub fn read_panel(&self, phase: &'static str, panel: Option<&serde_json::Value>) -> Result<()> {
         if crate::policy::profile().active() == Role::User {
             return Err(ROLE.into());
         }
@@ -562,7 +613,7 @@ impl Browser {
         let js = if phase.is_empty() {
             read::script(&self.site, page)
         } else {
-            read::build(&self.site, page, phase)
+            read::build_panel(&self.site, page, phase, panel)
         }
         .ok_or("Ouvrez une liste ou une fiche.")?;
         let generation = {

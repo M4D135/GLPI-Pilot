@@ -5,17 +5,25 @@ use chrono::{DateTime, FixedOffset};
 use demo::personal::{clean, save};
 use std::collections::BTreeSet;
 mod cache;
+mod drafting;
 mod host;
+mod observed;
 pub(in crate::ui::original) mod opening;
+mod panels;
 mod queue;
 mod sections;
 #[cfg(test)]
 mod session;
 mod tabs;
-pub(in crate::ui::original) use host::Session;
+mod waiting;
+pub(in crate::ui::original) use host::{ReadTarget, Session};
 
 pub(in crate::ui::original) const OPS: &[&str] = &[
     "workplace.ticket.open",
+    "workplace.ticket.read",
+    "workplace.ticket.tab",
+    "workplace.draft.compose",
+    "workplace.draft.copy",
     "workplace.ticket.section",
     "workplace.ticket.cell",
     "workplace.ticket.search",

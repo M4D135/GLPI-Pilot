@@ -13,6 +13,29 @@ const CLOSE: &str = "Lecture récente, version à vérifier : la date de derniè
 const DATED: &str = "Lecture récente, version à vérifier : une date de dernière modification est disponible, mais elle ne suffit pas à confirmer la version de cette copie.";
 const UNDATED: &str = "Lecture récente, version à vérifier : la date de dernière modification est absente ou ne peut pas être interprétée de façon fiable.";
 
+pub(super) fn retained(
+    work: &Work<'_>,
+    record: &Value,
+    old: &Value,
+    library: &Value,
+    merged: &Value,
+) -> Local<Value> {
+    let prior = if library["hasContent"] == true
+        && instant(&library["readAt"]) == instant(&old["readAt"])
+    {
+        Entry::metadata(library)
+    } else {
+        Entry::detail(record, old)
+    };
+    panels::retained(
+        prior.version,
+        prior.library,
+        &old["readAt"],
+        &source::version(work, record)?,
+        merged,
+    )
+}
+
 fn precision(v: &Value) -> TimeDelta {
     if v["precision"] == "seconds" {
         TimeDelta::seconds(1)
@@ -28,7 +51,6 @@ fn past_margin(v: &Value, read: DateTime<FixedOffset>) -> bool {
         .is_some_and(|modified| read - modified >= precision(v) + TimeDelta::minutes(2))
 }
 
-#[cfg(test)]
 pub(super) fn observe(work: &Work<'_>, personal: &Value, detail: &Value) -> Local<Value> {
     let mut version = source::version(work, personal)?;
     if version.is_null()

@@ -184,7 +184,9 @@ fn unread(detail: &Value, changes: &Value) -> Local<Value> {
     Ok(json!({"count":total,"rows":first.into_values().collect::<Vec<_>>()}))
 }
 
-fn change_view(changes: &Value) -> Local<Value> {
+pub(in crate::ui::original::records_cache::personal) fn change_view(
+    changes: &Value,
+) -> Local<Value> {
     if changes.is_null() {
         return Ok(Value::Null);
     }

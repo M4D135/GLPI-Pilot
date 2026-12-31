@@ -5,6 +5,8 @@ use crate::{ui::collect::live::original::Reader, workspace::sources};
 const LOST: &str = "Session GLPI fermée ou modifiée. Reconnectez-vous.";
 const CLOSED: &str = "Connexion interrompue.";
 mod displayed;
+mod private_ticket;
+use private_ticket::PendingRead;
 const COLLECT_DISPLAYED: usize = 0x4c32;
 const NAME_LIVE: *const u16 = w!("GlpiPilotOriginalLive64");
 
@@ -78,6 +80,7 @@ impl Frame {
     }
 }
 pub(super) struct Connection {
+    ticket: Option<PendingRead>,
     browser: Browser,
     frame: Frame,
     reader: Reader,
@@ -108,6 +111,7 @@ impl Connection {
         let frame = Frame::new(win.hwnd)?;
         let browser = Browser::new(Parent(frame.0), site, fixture_only).map_err(|_| FAILED)?;
         let mut c = Self {
+            ticket: None,
             browser,
             frame,
             reader: Reader::new(limits),
@@ -213,6 +217,9 @@ impl Connection {
             }
             return Ok(None);
         }
+        if self.ticket.is_some() {
+            return self.advance_ticket();
+        }
         if self.viewing {
             return self.reader.advance_open(&self.browser);
         }
@@ -288,6 +295,12 @@ impl State {
     }
     pub(in crate::ui::original) fn cancel(&mut self, id: &str) {
         if self.pending(id) {
+            if let Some(c) = self.connection.as_mut()
+                && c.ticket.take().is_some()
+            {
+                c.request = None;
+                return;
+            }
             self.connection = None;
         } else if let Some(c) = self.connection.as_mut()
             && c.last_query.as_deref() == Some(id)
@@ -432,6 +445,15 @@ impl Host {
             Ok(None) => (),
             Ok(Some(mut value)) => {
                 let id = c.request.take().ok_or(LOST)?;
+                if let Some(pending) = c.ticket.take() {
+                    let result = if c.ticket_ready() {
+                        self.finish_ticket_read(web, pending.target, value)
+                    } else {
+                        Err(LOST)
+                    };
+                    reply(web, &id, result)?;
+                    return Ok(());
+                }
                 if c.publishing && value["connected"] == true {
                     let site = c.browser.site.home().to_owned();
                     let valid = self.live_site().is_ok_and(|s| s.home() == site)
@@ -475,6 +497,14 @@ impl Host {
             }
             Err(reason) => {
                 let id = c.request.take();
+                if c.ticket.take().is_some()
+                    && valid
+                    && c.ticket_ready()
+                    && let Some(id) = &id
+                {
+                    reply(web, id, Err(reason))?;
+                    return Ok(());
+                }
                 self.relais_live.connection = None;
                 self.forget_grid(web)?;
                 if let Some(id) = id {
@@ -778,6 +808,24 @@ pub(in crate::ui) fn check_live(file: &mut std::fs::File) -> Result<()> {
     if c.publish(&mut grid, &mut rev, &Default::default())? != 2 || rev != 2 || !grid.live() {
         return Err(LOST.into());
     }
+    let active = c.browser.current();
+    records_cache::personal::ReadTarget::check_on_fixture(rev, |target| {
+        c.begin_ticket("ticket-75", target)?;
+        let detail = wait(&win, &mut c).map_err(|_| LOST)?;
+        let pending = c.ticket.take().ok_or(LOST)?;
+        if !c.ticket_ready() || c.browser.current() != active || fixture::posts() != 0 {
+            return Err(LOST);
+        }
+        Ok((pending.target, detail))
+    })?;
+    writeln!(
+        file,
+        "LIVE personal · #75 follow-up, private copy reopened, wrong ticket rejected, grid unchanged, 0 POST"
+    )?;
+    writeln!(
+        file,
+        "LIVE personal tab · verified panel merged, last action and conversation retained"
+    )?;
     let s = grid.describe(home::session(rev));
     let cell = grid.grid(
         "records.cell",
