@@ -370,3 +370,45 @@ Ces tests utilisent des comptes et des données fictifs dans un répertoire temp
 - `--sitedesk` reproduit désormais les 76 étapes dont 54 refus. Le technicien peut consulter et appliquer une correction depuis les deux fichiers configurés sans accès à l’export administratif. Un test de réussite distinct contrôle la mise à jour et sa sauvegarde. Le changement de profil et l’échec de persistance invalident la confirmation. Le client protège toujours la grille active.
 
 Les outils facultatifs de la palette et le mode compact sont des extensions du client Rust. Ils ne gonflent pas le décompte des 537 commandes. Les essais de la palette utilisent un répondant en mémoire pour les contrôles d’écran, complété par des tests Windows du stockage chiffré. Aucun brouillon ne déclenche d’envoi.
+
+## Suivi des envois, affichage, liste et travaux en cours
+
+Les quatre jeux fictifs de la 6.4 s’obtiennent en exécutant deux fois les options `--receiptrecovery`, `--jobsdesk`, `--recordsdesk` et `--displaydesk` de SourceSessionReference sur des destinations neuves. Comparer les octets puis lancer les tests Rust du portail sous Windows avec les filtres `receipt_recovery`, `jobsdesk`, `recordsdesk` et `displaydesk`.
+
+- Après interruption, les reçus, brouillons privés, profils et limites de texte sont contrôlés après réouverture. Le rapprochement du brouillon couvre 42 cas distincts. Les essais de formulaires interceptent les requêtes. Le statut inconnu exige une relecture et ne déclenche jamais une seconde écriture.
+- Les activations et les arrêts du journal sont privés. Les ordres d’annulation répondent aussi à l’utilisateur simple. Les messages du journal global de la 6.4 ne sont pas repris. Le client garde le résultat d’une transaction en cours de validation et ne force pas l’arrêt d’un processus tiers.
+- Les listes et l’atelier de correction partagent les mêmes localisations. Le retour à une ligne exige un identifiant unique et le même périmètre. Une page isolée ne prouve pas l’équivalence d’un relevé à l’autre.
+- Les réglages affichés sont relus sur disque. Un autre profil ou une écriture concurrente invalide le contexte de sauvegarde. Ces tests comparent les données et le comportement. Ils ne certifient pas les pixels ni le placement sur un second écran.
+- La comparaison par ticket et les aides de la palette complètent la fenêtre d’origine sans modifier le total des 537 commandes. Les essais visuels utilisent un répondant en mémoire pour ces aides et des contrôles Rust séparés pour les données.
+
+## Requêtes de service, chronologie et relevés hors connexion
+
+Les options `--querydesk`, `--querylinks` et `--offlinecollection` de SourceSessionReference produisent chacune un fichier sur une destination neuve. Deux exécutions indépendantes ont produit les mêmes octets. Sous Windows exécuter les tests du portail avec les filtres `requetes::desk`, `offlinecollection_`, `guide_` et `retention_`.
+
+- Sur trois relevés, 89 demandes d’aperçu et 164 explications couvrent aussi dix refus. Les identifiants de calcul sont vérifiés puis remplacés par leurs indices d’émission dans les deux programmes. Quatre autres contextes contrôlent 168 effets de 12 comparaisons sur les indicateurs, y compris les refus de filtre et la conservation du résultat antérieur. Les essais ne prouvent pas les temps d’annulation sur une très grande table.
+- Sur deux caches fictifs sans passage conservé, 58 commandes vérifient l’état, les droits et les refus. Le fuseau doit être celui de Windows et l’instant de l’activité doit être lisible avant remplacement par deux repères fixes. Une installation non prouvée ne peut pas reprendre le journal du profil sélectionné. La fenêtre restaure aujourd’hui les copies de fichiers. Le cas d’un cache navigateur avec un journal existant reste à raccorder.
+- Les aides de chronologie exigent des mentions publiques explicites et refusent de déduire un intervalle sur un extrait filtré ou incomplet. Les repères privés recherchent une empreinte unique de la ligne entière sans copier le message. Le nettoyage facultatif des versions ne retire que les anciennes versions du type retenu. Chaque texte courant reste conservé. Les contrôles de fenêtre sur répondant fictif complètent ceux du stockage Windows et ne comptent pas comme de nouvelles commandes de la 6.4.
+
+## Contributions, apprentissage manuel et simulations de charge
+
+Les options `--teamdesk` et `--relaydesk` de SourceSessionReference produisent sur des chemins neufs deux séries de commandes sur des données fictives. Refaire les deux passages et comparer les octets. Exécuter les tests Windows du client avec les filtres `teamdesk_`, `relaydesk_`, `workload_observed_age`, `workload_rounding` et `demo_priority_change`.
+
+- Les 38 appels d’équipe couvrent 20 refus. La réouverture contrôle le tri, la suppression et les révisions. Le mode privé a son propre registre chiffré. La synchronisation ultérieure ne reprend pas les documents privés. En mode partagé, les écritures confirmées entrent dans la file de synchronisation, même si le document porte le statut de brouillon. Le contrôle utilise un dossier fictif sans connexion. Le contenu JSONL est contrôlé séparément de la boîte de dialogue.
+- Les 67 commandes de mémoire, dont 19 refus, couvrent aussi deux réouvertures. Les identifiants variables sont remplacés après contrôle. Un ticket modifié, un passage remplacé ou un changement d’identité invalident la preuve. Les anciens avis opaques restent conservés. Le test d’un demandeur utilise une identité fictive explicite, sans l’inférer d’une entité ou d’une adresse.
+- L’âge et les simulations lisent le relevé courant. Les tickets sans identifiant unique ou sans statut reconnu sont décomptés séparément. Le rang des 90 % utilise le plafond du rang croissant. Le groupe le plus ancien contient le plafond de 10 % des ouverts datés, avec départage par identifiant. Seul un compteur explicite autorise à indiquer l’absence de suivi public. Les tests de palette sur répondant fictif vérifient les hypothèses, leur invalidation et le retour aux lignes du relevé. Aucune hypothèse ne crée une affectation ou un rendez-vous.
+
+## Modification des requêtes et dates de synchronisation
+
+Les deux sorties de `--queryedits` sont identiques. Les tests Windows `queryedits_` relisent les définitions chiffrées à chaque étape des 90 commandes de référence, y compris 59 refus et 11 états. Les calculs et les aperçus d’import sont identifiés par ordre d’émission après contrôle du format. Les variantes de vocabulaire propres à la démonstration sont testées séparément.
+
+Le contrôle `sync_timing_` utilise deux emplacements fictifs de partage sur disque. Un succès suppose l’échange des tickets et de l’équipe, et ne déclenche jamais une seconde écriture si son reçu local échoue. La consultation du calendrier ne lance aucune synchronisation. Elle exclut les reçus étrangers, incomplets ou illisibles et ne recrée pas l’autorisation d’envoi automatique après redémarrage.
+
+## Alertes et santé des collectes
+
+Les tests `alertdesk_` rejouent les observations d’une collecte sur les deux moteurs, en mémoire côté référence et avec un journal chiffré côté Rust. Les 34 commandes comprennent sept évaluations automatiques. Les essais de santé séparent le dernier succès, la dernière tentative et le seuil d’échecs. Un changement de sélection invalide la liaison au catalogue. Le test ne contacte aucun serveur GLPI.
+
+La référence `--alertseries` complète les mesures sur quatre configurations par trois séries de 109 mesures. La comparaison porte aussi sur les indices des contributeurs lorsque deux lignes ont le même numéro et sur les valeurs remplacées par le dictionnaire du rôle.
+
+## Plannings et conflits simultanés
+
+`--calendarpairs` enregistre sept demandes dans la base SQLite jetable, dont un refus de profil et deux divergences pour le même rendez-vous. La projection Rust décompte séparément les conflits par identifiant. `--calendarclock` compare les quatorze états exposés par la fiche et le résumé, après réouverture ou changement de destination. Les dates fixes sont injectées uniquement dans le profil temporaire. Les pannes et interruptions de synchronisation ne sont pas couvertes par ce dernier essai.
