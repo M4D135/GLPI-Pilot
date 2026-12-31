@@ -368,13 +368,20 @@ impl LocalFileState {
 
     pub(in crate::ui::original) fn calendar_catalog(&self, settings: &Value) -> Local<Vec<Value>> {
         let mut rows = vec![];
-        self.each_ticket(settings, |_| true, |row| rows.push(row))?;
+        self.each_ticket(settings, false, |_| true, |row| rows.push(row))?;
+        Ok(rows)
+    }
+
+    pub(in crate::ui::original) fn dispatch_catalog(&self, settings: &Value) -> Local<Vec<Value>> {
+        let mut rows = vec![];
+        self.each_ticket(settings, true, |_| true, |row| rows.push(row))?;
         Ok(rows)
     }
 
     fn each_ticket(
         &self,
         settings: &Value,
+        dispatch: bool,
         wanted: impl Fn(usize) -> bool,
         mut visit: impl FnMut(Value),
     ) -> Local<()> {
@@ -506,7 +513,13 @@ impl LocalFileState {
                 if place["siteState"] != "ambiguous" {
                     site_id = place["siteId"].as_str().unwrap_or_default();
                 }
-                if let Some(s) = places["sites"]
+                if dispatch {
+                    // Planning territories are cities, not named buildings.
+                    location = place["cityName"]
+                        .as_str()
+                        .filter(|s| !s.is_empty())
+                        .unwrap_or(location);
+                } else if let Some(s) = places["sites"]
                     .as_array()
                     .into_iter()
                     .flatten()
@@ -588,6 +601,7 @@ fn page(
     if let Some(file) = file {
         file.each_ticket(
             settings,
+            false,
             |i| {
                 search.is_none_or(|s| s.contains(&i))
                     && filter.rows.as_ref().is_none_or(|s| s.contains(&i))

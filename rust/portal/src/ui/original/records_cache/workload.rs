@@ -10,6 +10,8 @@ use glpi_pilot::{
 };
 use std::collections::{BTreeMap, BTreeSet};
 
+mod coverage;
+pub(super) mod export;
 #[cfg(test)]
 mod session;
 
@@ -53,6 +55,7 @@ impl LocalFileState {
 
 pub(in crate::ui::original) struct Context<'a> {
     pub data: Option<&'a Source<'a>>,
+    pub catalog: &'a [Value],
     pub extracted_at: &'a str,
     pub today: NaiveDate,
     pub identity: &'a str,
@@ -391,13 +394,7 @@ impl Activity {
     ) -> Local<Value> {
         let search = plain(field(a, "search", 300, "Champ texte invalide : search")?);
         let (page, size) = page(a)?;
-        let date = match field(a, "date", 40, "Champ texte invalide : date")? {
-            "" => context.today,
-            value => NaiveDate::parse_from_str(value, "%Y-%m-%d")
-                .ok()
-                .filter(|v| v.to_string() == value)
-                .ok_or(DATE)?,
-        };
+        let date = export::day(a, context.today)?;
         let mut filtered = Vec::new();
         for p in self.people.values() {
             if !search.is_empty() && !plain(&p.name).contains(&search) {
@@ -452,9 +449,15 @@ impl Context<'_> {
     ) -> Local<Value> {
         demo::tableaux::check_access(role, op)?;
         match op {
-            "workplace.technicians.rows" | "workplace.technicians.get" => {
+            "workplace.technicians.rows"
+            | "workplace.technicians.get"
+            | "workplace.technicians.coverage"
+            | "workplace.technicians.relief" => {
                 if a["revision"] != self.revision {
                     return Err(REV);
+                }
+                if op.ends_with(".coverage") || op.ends_with(".relief") {
+                    return coverage::request(self, book, op, a);
                 }
                 let d = self.data.ok_or(NONE)?;
                 let activity = Activity::read(d);

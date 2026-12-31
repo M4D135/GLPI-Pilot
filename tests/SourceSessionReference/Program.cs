@@ -23,6 +23,8 @@ if (args.Length==2 && args[0]=="--agendaexports") {await AgendaExports.Run(args[
 if (args.Length==2 && args[0]=="--agendaslots") {await AgendaSlots.Run(args[1]);return;}
 if (args.Length==2 && args[0]=="--matrices") {await Matrices.Run(args[1]);return;}
 if (args.Length==2 && args[0]=="--workload") {await Workload.Run(args[1]);return;}
+if (args.Length==2 && args[0]=="--coverage") {await Coverage.Run(args[1]);return;}
+if (args.Length==2 && args[0]=="--technicianfiles") {await TechnicianFiles.Run(args[1]);return;}
 if (args.Length==2 && args[0]=="--agendachanges") {await AgendaChanges.Run(args[1]);return;}
 if (args.Length==2 && args[0]=="--chronology") {await Chronology.Run(args[1]);return;}
 if (args.Length==2 && args[0]=="--choice") {await People.Run(args[1],true);return;}

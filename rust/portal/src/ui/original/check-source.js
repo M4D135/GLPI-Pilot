@@ -118,13 +118,19 @@ void (async () => {
         roster.people[0].fromCalendar || !roster.people[0].fromSource) throw Error('roster');
     const technician='workplace.technicians.';
     const techKey={technicianKey:'Rappel'};
-    const pickTech=await api.call(technician+'save',{...techKey,preference:{favorite:true,activeTarget:4}});
+    const pickTech=await api.call(technician+'save',{...techKey,preference:{favorite:true,activeTarget:4,primaryTerritories:['Nord'],skills:['Réseau'],unavailableFrom:'2026-10-22',unavailableUntil:'2026-10-23'}});
     const savedTech=await api.call(technician+'preference',techKey);
     const workload=await api.call(technician+'get',{revision:applied.revision,favorites:true});
     const assignedRows=await api.call(technician+'rows',{...techKey,measure:'total',revision:applied.revision});
     if (pickTech.key!=='RAPPEL' || !savedTech.preference.favorite || savedTech.preference.activeTarget!==4 ||
         !workload.available || workload.total!==1 || workload.rows[0].key!=='RAPPEL' ||
         assignedRows.total!==1 || assignedRows.rows[0].rowIndex!==2) throw Error('workload');
+    const dayScope={revision:applied.revision,date:'2026-10-22'};
+    const teamGrid=await api.call(technician+'coverage',{...dayScope,days:1,territory:'Nord',skill:'Réseau'});
+    const relief=await api.call(technician+'relief',{...dayScope,technicianKey:'RAPPEL'});
+    const teamFile=await api.call(technician+'export',dayScope);
+    if(teamGrid.total!==2 || teamGrid.rows?.length!==2 || !relief.empty || teamFile.saved ||
+        teamFile.preparedRows!==3 || !(teamFile.preparedBytes>200)) throw Error('coverage');
     await api.call(technician+'save',{...techKey,preference:{}});
     if((await api.call(technician+'preference',techKey)).preference.favorite) throw Error('workload');
     const followup=await api.call('dashboard.get',{businessView:'followup'});
@@ -144,6 +150,8 @@ void (async () => {
     const chosen=await api.call('identity.set',{key:'RAPPEL',revision:applied.revision});
     if (chosen.revision!==applied.revision+1 ||
         (await api.call('identity.get',{currentOnly:true})).current?.key!=='RAPPEL') throw Error('choose');
+    const chosenByTeam=await api.call(technician+'me',techKey);
+    if(chosenByTeam.personalTechnician!=='RAPPEL') throw Error('coverage');
     const sameCalendar=await api.call('calendar.identity',{key:'RAPPEL'});
     const samePerson=await api.call('identity.set',{key:'RAPPEL',revision:chosen.revision});
     if (sameCalendar.personalTechnician!=='RAPPEL' || samePerson.revision!==chosen.revision ||
@@ -250,4 +258,4 @@ void (async () => {
     if((await api.call('dashboard.layout.get',{personal:true})).activeBoardId!==id.boardId) throw Error('redo');
     await api.call('dashboard.layout.undo',{personal:true});
     document.body.dataset.localSourceTest = 'ok';
-})().catch(err=>{document.body.dataset.localSourceTest=['workload','chronology','appointment','matrix','slots','participants','exportagenda','catalog','rostersave','reminders','ticketagenda','agenda','linkedagenda','diagnostic','weatherprofile','import','grid','metrics','rows','restore','view','export','mapping','isolation','quality','query','querysave','queryrun','queryrestore','querycopy','querypack','querypackrestore','queryimport','querywidget','querywidgetrows','queryundo','deckwidget','deckread','deckreset','roster','choose','mine','personalexport','clear','board','undo','redo'].includes(err.message)?err.message:'bridge'});
+})().catch(err=>{document.body.dataset.localSourceTest=['coverage','workload','chronology','appointment','matrix','slots','participants','exportagenda','catalog','rostersave','reminders','ticketagenda','agenda','linkedagenda','diagnostic','weatherprofile','import','grid','metrics','rows','restore','view','export','mapping','isolation','quality','query','querysave','queryrun','queryrestore','querycopy','querypack','querypackrestore','queryimport','querywidget','querywidgetrows','queryundo','deckwidget','deckread','deckreset','roster','choose','mine','personalexport','clear','board','undo','redo'].includes(err.message)?err.message:'bridge'});

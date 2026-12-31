@@ -839,6 +839,9 @@ impl Host {
             }
             return Ok(result);
         }
+        if self.demo.is_none() && op == "workplace.technicians.export" {
+            return self.export_technicians(win, web, id, args);
+        }
         if matches!(
             op,
             "workplace.planning.export"
@@ -1991,8 +1994,11 @@ impl Host {
                                     )?
                                 }
                             }
-                            "identity.set" | "identity.create" | "identity.clear"
+                            "identity.set"
+                            | "identity.create"
+                            | "identity.clear"
                             | "calendar.identity"
+                            | "workplace.technicians.me"
                                 if self.demo.is_none() =>
                             {
                                 let key = answer

@@ -42,6 +42,7 @@ fn workload_640_replays_64_activity_and_preference_commands() {
             &mapping,
         );
         let context = Context {
+            catalog: &[],
             data: (mode != "noSource").then_some(&source),
             extracted_at: extracted,
             today: opened.date(),
@@ -122,4 +123,91 @@ fn original_row_previews_clip_in_utf16_and_keep_the_initial_row_index() {
         clip(&split),
         format!("{}�… [texte tronqué dans cet aperçu]", "x".repeat(3999))
     );
+}
+
+#[test]
+fn export_and_choose_current_technician_replay_csv_and_identity_640() {
+    use crate::{ui::original::records_cache::people, workspace::Roster};
+    let cases: Value = serde_json::from_str(include_str!(
+        "../../../../../../parity/technicianfiles-session.json"
+    ))
+    .unwrap();
+    let mut total = 0;
+    for case in cases["cases"].as_array().unwrap() {
+        let rows = List::from_snapshot(
+            serde_json::from_value(case["headers"].clone()).unwrap(),
+            serde_json::from_value(case["rows"].clone()).unwrap(),
+        )
+        .unwrap();
+        let mut file = LocalFileState::new("activity".into(), rows, false);
+        file.cached = true;
+        file.loaded_at = case["extractedAt"].as_str().unwrap().into();
+        file.mapping =
+            demo::correspondance::State::restored(&json!({"columnMappings":case["mappings"]}))
+                .unwrap();
+        let source=file.workload_source(&json!({"sourceKind":"browser","complete":true,"provenance":{"scopeVerified":true}})).unwrap();
+        let mut roster = Roster::default();
+        let mut book = book();
+        let base = case["revision"].as_u64().unwrap();
+        let mut revision = base;
+        for (i, step) in case["calls"].as_array().unwrap().iter().enumerate() {
+            let ctx = Context {
+                data: (case["mode"] != "noSource").then_some(&source),
+                catalog: &[],
+                today: source.opened.date(),
+                identity: "",
+                revision,
+                extracted_at: &file.loaded_at,
+            };
+            let role = Role::parse(step["role"].as_str().unwrap()).unwrap();
+            let op = step["op"].as_str().unwrap();
+            let a = &step["input"];
+            let mut events = Value::Array(Vec::new());
+            let mut exported = Value::Null;
+            let response = match op {
+                "workplace.technicians.export" => ctx.csv(role, a, &book).map(|csv| {
+                    if step["cancel"] == true {
+                        return json!({"saved":false});
+                    }
+                    assert_eq!(
+                        csv.name,
+                        format!(
+                            "GLPI-Equipe-{}.csv",
+                            a["date"].as_str().unwrap().replace('-', "")
+                        )
+                    );
+                    let result = csv.result(&format!("equipe-{i}.csv"));
+                    exported = json!(String::from_utf8(csv.bytes).unwrap());
+                    result
+                }),
+                "workplace.technicians.me" => ctx.choose(role, a).and_then(|key| {
+                    let changed = roster.personal().unwrap_or("") != key;
+                    people::run(
+                        &mut roster,
+                        Some(&file),
+                        "calendar.identity",
+                        &json!({"key":key}),
+                        revision,
+                    )?;
+                    revision += u64::from(changed);
+                    events = json!(people::identity_events(changed));
+                    Ok(json!({"personalTechnician":key}))
+                }),
+                "workplace.technicians.save" => ctx.request(role, op, a, &mut book),
+                _ => panic!("unsupported reference command"),
+            };
+            let (result, error) = match response {
+                Ok(v) => (v, ""),
+                Err(e) => (Value::Null, e),
+            };
+            assert_eq!(error, step["error"], "case {i} {op}");
+            assert_eq!(result, step["result"], "case {i} {op}");
+            assert_eq!(exported, step["csv"], "case {i} {op}");
+            assert_eq!(revision - base, step["delta"]);
+            assert_eq!(roster.personal().unwrap_or(""), step["identity"]);
+            assert_eq!(events, step["events"]);
+            total += 1;
+        }
+    }
+    assert_eq!(total, 18);
 }

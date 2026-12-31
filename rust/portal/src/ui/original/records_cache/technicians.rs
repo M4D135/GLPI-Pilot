@@ -8,6 +8,10 @@ pub(in crate::ui::original) const OPS: &[&str] = &[
     "workplace.technicians.rows",
     "workplace.technicians.preference",
     "workplace.technicians.save",
+    "workplace.technicians.me",
+    "workplace.technicians.export",
+    "workplace.technicians.coverage",
+    "workplace.technicians.relief",
 ];
 const SAVE: &str = "workplace.technicians.save";
 const CHANGED: &str = "Le relevé a changé. Actualisez cet écran avant de poursuivre.";
@@ -35,6 +39,90 @@ fn execute(
     Ok(result)
 }
 impl Host {
+    pub(in crate::ui::original) fn export_technicians(
+        &mut self,
+        win: &Window,
+        web: &Original,
+        id: &str,
+        a: &Value,
+    ) -> Local<Value> {
+        let epoch = policy::generation();
+        let profile = self.profile;
+        let role = profile.active();
+        let valid = || {
+            if role == Role::User
+                || self.demo.is_some()
+                || self.journal.active()
+                || self.change
+                || policy::blocked()
+                || policy::profile() != profile
+                || policy::generation() != epoch
+                || web.local_source().is_none()
+            {
+                return Err(PROFILE);
+            }
+            if self.archives.busy()
+                || self.relais_live.busy()
+                || self.pending.is_some()
+                || a["revision"] != self.revision
+            {
+                return Err(CHANGED);
+            }
+            Ok(())
+        };
+        let build = || {
+            valid()?;
+            let file = self.records_cache.file.as_ref();
+            let session = self.current();
+            let data = file.map(|f| f.workload_source(&session)).transpose()?;
+            let ctx = workload::Context {
+                data: data.as_ref(),
+                catalog: &[],
+                today: demo::now()?.date(),
+                identity: "",
+                extracted_at: "",
+                revision: self.revision,
+            };
+            if self.records_cache.testing() {
+                let draft = file.and_then(|f| f.simulated_technicians.as_ref());
+                return ctx.csv(role, a, draft.unwrap_or(&Book::new(&key())));
+            }
+            let base = work::local(self.check)?;
+            let _guard = team::exclusive(&base.join("source-bibliotheque.lock"))?;
+            if archives::read(&base)? != self.archives.source {
+                return Err(CHANGED);
+            }
+            let store = people::active_store(&self.settings.value, self.check, role)?;
+            let prefs = store.dispatch(role, &key())?;
+            ctx.csv(role, a, &prefs)
+        };
+        let doc = build()?;
+        if self.check {
+            return Ok(
+                json!({"saved":false,"preparedRows":doc.rows,"preparedBytes":doc.bytes.len()}),
+            );
+        }
+        let cancel = || json!({"saved":false});
+        let path = match files::dialog(win, Some("csv"), &doc.name, "CSV\0*.csv\0") {
+            Ok(p) => p,
+            Err("Choix annulé.") => return Ok(cancel()),
+            Err(e) => return Err(e),
+        };
+        let file = path.to_str().ok_or(team::IO)?;
+        let target = metrics::file_path(file, "csv")?;
+        let name = target
+            .file_name()
+            .and_then(|n| n.to_str())
+            .ok_or(team::IO)?;
+        if !web.confirming(id,||win.confirm(&format!("Créer un nouveau CSV en clair contenant la charge et la capacité de {} technicien(s) ?\n{file}",doc.rows))){
+            return Ok(cancel())
+        }
+        if doc != build()? {
+            return Err(CHANGED);
+        }
+        team::write_checked(target, &doc.bytes, false, valid)?;
+        Ok(doc.result(name))
+    }
     pub(in crate::ui::original) fn technicians(
         &mut self,
         web: &Original,
@@ -76,13 +164,27 @@ impl Host {
             },
             |f| f.calendar_person(settings),
         );
+        let catalog = if op.ends_with(".coverage") || op.ends_with(".relief") {
+            file.map(|f| f.dispatch_catalog(settings))
+                .transpose()?
+                .unwrap_or_default()
+        } else {
+            Vec::new()
+        };
         let ctx = workload::Context {
+            catalog: &catalog,
             data: data.as_ref(),
             extracted_at: file.map_or("", LocalFileState::workload_date),
             today: demo::now()?.date(),
             identity,
             revision: self.revision,
         };
+        if op == "workplace.technicians.me" {
+            let technician = ctx.choose(role, a)?;
+            valid()?;
+            self.active_identity(web, "calendar.identity", &json!({"key":technician}))?;
+            return Ok(json!({"personalTechnician":technician}));
+        }
         let answer = if self.records_cache.testing() {
             // The test workbook cannot inspect or replace the real preferences.
             let mut draft = file
@@ -124,6 +226,7 @@ mod tests {
         let role = Role::Tech;
         let ctx = workload::Context {
             data: None,
+            catalog: &[],
             extracted_at: "",
             today: "2026-10-22".parse().unwrap(),
             identity: "",

@@ -1031,7 +1031,7 @@ impl Check {
                     Some(stage)=>{writeln!(f,"source failure {stage}")?;return Err("Échec du relevé local.".into())},
                     None=>return Ok(())
                 }
-                writeln!(f,"original CSV import reordered columns filtered grid active rows, mapped quality, personal identity, persisted query reopened and removed, packs and hierarchy, linked query widget and undo, saved slides, diagnostic scope and business profile, live ticket agenda, resources and reminders, indicator catalogue, calendar files, participation details, slot proposals and matrices, appointment edits, repeated identity and ticket chronology, technician workload, CSV and XLSX projection, source restoration and board undo without data ok")?;
+                writeln!(f,"original CSV import reordered columns filtered grid active rows, mapped quality, personal identity, persisted query reopened and removed, packs and hierarchy, linked query widget and undo, saved slides, diagnostic scope and business profile, live ticket agenda, resources and reminders, indicator catalogue, calendar files, participation details, slot proposals and matrices, appointment edits, repeated identity and ticket chronology, technician workload, coverage and team CSV, CSV and XLSX projection, source restoration and board undo without data ok")?;
                 web.probe(include_str!("check-selections.js"));
             }
             131=>{

@@ -1,0 +1,482 @@
+{
+  "cases": [
+    {
+      "mode": "standard",
+      "headers": [
+        "ID",
+        "Statut",
+        "Techniciens",
+        "\u00C9ch\u00E9ance",
+        "Priorit\u00E9",
+        "Titre"
+      ],
+      "rows": [
+        [
+          "2",
+          "En attente",
+          "\u00C9va Test;Z\u00E9lie",
+          "20/10/2026",
+          "Haute",
+          "Titre fictif"
+        ],
+        [
+          "1",
+          "Nouveau",
+          "Jo;Z\u00E9lie",
+          "01/10/2026",
+          "Normale",
+          "Autre ticket"
+        ],
+        [
+          "3",
+          "Clos",
+          "Jo",
+          "",
+          "Haute",
+          "D\u00E9j\u00E0 clos"
+        ],
+        [
+          "7",
+          "Ind\u00E9termin\u00E9",
+          "=FICTIF",
+          "",
+          "",
+          "Essai"
+        ],
+        [
+          "8",
+          "Nouveau",
+          "Jo;Jo",
+          "01/01/2027",
+          "Majeure",
+          "Dernier"
+        ]
+      ],
+      "extractedAt": "2026-10-22T09:00:00+00:00",
+      "mappings": {
+        "id": "ID",
+        "status": "Statut",
+        "assignee": "Techniciens",
+        "due": "\u00C9ch\u00E9ance",
+        "priority": "Priorit\u00E9",
+        "title": "Titre"
+      },
+      "revision": 1,
+      "calls": [
+        {
+          "op": "workplace.technicians.export",
+          "input": {
+            "date": "2026-10-22",
+            "revision": 1
+          },
+          "role": "tech",
+          "result": {
+            "saved": true,
+            "name": "equipe-0.csv",
+            "rows": 4
+          },
+          "error": "",
+          "cancel": false,
+          "csv": "\uFEFF\u0022Technicien\u0022;\u0022Tickets observ\u00E9s\u0022;\u0022Actifs\u0022;\u0022Priorit\u00E9 \u00E9lev\u00E9e\u0022;\u0022\u00C9ch\u00E9ance d\u00E9pass\u00E9e\u0022;\u0022Statuts inconnus\u0022;\u0022Objectif local\u0022;\u0022Capacit\u00E9 d\u00E9clar\u00E9e (min)\u0022;\u0022Couverture\u0022\r\n\u0022\u0027=FICTIF\u0022;\u00221\u0022;\u0022\u0022;\u0022\u0022;\u0022\u0022;\u00221\u0022;\u0022\u0022;\u0022\u0022;\u0022Relev\u00E9 complet\u0022\r\n\u0022\u00C9va Test\u0022;\u00221\u0022;\u00221\u0022;\u00221\u0022;\u00220\u0022;\u00220\u0022;\u0022\u0022;\u0022\u0022;\u0022Relev\u00E9 complet\u0022\r\n\u0022Jo\u0022;\u00223\u0022;\u00222\u0022;\u00221\u0022;\u00221\u0022;\u00220\u0022;\u0022\u0022;\u0022\u0022;\u0022Relev\u00E9 complet\u0022\r\n\u0022Z\u00E9lie\u0022;\u00222\u0022;\u00222\u0022;\u00221\u0022;\u00221\u0022;\u00220\u0022;\u0022\u0022;\u0022\u0022;\u0022Relev\u00E9 complet\u0022\r\n",
+          "events": [],
+          "delta": 0,
+          "identity": ""
+        },
+        {
+          "op": "workplace.technicians.me",
+          "input": {
+            "technicianKey": "  jo  "
+          },
+          "role": "tech",
+          "result": {
+            "personalTechnician": "JO"
+          },
+          "error": "",
+          "cancel": false,
+          "csv": null,
+          "events": [
+            "session.changed",
+            "settings.changed",
+            "workplace.changed",
+            "calendar.changed"
+          ],
+          "delta": 1,
+          "identity": "JO"
+        },
+        {
+          "op": "workplace.technicians.me",
+          "input": {
+            "technicianKey": "  jo  "
+          },
+          "role": "tech",
+          "result": {
+            "personalTechnician": "JO"
+          },
+          "error": "",
+          "cancel": false,
+          "csv": null,
+          "events": [
+            "settings.changed",
+            "workplace.changed",
+            "calendar.changed"
+          ],
+          "delta": 1,
+          "identity": "JO"
+        },
+        {
+          "op": "workplace.technicians.me",
+          "input": {
+            "technicianKey": "Inconnu"
+          },
+          "role": "tech",
+          "result": null,
+          "error": "Choisissez une identit\u00E9 pr\u00E9sente dans ce relev\u00E9.",
+          "cancel": false,
+          "csv": null,
+          "events": [],
+          "delta": 1,
+          "identity": "JO"
+        },
+        {
+          "op": "workplace.technicians.me",
+          "input": {
+            "technicianKey": ""
+          },
+          "role": "tech",
+          "result": null,
+          "error": "Identit\u00E9 de technicien invalide.",
+          "cancel": false,
+          "csv": null,
+          "events": [],
+          "delta": 1,
+          "identity": "JO"
+        },
+        {
+          "op": "workplace.technicians.me",
+          "input": {
+            "technicianKey": "  jo  "
+          },
+          "role": "user",
+          "result": null,
+          "error": "Cette op\u00E9ration n\u00E9cessite le profil Technicien ou Administrateur.",
+          "cancel": false,
+          "csv": null,
+          "events": [],
+          "delta": 1,
+          "identity": "JO"
+        },
+        {
+          "op": "workplace.technicians.me",
+          "input": {
+            "technicianKey": "\u00C9va Test"
+          },
+          "role": "tech",
+          "result": {
+            "personalTechnician": "\u00C9VA TEST"
+          },
+          "error": "",
+          "cancel": false,
+          "csv": null,
+          "events": [
+            "session.changed",
+            "settings.changed",
+            "workplace.changed",
+            "calendar.changed"
+          ],
+          "delta": 2,
+          "identity": "\u00C9VA TEST"
+        },
+        {
+          "op": "workplace.technicians.export",
+          "input": {
+            "date": "2026-10-22",
+            "revision": 3
+          },
+          "role": "user",
+          "result": null,
+          "error": "Cette op\u00E9ration n\u00E9cessite le profil Technicien ou Administrateur.",
+          "cancel": false,
+          "csv": null,
+          "events": [],
+          "delta": 2,
+          "identity": "\u00C9VA TEST"
+        },
+        {
+          "op": "workplace.technicians.export",
+          "input": {
+            "date": "2026-10-22",
+            "revision": 3
+          },
+          "role": "tech",
+          "result": {
+            "saved": false
+          },
+          "error": "",
+          "cancel": true,
+          "csv": null,
+          "events": [],
+          "delta": 2,
+          "identity": "\u00C9VA TEST"
+        },
+        {
+          "op": "workplace.technicians.export",
+          "input": {
+            "date": "2026-10-22",
+            "revision": 4
+          },
+          "role": "tech",
+          "result": null,
+          "error": "Le relev\u00E9 a chang\u00E9. Actualisez cet \u00E9cran avant de poursuivre.",
+          "cancel": false,
+          "csv": null,
+          "events": [],
+          "delta": 2,
+          "identity": "\u00C9VA TEST"
+        },
+        {
+          "op": "workplace.technicians.export",
+          "input": {
+            "date": "31/02/2026",
+            "revision": 3
+          },
+          "role": "tech",
+          "result": null,
+          "error": "Date attendue au format AAAA-MM-JJ.",
+          "cancel": false,
+          "csv": null,
+          "events": [],
+          "delta": 2,
+          "identity": "\u00C9VA TEST"
+        },
+        {
+          "op": "workplace.technicians.save",
+          "input": {
+            "technicianKey": "Jo",
+            "preference": {
+              "favorite": true,
+              "activeTarget": 4,
+              "dailyCapacityMinutes": 450,
+              "unavailableFrom": "2026-10-23",
+              "unavailableUntil": "2026-10-24"
+            }
+          },
+          "role": "tech",
+          "result": {
+            "key": "JO",
+            "preference": {
+              "favorite": true,
+              "activeTarget": 4,
+              "notes": "",
+              "skills": [],
+              "primaryTerritories": [],
+              "backupTerritories": [],
+              "dailyCapacityMinutes": 450,
+              "estimatedTicketMinutes": null,
+              "unavailableFrom": "2026-10-23T00:00:00",
+              "unavailableUntil": "2026-10-24T00:00:00",
+              "availabilityNote": "",
+              "workPeriods": [],
+              "capacityDays": [],
+              "categoryEstimates": []
+            }
+          },
+          "error": "",
+          "cancel": false,
+          "csv": null,
+          "events": [],
+          "delta": 2,
+          "identity": "\u00C9VA TEST"
+        },
+        {
+          "op": "workplace.technicians.export",
+          "input": {
+            "date": "2026-10-22",
+            "revision": 3
+          },
+          "role": "tech",
+          "result": {
+            "saved": true,
+            "name": "equipe-12.csv",
+            "rows": 4
+          },
+          "error": "",
+          "cancel": false,
+          "csv": "\uFEFF\u0022Technicien\u0022;\u0022Tickets observ\u00E9s\u0022;\u0022Actifs\u0022;\u0022Priorit\u00E9 \u00E9lev\u00E9e\u0022;\u0022\u00C9ch\u00E9ance d\u00E9pass\u00E9e\u0022;\u0022Statuts inconnus\u0022;\u0022Objectif local\u0022;\u0022Capacit\u00E9 d\u00E9clar\u00E9e (min)\u0022;\u0022Couverture\u0022\r\n\u0022\u0027=FICTIF\u0022;\u00221\u0022;\u0022\u0022;\u0022\u0022;\u0022\u0022;\u00221\u0022;\u0022\u0022;\u0022\u0022;\u0022Relev\u00E9 complet\u0022\r\n\u0022\u00C9va Test\u0022;\u00221\u0022;\u00221\u0022;\u00221\u0022;\u00220\u0022;\u00220\u0022;\u0022\u0022;\u0022\u0022;\u0022Relev\u00E9 complet\u0022\r\n\u0022Jo\u0022;\u00223\u0022;\u00222\u0022;\u00221\u0022;\u00221\u0022;\u00220\u0022;\u00224\u0022;\u0022450\u0022;\u0022Relev\u00E9 complet\u0022\r\n\u0022Z\u00E9lie\u0022;\u00222\u0022;\u00222\u0022;\u00221\u0022;\u00221\u0022;\u00220\u0022;\u0022\u0022;\u0022\u0022;\u0022Relev\u00E9 complet\u0022\r\n",
+          "events": [],
+          "delta": 2,
+          "identity": "\u00C9VA TEST"
+        },
+        {
+          "op": "workplace.technicians.export",
+          "input": {
+            "date": "2026-10-23",
+            "revision": 3
+          },
+          "role": "tech",
+          "result": {
+            "saved": true,
+            "name": "equipe-13.csv",
+            "rows": 4
+          },
+          "error": "",
+          "cancel": false,
+          "csv": "\uFEFF\u0022Technicien\u0022;\u0022Tickets observ\u00E9s\u0022;\u0022Actifs\u0022;\u0022Priorit\u00E9 \u00E9lev\u00E9e\u0022;\u0022\u00C9ch\u00E9ance d\u00E9pass\u00E9e\u0022;\u0022Statuts inconnus\u0022;\u0022Objectif local\u0022;\u0022Capacit\u00E9 d\u00E9clar\u00E9e (min)\u0022;\u0022Couverture\u0022\r\n\u0022\u0027=FICTIF\u0022;\u00221\u0022;\u0022\u0022;\u0022\u0022;\u0022\u0022;\u00221\u0022;\u0022\u0022;\u0022\u0022;\u0022Relev\u00E9 complet\u0022\r\n\u0022\u00C9va Test\u0022;\u00221\u0022;\u00221\u0022;\u00221\u0022;\u00220\u0022;\u00220\u0022;\u0022\u0022;\u0022\u0022;\u0022Relev\u00E9 complet\u0022\r\n\u0022Jo\u0022;\u00223\u0022;\u00222\u0022;\u00221\u0022;\u00221\u0022;\u00220\u0022;\u00224\u0022;\u00220\u0022;\u0022Relev\u00E9 complet\u0022\r\n\u0022Z\u00E9lie\u0022;\u00222\u0022;\u00222\u0022;\u00221\u0022;\u00221\u0022;\u00220\u0022;\u0022\u0022;\u0022\u0022;\u0022Relev\u00E9 complet\u0022\r\n",
+          "events": [],
+          "delta": 2,
+          "identity": "\u00C9VA TEST"
+        }
+      ]
+    },
+    {
+      "mode": "empty",
+      "headers": [
+        "ID",
+        "Statut",
+        "Techniciens",
+        "\u00C9ch\u00E9ance",
+        "Priorit\u00E9",
+        "Titre"
+      ],
+      "rows": [],
+      "extractedAt": "2026-10-22T09:00:00+00:00",
+      "mappings": {
+        "id": "ID",
+        "status": "Statut",
+        "assignee": "Techniciens",
+        "due": "\u00C9ch\u00E9ance",
+        "priority": "Priorit\u00E9",
+        "title": "Titre"
+      },
+      "revision": 1,
+      "calls": [
+        {
+          "op": "workplace.technicians.export",
+          "input": {
+            "date": "2026-10-22",
+            "revision": 1
+          },
+          "role": "tech",
+          "result": {
+            "saved": true,
+            "name": "equipe-0.csv",
+            "rows": 0
+          },
+          "error": "",
+          "cancel": false,
+          "csv": "\uFEFF\u0022Technicien\u0022;\u0022Tickets observ\u00E9s\u0022;\u0022Actifs\u0022;\u0022Priorit\u00E9 \u00E9lev\u00E9e\u0022;\u0022\u00C9ch\u00E9ance d\u00E9pass\u00E9e\u0022;\u0022Statuts inconnus\u0022;\u0022Objectif local\u0022;\u0022Capacit\u00E9 d\u00E9clar\u00E9e (min)\u0022;\u0022Couverture\u0022\r\n",
+          "events": [],
+          "delta": 0,
+          "identity": ""
+        },
+        {
+          "op": "workplace.technicians.me",
+          "input": {
+            "technicianKey": "  jo  "
+          },
+          "role": "tech",
+          "result": null,
+          "error": "Choisissez une identit\u00E9 pr\u00E9sente dans ce relev\u00E9.",
+          "cancel": false,
+          "csv": null,
+          "events": [],
+          "delta": 0,
+          "identity": ""
+        }
+      ]
+    },
+    {
+      "mode": "noSource",
+      "headers": [
+        "ID",
+        "Statut",
+        "Techniciens",
+        "\u00C9ch\u00E9ance",
+        "Priorit\u00E9",
+        "Titre"
+      ],
+      "rows": [
+        [
+          "2",
+          "En attente",
+          "\u00C9va Test;Z\u00E9lie",
+          "20/10/2026",
+          "Haute",
+          "Titre fictif"
+        ],
+        [
+          "1",
+          "Nouveau",
+          "Jo;Z\u00E9lie",
+          "01/10/2026",
+          "Normale",
+          "Autre ticket"
+        ],
+        [
+          "3",
+          "Clos",
+          "Jo",
+          "",
+          "Haute",
+          "D\u00E9j\u00E0 clos"
+        ],
+        [
+          "7",
+          "Ind\u00E9termin\u00E9",
+          "=FICTIF",
+          "",
+          "",
+          "Essai"
+        ],
+        [
+          "8",
+          "Nouveau",
+          "Jo;Jo",
+          "01/01/2027",
+          "Majeure",
+          "Dernier"
+        ]
+      ],
+      "extractedAt": "2026-10-22T09:00:00+00:00",
+      "mappings": {
+        "id": "ID",
+        "status": "Statut",
+        "assignee": "Techniciens",
+        "due": "\u00C9ch\u00E9ance",
+        "priority": "Priorit\u00E9",
+        "title": "Titre"
+      },
+      "revision": 0,
+      "calls": [
+        {
+          "op": "workplace.technicians.export",
+          "input": {
+            "date": "2026-10-22",
+            "revision": 0
+          },
+          "role": "tech",
+          "result": null,
+          "error": "Chargez un relev\u00E9 ou la d\u00E9monstration pour ouvrir cet espace.",
+          "cancel": false,
+          "csv": null,
+          "events": [],
+          "delta": 0,
+          "identity": ""
+        },
+        {
+          "op": "workplace.technicians.me",
+          "input": {
+            "technicianKey": "  jo  "
+          },
+          "role": "tech",
+          "result": null,
+          "error": "Chargez un relev\u00E9 ou la d\u00E9monstration pour ouvrir cet espace.",
+          "cancel": false,
+          "csv": null,
+          "events": [],
+          "delta": 0,
+          "identity": ""
+        }
+      ]
+    }
+  ]
+}
