@@ -297,3 +297,13 @@ La sonde `--calendaradvice` recharge cinq tickets d’une installation fictive, 
 Une ressource inactive peut être choisie dans le calendrier sans devenir disponible pour une intervention. Le technicien choisi retrouve deux tickets dont un seul reste à planifier. Le filtre des tickets réservés tient compte des interventions masquées par la page et de l’installation d’origine. Les suggestions comparent les horaires d’ouverture et les salles compatibles. Aucun rappel système n’est envoyé durant ces contrôles.
 
 Deux autres tests Rust vérifient la conservation des indisponibilités sur le poste et l’interruption entre l’enregistrement de la ressource et celui du choix privé. Le rétablissement ne peut écraser une publication concurrente. La reprise après arrêt brutal entre les deux fichiers, les notifications Windows réelles et le registre complet des tournées restent à éprouver.
+
+## Tournées du relevé et calendrier du poste
+
+Cinq sondes de la version 6.4 exercent 177 appels dont 78 refus sur données fictives. Les 63 étapes de `--tourjournal` comparent le panier, les brouillons, les versions et le contenu du registre après chaque commande. Les 42 étapes de `--tourchanges` couvrent aussi les verrous, la comparaison et la reconstruction. Les 24 appels de `--tourselection` vérifient les filtres de recherche, les sélections périmées, les coordonnées et le réordonnancement de trois étapes.
+
+Les 37 appels de `--tourschedule` comparent les visites, retards, capacités et alertes de présence. Le calcul remplace la version sauvegardée de la tournée par la proposition pour interroger le calendrier. Les 11 appels de `--terrainimpacts` montrent notamment que le regroupement de deux sites fait passer la tournée de trois à deux étapes et les trajets cumulés de 45 à 30 minutes. Le registre de la tournée est relu et comparé octet par octet après chaque action de correction.
+
+Les identifiants et les horodatages générés sont contrôlés puis stabilisés pour les comparaisons. Les opérations du registre privé Rust utilisent un verrou et une écriture chiffrée commune aux tournées et au brouillon. Les essais supplémentaires vérifient les accès révoqués, les écritures concurrentes, la corruption, la seconde observation de même date et le cloisonnement des installations.
+
+Les contrôles ne prouvent pas la reprise des anciens fichiers de tournées C#, les trajets fournis par un serveur, le rafraîchissement météo ni tous les conflits entre plannings partagés. La comparaison de réponses ne garantit pas la parité visuelle.
