@@ -139,6 +139,9 @@ impl Day<'_> {
     }
 }
 impl Session {
+    pub(in crate::ui::original) fn reading_brief(&self) -> bool {
+        self.lookup.job.is_some()
+    }
     pub(in crate::ui::original) fn pending(&self, id: &str) -> bool {
         self.lookup.job.as_ref().is_some_and(|j| j.id == id)
     }

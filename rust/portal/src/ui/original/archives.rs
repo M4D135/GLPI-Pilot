@@ -50,6 +50,9 @@ pub(super) const READ: &[&str] = &[
     "library.ticket",
     "library.reference",
     "library.capture.latest",
+    "library.capture.entries",
+    "library.resolution",
+    "library.loadRecords",
 ];
 const CONNECTION: &str = "source-bibliotheque.v1";
 const FIELDS: [&str; 4] = [
@@ -123,6 +126,7 @@ struct Job {
     preview: bool,
     apply: bool,
     open: bool,
+    load_records: bool,
     stop: Arc<AtomicBool>,
     worker: Option<JoinHandle<Outcome>>,
 }
@@ -278,6 +282,12 @@ impl Host {
         if self.demo.is_some() || self.check {
             return Err("Transfert de données réelles désactivé dans la simulation.");
         }
+        if (READ.contains(&op) || op == "library.conflicts") && self.records_cache.testing() {
+            return Err("Transfert de données réelles désactivé dans la simulation.");
+        }
+        if op == "library.loadRecords" {
+            self.shelf_available()?
+        }
         if self.archives.job.is_some() {
             if self.archives.queue.len() < 12
                 && (op.starts_with("library.history.")
@@ -295,6 +305,9 @@ impl Host {
                             | "library.ticket"
                             | "library.conflicts"
                             | "library.capture.latest"
+                            | "library.capture.entries"
+                            | "library.reference"
+                            | "library.resolution"
                     ))
             {
                 self.archives.queue.push_back(Waiting {
@@ -376,9 +389,6 @@ impl Host {
             return Ok(
                 json!({"revision":self.revision,"settings":self.settings.value,"session":self.current()}),
             );
-        }
-        if op == "library.capture.latest" {
-            return Ok(Value::Null);
         }
         let root = if op == "components.install" {
             String::new()
@@ -654,9 +664,10 @@ impl Host {
                                 Site::parse(&root).ok_or(INVALID)?.home(),
                                 role,
                             )?;
-                            let pending =
-                                store.cache().map(|c| c.pending.len()).unwrap_or_default();
-                            result["team"]["pending"] = json!(pending);
+                            if let Ok(cache)=store.cache(){
+                                result["team"]=json!({"items":cache.items.len(),"pending":cache.pending.len(),"conflicts":cache.conflicts.len()});
+                            }
+                            publish()?;
                             publish()?;
                         }
                         Ok((result, None))
@@ -689,6 +700,7 @@ impl Host {
             preview: op == "library.bootstrap.preview",
             apply: op == "library.bootstrap.apply",
             open: matches!(op, "library.open" | "library.index.open"),
+            load_records: op == "library.loadRecords",
             stop,
             worker: Some(worker),
         });
@@ -827,6 +839,11 @@ impl Host {
             }
             v
         });
+        if job.load_records {
+            let result =
+                answer.and_then(|data| self.accept_shelf(web, data, job.epoch, job.revision));
+            return reply(web, &job.id, result);
+        }
         if let Ok(v) = &mut answer {
             self.journal_answer(web, job.trial.take(), v)?;
         }

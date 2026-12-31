@@ -5,8 +5,8 @@ mod vectors;
 mod words;
 
 pub use vectors::{DIMENSION, Vectors, cosine, pack, shipped_vectors};
-pub use words::content_words;
 pub(crate) use words::distinctive;
+pub use words::{content_words, passage_family};
 
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};

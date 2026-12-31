@@ -1,7 +1,9 @@
 //! Manual, site-scoped definitions. Never import conversations from another
 //! runtime, retain prompts automatically or infer consent from opening a view.
 use super::*;
+mod book;
 mod cited;
+pub(super) use book::Pending;
 #[cfg(test)]
 mod preview;
 use crate::{document::hash, site::Site, vocabulary::Vocabulary, workspace};
@@ -205,6 +207,9 @@ impl Host {
         let role = self.profile.active();
         if policy::blocked() {
             return Err("La session est verrouillée.");
+        }
+        if let Some(reply) = self.private_memory_call(win, web, id, op, a)? {
+            return Ok(reply);
         }
         if op == "relais.memory.dismiss" {
             return self.dismiss(a);

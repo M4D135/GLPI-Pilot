@@ -56,6 +56,9 @@ if (args.Length==2 && args[0]=="--tourschedule") {await TourScheduleChecks.Run(a
 if (args.Length==2 && args[0]=="--tourchanges") {await TourChanges.Run(args[1]);return;}
 if (args.Length==2 && args[0]=="--terrainimpacts") {await TerrainImpacts.Run(args[1]);return;}
 if (args.Length==2 && args[0]=="--tourselection") {await TourSelection.Run(args[1]);return;}
+if (args.Length==2 && args[0]=="--libraryshelf") {await LibraryShelf.Run(args[1]);return;}
+if (args.Length==2 && args[0]=="--captureledger") {await CaptureLedger.Run(args[1]);return;}
+if (args.Length==2 && args[0]=="--relaismemorybook") {await RelaisMemoryBook.Run(args[1]);return;}
 if (args.Length==2 && args[0]=="--receipts") {await Receipts.Run(args[1]);return;}
 if (args.Length==2 && args[0]=="--panels") {await Panels.Run(args[1]);return;}
 if (args.Length==2 && args[0]=="--drafting") {await Drafting.Run(args[1]);return;}

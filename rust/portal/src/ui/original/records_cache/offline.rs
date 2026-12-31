@@ -23,7 +23,12 @@ fn valid(profile: Profile, epoch: i64) -> bool {
 }
 impl LocalFileState {
     pub(super) fn retain(&self, base: &Path, role: Role, guard: impl Fn() -> bool) -> Local<()> {
-        if self.browser.is_some() || self.cached || self.test_mode || !guard() {
+        if self.shelf.is_some()
+            || self.browser.is_some()
+            || self.cached
+            || self.test_mode
+            || !guard()
+        {
             return Err(PROFILE);
         }
         let scope = self.fingerprint.clone().ok_or(ERR_BAD_FILE)?;
@@ -125,7 +130,11 @@ impl Host {
     pub(in crate::ui::original) fn remember_import(&mut self, epoch: i64) -> Local<()> {
         let p = self.profile;
         let current = self.records_cache.file.as_ref().ok_or(ERR_NO_FILE)?;
-        if current.test_mode || current.cached || current.browser.is_some() {
+        if current.shelf.is_some()
+            || current.test_mode
+            || current.cached
+            || current.browser.is_some()
+        {
             return Ok(());
         }
         let result = work::local(self.check)

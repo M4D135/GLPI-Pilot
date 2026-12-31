@@ -146,10 +146,23 @@ impl List {
     /// Restore the exact rectangular values of a previously parsed list.
     /// Saved baskets and active filters are never imported.
     pub fn from_snapshot(headers: Vec<String>, rows: Vec<Vec<String>>) -> Result<Self> {
+        Self::checked_snapshot(headers, rows, 256, 1_000_000)
+    }
+    /// The local library unifies multiple index schemas. Never use these
+    /// wider limits for a user file or an unverified downloaded snapshot.
+    pub fn from_library(headers: Vec<String>, rows: Vec<Vec<String>>) -> Result<Self> {
+        Self::checked_snapshot(headers, rows, 512, 2_000_000)
+    }
+    fn checked_snapshot(
+        headers: Vec<String>,
+        rows: Vec<Vec<String>>,
+        columns: usize,
+        cells: usize,
+    ) -> Result<Self> {
         if headers.is_empty()
-            || headers.len() > 256
+            || headers.len() > columns
             || rows.len() > 100_000
-            || rows.len().saturating_mul(headers.len()) > 1_000_000
+            || rows.len().saturating_mul(headers.len()) > cells
             || rows.iter().any(|r| {
                 r.len() != headers.len()
                     || r.iter()

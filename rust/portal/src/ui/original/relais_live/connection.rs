@@ -4,6 +4,7 @@ use super::*;
 use crate::{ui::collect::live::original::Reader, workspace::sources};
 const LOST: &str = "Session GLPI fermée ou modifiée. Reconnectez-vous.";
 const CLOSED: &str = "Connexion interrompue.";
+mod capture;
 mod displayed;
 mod outgoing;
 mod private_ticket;
@@ -89,6 +90,7 @@ impl Frame {
 pub(super) struct Connection {
     outgoing: Option<outgoing::View>,
     ticket: Option<PendingRead>,
+    capture: Option<Box<capture::Pass>>,
     inspection: Option<private_ticket::CheckedForms>,
     browser: Browser,
     frame: Frame,
@@ -122,6 +124,7 @@ impl Connection {
         let mut c = Self {
             outgoing: None,
             ticket: None,
+            capture: None,
             inspection: None,
             browser,
             frame,
@@ -236,6 +239,9 @@ impl Connection {
             }
             return Ok(None);
         }
+        if self.capture.is_some() {
+            return self.advance_library();
+        }
         if self.ticket.is_some() {
             return self.advance_ticket();
         }
@@ -315,7 +321,7 @@ impl State {
     pub(in crate::ui::original) fn cancel(&mut self, id: &str) {
         if self.pending(id) {
             if let Some(c) = self.connection.as_mut()
-                && (c.ticket.take().is_some() || c.abort_outgoing())
+                && (c.capture.take().is_some() || c.ticket.take().is_some() || c.abort_outgoing())
             {
                 c.request = None;
                 return;
@@ -486,6 +492,10 @@ impl Host {
             Ok(None) => (),
             Ok(Some(mut value)) => {
                 let id = c.request.take().ok_or(LOST)?;
+                if c.capture.take().is_some() {
+                    reply(web, &id, Ok(value))?;
+                    return Ok(());
+                }
                 if let Some(pending) = c.ticket.take() {
                     if pending.target.is_batch() && c.ticket_ready() {
                         let reply_value = self
@@ -574,7 +584,7 @@ impl Host {
                     }
                     return Ok(());
                 }
-                if (c.ticket.take().is_some() || c.abort_outgoing())
+                if (c.capture.take().is_some() || c.ticket.take().is_some() || c.abort_outgoing())
                     && valid
                     && c.ticket_ready()
                     && let Some(id) = &id
@@ -886,6 +896,16 @@ pub(in crate::ui) fn check_live(file: &mut std::fs::File) -> Result<()> {
         return Err(LOST.into());
     }
     let active = c.browser.current();
+    capture::check_on_fixture(&mut c, |c| {
+        wait(&win, c).map_err(|e| {
+            let _ = writeln!(file, "LIVE library · {e}");
+            "Lecture de bibliothèque interrompue."
+        })
+    })?;
+    writeln!(
+        file,
+        "LIVE library · all-status indexes before and after #75, #42 excluded, journal reopened, 0 POST"
+    )?;
     records_cache::personal::ReadTarget::check_on_fixture(rev, |target| {
         c.begin_ticket("ticket-75", target)?;
         let detail = wait(&win, &mut c).map_err(|_| LOST)?;

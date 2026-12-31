@@ -188,3 +188,42 @@ fn scope_team_choices_are_derived_only_from_configured_group_rules() {
         json!([{"key":"team:a","label":"Paris","groups":["Centre","Appui"]}])
     );
 }
+
+#[test]
+fn captureledger_selection_is_bound_to_original_identity_revision_and_scope() {
+    let case = &cases()["cases"][0];
+    let (file, settings, source) = setup(case);
+    let work = input(case, &file, &settings);
+    let mut session = Session::default();
+    let ctx = Context {
+        work: &work,
+        source: &source,
+        zone: "Romance Standard Time",
+        order: "DMY",
+        lookup: &|_| Ok(None),
+    };
+    let args = json!({"mode":"all","scope":{"enabled":true},"previewToken":"p"});
+    assert!(session.take_selection(&ctx, &args).is_err());
+    session
+        .request(&ctx, "library.collection.preview", &args, || Ok("p".into()))
+        .unwrap();
+    let mut changed = args.clone();
+    changed["scope"]["text"] = json!("Autre périmètre");
+    assert!(session.take_selection(&ctx, &changed).is_err());
+    let mut global = args.clone();
+    global["scope"]["enabled"] = json!(false);
+    global["confirmedGlobal"] = json!(true);
+    assert!(session.take_selection(&ctx, &global).is_err());
+    let mut changed = args.clone();
+    changed["ids"] = json!(["100"]);
+    assert!(session.take_selection(&ctx, &changed).is_err());
+    let selection = session.take_selection(&ctx, &args).unwrap();
+    assert_eq!(
+        selection.ids.unwrap(),
+        ["12", "42", "7", "9"]
+            .map(String::from)
+            .into_iter()
+            .collect()
+    );
+    assert!(session.take_selection(&ctx, &args).is_err());
+}

@@ -1,4 +1,7 @@
 //! Public v1 GLPI-Pilot ticket contract. Private desk data is never a source.
+mod capture;
+mod native_capture;
+pub(crate) use native_capture::IndexRow;
 pub(crate) mod corpus;
 mod relay;
 use crate::{
@@ -22,7 +25,7 @@ pub struct Ticket {
 pub struct Seed {
     pub ticket: Ticket,
     pub title: String,
-    status: String,
+    pub(crate) status: String,
     pub(crate) status_code: Option<i32>,
     pub(crate) category: String,
     pub last_modified_raw: String,
@@ -31,8 +34,8 @@ pub struct Seed {
     last_modified_precision: String,
     observed_at: String,
     fields: serde_json::Map<String, V>,
-    index_headers: Vec<String>,
-    index_values: Vec<String>,
+    pub(crate) index_headers: Vec<String>,
+    pub(crate) index_values: Vec<String>,
 }
 #[derive(Clone, Serialize, Deserialize)]
 #[serde(deny_unknown_fields, rename_all = "camelCase")]
@@ -73,7 +76,7 @@ pub struct Doc {
     confirmed_content_hash: String,
     detail_modified_raw: String,
     detail_modified_at: Option<String>,
-    read_at: Option<String>,
+    pub(crate) read_at: Option<String>,
     pub content_hash: String,
     pub local_revision: i64,
     pub central_revision: i64,
@@ -563,6 +566,25 @@ impl Doc {
     }
     pub(crate) fn conflict_count(&self) -> u32 {
         self.conflicts
+    }
+    /// Imported alternatives are append-only and do not rewrite a signed central
+    /// revision. Project each recorded local dispute once on the read copy.
+    pub(crate) fn with_disputes(mut self, count: usize) -> Result<Self> {
+        if count > 0 {
+            self.conflicts = self
+                .conflicts
+                .checked_add(u32::try_from(count).map_err(|_| BAD)?)
+                .ok_or(BAD)?;
+            self.local_revision = self
+                .local_revision
+                .checked_add(i64::try_from(count).map_err(|_| BAD)?)
+                .ok_or(BAD)?;
+            self.details_current = false;
+            self.confirmation_pending = false;
+            self.confirmation_id.clear();
+            self.confirmed_content_hash.clear();
+        }
+        Ok(self)
     }
     pub(crate) fn mark_disputed(&mut self) {
         self.conflicts = self.conflicts.max(1);

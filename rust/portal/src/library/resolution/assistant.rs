@@ -104,6 +104,31 @@ impl Search {
 }
 
 impl Library {
+    // Copy prevention only. No ticket, identifier or passage leaves the visitor.
+    pub(crate) fn memory_contains(
+        &self,
+        role: Role,
+        check: &dyn Fn() -> Result<()>,
+        matches: impl Fn(&str) -> bool,
+    ) -> Result<bool> {
+        require(role, false)?;
+        check()?;
+        let started = std::time::Instant::now();
+        for id in self.local_ids()? {
+            check()?;
+            if started.elapsed() > std::time::Duration::from_secs(3) {
+                return Err("Vérification des copies incomplète. Aucun souvenir enregistré.");
+            }
+            let doc = self.local_copy(&id)?.ok_or(STALE)?;
+            let entry = doc.searchable()?;
+            if matches(&entry.title) || entry.visible_passages().any(&matches) {
+                return Ok(true);
+            }
+        }
+        check()?;
+        Ok(false)
+    }
+
     pub(crate) fn local_answer(
         &self,
         q: &str,

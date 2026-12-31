@@ -186,6 +186,7 @@ struct Host {
     archives: archives::Archives,
     guides_state: documents::State,
     memory_review: Option<memory::Review>,
+    private_memory: memory::Pending,
     feedback: Option<memory::Citations>,
     proposed: Option<memory::Proposal>,
     journal: journal::State,
@@ -281,6 +282,7 @@ impl Host {
             archives,
             guides_state: Default::default(),
             memory_review: None,
+            private_memory: Default::default(),
             feedback: None,
             proposed: None,
             journal: Default::default(),
@@ -415,6 +417,7 @@ impl Host {
         self.guides_state.clear();
         self.feedback = None;
         self.proposed = None;
+        self.private_memory = Default::default();
         if !enter {
             self.records_cache = self
                 .suspended
@@ -527,7 +530,11 @@ impl Host {
         {
             return Err(records_cache::personal::DENIED);
         }
-        if records_cache::technicians::OPS.contains(&op) && role == Role::User {
+        if (records_cache::technicians::OPS.contains(&op)
+            || archives::READ.contains(&op)
+            || op == "library.conflicts")
+            && role == Role::User
+        {
             return Err("Cette opération nécessite le profil Technicien ou Administrateur.");
         }
         if matches!(
@@ -544,6 +551,9 @@ impl Host {
             || demo::diary::live::schedule::changes::clashes::OPS.contains(&op)
         {
             demo::diary::live::schedule::slots::access(role)?;
+        }
+        if role == Role::User && op == "relais.memory.export" {
+            return Err("Cette opération nécessite le profil Technicien ou Administrateur.");
         }
         if role == Role::User
             && !permissions::user_operation(op)
@@ -667,7 +677,9 @@ impl Host {
         if chat::OPS.contains(&op) {
             return self.chat_action(win, web, id, op, args);
         }
-        if memory::OPS.contains(&op) {
+        if memory::OPS.contains(&op)
+            || op == "relais.memory.list" && !self.check && self.demo.is_none()
+        {
             return self.memory_action(win, web, id, op, args);
         }
         if op == "relais.kbza.status" {

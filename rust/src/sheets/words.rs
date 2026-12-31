@@ -51,6 +51,18 @@ static FAMILIES: LazyLock<HashMap<String, &str>> = LazyLock::new(|| {
     families
 });
 
+/// Exact family membership for literal passage coverage. A query is never
+/// expanded to an unrelated word merely sharing the same stem.
+pub fn passage_family(word: &str, plural: bool) -> Option<&'static str> {
+    FAMILIES.get(word).copied().or_else(|| {
+        if plural && word.encode_utf16().count() > 4 {
+            word.strip_suffix(['s', 'x'])
+                .and_then(|s| FAMILIES.get(s).copied())
+        } else {
+            None
+        }
+    })
+}
 fn canonical(mut word: &str) -> &str {
     // At every step an exact family match takes priority over further stemming.
     let mut length = word.encode_utf16().count();

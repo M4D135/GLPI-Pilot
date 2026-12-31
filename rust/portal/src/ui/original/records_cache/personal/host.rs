@@ -18,7 +18,7 @@ pub(in crate::ui::original) struct Session {
     notifications: demo::diary::live::schedule::reminders::PersonalNotices,
 }
 impl Session {
-    pub(super) fn after_reopen(&mut self) {
+    pub(in crate::ui::original) fn after_reopen(&mut self) {
         let analysis = std::mem::take(&mut self.analysis);
         *self = Self {
             analysis,
@@ -209,6 +209,7 @@ impl Host {
                 && source["provenance"]["method"] != "ticket-library",
         };
         if op.starts_with("history.")
+            || op == "library.capture"
             || op.starts_with("library.collection.")
             || op == "workplace.ticket.recurrence"
             || op.starts_with("workplace.enrichment.")
@@ -216,13 +217,13 @@ impl Host {
         {
             self.bind_verified_search(&mut source);
         }
-        if op.starts_with("library.collection.") {
+        if op == "library.capture" || op.starts_with("library.collection.") {
             let mut prefs = crate::library::sharing::Settings::default();
             let mut library = None;
-            let _lock;
+            let mut _lock = None;
             if !testing && adapters::reference::can_write(&work, &source) {
                 let base = work::local(self.check)?;
-                _lock = team::exclusive(&base.join("source-bibliotheque.lock"))?;
+                _lock = Some(team::exclusive(&base.join("source-bibliotheque.lock"))?);
                 if archives::read(&base)? != self.archives.source {
                     return Err(PROFILE);
                 }
@@ -246,6 +247,20 @@ impl Host {
                 order,
                 lookup: &lookup,
             };
+            if op == "library.capture" {
+                if testing
+                    || self.check
+                    || self.pending.is_some()
+                    || self.editing
+                    || self.assistant.busy()
+                {
+                    return Err(PROFILE);
+                }
+                let selection = self.personal.collection.take_selection(&ctx, a)?;
+                guard()?;
+                drop(_lock);
+                return self.start_library_read(web, id, selection);
+            }
             let result = self.personal.collection.request(&ctx, op, a, team::guid)?;
             guard()?;
             return Ok(result);

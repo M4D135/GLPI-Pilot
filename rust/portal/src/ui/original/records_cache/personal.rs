@@ -7,6 +7,7 @@ use std::collections::BTreeSet;
 mod adapters;
 mod cache;
 mod collection;
+pub(in crate::ui::original) use collection::Selection;
 mod details;
 mod dispatch;
 pub(in crate::ui::original) use dispatch::check_confirmations;
@@ -39,6 +40,7 @@ pub(in crate::ui::original) const OPS: &[&str] = &[
     "workplace.ticket.intelligence",
     "workplace.ticket.insights",
     "workplace.ticket.recurrence",
+    "library.capture",
     "library.collection.scope",
     "library.collection.preview",
     "library.collection.queues",

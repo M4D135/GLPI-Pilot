@@ -129,6 +129,29 @@ impl Query {
     }
 }
 impl Citations {
+    pub(super) fn displays(&self, matches: impl Fn(&str) -> bool) -> bool {
+        self.entries
+            .values()
+            .any(|e| matches(&e.title) || matches(&e.solution))
+    }
+    pub(super) fn verify_link(
+        &self,
+        db: &Library,
+        key: &str,
+        role: Role,
+        revision: u64,
+    ) -> Local<()> {
+        let entry = self.entries.get(key).ok_or(GONE)?;
+        if !self
+            .query
+            .scope
+            .valid(role, revision, Duration::from_secs(30 * 60))
+            || db.cited_solution(role, key, entry.number)? != *entry
+        {
+            return Err(GONE);
+        }
+        Ok(())
+    }
     pub(super) fn preview_token(&self, a: &Value) -> bool {
         self.withdraw
             .as_ref()
@@ -218,7 +241,11 @@ impl Host {
             && a["plain"] != true
             && let Some((proposal, mut result)) = Proposal::prepare(q, role, self.revision, &home)?
         {
-            self.proposed = Some(proposal);
+            if self.demo.is_some() {
+                self.proposed = Some(proposal);
+            } else {
+                result["memoryCard"] = self.offer_private(web, &result["memoryCard"], &home)?;
+            }
             result["simulated"] = json!(self.demo.is_some());
             return Ok(result);
         }

@@ -402,6 +402,14 @@ impl Review {
                             table
                                 .insert(variant.as_str(), value.as_slice())
                                 .map_err(|_| IO)?;
+                            let receipt = format!("receipt/{variant}");
+                            let blob = encoded(
+                                &receipt,
+                                &super::original::Receipt::new(&variant, outcome),
+                            )?;
+                            table
+                                .insert(receipt.as_str(), blob.as_slice())
+                                .map_err(|_| IO)?;
                             conflicts += 1;
                         } else {
                             identical += 1
@@ -439,6 +447,21 @@ impl Library {
     // Overlay private imports for local consultation only. A later central
     // revision remains authoritative and keeps its revision history.
     pub(super) fn local_copy(&self, id: &str) -> Result<Option<Doc>> {
+        let existing = self.before_capture(id)?;
+        let Some(local) = get::<Doc>(&self.db, &format!("capture-body/{id}"))? else {
+            return Ok(existing);
+        };
+        local.validate(&self.state.site)?;
+        if local.seed.ticket.id != id {
+            return Err(BAD);
+        }
+        let Merge(mut winner, _, conflict) = merge(existing, &local)?;
+        if conflict {
+            winner.mark_disputed()
+        }
+        Ok(Some(winner))
+    }
+    fn before_capture(&self, id: &str) -> Result<Option<Doc>> {
         let remote = if get::<i64>(&self.db, &format!("ticket/{id}"))?.is_some() {
             Some(self.latest(id)?)
         } else {
@@ -481,7 +504,7 @@ impl Library {
     }
     pub(super) fn local_ids(&self) -> Result<BTreeSet<String>> {
         let mut ids = BTreeSet::new();
-        for prefix in ["ticket/", "import/"] {
+        for prefix in ["ticket/", "import/", "capture-body/"] {
             for key in self.keys(prefix)? {
                 ids.insert(key.strip_prefix(prefix).ok_or(IO)?.to_owned());
             }

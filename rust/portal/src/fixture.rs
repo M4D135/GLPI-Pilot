@@ -7,9 +7,13 @@ use windows::{
 
 pub const HOME: &str = "https://glpi.invalid/support/";
 thread_local! {
+    static TEST_LIBRARY:std::cell::Cell<bool>=const{std::cell::Cell::new(false)};
     static READ:std::cell::Cell<bool>=const{std::cell::Cell::new(false)};
     static POSTS:std::cell::Cell<u32>=const{std::cell::Cell::new(0)};
     static UPDATED:std::cell::RefCell<Option<String>>=const{std::cell::RefCell::new(None)};
+}
+pub(crate) fn library_pages(active: bool) {
+    TEST_LIBRARY.set(active);
 }
 pub fn receipt_read() -> bool {
     READ.get()
@@ -128,6 +132,17 @@ fn response(uri: &str) -> (i32, &'static str) {
         "front/report.dynamic.php?display_type=-2&item_type=Ticket" => (
             200,
             "ID;Titre;Statut;Lieu;Attribué à - Technicien;Catégorie\r\n42;Messagerie suspendue;En attente;Paris;\"Alice; Bruno\";Réseau\r\n75;Installation du poste;Résolu;Sans référence;Bruno;Matériel\r\n",
+        ),
+        path if path.starts_with("front/ticket.php?") && TEST_LIBRARY.get() => (
+            200,
+            r#"
+<!doctype html><meta charset="utf-8"><h1>Tickets</h1><input type="hidden" name="active_entity" value="0"><input type="hidden" name="newprofile" value="2">
+<form><select name="criteria[0][field]"><option value="12" selected>Statut</option></select>
+<select name="criteria[0][searchtype]"><option value="equals" selected>est</option></select>
+<select name="criteria[0][value]"><option value="all" selected>Tous</option></select></form>
+<form data-search-itemtype="Ticket" data-count="2" data-start="0"><table class="tab_cadre_fixehov"><thead><tr><th>ID</th><th>Titre</th><th>Statut</th><th>Dernière modification</th></tr></thead>
+<tbody><tr><td>42</td><td>Messagerie bloquée</td><td>En attente</td><td>2026-03-26T14:37:05+01:00</td></tr>
+<tr><td>75</td><td>Installation du poste</td><td>Résolu</td><td>2026-03-25T13:03:00+01:00</td></tr></tbody></table></form>"#,
         ),
         path if path.starts_with("front/ticket.php?") => (
             200,

@@ -88,43 +88,38 @@ pub(crate) fn apply(state: &mut State, args: &Value) -> Result<()> {
     state.revision = state.revision.checked_add(1).ok_or(INVALID)?;
     Ok(())
 }
-fn summary(doc: &Doc) -> Value {
-    let mut row = json!({"key":doc.key,"installation":doc.installation,"conflicts":0,"detailComplete":doc.complete(),"detailsCurrent":doc.confirmed()});
-    row.as_object_mut().unwrap().extend(
-        serde_json::to_value(&doc.seed)
-            .unwrap()
-            .as_object()
-            .unwrap()
-            .clone(),
-    );
-    row["ticket"]["active"] = json!(!matches!(doc.seed.status_code, Some(5 | 6)));
-    row
-}
+mod shelf;
+pub(super) use shelf::Receipt;
 pub(crate) fn lookup(
     site: &str,
     args: &Value,
     get: impl FnOnce(&str) -> Result<Option<(String, Value)>>,
 ) -> Result<Value> {
-    let id = args["id"].as_str().ok_or(BAD)?;
-    let address = args["url"]
-        .as_str()
-        .filter(|s| s.len() <= 8192)
-        .ok_or(BAD)?;
+    const URL: &str = "La bibliothèque attend une fiche de ticket GLPI HTTP(S).";
+    const ID: &str = "L’adresse de la fiche ne correspond pas à son identifiant.";
+    let id = shelf::text(args, "id", 20)?;
+    let address = shelf::text(args, "url", 8192)?;
     let normalized = id.trim_start_matches('0');
-    let url = url::Url::parse(address).map_err(|_| BAD)?;
-    let mut ids = url.query_pairs().filter(|(k, _)| k == "id");
-    let (_, actual) = ids.next().ok_or(BAD)?;
-    if ids.next().is_some()
-        || actual.trim_start_matches('0') != normalized
-        || id.len() > 20
+    let url = url::Url::parse(address).map_err(|_| URL)?;
+    if normalized.is_empty()
         || !id.bytes().all(|v| v.is_ascii_digit())
+        || !matches!(url.scheme(), "http" | "https")
+        || !url.username().is_empty()
+        || url.password().is_some()
+        || !url.path().ends_with("/front/ticket.form.php")
     {
-        return Err(BAD);
+        return Err(URL);
     }
-    let ticket = serde_json::from_value(json!({"id":actual,"url":address})).map_err(|_| BAD)?;
-    let key = crate::document::key(&ticket, site)?;
-    let hit = get(normalized)?;
-    if let Some((stored, t)) = hit {
+    let mut ids = url.query_pairs().filter(|(k, _)| k == "id");
+    let (_, actual) = ids.next().ok_or(ID)?;
+    if ids.next().is_some() || actual.trim_start_matches('0') != normalized {
+        return Err(ID);
+    }
+    let ticket = serde_json::from_value(json!({"id":actual,"url":address})).map_err(|_| URL)?;
+    // The local store is scoped to one verified installation. Never open a second
+    // site or issue a request based on the URL supplied by the page.
+    let key = crate::document::key(&ticket, site).map_err(|_| URL)?;
+    if let Some((stored, t)) = get(normalized)? {
         if stored != key {
             return Err(BAD);
         }
@@ -204,7 +199,7 @@ impl Library {
         role: Role,
         check: &impl Fn() -> Result<()>,
     ) -> Result<Value> {
-        require(role, false)?;
+        shelf::access(role)?;
         check()?;
         if op.starts_with("library.history.") || op == "advance" {
             return self.history_command(op, role, check);
@@ -234,112 +229,9 @@ impl Library {
                 json!({"state":state,"installation":site,"activity":{"state":"idle"},"applicationMustRemainOpen":true,"scope":state.scope,"teams":[],"warnings":[],"available":false,"catalog":[],"message":"Bibliothèque locale, sans collecte en arrière-plan.","maxRows":10000,"windowSize":10000}),
             );
         }
-        if matches!(op, "library.ticket" | "library.conflicts" | "library.open") {
-            let key = args["key"].as_str().ok_or(BAD)?;
-            let id = key.rsplit(':').next().ok_or(BAD)?;
-            if id.is_empty() || id.len() > 20 || !id.bytes().all(|c| c.is_ascii_digit()) {
-                return Err(BAD);
-            }
-            let d = self.local_copy(id)?.ok_or(BAD)?;
-            if d.key != key {
-                return Err(BAD);
-            }
-            if op == "library.conflicts" {
-                return self.conflicts_for(&d, check);
-            }
-            if op == "library.open" {
-                return Ok(json!({"number":id.parse::<u64>().map_err(|_|BAD)?}));
-            }
-            let mut value = json!(d);
-            if !self.keys(&format!("alternative/{id}/"))?.is_empty() {
-                value["conflicts"] = json!(1);
-                value["detailsCurrent"] = json!(false)
-            }
-            return Ok(value);
-        }
-        let mut ids = self.local_ids()?;
-        if op == "library.get" {
-            let (mut content, mut solved) = (0, 0);
-            for id in &ids {
-                check()?;
-                let d = self.local_copy(id)?.ok_or(BAD)?;
-                content += usize::from(d.complete());
-                solved += usize::from(matches!(d.seed.status_code, Some(5 | 6)));
-            }
-            let n = ids.len();
-            let sources = if n == 0 {
-                json!([])
-            } else {
-                json!([{"installation":site,"label":site,"ticketCount":n}])
-            };
-            return Ok(
-                json!({"administration":role==Role::Admin,"stats":{"ticketCount":n,"contentCount":content,"resolvedCount":solved,"conflictCount":self.state.conflicts+self.keys("alternative/")?.len() as u64,"pendingCount":self.keys("pending/")?.len()},"sources":sources,"settings":{"syncMode":"local"},"sync":{"state":"idle"},"team":{"pending":0},"relaisExport":{"available":n>0,"installation":site,"message":"Ajoutez des tickets confirmés pour préparer un fichier Relais."}}),
-            );
-        }
-        if op != "library.search" {
-            return Err(BAD);
-        }
-        let requested = args["installation"].as_str().unwrap_or("");
-        if !requested.is_empty() && requested != site {
-            return Err(BAD);
-        }
-        let offset = args
-            .get("offset")
-            .map_or(Ok(0), |v| v.as_u64().ok_or(BAD))?;
-        let limit = args
-            .get("limit")
-            .map_or(Ok(25), |v| v.as_u64().ok_or(BAD))?
-            .clamp(1, 100);
-        let text = args["text"].as_str().unwrap_or("").trim().to_lowercase();
-        if text.len() > 8000 {
-            return Err(BAD);
-        }
-        let words: Vec<_> = text.split_whitespace().take(20).collect();
-        self.exclude_misses(&mut ids, role, &words, &text, check)?;
-        let mut hits = Vec::new();
-        for id in ids {
-            check()?;
-            let d = self.local_copy(&id)?.ok_or(BAD)?;
-            if args["resolvedOnly"] == true && !matches!(d.seed.status_code, Some(5 | 6)) {
-                continue;
-            }
-            let e = d.searchable()?;
-            let exact = text.trim_start_matches('#') == id;
-            let title = d.seed.title.to_lowercase();
-            let score = words
-                .iter()
-                .filter(|w| {
-                    title.contains(**w)
-                        || e.visible_passages().any(|p| p.to_lowercase().contains(**w))
-                })
-                .count();
-            if !text.is_empty() && !exact && score == 0 {
-                continue;
-            }
-            hits.push((std::cmp::Reverse((exact, score)), id));
-        }
-        hits.sort_unstable();
-        let total = hits.len();
-        let mut rows = vec![];
-        for (_, id) in hits.into_iter().skip(offset as usize).take(limit as usize) {
-            check()?;
-            let d = self.local_copy(&id)?.ok_or(BAD)?;
-            let entry = d.searchable()?;
-            let mut row = summary(&d);
-            let alternatives = self.keys(&format!("alternative/{id}/"))?.len();
-            row["conflicts"] = json!(d.conflict_count() as usize + alternatives);
-            if alternatives > 0 {
-                row["detailsCurrent"] = json!(false)
-            }
-            let citations:Vec<_>=entry.visible_passages().filter(|p|words.iter().any(|w|p.to_lowercase().contains(w))).take(3)
-      .map(|p|json!({"section":"Contenu conservé","excerpt":p.chars().take(400).collect::<String>(),"current":d.confirmed()})).collect();
-            row["citations"] = json!(citations);
-            for field in ["fields", "indexHeaders", "indexValues"] {
-                row.as_object_mut().unwrap().remove(field);
-            }
-            rows.push(row);
-        }
-        Ok(json!({"offset":offset,"limit":limit,"total":total,"rows":rows}))
+        let result = self.shelf(op, args, role, check)?;
+        check()?;
+        Ok(result)
     }
 }
 
@@ -391,11 +283,25 @@ impl Library {
             if original.key != d.key || current.key != d.key {
                 return Err(BAD);
             }
-            rows.push(json!({"id":hash(key),"reason":reason,"recordedAt":null,"current":excerpt(current),"incoming":excerpt(&original)}));
+            let receipt = get::<shelf::Receipt>(&self.db, &format!("receipt/{key}"))?;
+            let (id, reason, at) = match receipt {
+                Some(info) => (info.id, info.reason, Some(info.recorded_at)),
+                None => (hash(key), reason.to_owned(), None),
+            };
+            rows.push(json!({"id":id,"reason":reason,"recordedAt":at,"current":excerpt(current),"incoming":excerpt(&original)}));
             Ok(())
         };
         let mut left = 3;
+        let mut alternatives = vec![];
         for key in self.keys(&format!("alternative/{id}/"))? {
+            check()?;
+            let at = get::<shelf::Receipt>(&self.db, &format!("receipt/{key}"))?
+                .map(|receipt| DateTime::parse_from_rfc3339(&receipt.recorded_at).map_err(|_| IO))
+                .transpose()?;
+            alternatives.push((at, key));
+        }
+        alternatives.sort_unstable_by(|a, b| b.cmp(a));
+        for (_, key) in alternatives {
             check()?;
             push(
                 &key,

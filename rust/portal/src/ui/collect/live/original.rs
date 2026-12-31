@@ -4,6 +4,7 @@ use super::*;
 use serde_json::{Value, json};
 
 const LOST: &str = "La connexion ou l’entité GLPI a changé. Rouvrez la session.";
+pub(in crate::ui) mod capture;
 pub(in crate::ui) mod ticket;
 const EMPTY_RESULT: &str = "Aucun passage confirmé pour cette recherche dans le relevé.";
 const SCOPE_WAIT: Duration = Duration::from_secs(300);

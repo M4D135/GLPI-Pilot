@@ -256,6 +256,34 @@ fn pairs(events: &[Event<'_>]) -> Vec<Option<usize>> {
     linked
 }
 
+/// Locations only. The caller must still check the immutable revision, full
+/// citation body and audience. No footer, author or private message leaves here.
+pub fn confirmed_locations(ticket: &Ticket, role: Role) -> Vec<(String, String, usize)> {
+    if role == Role::User {
+        return vec![];
+    }
+    let Some(events) = events(ticket) else {
+        return vec![];
+    };
+    let mut limit = None;
+    for event in events.iter().filter(|e| e.disputed) {
+        let Some(at) = event.date else { return vec![] };
+        limit = limit.max(Some(at));
+    }
+    let linked = pairs(&events);
+    events
+        .iter()
+        .enumerate()
+        .filter_map(|(i, e)| {
+            if limit.is_some() && e.date <= limit {
+                return None;
+            }
+            (linked[i].is_some() || proof::confirmed(e.body?))
+                .then(|| (e.section.name.clone(), e.section.tab_key.clone(), e.row))
+        })
+        .collect()
+}
+
 /// Follow-up or task for a technician after the host has looked for a documented
 /// GLPI Solution. Resolve the audience from host state, never from the ticket.
 /// Nothing here grants access to the source, browser, or archive.

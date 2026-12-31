@@ -5,6 +5,8 @@ use glpi_pilot::copies::lists::mapping::norm;
 use serde::{Deserialize, Serialize};
 use std::collections::{HashMap, HashSet};
 mod inventory;
+mod selection;
+pub(in crate::ui::original) use selection::Selection;
 mod review;
 #[cfg(test)]
 mod tests;
@@ -129,6 +131,8 @@ struct Pending {
     epoch: i64,
     source: String,
     queues: Vec<review::Group>,
+    scope: Value,
+    targets: Vec<String>,
 }
 #[derive(Default)]
 pub(super) struct Session {
@@ -281,7 +285,8 @@ impl Session {
         let input = inventory::Input::new(ctx)?;
         response["teams"] = demo::tableaux::weather::collection_teams(ctx.work.settings)?;
         response["catalog"] = input.catalog("", "", 200)?;
-        let queues = input.select(&scope, &mut response)?;
+        let mut targets = Vec::new();
+        let queues = input.select(&scope, &mut response, &mut targets)?;
         let token = generate()?;
         response["previewToken"] = json!(token);
         response["queueCount"] = json!(queues.len());
@@ -291,6 +296,8 @@ impl Session {
             epoch: policy::generation(),
             source: input.fingerprint,
             queues,
+            scope: json!(scope),
+            targets,
         });
         Ok(response)
     }

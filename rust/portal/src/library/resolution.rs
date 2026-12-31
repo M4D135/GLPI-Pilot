@@ -7,11 +7,12 @@ use std::{cmp::Reverse, collections::HashSet, fmt::Write, sync::LazyLock};
 const STOP: &str = "le la les de des du un une et ou pour avec sans sur dans par a au aux en est sont ce ces cet cette mon ma mes son sa ses ne pas plus que qui se si il elle vous nous incident ticket demande probleme erreur bonjour merci besoin nouveau nouvelle urgent suite date description solution the and or for with from this that not have has was are request issue problem error please new";
 pub const HELP: &str = "Numéro d’une fiche reçue ; symptôme facultatif. Seules les révisions résolues ou closes, complètes et confirmées de cette installation servent de précédents.";
 #[derive(Debug)]
-struct Word {
-    key: String,
-    code: bool,
+pub(super) struct Word {
+    pub(super) key: String,
+    pub(super) code: bool,
+    pub(super) text: String,
 }
-fn terms(text: &str) -> Vec<Word> {
+pub(super) fn terms(text: &str) -> Vec<Word> {
     static WORD: LazyLock<regex::Regex> = LazyLock::new(|| {
         regex::Regex::new(r"(?:[0-9]{1,3}\.){3}[0-9]{1,3}|(?:\p{L}\p{M}*\.)+\p{L}\p{M}*\.?|[\p{L}\p{N}][\p{L}\p{N}\p{M}]*(?:[-_][\p{L}\p{N}][\p{L}\p{N}\p{M}]*)*").unwrap()
     });
@@ -32,6 +33,11 @@ fn terms(text: &str) -> Vec<Word> {
                 return None;
             }
             Some(Word {
+                text: if letters {
+                    raw.replace('.', "")
+                } else {
+                    raw.to_owned()
+                },
                 key,
                 code: raw.chars().any(char::is_numeric) && (letters || raw.contains('.')),
             })

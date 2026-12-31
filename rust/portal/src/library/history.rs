@@ -18,17 +18,25 @@ struct Receipt {
 #[derive(Serialize, Deserialize)]
 struct Page {
     source: String,
-    rows: BTreeMap<String, [u64; 32]>,
+    rows: BTreeMap<String, Summary>,
 }
-// The front end searches literal substrings (OR), including short tokens.
-// Use the exact same lower-case bytes. A match always needs rechecking.
+#[derive(Default, Serialize, Deserialize)]
+struct Summary {
+    bits: [u64; 32],
+    fragments: usize,
+    tokens: usize,
+}
+pub(super) static WORDS: std::sync::LazyLock<regex::Regex> =
+    std::sync::LazyLock::new(|| regex::Regex::new(r"[\p{L}\p{N}\p{Co}]+").unwrap());
+// A negative result skips a read, never a document in the corpus statistics.
+// Match the same accent folding and tokenization as the ranking pass.
 fn grams(s: &str) -> impl Iterator<Item = usize> + '_ {
     s.as_bytes()
         .windows(3)
         .map(|w| ((usize::from(w[0]) * 257 + usize::from(w[1])) * 257 + usize::from(w[2])) % 2048)
 }
 fn add(bits: &mut [u64; 32], text: &str) {
-    for n in grams(&text.to_lowercase()) {
+    for n in grams(text) {
         bits[n / 64] |= 1 << (n % 64)
     }
 }
@@ -50,7 +58,7 @@ impl Library {
         );
         let stamp = get::<String>(&self.db, IMPORT_EPOCH)?.unwrap_or_default();
         let rev = hash(format!(
-            "{k}/{}-{}-{stamp}",
+            "{k}/fragments-2/{}-{}-{stamp}",
             self.state.cursor, self.state.count
         ));
         Ok((k, rev))
@@ -59,7 +67,7 @@ impl Library {
         let read = self.db.begin_read().map_err(|_| IO)?;
         let t = read.open_table(TABLE).map_err(|_| IO)?;
         let mut ids = BTreeSet::new();
-        for prefix in ["ticket/", "import/"] {
+        for prefix in ["ticket/", "import/", "capture-body/"] {
             let from = format!("{prefix}{last}");
             for pair in t.range(from.as_str()..).map_err(|_| IO)?.take(PAGE + 1) {
                 let (k, _) = pair.map_err(|_| IO)?;
@@ -121,12 +129,18 @@ impl Library {
             for id in ids {
                 check()?;
                 let d = self.local_copy(&id)?.ok_or(IO)?;
-                let mut bits = [0; 32];
-                add(&mut bits, &d.seed.title);
-                for passage in d.searchable()?.visible_passages() {
-                    add(&mut bits, passage)
-                }
-                page.rows.insert(id.clone(), bits);
+                let d = d.with_disputes(self.keys(&format!("alternative/{id}/"))?.len())?;
+                let mut summary = Summary::default();
+                d.visit_fragments(check, |f| {
+                    let s = glpi_pilot::context::plain(f["text"].as_str().ok_or(BAD)?);
+                    summary.fragments += 1;
+                    for word in WORDS.find_iter(&s) {
+                        summary.tokens += 1;
+                        add(&mut summary.bits, word.as_str());
+                    }
+                    Ok(())
+                })?;
+                page.rows.insert(id.clone(), summary);
                 p.done += 1;
                 p.last = id;
                 p.details += usize::from(
@@ -168,17 +182,18 @@ impl Library {
         words: &[&str],
         text: &str,
         check: &impl Fn() -> Result<()>,
-    ) -> Result<()> {
+    ) -> Result<(usize, usize)> {
         if words.is_empty() {
-            return Ok(());
+            return Ok((0, 0));
         }
         let (key, source) = self.scope_key(role)?;
         let Some(p) = get::<Receipt>(&self.db, &key)? else {
-            return Ok(());
+            return Ok((0, 0));
         };
         if p.source != source || p.total != ids.len() || p.done > p.total {
-            return Ok(());
+            return Ok((0, 0));
         }
+        let (mut docs, mut tokens) = (0usize, 0usize);
         for i in 0..p.done.div_ceil(PAGE) {
             check()?;
             let Some(page) = get::<Page>(&self.db, &format!("{key}/{i}"))? else {
@@ -187,13 +202,14 @@ impl Library {
             if page.source != source {
                 continue;
             }
-            for (id, bits) in page.rows {
-                if id != text.trim_start_matches('#') && !maybe(&bits, words) {
-                    ids.remove(&id);
+            for (id, row) in page.rows {
+                if id != text && !maybe(&row.bits, words) && ids.remove(&id) {
+                    docs = docs.checked_add(row.fragments).ok_or(IO)?;
+                    tokens = tokens.checked_add(row.tokens).ok_or(IO)?;
                 }
             }
         }
-        Ok(())
+        Ok((docs, tokens))
     }
 }
 #[cfg(test)]
@@ -203,8 +219,8 @@ mod tests {
     fn literal_prefilter_preserves_accents_short_tokens_and_disjunction() {
         let mut bits = [0; 32];
         for text in ["Bureau ÉTAGE 3", "Suivi, pièce chargée", "文書"] {
-            add(&mut bits, text);
-            let folded = text.to_lowercase();
+            let folded = glpi_pilot::context::plain(text);
+            add(&mut bits, &folded);
             for (i, _) in folded.char_indices() {
                 assert!(maybe(&bits, &["absent", &folded[i..]]))
             }

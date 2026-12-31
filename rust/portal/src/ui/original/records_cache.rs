@@ -52,6 +52,7 @@ pub(super) mod people;
 pub(super) mod personal;
 pub(super) mod population_book;
 mod queries;
+mod shelf;
 pub(super) mod technicians;
 pub(super) mod terrain_book;
 pub(super) mod workload;
@@ -67,6 +68,7 @@ pub(super) struct LocalFileState {
     // Only the private reader can install an online table. It must not be
     // serialized, suspended or presented as a local workbook.
     browser: Option<String>,
+    shelf: Option<Value>,
     displayed: Option<diagnostic::Capture>,
     workbook_profile: bool,
     fingerprint: Option<String>,
@@ -113,6 +115,7 @@ impl LocalFileState {
             simulated_technicians: None,
             queries: None,
             browser: None,
+            shelf: None,
             displayed: None,
             workbook_profile: false,
             fingerprint: None,
@@ -261,6 +264,9 @@ impl LocalFileState {
     fn describe(&self, mut session: Value, restore: bool) -> Value {
         let rows = self.table.rows().len();
         let columns = self.table.headers.len();
+        if let Some(shelf) = &self.shelf {
+            return self.describe_shelf(shelf, session);
+        }
         if let Some(snapshot) = &self.archive {
             let meta = json!({
                 "loaded":true,"title":self.name,"historical":true,"cachedSource":false,"fileSource":false,
@@ -390,6 +396,14 @@ pub(super) struct State {
 impl State {
     pub(super) fn check_operation(&self, op: &str) -> Local<()> {
         let Some(f) = &self.file else { return Ok(()) };
+        if f.shelf.is_some()
+            && matches!(
+                op,
+                "library.ticket" | "library.reference" | "library.resolution" | "library.open"
+            )
+        {
+            return Ok(());
+        }
         let common = (op.starts_with("workplace.actions.") && op != "workplace.actions.invalidate")
             || op.starts_with("workplace.enrichment.")
             || matches!(
@@ -455,7 +469,7 @@ impl State {
         self.file = Some(next);
     }
     pub(super) fn forget_history(&mut self) -> bool {
-        if !self.live() {
+        if !self.live() && self.file.as_ref().is_none_or(|f| f.shelf.is_none()) {
             return false;
         }
         *self = Self::default();

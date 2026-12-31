@@ -69,6 +69,26 @@ impl Doc {
         out: &mut impl Write,
         guard: impl Fn() -> Result<()>,
     ) -> Result<usize> {
+        self.visit_fragments(guard, |record| line(out, record))
+    }
+    pub(crate) fn shelf_line(&self, citation: &V) -> Option<(&[V], &[V])> {
+        let section = self.detail.as_ref()?.sections.iter().find(|s| {
+            s["kind"] == "timeline"
+                && s["name"] == citation["section"]
+                && s["tabKey"] == citation["sectionKey"]
+        })?;
+        let data = &section["data"];
+        let i = usize::try_from(citation["row"].as_u64()?).ok()?;
+        Some((
+            data["headers"].as_array()?,
+            data["rows"].get(i)?.as_array()?,
+        ))
+    }
+    pub(crate) fn visit_fragments(
+        &self,
+        guard: impl Fn() -> Result<()>,
+        mut visit: impl FnMut(&V) -> Result<()>,
+    ) -> Result<usize> {
         let mut count = 0usize;
         let mut ordinal = 0usize;
         let mut send = |source: Citation<'_>, value: &str| -> Result<()> {
@@ -89,8 +109,7 @@ impl Doc {
                 let ticket = &self.seed.ticket;
                 let citation = json!({"ticket":ticket,"section":source.section,"sectionKey":source.key,"row":source.row,"url":ticket.url,
                     "observedAt":self.read_at.as_ref().unwrap_or(&self.seed.observed_at),"isSolution":source.solution,"current":self.details_current,"contentHash":self.content_hash});
-                line(
-                    out,
+                visit(
                     &json!({"recordType":"chunk","format":1,"chunkKey":chunk,"ticketKey":self.key,"text":excerpt,"citation":citation}),
                 )?;
                 count += 1;

@@ -60,6 +60,19 @@ impl Capture {
         self.cursor = if more { end } else { 0 };
         Ok(())
     }
+    // Only the library collector consumes a single pass. It never publishes it
+    // as a complete grid. A second independent pass verifies every saved body.
+    pub(super) fn index(self, run: &Run) -> Result<List> {
+        if !matches!(run.step(), Step::Ticket(_))
+            || !self.verifying
+            || self.checked
+            || self.total != Some(self.rows.len())
+            || self.cursor != 0
+        {
+            return Err(INTERRUPT);
+        }
+        List::from_snapshot(run.schema(), self.rows).map_err(|_| LIMIT)
+    }
     pub(super) fn finish(self, run: &Run) -> Result<List> {
         if run.step() != Step::Done
             || !self.checked

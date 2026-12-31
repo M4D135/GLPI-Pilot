@@ -3,7 +3,7 @@ use chrono::{NaiveDateTime, TimeZone};
 use std::cmp::Reverse;
 type Stamp = DateTime<FixedOffset>;
 
-fn modified(raw: &str, zone: &str, order: &str) -> Option<(Stamp, i64)> {
+pub(super) fn modified(raw: &str, zone: &str, order: &str) -> Option<(Stamp, i64)> {
     let raw = raw.trim();
     if raw.len() > 80 {
         return None;

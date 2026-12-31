@@ -191,7 +191,12 @@ impl Input<'_> {
             .map(|v| v.chars().take(120).collect())
             .collect()
     }
-    pub(super) fn select(&self, scope: &Scope, result: &mut Value) -> Local<Vec<review::Group>> {
+    pub(super) fn select(
+        &self,
+        scope: &Scope,
+        result: &mut Value,
+        targets: &mut Vec<String>,
+    ) -> Local<Vec<review::Group>> {
         let dating = !scope.from_date.is_empty() || !scope.to_date.is_empty();
         if dating && !self.cols.contains_key(scope.date_role.as_str()) {
             return Err(
@@ -317,6 +322,7 @@ impl Input<'_> {
         }).as_object().ok_or(BAD)?.clone());
         result["warnings"] = json!(warnings);
         result["inventory"] = inventory;
+        targets.extend(selected.into_iter().map(|(id, _)| id));
         Ok(queue)
     }
 }
