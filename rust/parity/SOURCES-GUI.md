@@ -307,3 +307,13 @@ Les 37 appels de `--tourschedule` comparent les visites, retards, capacités et 
 Les identifiants et les horodatages générés sont contrôlés puis stabilisés pour les comparaisons. Les opérations du registre privé Rust utilisent un verrou et une écriture chiffrée commune aux tournées et au brouillon. Les essais supplémentaires vérifient les accès révoqués, les écritures concurrentes, la corruption, la seconde observation de même date et le cloisonnement des installations.
 
 Les contrôles ne prouvent pas la reprise des anciens fichiers de tournées C#, les trajets fournis par un serveur, le rafraîchissement météo ni tous les conflits entre plannings partagés. La comparaison de réponses ne garantit pas la parité visuelle.
+
+## Bibliothèque locale, journal de collecte et mémoire de Relais
+
+La sonde `--libraryshelf` rejoue 74 appels, dont 31 refus, sur cinq fiches fictives et un conflit d’import. La recherche et les précédents sont comparés en détail, avec une tolérance de 10⁻¹² sur le score. Un second essai reproduit les recherches sans index, avec index et après invalidation du même nombre de fiches. Le préfiltre inclut les fiches privées et conserve les compteurs nécessaires au classement des fragments. La comparaison ne couvre pas toutes les écritures Unicode décomposées ni une bibliothèque d’un million de lignes.
+
+La sonde `--captureledger` compare 106 étapes du moteur de collecte dont 27 refus. Le bilan et les pages sont relus après interruption, changement de rôle et vérification des fiches. La commande de collecte de la fenêtre a un contrôle distinct. Le scénario Windows `-Live` utilise une session WebView2 interceptée. Il lit le relevé tous statuts, sélectionne uniquement le numéro 75, relit le relevé et rouvre la bibliothèque. La fiche 42 reste exclue et aucune requête POST n’est émise pendant ce passage. Les essais suivants de confirmation emploient leurs propres écritures interceptées.
+
+La sonde `--relaismemorybook` compare 115 commandes et six étapes de préparation ou de réouverture, dont 39 refus. Elle contrôle l’état du fichier chiffré, les changements de propriétaire, le contenu des exports et les dialogues de confirmation. La onzième correction montre onze versions antérieures dans la réponse immédiate. La réouverture en conserve dix comme en 6.4.
+
+Les refus de navigation externe, les statistiques partielles de bibliothèque et les résultats du moteur pour deux propriétaires fictifs ne démontrent ni une ouverture réelle de GLPI ni l’identité du demandeur dans la fenêtre. La collecte automatique, les onglets supplémentaires, la mémoire liée aux tickets et l’usage intégral de cette mémoire par l’assistant restent à qualifier.
