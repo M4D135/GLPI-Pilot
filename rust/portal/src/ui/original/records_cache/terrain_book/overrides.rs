@@ -17,7 +17,7 @@ fn file_key(s: &str) -> bool {
                 .all(|c| c.is_ascii_digit() || matches!(c, b'a'..=b'f'))
     })
 }
-fn canonical(input: &str) -> Option<String> {
+pub(super) fn canonical(input: &str) -> Option<String> {
     if file_key(input) {
         return Some(input.into());
     }

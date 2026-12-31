@@ -40,7 +40,7 @@ fn selected(
 
 // The shared search is over all matching source indices, before either list
 // is paged. An explicit empty selection must not restore the whole catalogue.
-fn search_rows(
+pub(super) fn search_rows(
     file: Option<&LocalFileState>,
     settings: &Value,
     args: &Value,

@@ -28,7 +28,7 @@ internal static class TerrainDecisions
         }
         foreach(var pair in obj)Stable(pair.Value);
     }
-    public static async Task Run(string path)
+    public static async Task Run(string path,bool withTour=false)
     {
         if(File.Exists(path))throw new IOException("Expected a new output file");
         CultureInfo.CurrentCulture=CultureInfo.GetCultureInfo("fr-FR");
@@ -97,6 +97,28 @@ internal static class TerrainDecisions
             calls.Add(new{name,source=sources.Count-1,revision,next=f.App.Revision,role,input,result,error,saved});
         }
         Load();
+        if(withTour){
+            var schedule=Path.Combine(root,"scheduled-tours.json");
+            if(File.Exists(schedule))throw new InvalidOperationException("Expected a new tour register");
+            await f.Call("terrain.tours.select",new{revision=f.App.Revision,rows=new[]{0,1,4}});
+            await f.Call("terrain.tours.create",new{revision=f.App.Revision,date="2026-03-26",name="Interventions",technician="Test Un"});
+            await f.Call("terrain.tours.save",new{revision=f.App.Revision,draftVersion=1});
+            var original=File.ReadAllBytes(schedule);
+            await Step("correction.prepare",new{rows=new[]{2}});
+            await Step("correction.apply",new{preview=true,siteId=S,reason="Hors tournée"});
+            await Step("correction.prepare",new{rows=new[]{0}});
+            await Step("correction.apply",new{preview=true,siteId=T,reason="Nouveau lieu"});
+            await Step("correction.apply",new{preview=true,siteId=S,reason="Regrouper deux visites"});
+            await Step("correction.apply",new{preview=true,siteId=S,reason="Regrouper deux visites"},"user");
+            await Step("correction.apply",new{siteId=S,reason="Regrouper deux visites"});
+            await Step("correction.prepare",new{rows=new[]{0}});
+            await Step("correction.apply",new{preview=true,remove=true});
+            await Step("correction.apply",new{remove=true});
+            await Step("review.list",new{filter="manual"});
+            if(!original.SequenceEqual(File.ReadAllBytes(schedule)))throw new InvalidDataException("A city correction changed a saved tour");
+            await File.WriteAllTextAsync(path,JsonSerializer.Serialize(new{cities,sources,calls},Json));
+            return;
+        }
         foreach(var name in new[]{"review.list","review.detail","review.correct","correction.prepare","correction.sites","correction.apply"})
             await Step(name,role:"user");
         await Step("review.list",new { revision=-1 });

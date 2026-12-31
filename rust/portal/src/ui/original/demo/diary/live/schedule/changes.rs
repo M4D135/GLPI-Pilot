@@ -9,7 +9,7 @@ pub(in crate::ui::original) mod clashes;
 #[cfg(test)]
 mod editor;
 mod prepare;
-mod review;
+pub(in crate::ui::original) mod review;
 #[cfg(test)]
 mod session;
 

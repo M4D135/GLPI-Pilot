@@ -35,11 +35,23 @@ fn stable(v: &mut Value) {
 }
 #[test]
 fn terrain_decisions_640_65_commands_reopen_the_encrypted_journal_and_preserve_source_cells() {
+    replay(
+        include_str!("../../../../../../parity/terraindecisions-session.json"),
+        false,
+    );
+}
+#[test]
+fn terrain_impacts_640_preview_groups_visits_without_writing_the_saved_tour() {
+    replay(
+        include_str!("../../../../../../parity/terrainimpacts-session.json"),
+        true,
+    );
+}
+fn replay(text: &str, with_tour: bool) {
     let root = Temp(std::env::temp_dir().join(format!("glpi-places-{}", team::guid().unwrap())));
-    let data: Value = serde_json::from_str(include_str!(
-        "../../../../../../parity/terraindecisions-session.json"
-    ))
-    .unwrap();
+    let data: Value = serde_json::from_str(text).unwrap();
+    let register = root.0.join("scheduled-tours-v1");
+    let mut baseline = Vec::new();
     let cities = &data["cities"];
     let mut book = Book::default();
     let mut mismatches = Vec::new();
@@ -76,6 +88,32 @@ fn terrain_decisions_640_65_commands_reopen_the_encrypted_journal_and_preserve_s
         let session = json!({"provenance":{"sourceKind":"browser","requestedUrl":src["url"]}});
         let key = overrides::source(&session);
         assert_eq!(rev, c["revision"], "before {i}");
+        if with_tour && i == 0 {
+            for (name, args) in [
+                ("select", json!({"revision":rev,"rows":[0,1,4]})),
+                (
+                    "create",
+                    json!({"revision":rev,"name":"Interventions","date":"2026-03-26","technician":"Test Un"}),
+                ),
+                ("save", json!({"revision":rev,"draftVersion":1})),
+            ] {
+                let access = tours::Access {
+                    source: &key,
+                    root: Some(&root.0),
+                    search: None,
+                    prefs: None,
+                };
+                book.tour(
+                    &ctx,
+                    access,
+                    &format!("terrain.tours.{name}"),
+                    &args,
+                    || Ok(()),
+                )
+                .unwrap();
+            }
+            baseline = std::fs::read(&register).unwrap();
+        }
         let previous = count;
         let result = book.decision(
             &ctx,
@@ -118,6 +156,13 @@ fn terrain_decisions_640_65_commands_reopen_the_encrypted_journal_and_preserve_s
                 }
             }
         }
+        if with_tour {
+            assert_eq!(
+                baseline,
+                std::fs::read(&register).unwrap(),
+                "{tag} changed register"
+            );
+        }
         assert_eq!(rev, c["next"], "after {tag}");
         let table = &file.as_ref().unwrap().table;
         let cols = src["headers"].as_array().unwrap().len();
@@ -132,11 +177,14 @@ fn terrain_decisions_640_65_commands_reopen_the_encrypted_journal_and_preserve_s
             "{tag}"
         );
     }
-    assert_eq!((calls.len(), errors, changes), (65, 29, 5));
+    assert_eq!(
+        (calls.len(), errors, changes),
+        if with_tour { (11, 1, 2) } else { (65, 29, 5) }
+    );
     assert!(mismatches.is_empty(), "{}", mismatches.join("\n"));
 }
 
-fn differences(path: &str, actual: &Value, expected: &Value, errors: &mut Vec<String>) {
+pub(super) fn differences(path: &str, actual: &Value, expected: &Value, errors: &mut Vec<String>) {
     if actual == expected {
         return;
     }

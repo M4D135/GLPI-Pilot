@@ -57,6 +57,7 @@ pub(super) mod terrain_book;
 pub(super) mod workload;
 
 pub(super) struct LocalFileState {
+    observation_id: u64,
     name: String,
     test_mode: bool,
     pub(super) simulated_roster: crate::workspace::Roster,
@@ -99,7 +100,12 @@ impl LocalFileState {
         self.fingerprint.as_deref()
     }
     fn new(name: String, table: List, test_mode: bool) -> Self {
+        // A second load can have identical timestamps, rows and filenames.
+        // Never carry a tour selection over to another observation.
+        use std::sync::atomic::{AtomicU64, Ordering};
+        static NEXT: AtomicU64 = AtomicU64::new(1);
         Self {
+            observation_id: NEXT.fetch_add(1, Ordering::Relaxed),
             name,
             test_mode,
             simulated_roster: Default::default(),

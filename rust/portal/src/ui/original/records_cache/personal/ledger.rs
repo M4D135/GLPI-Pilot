@@ -48,7 +48,7 @@ fn ids(rows: &[Vec<String>], cols: &BTreeMap<&str, usize>) -> Option<HashMap<Str
     }
     Some(index)
 }
-fn schema(headers: &[String]) -> String {
+pub(in crate::ui::original::records_cache) fn schema(headers: &[String]) -> String {
     use std::fmt::Write;
     let mut json = String::from("[");
     for (i, value) in headers.iter().enumerate() {

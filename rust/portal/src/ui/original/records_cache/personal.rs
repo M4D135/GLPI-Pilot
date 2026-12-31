@@ -16,6 +16,7 @@ mod host;
 pub(in crate::ui) mod inspection;
 mod intelligence;
 mod ledger;
+pub(super) use ledger::schema as row_digest;
 mod observed;
 pub(in crate::ui::original) mod opening;
 mod panels;

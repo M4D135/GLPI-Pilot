@@ -10,6 +10,7 @@ pub(in crate::ui::original) mod changes;
 mod exports;
 mod forward;
 mod issues;
+pub(in crate::ui::original) mod proposal;
 pub(in crate::ui::original) mod reminders;
 mod resources;
 pub(in crate::ui::original) mod slots;
@@ -23,7 +24,7 @@ const NO_KEY: &str = "Référence du ticket absente.";
 const RESERVED: &str = "Des interventions en conflit empêchent de confirmer les disponibilités.";
 const SEARCH: &str = "Filtres du calendrier invalides.";
 
-fn zone(name: &str) -> Local<Tz> {
+pub(in crate::ui::original) fn zone(name: &str) -> Local<Tz> {
     match name {
         "Romance Standard Time" => Ok(chrono_tz::Europe::Paris),
         "W. Europe Standard Time" => Ok(chrono_tz::Europe::Berlin),
@@ -142,6 +143,7 @@ impl Event {
 }
 struct TourScope {
     book: Book,
+    scheduled: crate::ui::original::records_cache::terrain_book::Scheduled,
     home: String,
     places: BTreeMap<String, String>,
 }
@@ -383,6 +385,7 @@ fn booked(
             &range.to.to_string(),
             &ahead.from.to_string(),
         );
+        let reserved = tours.scheduled.reserved(&ahead.from.to_string());
         for t in catalog {
             // The same ticket number on a second portal is unrelated.
             if t["installation"]
@@ -391,10 +394,11 @@ fn booked(
             {
                 continue;
             }
-            if t["id"]
-                .as_str()
-                .and_then(|s| s.parse::<u64>().ok())
-                .is_some_and(|id| ids.contains(&id))
+            if t["id"].as_str().is_some_and(|id| reserved.contains(id))
+                || t["id"]
+                    .as_str()
+                    .and_then(|s| s.parse::<u64>().ok())
+                    .is_some_and(|id| ids.contains(&id))
             {
                 keys.insert(t["key"].as_str().ok_or(INVALID)?.to_owned());
             }
@@ -485,9 +489,21 @@ impl Host {
             let tours = file
                 .and_then(LocalFileState::calendar_scope)
                 .map(|key| -> Local<TourScope> {
+                    let home = archives::site(settings)?;
+                    let mut scheduled =
+                        crate::ui::original::records_cache::terrain_book::Scheduled::read(
+                            &base,
+                            role,
+                            file.ok_or(CHANGED)?,
+                            settings,
+                            &home,
+                            valid,
+                        )?;
+                    scheduled.refresh(&store)?;
                     Ok(TourScope {
                         book: store.tours(role, key)?,
-                        home: archives::site(settings)?,
+                        scheduled,
+                        home,
                         places: store
                             .atlas()
                             .places

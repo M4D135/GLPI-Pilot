@@ -51,6 +51,11 @@ if (args.Length==2 && args[0]=="--terraindecisions") {await TerrainDecisions.Run
 if (args.Length==2 && args[0]=="--calendarcoverage") {await CalendarCoverage.Run(args[1]);return;}
 if (args.Length==2 && args[0]=="--tourservices") {await TourServices.Run(args[1]);return;}
 if (args.Length==2 && args[0]=="--calendaradvice") {await CalendarAdvice.Run(args[1]);return;}
+if (args.Length==2 && args[0]=="--tourjournal") {await TourJournal.Run(args[1]);return;}
+if (args.Length==2 && args[0]=="--tourschedule") {await TourScheduleChecks.Run(args[1]);return;}
+if (args.Length==2 && args[0]=="--tourchanges") {await TourChanges.Run(args[1]);return;}
+if (args.Length==2 && args[0]=="--terrainimpacts") {await TerrainImpacts.Run(args[1]);return;}
+if (args.Length==2 && args[0]=="--tourselection") {await TourSelection.Run(args[1]);return;}
 if (args.Length==2 && args[0]=="--receipts") {await Receipts.Run(args[1]);return;}
 if (args.Length==2 && args[0]=="--panels") {await Panels.Run(args[1]);return;}
 if (args.Length==2 && args[0]=="--drafting") {await Drafting.Run(args[1]);return;}

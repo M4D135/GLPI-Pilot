@@ -42,10 +42,11 @@ pub(super) struct Session {
 pub(super) struct Answer {
     pub value: Value,
     pub next: Option<Value>,
+    pub preview: Option<Value>,
     pub projected: Option<List>,
 }
 
-fn short(value: &str, maximum: usize) -> String {
+pub(super) fn short(value: &str, maximum: usize) -> String {
     if value.encode_utf16().count() <= maximum {
         return value.to_owned();
     }
@@ -62,7 +63,7 @@ fn short(value: &str, maximum: usize) -> String {
     out
 }
 
-fn contains_ci(value: &str, term: &str) -> bool {
+pub(super) fn contains_ci(value: &str, term: &str) -> bool {
     use windows_sys::Win32::Globalization::{
         FIND_FROMSTART, FindNLSString, LOCALE_USER_DEFAULT, NORM_IGNORECASE,
     };
@@ -326,8 +327,9 @@ impl Session {
                 .collect::<Vec<_>>();
             return Ok(Answer {
                 value: json!({"tickets":tickets,"before":indicators(file,ctx.effective,&previous.matches)?,
-                "after":indicators(file,ctx.saved,&enrichment.matches)?,"tours":[]}),
+                "after":indicators(file,ctx.saved,&enrichment.matches)?}),
                 next: None,
+                preview: Some(next),
                 projected: None,
             });
         }
@@ -335,6 +337,7 @@ impl Session {
         Ok(Answer {
             value: json!({"revision": ctx.revision.checked_add(1).ok_or(CHANGED_SELECTION)?, "count": draft.rows.len(), "removed": correction.is_none()}),
             next: Some(next),
+            preview: None,
             projected,
         })
     }
@@ -428,6 +431,7 @@ impl Session {
                 "items": items
             }),
             next: None,
+            preview: None,
             projected: None,
         })
     }
@@ -479,6 +483,7 @@ impl Session {
                 })).collect::<Vec<_>>()
             }),
             next: None,
+            preview: None,
             projected: None,
         })
     }
@@ -642,11 +647,13 @@ impl Session {
             "terrain.correction.prepare" => Ok(Answer {
                 value: self.prepare(ctx, a, source_key, store, generate)?,
                 next: None,
+                preview: None,
                 projected: None,
             }),
             "terrain.correction.sites" => Ok(Answer {
                 value: self.sites(ctx, a, store)?,
                 next: None,
+                preview: None,
                 projected: None,
             }),
             "terrain.correction.apply" => self.apply(ctx, a, source_key, store),

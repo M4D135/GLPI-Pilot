@@ -4,7 +4,7 @@ use super::*;
 
 // A legacy retained table only includes its column interpretation. Never
 // present a newer live dictionary as if it were the one from that capture.
-fn observed_cities<'a>(file: Option<&'a LocalFileState>, live: &'a Value) -> &'a Value {
+pub(super) fn observed_cities<'a>(file: Option<&'a LocalFileState>, live: &'a Value) -> &'a Value {
     static EMPTY: LazyLock<Value> =
         LazyLock::new(|| json!({"cities":[],"sites":[],"buildings":[]}));
     match file {
@@ -177,6 +177,12 @@ impl Host {
             return Err(PROFILE);
         }
         self.check_live_grid(web)?;
+        let tours = op.starts_with("terrain.tours.");
+        let search = if matches!(op, "terrain.tours.list" | "terrain.tours.createFromSearch") {
+            self.calendar_search_rows(a)?
+        } else {
+            None
+        };
         let file = self.records_cache.file.as_ref();
         let test = self.records_cache.testing();
         let effective = file.map_or(&self.settings.value, |f| f.settings(&self.settings.value));
@@ -195,12 +201,12 @@ impl Host {
             historical,
         };
         let correction = op.starts_with("terrain.review.") || op.starts_with("terrain.correction.");
-        let key = if correction {
+        let key = if correction || tours {
             overrides::source(&self.current())
         } else {
             String::new()
         };
-        let root = if correction && !test {
+        let root = if (correction || tours) && !test {
             Some(work::local(self.check)?)
         } else {
             None
@@ -229,6 +235,41 @@ impl Host {
             self.terrain_book.exercise = None;
             &mut self.terrain_book
         };
+        if tours {
+            let prefs = if !test
+                && matches!(
+                    op,
+                    "terrain.tours.save"
+                        | "terrain.tours.calculate"
+                        | "terrain.tours.stops"
+                        | "terrain.tours.capacity"
+                        | "terrain.tours.delay"
+                        | "terrain.tours.compare"
+                ) {
+                Some(
+                    people::active_store(base, self.check, role)?
+                        .dispatch(role, &technicians::key())?,
+                )
+            } else {
+                None
+            };
+            let access = tours::Access {
+                prefs: if test {
+                    file.and_then(|f| f.simulated_technicians.as_ref())
+                } else {
+                    prefs.as_ref()
+                },
+                source: &key,
+                root: root.as_deref(),
+                search: search.as_ref(),
+            };
+            let mut response = book.tour(&ctx, access, op, a, || io.guard())?;
+            response.review(|proposal| self.tour_alerts(web, proposal))?;
+            if let Some(changed) = response.changed {
+                event(web, "tours.changed", changed).map_err(|_| FAILED)?;
+            }
+            return Ok(response.value);
+        }
         if op.starts_with("terrain.services.") {
             let store = if test {
                 None

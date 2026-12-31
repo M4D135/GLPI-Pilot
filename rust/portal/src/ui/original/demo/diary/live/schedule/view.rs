@@ -248,7 +248,7 @@ impl Context<'_> {
             .expand_checked(&w, self.plan.visits.iter(), &mut invalid)?;
         let mut tour_issues = Vec::new();
         if let Some(tours) = self.tours {
-            let (stops, alerts) = tours.book.calendar_stops(
+            let (mut stops, mut alerts) = tours.book.calendar_stops(
                 w.start,
                 w.end,
                 zone(self.zone)?.name(),
@@ -256,6 +256,9 @@ impl Context<'_> {
                 &tours.home,
                 &tours.places,
             )?;
+            tours
+                .scheduled
+                .append(w.start, w.end, self.catalog, &mut stops, &mut alerts)?;
             if all.len() + stops.len() > 25_000 {
                 return Err(LIMIT);
             }

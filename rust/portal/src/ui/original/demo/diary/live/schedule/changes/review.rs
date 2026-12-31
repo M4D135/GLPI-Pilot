@@ -5,7 +5,7 @@ use super::*;
 fn confirm(row: &Value) -> bool {
     matches!(row["severity"].as_str(), Some("warning" | "danger"))
 }
-fn fingerprint(issues: &[Value]) -> Local<String> {
+pub(in crate::ui::original) fn fingerprint(issues: &[Value]) -> Local<String> {
     let mut list = Vec::new();
     for row in issues.iter().filter(|row| confirm(row)) {
         let mut keys = row["occurrenceKeys"]
@@ -137,13 +137,20 @@ impl Transaction<'_> {
         let mut all = ctx.plan.expand_checked(&window, source, &mut invalid)?;
         let mut tour_issues = Vec::new();
         if let Some(tours) = ctx.tours {
-            let (stops, alerts) = tours.book.calendar_stops(
+            let (mut stops, mut alerts) = tours.book.calendar_stops(
                 window.start,
                 window.end,
                 zone(ctx.zone)?.name(),
                 ctx.catalog,
                 &tours.home,
                 &tours.places,
+            )?;
+            tours.scheduled.append(
+                window.start,
+                window.end,
+                ctx.catalog,
+                &mut stops,
+                &mut alerts,
             )?;
             if all.len() + stops.len() > 25_000 {
                 return Err(LIMIT);

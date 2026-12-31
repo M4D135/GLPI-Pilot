@@ -14,9 +14,34 @@ mod projection;
 mod services;
 #[cfg(test)]
 mod tests;
+mod tours;
+pub(in crate::ui::original) use tours::Scheduled;
 mod transfers;
 
 pub(in crate::ui::original) const OPS: &[&str] = &[
+    "terrain.tours.point",
+    "terrain.tours.move",
+    "terrain.tours.stopEdit",
+    "terrain.tours.compare",
+    "terrain.tours.proximity",
+    "terrain.tours.rebuild",
+    "terrain.tours.state",
+    "terrain.tours.list",
+    "terrain.tours.day",
+    "terrain.tours.basket",
+    "terrain.tours.select",
+    "terrain.tours.create",
+    "terrain.tours.createFromSearch",
+    "terrain.tours.open",
+    "terrain.tours.edit",
+    "terrain.tours.stops",
+    "terrain.tours.calculate",
+    "terrain.tours.reconciliation",
+    "terrain.tours.capacity",
+    "terrain.tours.save",
+    "terrain.tours.duplicate",
+    "terrain.tours.delete",
+    "terrain.tours.delay",
     "terrain.services.get",
     "terrain.services.save",
     "terrain.reference.state",
@@ -194,6 +219,7 @@ struct Preview {
 #[derive(Default)]
 pub(in crate::ui::original) struct Book {
     exercise: Option<(String, Box<Book>)>,
+    tours: tours::Tours,
     corrections: corrections::Session,
     test_decisions: Option<Value>,
     exercise_providers: Option<crate::workspace::providers::Settings>,
@@ -416,7 +442,23 @@ impl Book {
             self.test_decisions.clone().unwrap_or_else(overrides::empty)
         };
         let mut pending = self.corrections.clone();
-        let reply = pending.request(ctx, op, a, key, &current, generate)?;
+        let mut reply = pending.request(ctx, op, a, key, &current, generate)?;
+        if let Some(after) = reply.preview.take() {
+            let access = tours::Access {
+                root: path,
+                source: key,
+                search: None,
+                prefs: None,
+            };
+            reply.value["tours"] = self.tours.preview(
+                ctx,
+                access,
+                &current,
+                &after,
+                rows(&reply.value, "tickets")?,
+                &guard,
+            )?;
+        }
         let mut next = ctx.revision;
         guard()?;
         if let Some(saved) = reply.next {
