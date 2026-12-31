@@ -56,7 +56,7 @@ impl LocalIo for Probe {
         Ok(())
     }
 }
-fn source(data: &Value) -> LocalFileState {
+pub(super) fn source(data: &Value) -> LocalFileState {
     let table = List::from_snapshot(
         serde_json::from_value(data["headers"].clone()).unwrap(),
         serde_json::from_value(data["rows"].clone()).unwrap(),
@@ -156,7 +156,13 @@ fn terrain_book_replays_115_calls_17_commands_and_three_encrypted_settings_reope
         ),
         (115, 55, 17, 3, 1, 5) // four previews and one import ticket
     );
-    assert!(OPS.iter().all(|op| commands.contains(op)));
+    assert_eq!(
+        commands,
+        OPS.iter()
+            .copied()
+            .filter(|op| op.starts_with("terrain.reference."))
+            .collect()
+    );
 }
 
 #[test]

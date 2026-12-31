@@ -3,15 +3,22 @@
 //! the encrypted reference. A historical observation keeps its own dictionary.
 use super::*;
 use demo::terrain::reference::{self, detect};
+mod corrections;
+#[cfg(test)]
+mod decisions;
 mod entries;
 mod host;
 mod listing;
+mod overrides;
 mod projection;
+mod services;
 #[cfg(test)]
 mod tests;
 mod transfers;
 
 pub(in crate::ui::original) const OPS: &[&str] = &[
+    "terrain.services.get",
+    "terrain.services.save",
     "terrain.reference.state",
     "terrain.reference.list",
     "terrain.reference.detail",
@@ -29,6 +36,12 @@ pub(in crate::ui::original) const OPS: &[&str] = &[
     "terrain.reference.importPage",
     "terrain.reference.importApply",
     "terrain.reference.export",
+    "terrain.review.list",
+    "terrain.review.detail",
+    "terrain.review.correct",
+    "terrain.correction.prepare",
+    "terrain.correction.sites",
+    "terrain.correction.apply",
 ];
 const KIND: &str = "Type de référence inconnu.";
 const INVALID: &str = "La liste de villes est invalide : au maximum 1000 villes et 120 caractères pour le nom de colonne.";
@@ -59,6 +72,9 @@ fn text<'a>(v: &'a Value, k: &str, max: usize) -> Local<&'a str> {
         .ok_or(match k {
             "id" => "Champ texte invalide : id",
             "cityId" => "Champ texte invalide : cityId",
+            "siteId" => "Champ texte invalide : siteId",
+            "reason" => "Champ texte invalide : reason",
+            "filter" => "Champ texte invalide : filter",
             "token" => "Champ texte invalide : token",
             "kind" => "Champ texte invalide : kind",
             "title" => "Champ texte invalide : title",
@@ -178,6 +194,9 @@ struct Preview {
 #[derive(Default)]
 pub(in crate::ui::original) struct Book {
     exercise: Option<(String, Box<Book>)>,
+    corrections: corrections::Session,
+    test_decisions: Option<Value>,
+    exercise_providers: Option<crate::workspace::providers::Settings>,
     draft: Value,
     baseline: Value,
     version: u64,
@@ -370,6 +389,54 @@ impl Book {
             value,
             next: ctx.revision,
             projected: None,
+            events: vec![],
+        })
+    }
+}
+
+impl Book {
+    fn decision(
+        &mut self,
+        ctx: &Context<'_>,
+        op: &str,
+        a: &Value,
+        key: &str,
+        path: Option<&std::path::Path>,
+        callbacks: (impl FnOnce() -> Local<String>, impl Fn() -> Local<()>),
+    ) -> Local<Answer> {
+        if ctx.role == Role::User {
+            return Err(personal::DENIED);
+        }
+        let (generate, guard) = callbacks;
+        guard()?;
+        let disk = path.map(overrides::Snapshot::open).transpose()?;
+        let current = if let Some(store) = &disk {
+            store.load()?
+        } else {
+            self.test_decisions.clone().unwrap_or_else(overrides::empty)
+        };
+        let mut pending = self.corrections.clone();
+        let reply = pending.request(ctx, op, a, key, &current, generate)?;
+        let mut next = ctx.revision;
+        guard()?;
+        if let Some(saved) = reply.next {
+            next = next.checked_add(1).ok_or(CHANGED)?;
+            if reply.projected.is_none() || ctx.file.is_none() {
+                return Err(INVALID);
+            }
+            if let Some(store) = disk {
+                store.save(&saved, guard)?;
+            } else {
+                self.test_decisions = Some(saved);
+            }
+            self.preview = None;
+            pending.acknowledge();
+        }
+        self.corrections = pending;
+        Ok(Answer {
+            value: reply.value,
+            next,
+            projected: reply.projected,
             events: vec![],
         })
     }

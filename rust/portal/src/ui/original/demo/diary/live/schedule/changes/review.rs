@@ -28,7 +28,25 @@ fn fingerprint(issues: &[Value]) -> Local<String> {
         )
     });
     let wire = list.into_iter().map(|(_, v)| v).collect::<Vec<_>>();
-    Ok(crate::hash(team::wire(&wire, false)?).to_ascii_uppercase())
+    // System.Text.Json writes a typed DateTimeOffset with a literal '+'.
+    // The string encoder escapes '+' in every other field, including messages.
+    let mut encoded = String::from("[");
+    for (index, row) in wire.iter().enumerate() {
+        if index > 0 {
+            encoded.push(',');
+        }
+        let mut body = String::from_utf8(team::wire(row, false)?).map_err(|_| INVALID)?;
+        for name in ["startUtc", "endUtc"] {
+            if let Some(stamp) = row[name].as_str() {
+                DateTime::parse_from_rfc3339(stamp).map_err(|_| INVALID)?;
+                let key = format!("\"{name}\":\"{stamp}\"");
+                body = body.replace(&key.replace('+', "\\u002B"), &key);
+            }
+        }
+        encoded.push_str(&body);
+    }
+    encoded.push(']');
+    Ok(crate::hash(encoded).to_ascii_uppercase())
 }
 
 fn period(edits: &[Edit], now: Instant) -> Local<Range> {
@@ -84,7 +102,7 @@ impl Transaction<'_> {
             return Ok(Vec::new());
         }
         let mut window = period(edits, self.view.now)?;
-        window.name = zone(self.view.zone)?.name().to_owned();
+        window.name = self.view.zone.to_owned();
         resources::participants(
             self.cache,
             keys,
@@ -159,8 +177,8 @@ impl Transaction<'_> {
             .map(|e| e.key.as_str())
             .collect::<BTreeSet<_>>();
         let mut resources = window;
-        resources.name = zone(ctx.zone)?.name().to_owned();
-        let mut problems = issues::issues(&all, &ctx.resources(&resources)?, ctx.due)?;
+        resources.name = ctx.zone.to_owned();
+        let mut problems = issues::contextual(ctx, &all, &ctx.resources(&resources)?)?;
         problems.retain(|p| {
             p["occurrenceKeys"].as_array().is_some_and(|lines| {
                 lines

@@ -107,7 +107,11 @@ impl Range {
             return Err(if linked { ERR_RANGE_732 } else { ERR_RANGE_93 });
         }
         let mut range = Self::new(from, to, tz)?;
-        range.name = name.to_owned();
+        range.name = if name.parse::<Tz>().is_ok() {
+            name.to_owned()
+        } else {
+            tz.name().to_owned()
+        };
         Ok(range)
     }
     fn future(&self, now: Instant) -> Local<Self> {
@@ -142,6 +146,7 @@ struct TourScope {
     places: BTreeMap<String, String>,
 }
 struct Plan {
+    directory: crate::harvest::dispatch::calendar::Directory,
     visits: Vec<Intervention>,
     resources: Vec<Value>,
     pending: usize,
@@ -194,6 +199,7 @@ impl Plan {
             .count();
         let conflicts = cache.calendar_group_count();
         Ok(Self {
+            directory: Default::default(),
             visits,
             resources,
             pending,
@@ -456,6 +462,7 @@ impl Host {
                 })
                 .transpose()?;
             let mut plan = Plan::collect(&book, mode)?;
+            plan.directory = store.calendar_directory(role, file)?;
             resources::attach(&mut plan, &store.identity_roster(role)?)?;
             (plan, tours, Some((&store, book.as_ref())))
         };
@@ -538,6 +545,7 @@ mod tests {
             .collect::<Vec<_>>();
         assert_eq!(visits.len(), count);
         Plan {
+            directory: Default::default(),
             visits,
             resources: vec![],
             pending: count,

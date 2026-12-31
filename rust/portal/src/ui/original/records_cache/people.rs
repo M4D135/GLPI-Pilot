@@ -425,16 +425,24 @@ impl Host {
             let store = active_store(&self.settings.value, self.check, role)?;
             let mut roster = store.identity_roster(role)?;
             let previous = roster.personal().ok().map(str::to_owned);
-            let result = if op == "calendar.identity" && store.calendar_cache().1 != "local" {
-                let site = archives::site(&self.settings.value)?;
+            let result = if op == "calendar.identity" {
+                let site = if self.settings.value["portalUrl"] == "" {
+                    "original:private-local".to_owned()
+                } else {
+                    archives::site(&self.settings.value)?
+                };
                 let prefs = crate::library::sharing::Settings::load(&base, &site, role)?;
-                store.choose_shared_person(
+                store.choose_calendar_person(
                     role,
                     &mut roster,
                     a,
                     prefs.calendar_author(&store)?,
                     valid,
-                    |book| run(book, self.records_cache.file.as_ref(), op, a, self.revision),
+                    (
+                        self.records_cache.file.as_ref(),
+                        &self.settings.value,
+                        &crate::library::local_zone_id(),
+                    ),
                 )?
             } else {
                 run(

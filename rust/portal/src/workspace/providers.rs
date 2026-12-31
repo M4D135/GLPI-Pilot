@@ -68,6 +68,26 @@ impl Settings {
         s.validate()?;
         Ok(s)
     }
+    pub(crate) fn original(input: &Value) -> Result<Self> {
+        if !input.is_object() || input.to_string().encode_utf16().count() > 5000 {
+            return Err("Données absentes ou trop volumineuses : settings");
+        }
+        let mut v = Self::default();
+        for (k, slot) in [
+            ("routingEndpoint", &mut v.routing_endpoint),
+            ("routingProfile", &mut v.routing_profile),
+            ("weatherEndpoint", &mut v.weather_endpoint),
+        ] {
+            if let Some(value) = input.get(k) {
+                *slot = value.as_str().ok_or(BAD)?.to_owned();
+            }
+        }
+        v.validate()?;
+        Ok(v)
+    }
+    pub(crate) fn view(&self) -> Value {
+        serde_json::json!({"routingEndpoint":self.routing_endpoint,"routingProfile":self.routing_profile,"weatherEndpoint":self.weather_endpoint})
+    }
     pub fn show(&self) -> Result<String> {
         serde_json::to_string(self).map_err(|_| BAD)
     }
@@ -109,7 +129,18 @@ impl Store {
         Ok(saved.settings)
     }
     pub fn save_providers(&self, role: Role, old: &Settings, new: &Settings) -> Result<()> {
+        self.save_checked_providers(role, old, new, || Ok(()))
+    }
+    pub(crate) fn save_checked_providers(
+        &self,
+        role: Role,
+        old: &Settings,
+        new: &Settings,
+        guard: impl Fn() -> Result<()>,
+    ) -> Result<()> {
         require(role, false)?;
+        guard()?;
+        let _lock = team::exclusive(&self.root.join("terrain-services.lock"))?;
         if self.providers(role)? != *old {
             return Err("Réglages modifiés. Relisez les fournisseurs.");
         }
@@ -121,7 +152,7 @@ impl Store {
         if data.len() > 16384 {
             return Err(BAD);
         }
-        team::write(&self.root.join("terrain-services.v1"), &data, true)
+        team::write_checked(&self.root.join("terrain-services.v1"), &data, true, guard)
     }
 }
 #[derive(PartialEq, Debug)]

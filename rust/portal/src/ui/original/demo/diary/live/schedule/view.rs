@@ -116,6 +116,7 @@ impl Context<'_> {
             }
         }
         let mut keys = saved.keys().map(|s| s.to_string()).collect::<BTreeSet<_>>();
+        keys.extend(self.plan.directory.keys().cloned());
         let mut teams = BTreeMap::<&str, Vec<&str>>::new();
         for t in self.catalog {
             for key in strings(&t["participantKeys"]) {
@@ -143,10 +144,19 @@ impl Context<'_> {
         for key in keys {
             let source = saved.get(key.as_str());
             let mut resource = match source {
-                Some(v) => (*v).clone(),
-                None => {
-                    json!({"key":key,"label":key,"teamKeys":teams.remove(key.as_str()).unwrap_or_default(),
-                    "timeZoneId":w.name,"active":true,"workPeriods":[],"capacityDays":[],"revision":0})
+                Some(v) if v["revision"] != 0 => (*v).clone(),
+                _ => {
+                    let mut row = self.plan.directory.person(
+                        &key,
+                        &w.name,
+                        teams.remove(key.as_str()).unwrap_or_default(),
+                    );
+                    if let Some(person) = source
+                        && !self.plan.directory.names.contains_key(&key)
+                    {
+                        row["label"] = person["label"].clone();
+                    }
+                    row
                 }
             };
             resource["id"] = json!(resource_id(&key));
@@ -293,7 +303,7 @@ impl Context<'_> {
             };
             return inputs.suggest(a, value, &all);
         }
-        let mut issues = issues::issues(&all, &resources, self.due)?;
+        let mut issues = issues::contextual(self, &all, &resources)?;
         issues.extend(tour_issues);
         let members = resources
             .iter()

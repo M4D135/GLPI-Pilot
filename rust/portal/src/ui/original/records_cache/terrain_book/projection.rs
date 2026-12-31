@@ -41,17 +41,7 @@ impl<'a> Detection<'a> {
         {
             return Ok(None);
         }
-        let configured = s(data, "titleColumn");
-        let title = if configured.is_empty() {
-            title
-        } else {
-            let mut found = headers
-                .iter()
-                .enumerate()
-                .filter(|(_, name)| name.as_str() == configured);
-            let first = found.next().map(|(i, _)| i);
-            if found.next().is_none() { first } else { None }
-        };
+        let (title, _) = resolve_title(data, headers, title);
         let cities = rows(data, "cities")?
             .iter()
             .map(|v| (s(v, "id"), v))
@@ -259,4 +249,324 @@ pub(super) fn simulate(d: &Value, a: &Value, version: u64) -> Local<Value> {
     Ok(
         json!({"title":title,"match":found,"highlights":detect::highlights(title,&found),"draftVersion":version}),
     )
+}
+
+pub(super) fn resolve_title(
+    dict: &Value,
+    headers: &[String],
+    mapped: Option<usize>,
+) -> (Option<usize>, &'static str) {
+    let configured = s(dict, "titleColumn");
+    if !configured.is_empty() {
+        let mut found = headers
+            .iter()
+            .enumerate()
+            .filter(|(_, name)| name.as_str() == configured);
+        let first = found.next().map(|(i, _)| i);
+        if found.next().is_none() {
+            (
+                first,
+                if first.is_some() {
+                    "configured"
+                } else {
+                    "missing-override"
+                },
+            )
+        } else {
+            (None, "ambiguous")
+        }
+    } else if mapped.is_some() {
+        (mapped, "mapped")
+    } else {
+        (None, "missing")
+    }
+}
+
+pub(super) struct Enrichment {
+    pub matches: Vec<Value>,
+    pub applied: bool,
+    pub message: String,
+}
+
+fn id_counts(file: &LocalFileState, id_idx: Option<usize>) -> BTreeMap<String, usize> {
+    let mut counts = BTreeMap::new();
+    for row in file.table.rows() {
+        *counts
+            .entry(
+                id_idx
+                    .and_then(|i| row.get(i))
+                    .map_or("", String::as_str)
+                    .trim()
+                    .to_owned(),
+            )
+            .or_default() += 1;
+    }
+    counts
+}
+
+fn manual_for<'a>(
+    row: &[String],
+    id_idx: Option<usize>,
+    id_counts: &BTreeMap<String, usize>,
+    local: &BTreeMap<&str, &'a Value>,
+    dict: &Value,
+) -> Option<&'a Value> {
+    let id = id_idx
+        .and_then(|i| row.get(i))
+        .map_or("", String::as_str)
+        .trim();
+    if id.is_empty() || id_counts.get(id) != Some(&1) {
+        return None;
+    }
+    let c = local.get(id)?;
+    if dict["enabled"] == true || c["explicit"] == true {
+        Some(*c)
+    } else {
+        None
+    }
+}
+
+fn message_for(dict: &Value, title_state: &str, matches: &[Value]) -> String {
+    let count = |state: u64| {
+        matches
+            .iter()
+            .filter(|m| m["state"].as_u64() == Some(state))
+            .count()
+    };
+    let (matched, unmatched, ambiguous, no_title, site_only) =
+        (count(0), count(1), count(2), count(3), count(4));
+    let priorities: Vec<&str> = rows(dict, "sourcePriority")
+        .unwrap_or(&[])
+        .iter()
+        .filter_map(Value::as_str)
+        .collect();
+    let mut message = if priorities.contains(&"location")
+        || matches.iter().any(|m| m["isOverride"] == true)
+    {
+        format!(
+            "Localisation selon l’ordre configuré : {matched} lignes reconnues, {unmatched} sans correspondance, {ambiguous} ambiguës, {no_title} sans source exploitable."
+        )
+    } else if matches!(title_state, "configured" | "mapped") {
+        format!(
+            "Villes déduites des titres : {matched} lignes reconnues, {unmatched} sans correspondance, {ambiguous} ambiguës, {no_title} sans titre exploitable."
+        )
+    } else if title_state == "ambiguous" {
+        "Repérage des villes suspendu : plusieurs colonnes de titre sont possibles. Choisissez la colonne exacte dans les options Villes.".to_owned()
+    } else if title_state == "missing-override" {
+        "Repérage des villes suspendu : la colonne de titre configurée est absente. Vérifiez les options Villes et les correspondances du dashboard.".to_owned()
+    } else {
+        "Repérage des villes suspendu : aucune colonne de titre n’est reconnue. Choisissez la colonne exacte dans les options Villes.".to_owned()
+    };
+    if site_only > 0 {
+        message = format!(
+            "Localisation : {matched} lignes avec commune reconnue, {site_only} lignes avec site reconnu sans commune renseignée, {unmatched} sans correspondance, {ambiguous} ambiguës, {no_title} sans source exploitable."
+        );
+    }
+    message
+}
+
+pub(super) fn enrich(
+    file: &LocalFileState,
+    dict: &Value,
+    source_key: &str,
+    store: &Value,
+) -> Local<Enrichment> {
+    let native = native(file)?;
+    let mapped_title = file.mapping.indices(native).get("title").copied();
+    let (_, title_state) = resolve_title(dict, native, mapped_title);
+    let entries: &[Value] = store["overrides"]
+        .as_array()
+        .map(Vec::as_slice)
+        .ok_or("Le fichier des corrections locales est invalide.")?;
+    let mut counts: BTreeMap<&str, usize> = BTreeMap::new();
+    for e in entries
+        .iter()
+        .filter(|e| !source_key.is_empty() && s(e, "sourceKey") == source_key)
+    {
+        *counts.entry(s(e, "ticketId")).or_default() += 1;
+    }
+    let local: BTreeMap<&str, &Value> = entries
+        .iter()
+        .filter(|e| s(e, "sourceKey") == source_key && counts.get(s(e, "ticketId")) == Some(&1))
+        .map(|e| (s(e, "ticketId"), e))
+        .collect();
+    let explicit = entries.iter().any(|e| {
+        s(e, "sourceKey") == source_key && !source_key.is_empty() && e["explicit"] == true
+    });
+    let matcher_data = configured(dict);
+    let Some(detection) = Detection::new(&matcher_data, native, mapped_title)? else {
+        if !explicit {
+            return Ok(Enrichment {
+                matches: vec![],
+                applied: false,
+                message: if dict["enabled"] != true {
+                    "Le repérage des villes est désactivé dans les options.".into()
+                } else {
+                    "Ajoutez une ville ou un site et ses variantes dans le référentiel pour activer le repérage.".into()
+                },
+            });
+        }
+        let id_idx = file.mapping.indices(native).get("id").copied();
+        let id_counts = id_counts(file, id_idx);
+        let matches: Vec<Value> = file.table.rows().iter().enumerate().map(|(i, row)| {
+            let mut m = json!({"state":3,"cityId":"","cityName":"","siteId":"","siteName":"","buildingId":"","buildingName":"","siteState":"unmatched","candidateIds":[],"isOverride":false,"confidence":"none","explanation":"Aucune source de localisation configurée n’a fourni de lieu.","evidence":[]});
+            m["rowIndex"] = json!(i);
+            if let Some(c) = manual_for(row, id_idx, &id_counts, &local, dict) { m = apply_correction(m, c, dict); }
+            m
+        }).collect();
+        return Ok(Enrichment {
+            applied: true,
+            message: message_for(dict, title_state, &matches),
+            matches,
+        });
+    };
+    let id_idx = file.mapping.indices(native).get("id").copied();
+    let id_counts = id_counts(file, id_idx);
+    let mut matches = Vec::with_capacity(file.table.rows().len());
+    for (i, row) in file.table.rows().iter().enumerate() {
+        let mut fields = json!({});
+        for (col, header) in native.iter().enumerate() {
+            fields[header.as_str()] = json!(row.get(col).map_or("", String::as_str));
+        }
+        let mut m = detection.find(row, &fields)?;
+        m["rowIndex"] = json!(i);
+        if let Some(c) = manual_for(row, id_idx, &id_counts, &local, dict) {
+            m = apply_correction(m, c, dict);
+        }
+        matches.push(m);
+    }
+    for item in &mut matches {
+        for field in ["cityId", "cityName", "siteId", "buildingId"] {
+            if item[field] == "" {
+                item[field] = Value::Null
+            }
+        }
+    }
+    let message = message_for(dict, title_state, &matches);
+    Ok(Enrichment {
+        applied: true,
+        message,
+        matches,
+    })
+}
+
+fn apply_correction(base: Value, correction: &Value, dict: &Value) -> Value {
+    let cities: &[Value] = rows(dict, "cities").unwrap_or(&[]);
+    let sites: &[Value] = rows(dict, "sites").unwrap_or(&[]);
+    let city_id = s(correction, "cityId");
+    let site_id = s(correction, "siteId");
+    let city = if city_id.is_empty() {
+        None
+    } else {
+        cities.iter().find(|c| s(c, "id") == city_id)
+    };
+    let site = if site_id.is_empty() {
+        None
+    } else {
+        sites
+            .iter()
+            .find(|site| s(site, "id") == site_id && s(site, "cityId") == city_id)
+    };
+    let mut m = base;
+    // A manual decision replaces the complete automatic explanation.
+    m["evidence"] = json!([]);
+    m["candidateIds"] = json!([]);
+    if (!city_id.is_empty() && city.is_none())
+        || (!site_id.is_empty() && site.is_none())
+        || (city.is_none() && site.is_none())
+    {
+        m["cityId"] = json!("");
+        m["cityName"] = json!("");
+        m["siteId"] = json!("");
+        m["siteName"] = json!("");
+        m["siteState"] = json!("unmatched");
+        m["buildingId"] = json!("");
+        m["buildingName"] = json!("");
+        m["state"] = json!(2);
+        m["isOverride"] = json!(true);
+        m["confidence"] = json!("manual-invalid");
+        m["explanation"] = json!(
+            "La correction locale fait référence à une ville ou un site retiré du dictionnaire. Revoyez cette correction."
+        );
+        return m;
+    }
+    m["cityId"] = json!(city.map(|c| s(c, "id")).unwrap_or(""));
+    m["cityName"] = json!(city.map(|c| s(c, "name")).unwrap_or(""));
+    m["siteId"] = json!(site.map(|site| s(site, "id")).unwrap_or(""));
+    m["siteName"] = json!(site.map(|site| s(site, "name")).unwrap_or(""));
+    m["siteState"] = json!(if site.is_some() {
+        "matched"
+    } else {
+        "unmatched"
+    });
+    m["buildingId"] = json!("");
+    m["buildingName"] = json!("");
+    m["state"] = json!(if city.is_some() { 0 } else { 4 });
+    m["candidateIds"] = json!(city.map(|c| vec![json!(s(c, "id"))]).unwrap_or_default());
+    m["isOverride"] = json!(true);
+    m["confidence"] = json!("manual");
+    let reason = s(correction, "reason");
+    m["explanation"] = json!(format!(
+        "Correction locale explicite du ticket, {}. Motif : {}. Les cellules GLPI sont conservées.",
+        fmt_updated(s(correction, "updatedUtc"))
+            .map(|d| format!("enregistrée le {d}"))
+            .unwrap_or_else(|| "date non renseignée".into()),
+        if reason.is_empty() {
+            "non précisé"
+        } else {
+            reason
+        }
+    ));
+    m
+}
+
+fn fmt_updated(stamp: &str) -> Option<String> {
+    let when = chrono::DateTime::parse_from_rfc3339(stamp).ok()?;
+    Some(
+        crate::schedule::local_time(when.timestamp())?
+            .format("%d/%m/%Y %H:%M")
+            .to_string(),
+    )
+}
+pub(super) fn project(file: &LocalFileState, dict: &Value, matches: &[Value]) -> Local<List> {
+    let native = native(file)?;
+    let mapped_title = file.mapping.indices(native).get("title").copied();
+    let Some(detection) = Detection::new(dict, native, mapped_title)? else {
+        let mut table = List::from_snapshot(
+            native.to_vec(),
+            file.table
+                .rows()
+                .iter()
+                .map(|r| r[..native.len()].to_vec())
+                .collect(),
+        )?;
+        table.add(&file.table.basket().iter().copied().collect::<Vec<_>>())?;
+        return Ok(table);
+    };
+    if matches.len() != file.table.rows().len() {
+        return Err(STALE);
+    }
+    let mut names: BTreeSet<String> = native.iter().map(|s| detect::phrase(s)).collect();
+    let mut headers = native.to_vec();
+    let mut extra: Vec<&str> = vec![];
+    for (key, label) in EXTRAS {
+        if detection.extra(key) {
+            headers.push(unique(&mut names, label));
+            extra.push(key);
+        }
+    }
+    let mut rows_out = Vec::with_capacity(file.table.rows().len());
+    for (i, original) in file.table.rows().iter().enumerate() {
+        let mut row = original[..native.len()].to_vec();
+        row.extend(
+            extra
+                .iter()
+                .map(|key| detection.cell(&matches[i], key))
+                .collect::<Local<Vec<_>>>()?,
+        );
+        rows_out.push(row);
+    }
+    let mut table = List::from_snapshot(headers, rows_out)?;
+    table.add(&file.table.basket().iter().copied().collect::<Vec<_>>())?;
+    Ok(table)
 }

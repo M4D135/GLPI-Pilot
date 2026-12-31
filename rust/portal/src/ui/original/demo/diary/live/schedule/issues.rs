@@ -1,7 +1,8 @@
-//! InterventionCalendarConstraints and the ticket/skill part of CalendarExtraIssues.
+//! InterventionCalendarConstraints and CalendarExtraIssues.
 //! Compute on the whole window. The caller filters by visible keys afterwards.
 use super::*;
 use chrono::{Datelike, TimeZone};
+mod coverage;
 
 const INTERVAL: &str = "Une réservation contient un intervalle invalide.";
 const RESOURCE: &str = "Ressource de planning invalide.";
@@ -388,6 +389,7 @@ impl Report {
         active: &[&Event],
         resources: &BTreeMap<&str, Resource<'_>>,
         catalog: &[Value],
+        context: Option<&view::Context<'_>>,
     ) -> Local<()> {
         let due = catalog
             .iter()
@@ -415,16 +417,41 @@ impl Report {
             if !late.is_empty() {
                 self.add("ticket-due","warning",format!("La fin prévue dépasse l’échéance lisible du relevé pour le(s) ticket(s) {}.",late.join(", ")),"",&[&event.key],None)?;
             }
+            self.skills(event, resources, context)?;
+            if let Some(ctx) = context {
+                self.absences(event, resources, ctx)?;
+            }
+        }
+        if let Some(ctx) = context {
+            self.daily(active, resources, ctx)?;
+            self.sites(active, ctx)?;
+        }
+        Ok(())
+    }
+    fn skills(
+        &mut self,
+        event: &Event,
+        resources: &BTreeMap<&str, Resource<'_>>,
+        context: Option<&view::Context<'_>>,
+    ) -> Local<()> {
+        let data = &event.record;
+        {
             let Some(required) = data["requiredSkills"].as_array().filter(|v| !v.is_empty()) else {
-                continue;
+                return Ok(());
             };
             let Some(people) = data["participantKeys"].as_array().filter(|v| !v.is_empty()) else {
-                continue;
+                return Ok(());
             };
             let mut known = BTreeSet::new();
             let mut unknown = false;
             for k in people {
-                match resources.get(k.as_str().ok_or(INTERVAL)?) {
+                let key = k.as_str().ok_or(INTERVAL)?;
+                let saved = context.map_or(&[][..], |c| c.plan.directory.skills(key));
+                if !saved.is_empty() {
+                    known.extend(saved.iter().map(String::as_str));
+                    continue;
+                }
+                match resources.get(key) {
                     Some(r) if !r.skills.is_empty() => {
                         known.extend(r.skills.iter().map(String::as_str))
                     }
@@ -458,11 +485,28 @@ pub(super) fn validate_resource(resource: &Value) -> Local<()> {
     Resource::parse(resource).map(|_| ())
 }
 
+pub(super) fn contextual(
+    ctx: &view::Context<'_>,
+    all: &[Event],
+    resources: &[Value],
+) -> Local<Vec<Value>> {
+    calculate(all.iter().collect(), resources, ctx.due, Some(ctx))
+}
+
+#[cfg(test)]
 pub(super) fn issues(all: &[Event], resources: &[Value], catalog: &[Value]) -> Local<Vec<Value>> {
     check(all.iter().collect(), resources, catalog)
 }
 
 pub(super) fn check(all: Vec<&Event>, resources: &[Value], catalog: &[Value]) -> Local<Vec<Value>> {
+    calculate(all, resources, catalog, None)
+}
+fn calculate(
+    all: Vec<&Event>,
+    resources: &[Value],
+    catalog: &[Value],
+    context: Option<&view::Context<'_>>,
+) -> Local<Vec<Value>> {
     if all.len() > 25000 {
         return Err("Trop d’occurrences à contrôler ; réduisez la période.");
     }
@@ -517,7 +561,7 @@ pub(super) fn check(all: Vec<&Event>, resources: &[Value], catalog: &[Value]) ->
         report.pairs(k, resource.map_or(k, |r| r.name), &slots)?;
         report.availability(k, resource, &slots)?;
     }
-    report.extras(&active, &roster, catalog)?;
+    report.extras(&active, &roster, catalog, context)?;
     Ok(report.rows)
 }
 

@@ -147,19 +147,19 @@ pub(in super::super) fn save_shared(
 impl Store {
     // The host persists only the private selection, if it changed. An
     // unregistered person must first pass the normal source catalogue check.
-    pub(in crate::ui::original) fn choose_shared_person(
+    pub(in crate::ui::original) fn choose_calendar_person(
         &self,
         role: Role,
         roster: &mut Roster,
         args: &Value,
         author: &str,
         guard: impl Fn() -> Local<()>,
-        from_source: impl FnOnce(&mut Roster) -> Local<Value>,
+        source: (Option<&LocalFileState>, &Value, &str),
     ) -> Local<Value> {
         slots::access(role)?;
         guard()?;
         let (cache, mode) = self.calendar_cache();
-        if cache.identity.is_empty() || mode == "local" {
+        if cache.identity.is_empty() != (mode == "local") {
             return Err(CHANGED);
         }
         let key = args
@@ -186,20 +186,77 @@ impl Store {
             }
             return Ok(json!({"personalTechnician":key,"label":label}));
         }
-        let choice = from_source(roster)?;
-        if choice["personalTechnician"] != key {
-            return Err(GONE);
-        }
-        if count(cache) >= 2000 {
-            return Err(LIMIT_PEOPLE);
-        }
-        let row = roster
+        let (file, settings, local_zone) = source;
+        let directory = self.calendar_directory(role, file)?;
+        let local = roster
             .calendar_resources()?
             .into_iter()
-            .find(|r| r["key"] == key)
-            .ok_or(GONE)?;
-        let item = team::Item::calendar_resource(&document(&row)?, author, 0)?;
-        self.commit_shared_agenda(role, vec![(0, item)], guard)?;
-        Ok(choice)
+            .find(|row| row["key"] == key);
+        let tour = if let Some(scope) = file.and_then(LocalFileState::calendar_scope) {
+            self.tours(role, scope)?
+                .scheduled_people()
+                .any(|k| k == key)
+        } else {
+            false
+        };
+        if !tour && local.is_none() && !directory.keys().any(|k| k == key) {
+            return Err(GONE);
+        }
+        if local.as_ref().is_some_and(|r| r["active"] != true) {
+            return Err(GONE);
+        }
+        let catalog = file
+            .map(|f| f.calendar_catalog(settings))
+            .transpose()?
+            .unwrap_or_default();
+        let mut teams = Vec::new();
+        for row in &catalog {
+            if row["participantKeys"]
+                .as_array()
+                .is_some_and(|people| people.iter().any(|k| k == key))
+            {
+                for group in row["teamKeys"]
+                    .as_array()
+                    .into_iter()
+                    .flatten()
+                    .filter_map(Value::as_str)
+                {
+                    if !teams.contains(&group) {
+                        teams.push(group);
+                    }
+                }
+            }
+        }
+        let zone = zone(local_zone)?;
+        let stored = local.as_ref().filter(|row| row["revision"] != 0);
+        let mut person = stored
+            .cloned()
+            .unwrap_or_else(|| directory.person(key, zone.name(), teams));
+        if let Some(row) = &local
+            && stored.is_none()
+            && !directory.names.contains_key(key)
+        {
+            person["label"] = row["label"].clone();
+        }
+        let label = person["label"].as_str().ok_or(INVALID_RESOURCE)?;
+        let same = roster.personal().ok() == Some(key);
+        if mode == "local" && stored.is_none() {
+            roster.calendar_save(&document(&person)?, Some(0), true)?;
+            if same {
+                self.save_identity_checked(role, roster, &guard)?;
+            }
+        } else {
+            if !same {
+                roster.select_identity(Some((key, label)))?;
+            }
+            if mode != "local" {
+                if count(cache) >= 2000 {
+                    return Err(LIMIT_PEOPLE);
+                }
+                let item = team::Item::calendar_resource(&document(&person)?, author, 0)?;
+                self.commit_shared_agenda(role, vec![(0, item)], guard)?;
+            }
+        }
+        Ok(json!({"personalTechnician":key,"label":label}))
     }
 }

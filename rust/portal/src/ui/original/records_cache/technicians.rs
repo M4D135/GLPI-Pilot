@@ -22,10 +22,33 @@ pub(in crate::ui::original) const OPS: &[&str] = &[
 ];
 const SAVE: &str = "workplace.technicians.save";
 const CHANGED: &str = "Le relevé a changé. Actualisez cet écran avant de poursuivre.";
-fn key() -> String {
+pub(in crate::ui::original) fn key() -> String {
     crate::hash("original.technicians.preferences.v1")
 }
 
+impl Store {
+    pub(in crate::ui::original) fn calendar_directory(
+        &self,
+        role: Role,
+        file: Option<&LocalFileState>,
+    ) -> Local<crate::harvest::dispatch::calendar::Directory> {
+        let mut directory = self.dispatch(role, &key())?.calendar_directory();
+        if let Some(f) = file
+            && let Some(&col) = f.mapping.indices(&f.table.headers).get("assignee")
+        {
+            for row in f.table.rows() {
+                let Some(raw) = row.get(col) else { continue };
+                for label in f.mapping.names("assignee", raw.trim()) {
+                    let id = glpi_pilot::context::technician_display(&label).to_uppercase();
+                    if !id.is_empty() {
+                        directory.names.entry(id).or_insert(label);
+                    }
+                }
+            }
+        }
+        Ok(directory)
+    }
+}
 fn execute(
     store: &Store,
     context: &workload::Context<'_>,

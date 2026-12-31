@@ -47,6 +47,9 @@ if (args.Length==2 && args[0]=="--terraincsv") {await TerrainCsv.Run(args[1]);re
 if (args.Length==2 && args[0]=="--calendarclashes") {await CalendarClashes.Run(args[1]);return;}
 if (args.Length==2 && args[0]=="--longview") {await LongView.Run(args[1]);return;}
 if (args.Length==2 && args[0]=="--calendareditor") {await CalendarEditor.Run(args[1]);return;}
+if (args.Length==2 && args[0]=="--terraindecisions") {await TerrainDecisions.Run(args[1]);return;}
+if (args.Length==2 && args[0]=="--calendarcoverage") {await CalendarCoverage.Run(args[1]);return;}
+if (args.Length==2 && args[0]=="--tourservices") {await TourServices.Run(args[1]);return;}
 if (args.Length==2 && args[0]=="--receipts") {await Receipts.Run(args[1]);return;}
 if (args.Length==2 && args[0]=="--panels") {await Panels.Run(args[1]);return;}
 if (args.Length==2 && args[0]=="--drafting") {await Drafting.Run(args[1]);return;}

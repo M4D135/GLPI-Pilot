@@ -13,7 +13,10 @@ fn reference() -> Value {
     .unwrap()
 }
 
+mod coverage;
 struct Bench {
+    sites: Value,
+    zone: String,
     file: Fixture,
     settings: Settings,
     session: Edits,
@@ -55,6 +58,8 @@ impl Bench {
             session: Edits::default(),
             revision: 0,
             notices: Vec::new(),
+            zone: "Europe/Paris".into(),
+            sites: Value::Null,
         }
     }
     fn persisted(&self, ids: &Value) -> Value {
@@ -108,13 +113,13 @@ impl Bench {
             }
             "identity" => {
                 let old = roster.personal().ok().map(str::to_owned);
-                let out = store.choose_shared_person(
+                let out = store.choose_calendar_person(
                     role,
                     &mut roster,
                     args,
                     author,
                     || Ok(()),
-                    |book| people::run(book, None, &name, args, self.revision),
+                    (None, &self.sites, &self.zone),
                 )?;
                 let changed = old.as_deref() != roster.personal().ok();
                 if changed {
@@ -139,8 +144,11 @@ impl Bench {
             return lookup(&book, requested_id(role, args)?);
         }
         let mut plan = Plan::collect(&book, mode)?;
+        plan.directory = store.calendar_directory(role, None)?;
         resources::attach(&mut plan, &roster)?;
-        let ctx = source(&plan, roster.personal().unwrap_or_default(), self.revision);
+        let mut ctx = source(&plan, roster.personal().unwrap_or_default(), self.revision);
+        ctx.settings = &self.sites;
+        ctx.zone = &self.zone;
         if matches!(operation, "get" | "summary") {
             return ctx.render(&name, args, None);
         }

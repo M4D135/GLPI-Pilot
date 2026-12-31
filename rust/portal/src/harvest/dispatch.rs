@@ -11,6 +11,7 @@ use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet, HashSet};
 use std::fmt::Write;
 use std::sync::LazyLock;
+pub(crate) mod calendar;
 mod commands;
 mod daily;
 pub(crate) mod original;

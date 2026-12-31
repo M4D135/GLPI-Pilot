@@ -194,6 +194,17 @@ impl Host {
             file,
             historical,
         };
+        let correction = op.starts_with("terrain.review.") || op.starts_with("terrain.correction.");
+        let key = if correction {
+            overrides::source(&self.current())
+        } else {
+            String::new()
+        };
+        let root = if correction && !test {
+            Some(work::local(self.check)?)
+        } else {
+            None
+        };
         let mut io = Windows {
             window: win,
             web,
@@ -218,6 +229,35 @@ impl Host {
             self.terrain_book.exercise = None;
             &mut self.terrain_book
         };
+        if op.starts_with("terrain.services.") {
+            let store = if test {
+                None
+            } else {
+                Some(people::active_store(base, self.check, role)?)
+            };
+            return book.services(role, store.as_ref(), op, a, || io.guard());
+        }
+        if correction {
+            let answer = book.decision(
+                &ctx,
+                op,
+                a,
+                &key,
+                root.as_deref(),
+                (team::guid, || io.guard()),
+            )?;
+            if let Some(table) = answer.projected {
+                let file = self.records_cache.file.as_mut().ok_or(PROFILE)?;
+                file.project_terrain(table);
+                self.revision = answer.next;
+                self.remap_grid();
+                self.feedback = None;
+                self.proposed = None;
+                self.memory_review = None;
+                event(web, "session.changed", self.current()).map_err(|_| FAILED)?;
+            }
+            return Ok(answer.value);
+        }
         let answer = book.request(&ctx, op, a, &mut io)?;
         io.guard()?;
         if let Some(next) = io.accepted {
