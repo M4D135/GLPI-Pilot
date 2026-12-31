@@ -1,4 +1,6 @@
+mod session;
 mod viewer;
+mod workbooks;
 use super::*;
 use base64::{Engine, engine::general_purpose::STANDARD};
 use serde_json::{Value, json};

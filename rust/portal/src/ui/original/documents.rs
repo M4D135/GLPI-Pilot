@@ -4,7 +4,11 @@
 //! Delegates storage and cryptographic integrity to `crate::guides::{Hub, Selection, scan::Scan,original::queue::Job}`.
 use super::*;
 use crate::{
-    guides::{Hub, Selection, original::queue::Job, scan::Scan},
+    guides::{
+        Hub, Selection,
+        original::{self as guides_api, queue::Job},
+        scan::Scan,
+    },
     site::Site,
 };
 
@@ -25,14 +29,13 @@ pub(super) const OPS: &[&str] = &[
 
 const ERR_UNAVAILABLE: &str =
     "Fermez la simulation et déverrouillez le poste pour gérer les guides locaux.";
-const ERR_EXPIRED_SELECTION: &str = "Sélection expirée. Choisissez à nouveau les fichiers.";
-const ERR_EXPIRED_SCAN: &str = "La sélection a changé ou expiré. Choisissez de nouveau le PDF.";
-const ERR_NOT_QUEUED: &str = "Ce guide n’est plus dans la file.";
+const ERR_EXPIRED_SELECTION: &str = guides_api::EXPIRED;
+const ERR_EXPIRED_SCAN: &str = guides_api::EXPIRED_SCAN;
 const ERR_REVIEW_FIRST: &str = "Relisez cette page avant de l’importer.";
 
 #[derive(Default)]
 pub(super) struct State {
-    selection: Option<(u64, Selection)>,
+    selection: guides_api::Slot,
     scan: Option<(u64, String, Scan, String)>,
     job: Option<Job>,
     owner: Option<(u64, i64, Role)>,
@@ -41,7 +44,7 @@ pub(super) struct State {
 
 impl State {
     pub(super) fn clear(&mut self) {
-        self.selection = None;
+        self.selection = Default::default();
         self.scan = None;
         self.job = None;
         self.progress = Value::Null;
@@ -126,14 +129,19 @@ impl Host {
         }
         Ok(())
     }
-    fn start_guides(&mut self, hub: Hub, ids: &[String]) -> Local<()> {
+    fn start_guides(
+        &mut self,
+        hub: Hub,
+        ids: &[String],
+        selection: Option<Selection>,
+    ) -> Local<()> {
         if self.guides_state.working() {
             return Err(BUSY);
         }
         let source = self.archives.source.clone().ok_or(ERR_UNAVAILABLE)?;
         let base = work::local(false)?;
         let role = self.profile.active();
-        let job = Job::start(hub, ids, move || {
+        let current = move || {
             if policy::cap().choices().contains(&role)
                 && archives::read(&base).is_ok_and(|value| value.as_ref() == Some(&source))
             {
@@ -141,7 +149,11 @@ impl Host {
             } else {
                 Role::User
             }
-        })?;
+        };
+        let job = match selection {
+            Some(s) => Job::import(hub, s, current)?,
+            None => Job::start(hub, ids, current)?,
+        };
         self.guides_state.owner = Some(self.guide_owner());
         self.guides_state.progress = Value::Null;
         self.guides_state.job = Some(job);
@@ -202,7 +214,7 @@ impl Host {
         }
         let site = Site::parse(&archives::site(&self.settings.value)?).ok_or(ERR_UNAVAILABLE)?;
         let base = work::local(false)?;
-        Hub::open(&base, site.home(), role)
+        Hub::open(&base, site.home(), role).map(Hub::desktop)
     }
 
     pub(super) fn documents_action(
@@ -220,11 +232,15 @@ impl Host {
         if policy::blocked() || self.demo.is_some() {
             return Err(ERR_UNAVAILABLE);
         }
-        if op == "relais.documents.cancel" {
-            return Ok(json!({"cancelled":true}));
+        if self
+            .guides_state
+            .owner
+            .is_some_and(|o| o != self.guide_owner())
+        {
+            self.guides_state.clear();
         }
-        if op == "relais.documents.priority" {
-            return Err(ERR_NOT_QUEUED);
+        if let Some(value) = guides_api::idle(op, a, self.guides_state.scan.is_some())? {
+            return Ok(value);
         }
         if self.check {
             return match op {
@@ -259,62 +275,51 @@ impl Host {
 
         match op {
             "relais.documents.import" => {
-                self.guides_state.selection = None;
                 let paths = match files::documents(
                     win,
-                    "Documents (*.docx;*.md;*.txt)\0*.docx;*.md;*.markdown;*.txt\0",
+                    "Documents (*.docx;*.md;*.txt;*.xlsx)\0*.docx;*.md;*.markdown;*.txt;*.xlsx\0",
                 ) {
                     Ok(p) => p,
                     Err("Choix annulé.") => {
-                        return Ok(json!({ "started": false, "cancelled": true }));
+                        return Ok(guides_api::cancelled(false));
                     }
                     Err(e) => return Err(e),
                 };
                 if current_role() != role {
                     return Err(PROFILE);
                 }
-                let sel = Selection::preview(&hub, &paths)?;
-                let answer = sel.original_preview();
-                self.guides_state.selection = Some((self.revision, sel));
+                let owner = self.guide_owner();
+                let answer =
+                    self.guides_state
+                        .selection
+                        .preview(&hub, owner, &paths, current_role)?;
+                self.guides_state.owner = Some(owner);
                 Ok(answer)
             }
             "relais.documents.commit" => {
-                let code = a["selection"].as_str().unwrap_or("").trim();
-                let (rev, sel) = self
-                    .guides_state
-                    .selection
-                    .take()
-                    .ok_or(ERR_EXPIRED_SELECTION)?;
-                if rev != self.revision || code != sel.code {
-                    return Err(ERR_EXPIRED_SELECTION);
+                let owner = self.guide_owner();
+                if current_role() != role {
+                    return Err(PROFILE);
                 }
-                if a["confirmed"] != true {
-                    return Ok(json!({ "started": false }));
+                let batch = self.guides_state.selection.take(&hub, owner, a)?;
+                let started = batch.is_some();
+                if let Some(batch) = batch
+                    && batch.count() > 0
+                {
+                    self.start_guides(hub, &[], Some(batch))?;
                 }
-                let ids = sel.selected_ids();
-                let count = sel.commit(&mut hub, code, current_role)?;
-                self.revision += 1;
-                let preparation = self.start_guides(hub, &ids).is_ok();
-                Ok(json!({ "started": true, "imported": count, "preparing":preparation }))
+                Ok(json!({"started":started}))
             }
             "relais.documents.describe"
             | "relais.documents.versions"
             | "relais.documents.query" => hub.original_ext(op, a, current_role),
             "relais.documents.process" => {
-                let doc = a["id"].as_str().unwrap_or_default();
-                let ids = if doc.is_empty() {
-                    vec![]
-                } else {
-                    vec![doc.to_string()]
-                };
-                self.start_guides(hub, &ids)?;
+                let ids = guides_api::process_ids(a)?;
+                self.start_guides(hub, &ids, None)?;
                 Ok(json!({"started":true}))
             }
             "relais.documents.remove" => {
-                let doc_id = a["id"].as_str().unwrap_or("");
-                if !team::identifier(doc_id) {
-                    return Err("Identifiant de document invalide.");
-                }
+                let doc_id = guides_api::document_id(a)?;
                 if hub.guide(doc_id).is_err() {
                     return Ok(json!({"removed":false}));
                 }
@@ -338,7 +343,7 @@ impl Host {
             "relais.documents.ocr.select" => {
                 let path = match files::dialog(win, None, "", "Document PDF (*.pdf)\0*.pdf\0") {
                     Ok(p) => p,
-                    Err("Choix annulé.") => return Ok(json!({ "cancelled": true })),
+                    Err("Choix annulé.") => return Ok(guides_api::cancelled(true)),
                     Err(e) => return Err(e),
                 };
                 if current_role() != role {
@@ -350,7 +355,11 @@ impl Host {
                     .unwrap_or("document.pdf")
                     .to_owned();
                 let (scan, info) = Scan::select(hub.bound(), path)?;
-                let sel_id = team::guid()?[..16].to_owned();
+                let sel_id = team::guid()?;
+                if current_role() != role {
+                    return Err(PROFILE);
+                }
+                self.guides_state.owner = Some(self.guide_owner());
                 self.guides_state.scan = Some((self.revision, sel_id.clone(), scan, String::new()));
                 Ok(json!({
                     "cancelled": false,
@@ -373,7 +382,10 @@ impl Host {
                 }
                 scan.check(&hub)?;
                 let (next_scan, text) = scan.preview(page)?;
-                let review = team::guid()?[..16].to_owned();
+                let review = team::guid()?;
+                if current_role() != role {
+                    return Err(PROFILE);
+                }
                 self.guides_state.scan = Some((rev, saved_id, next_scan, review.clone()));
                 Ok(json!({
                     "page": page,
@@ -410,6 +422,7 @@ impl Host {
                 let (next, imported) =
                     scan.import(&mut hub, &body, numbers_verified, current_role)?;
                 self.revision += 1;
+                self.guides_state.owner = Some(self.guide_owner());
                 self.guides_state.scan = Some((self.revision, saved_id, next, String::new()));
                 Ok(json!({
                     "imported": true,

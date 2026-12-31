@@ -501,6 +501,9 @@ impl Host {
             return Err("Démarrage incomplet.");
         }
         let role = self.profile.active();
+        if op.starts_with("relais.files.") || op.starts_with("relais.documents.") {
+            copies::access(role)?;
+        }
         if matches!(
             op,
             "dashboard.weatherSelection.save"
@@ -676,7 +679,7 @@ impl Host {
             return self.relais_live_action(win, web, id, op, args);
         }
         if copies::OPS.contains(&op) {
-            return self.copies(win, op, args);
+            return self.copies(win, web, id, op, args);
         }
         if chat::OPS.contains(&op) {
             return self.chat_action(win, web, id, op, args);
@@ -1967,6 +1970,7 @@ impl Host {
         self.private_tick(web);
         self.journal_tick(web)?;
         self.exam_tick(web)?;
+        self.provider_tick(web)?;
         self.live_tick(web)?;
         self.guide_tick(web)?;
         self.model_tick(web)?;
@@ -1988,6 +1992,7 @@ impl Host {
                 Request::Cancel { id } => {
                     self.personal.stop_request(&id);
                     self.journal.cancel_exam(&id);
+                    self.terrain_book.provider_cancel(&id);
                     if !self.interrupt_queue(web, Some(&id))? {
                         self.relais_live.cancel(&id);
                     }
@@ -2015,6 +2020,7 @@ impl Host {
                         || self.relais_live.pending(&id)
                         || self.admin_backup.pending(&id)
                         || self.journal.exam_pending(&id)
+                        || self.terrain_book.provider_pending(&id)
                         || self.archives.pending(&id)
                         || self.catalogue.pending(&id)
                         || self.pending.as_deref() == Some(&id)
@@ -2054,6 +2060,7 @@ impl Host {
                         || self.relais_live.pending(&id)
                         || self.admin_backup.pending(&id)
                         || self.journal.exam_pending(&id)
+                        || self.terrain_book.provider_pending(&id)
                         || self.archives.pending(&id)
                         || self.catalogue.pending(&id)
                         || self.pending.as_deref() == Some(&id)

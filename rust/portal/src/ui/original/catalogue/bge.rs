@@ -206,6 +206,20 @@ pub(crate) fn vectors(texts: &[String], stop: impl Fn() -> bool) -> Local<Vec<Ve
     .map(<[u8]>::to_vec)
     .collect())
 }
+// The Rust test harness does not dispatch --bge-local. A dedicated
+// ignored test runs this same verified backend inside its own child.
+#[cfg(test)]
+pub(crate) fn proof_vectors(texts: &[String], bin: &Path, weights: &Path) -> Local<Vec<Vec<u8>>> {
+    let request = Request {
+        rank: false,
+        texts: texts.to_owned(),
+    };
+    Ok(request
+        .compute(bin, weights)?
+        .chunks_exact(sheets::DIMENSION)
+        .map(<[u8]>::to_vec)
+        .collect())
+}
 fn scores(bytes: &[u8]) -> Local<[f32; 2]> {
     if bytes.len() != 8 {
         return Err(FAIL);

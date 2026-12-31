@@ -53,7 +53,7 @@ fn utc<'de, D: serde::Deserializer<'de>>(input: D) -> Result<Instant, D::Error> 
 
 // WebUtility.HtmlEncode in the original printable sheet encodes Latin-1
 // and supplementary code points as decimal references.
-fn html(s: &str) -> String {
+pub(in crate::ui::original) fn html(s: &str) -> String {
     let mut out = String::new();
     for c in s.chars() {
         match c {

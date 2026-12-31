@@ -1,9 +1,9 @@
-//! Original WebView handlers for the 11 remaining Relais live-agent, library-ask,
+//! Original WebView handlers for the remaining Relais live-agent, library-ask,
 //! and public-file operations:
 //! - `relais.agent.{connect,ask,recover,open}`
 //! - `relais.observed.forget`
 //! - `library.relais.ask`
-//! - `relais.files.{assist,web,link,browse,folder}`
+//! - `relais.files.{web,link,browse}`
 //!
 //! Enforces strict audience boundaries (`USER_OPERATIONS`), explicit confirmation,
 //! public-URL allowlists, and honest errors whenever no live GLPI session is attached.
@@ -20,11 +20,9 @@ pub(super) const OPS: &[&str] = &[
     "relais.agent.open",
     "relais.observed.forget",
     "library.relais.ask",
-    "relais.files.assist",
     "relais.files.web",
     "relais.files.link",
     "relais.files.browse",
-    "relais.files.folder",
 ];
 
 const ERR_NO_SOURCE: &str = "Choisissez une source GLPI dans Données.";
@@ -37,8 +35,6 @@ const ERR_SOURCE_MISSING: &str = "Cette source ne fait plus partie de la convers
 const ERR_APPROVED_QUESTION: &str =
     "Confirmez le texte public exact de la recherche (300 caractères maximum).";
 const ERR_LINK_EXPIRED: &str = "Relancez la recherche avant d’ouvrir cette source.";
-const ERR_FILE_QUESTION: &str = "Indiquez le résultat souhaité.";
-const COPY_FORMATS: &[&str] = &["xlsx", "docx", "pdf", "csv", "tsv", "md", "txt"];
 
 #[derive(Default)]
 pub(super) struct State {
@@ -52,6 +48,9 @@ impl State {
         self.connection = None;
     }
 
+    pub(super) fn clear_links(&mut self) {
+        self.last_public_links = None;
+    }
     pub(super) fn record_public_links(&mut self, owner: Owner, links: BTreeSet<String>) {
         self.last_public_links = Some((owner, links));
     }
@@ -157,25 +156,6 @@ impl Host {
             | "relais.agent.open"
             | "relais.observed.forget"
             | "library.relais.action.prepare" => self.live_operation(win, web, id, op, a),
-            "relais.files.assist" => {
-                if role == Role::User {
-                    return Err(PROFILE);
-                }
-                let _owner = self.copy_owner()?;
-                let question = a["question"].as_str().unwrap_or("").trim();
-                if question.is_empty() || question.encode_utf16().count() > 2000 {
-                    return Err(ERR_FILE_QUESTION);
-                }
-                let file_id = a["id"].as_str().unwrap_or("").trim();
-                if file_id.is_empty() || self.fichier.is_none() {
-                    return Err("La sélection a changé. Rechargez le document.");
-                }
-                Ok(json!({
-                    "formats": COPY_FORMATS,
-                    "localOnly": true,
-                    "message": "Préparez un aperçu avec relais.files.preview avant de créer une copie."
-                }))
-            }
             "relais.files.web" => {
                 if role == Role::User {
                     return Err(PROFILE);
@@ -228,23 +208,6 @@ impl Host {
                     return Ok(json!({ "opened": false, "cancelled": true }));
                 }
                 self.open_public_search(win, &url)
-            }
-            "relais.files.folder" => {
-                if role == Role::User {
-                    return Err(PROFILE);
-                }
-                let _owner = self.copy_owner()?;
-                if self.check {
-                    return Ok(json!({ "cancelled": true }));
-                }
-                match folders::pick(win, false, 31) {
-                    Ok(path) => Ok(json!({
-                        "cancelled": false,
-                        "path": path.to_string_lossy()
-                    })),
-                    Err("Choix annulé.") => Ok(json!({ "cancelled": true })),
-                    Err(e) => Err(e),
-                }
             }
             _ => Err(UNAVAILABLE),
         }

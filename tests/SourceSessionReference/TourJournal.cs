@@ -9,7 +9,7 @@ internal static class TourJournal
     const string A="aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",B="bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb";
     const string S="cccccccccccccccccccccccccccccccc",T="dddddddddddddddddddddddddddddddd";
     const string Day="2026-03-26",Home="https://terrain.invalid/glpi/front/ticket.php?is_deleted=0";
-    public static async Task Run(string path, bool planning=false, bool adjustments=false, bool selection=false, bool assignment=false, bool states=false, bool staffing=false)
+    public static async Task Run(string path, bool planning=false, bool adjustments=false, bool selection=false, bool assignment=false, bool states=false, bool staffing=false, bool providers=false, bool briefing=false)
     {
         if(File.Exists(path))throw new IOException("Expected a new output file");
         CultureInfo.CurrentCulture=CultureInfo.GetCultureInfo("fr-FR");
@@ -41,7 +41,7 @@ internal static class TourJournal
             if(n is not JsonObject obj)return;
             foreach(var pair in obj.ToArray()){
                 if(pair.Value is JsonValue leaf&&leaf.TryGetValue<string>(out var text)){
-                    if(pair.Key is "updatedUtc" or "createdUtc" or "atUtc" or "recoveredAt" or "at"){
+                    if(pair.Key is "updatedUtc" or "createdUtc" or "atUtc" or "recoveredAt" or "at" or "created"){
                         if(!DateTimeOffset.TryParse(text,out var t)||t==default)throw new InvalidDataException("A tour clock must be an instant");
                         obj[pair.Key]="<time>";
                     }
@@ -68,7 +68,7 @@ internal static class TourJournal
             f.App.LoadSessionFixture(data,null);
             sources.Add(new{data.Headers,data.Rows,data.ExtractedAt,url=Home});
         }
-        async Task Step(string name,object? raw=null,string role="tech")
+        async Task Step(string name,object? raw=null,string role="tech",bool write=false)
         {
             var input=JsonSerializer.SerializeToNode(raw??new{},json)!.AsObject();
             if(name is not ("state" or "list" or "day")&&!input.ContainsKey("revision"))input["revision"]=f.App.Revision;
@@ -80,11 +80,27 @@ internal static class TourJournal
             if(input["stopId"] is JsonNode stopLabel&&aliases.ContainsValue(stopLabel.ToString()))actual["stopId"]=aliases.Single(p=>p.Value==stopLabel.ToString()).Key;
             var revision=f.App.Revision;f.App.UseOperatorFixture(role);f.Events.Clear();
             JsonObject? result=null;string error="";
+            var dest=write?Path.Combine(root,"visites-"+calls.Count+"."+input["format"]):null;
+            f.Host.SavePath=dest;
             var before=File.Exists(file)?File.ReadAllBytes(file):Array.Empty<byte>();
             try{result=JsonSerializer.SerializeToNode(await f.Call("terrain.tours."+name,actual),json)!.AsObject();}
             catch(Exception e) when(e is InvalidDataException or InvalidOperationException or ArgumentException or KeyNotFoundException)
             {error=e.Message;}
-            finally{f.App.UseOperatorFixture("tech");}
+            finally{f.Host.SavePath=null;f.App.UseOperatorFixture("tech");}
+            if(result?["path"] is JsonNode output)
+            {
+                if(dest==null||output.GetValue<string>()!=dest)throw new InvalidDataException("Unexpected export path");
+                var bytes=await File.ReadAllBytesAsync(dest);
+                var content=new System.Text.UTF8Encoding(false,true).GetString(bytes);
+                if(content.StartsWith("\ufeff",StringComparison.Ordinal))throw new InvalidDataException("Unexpected BOM");
+                if(input["format"]!.ToString()=="ics"){
+                    // Folded UID and DTSTAMP are the only run-specific fields in an ICS.
+                    foreach(var pair in aliases)content=content.Replace(pair.Key,pair.Value,StringComparison.Ordinal);
+                    content=System.Text.RegularExpressions.Regex.Replace(content,@"DTSTAMP:\d{8}T\d{6}Z","DTSTAMP:<time>");
+                }
+                result["path"]=Path.GetFileName(dest);
+                result["exportText"]=content;
+            } else if(File.Exists(dest)) throw new InvalidDataException("Unexpected file");
             var changed=!(File.Exists(file)?File.ReadAllBytes(file):Array.Empty<byte>()).SequenceEqual(before);
             if(changed&&(error!=""||name is not ("save" or "delete" or "transition")))throw new InvalidDataException("Unexpected change at "+name);
             Stable(result);
@@ -106,6 +122,67 @@ internal static class TourJournal
             Seed("TEST UN",new{dailyCapacityMinutes=120,skills=new[]{"Réseau"},primaryTerritories=new[]{"Alpha"}});
             Seed("TEST DEUX",new{dailyCapacityMinutes=60,skills=new[]{"Support"},primaryTerritories=new[]{"Beta"}});
             directory.Save(Path.Combine(root,"technician-preferences.json"));
+        }
+        if(providers){
+            Load();
+            var actions=new[]{"route","weather"};
+            foreach(var op in actions){await Step(op,role:"user");await Step(op);}
+            await Step("select",new{rows=new[]{0,1,4}});
+            await Step("create",new{name="Matinée",date=Day,technician="Test Un"});
+            await Step("state");
+            const string address="https://terrain.invalid/api/";
+            var settings=new{routingEndpoint=address,weatherEndpoint=address,routingProfile="car"};
+            // All sites and cities lack coordinates. No provider request can be sent.
+            foreach(var op in actions){
+                await Step(op,new{draftVersion=-1});
+                await Step(op,new{revision=-1});
+                await Step(op,new{settings,consentEndpoint=address,consent=false});
+                await Step(op,new{consent=true});
+                await Step(op,new{settings=new{},consent=true});
+                await Step(op,new{settings=new{routingEndpoint=address,weatherEndpoint=address,routingProfile="car?"},consent=true});
+                await Step(op,new{settings=new{routingEndpoint=address+"?q=y",weatherEndpoint=address},consent=true});
+                await Step(op,new{settings=new{routingEndpoint=address,weatherEndpoint=address+"#x"},consent=true});
+                await Step(op,new{settings,consent=true,consentEndpoint=address+"old"});
+                await Step(op,new{settings,consent=true,consentEndpoint=address});
+                await Step("state");
+                await Step(op,new{settings,consent=true,consentEndpoint=address},role:"user");
+            }
+            await Step("save"); await Step("list");
+            await File.WriteAllTextAsync(path,JsonSerializer.Serialize(new{cities,sources,calls},json));
+            return;
+        }
+        if(briefing){
+            Load();
+            var actions=new[]{"export","departure"};
+            foreach(var op in actions){await Step(op,role:"user");await Step(op);}
+            await Step("select",new{rows=new[]{0,1,4}});
+            await Step("create",new{name="Matinée <&> à l'atelier",date=Day,technician="Test Un"});
+            await Step("state");await Step("stops");var firstPoint=stop;
+            foreach(var op in actions){
+                await Step(op,new{revision=-1});
+                await Step(op,new{draftVersion=-1});
+                await Step(op,role:"user");
+                await Step(op);
+            }
+            await Step("export",new{format="txt"});
+            await Step("export",new{format="html"});
+            await Step("departure");
+            await Step("export",new{format="ics"},write:true);
+            await Step("departure");
+            await Step("export",new{format="html"},write:true);
+            await Step("departure");
+            await Step("stopEdit",new{stopId=firstPoint,fields=new{date=Day,technicianKey="TEST UN",durationMinutes=45,travelMinutes=22,
+                earliest="10:30",latest="12:30",locked=false,notes="Matin\nconfirmer, <b>;« retour »",contact="Accueil",equipment="Écran",requiredSkills=Array.Empty<string>()}});
+            await Step("departure"); await Step("save"); await Step("departure");
+            await Step("export",new{format="ics"},write:true);
+            await Step("departure");await Step("export",new{format="html"},write:true);
+            await Step("departure");
+            Load(duplicate:true);
+            await Step("departure");
+            await Step("export",new{format="ics"},write:true);
+            await Step("list");await Step("state");
+            await File.WriteAllTextAsync(path,JsonSerializer.Serialize(new{cities,sources,calls},json));
+            return;
         }
         if(assignment||states){
             Load();

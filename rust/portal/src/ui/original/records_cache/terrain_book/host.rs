@@ -61,6 +61,33 @@ struct Windows<'a> {
     accepted: Option<Value>,
 }
 impl Windows<'_> {
+    fn sheet_path(&self, ext: &str, day: &str) -> Local<Option<std::path::PathBuf>> {
+        self.guard()?;
+        if self.check || self.test {
+            return Ok(None);
+        }
+        let filter = match ext {
+            "ics" => "Calendrier ICS\0*.ics\0",
+            "html" => "Briefing HTML\0*.html\0",
+            _ => return Err(FAILED),
+        };
+        let path = match files::dialog(
+            self.window,
+            Some(ext),
+            &format!("GLPI-Tournee-{day}.{ext}"),
+            filter,
+        ) {
+            Ok(p) => p,
+            Err("Choix annulé.") => return Ok(None),
+            Err(e) => return Err(e),
+        };
+        self.guard()?;
+        let name = path.to_str().ok_or(team::IO)?;
+        metrics::file_path(name, ext)?;
+        if !self.web.confirming(self.id,||self.window.confirm(&format!("Créer un nouveau fichier en clair avec les tickets et les consignes de cette tournée ?\n{name}"))){return Ok(None)}
+        self.guard()?;
+        Ok(Some(path))
+    }
     fn export_cities(&self, table: List) -> Local<Value> {
         self.guard()?;
         let cancel = || json!({"cancelled":true});
@@ -316,6 +343,26 @@ impl Host {
                 root: root.as_deref(),
                 search: search.as_ref(),
             };
+            if matches!(op, "terrain.tours.route" | "terrain.tours.weather") {
+                return book.provider(
+                    &ctx,
+                    access,
+                    (id, op),
+                    a,
+                    || io.guard(),
+                    |message| !io.test && !io.check && web.confirming(id, || win.confirm(message)),
+                );
+            }
+            if matches!(op, "terrain.tours.export" | "terrain.tours.departure") {
+                return book.briefing(
+                    &ctx,
+                    access,
+                    op,
+                    a,
+                    || io.guard(),
+                    |ext, day| io.sheet_path(ext, day),
+                );
+            }
             if op.starts_with("terrain.tours.projection") {
                 return book.group(
                     &ctx,

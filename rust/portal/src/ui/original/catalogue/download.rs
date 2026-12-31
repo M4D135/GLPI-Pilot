@@ -76,60 +76,86 @@ fn host(url: &Url, first: bool, github: bool) -> Local<&str> {
     }
     Ok(h)
 }
+fn request(
+    url: &Url,
+    host: &str,
+    agent: &str,
+    guard: impl Fn() -> Local<()>,
+) -> Local<(u32, Body)> {
+    let domain = wide(host);
+    let port = url
+        .port_or_known_default()
+        .filter(|v| *v != 0)
+        .ok_or(INVALID)?;
+    let secure = if url.scheme() == "https" {
+        WINHTTP_FLAG_SECURE
+    } else {
+        0
+    };
+    let path = wide(&url[url::Position::BeforePath..]);
+    // SAFETY: all inputs are NUL-terminated UTF-16. No asynchronous handles.
+    // Keep the parents alive until the response is consumed or abandoned.
+    unsafe {
+        let session = Handle::new(WinHttpOpen(
+            wide(agent).as_ptr(),
+            WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY,
+            null(),
+            null(),
+            0,
+        ))?;
+        check(WinHttpSetTimeouts(session.0, 5000, 10000, 10000, 15000))?;
+        let conn = Handle::new(WinHttpConnect(session.0, domain.as_ptr(), port, 0))?;
+        let req = Handle::new(WinHttpOpenRequest(
+            conn.0,
+            wide("GET").as_ptr(),
+            path.as_ptr(),
+            null(),
+            null(),
+            null(),
+            secure | WINHTTP_FLAG_ESCAPE_DISABLE_QUERY,
+        ))?;
+        req.set(
+            WINHTTP_OPTION_DISABLE_FEATURE,
+            WINHTTP_DISABLE_AUTHENTICATION | WINHTTP_DISABLE_REDIRECTS | WINHTTP_DISABLE_COOKIES,
+        )?;
+        req.set(WINHTTP_OPTION_MAX_RESPONSE_HEADER_SIZE, 32768)?;
+        guard()?;
+        check(WinHttpSendRequest(req.0, null(), 0, null(), 0, 0, 0))?;
+        check(WinHttpReceiveResponse(req.0, null_mut()))?;
+        let mut status = 0u32;
+        let mut bytes = 4;
+        check(WinHttpQueryHeaders(
+            req.0,
+            WINHTTP_QUERY_STATUS_CODE | WINHTTP_QUERY_FLAG_NUMBER,
+            null(),
+            (&raw mut status).cast(),
+            &mut bytes,
+            null_mut(),
+        ))?;
+        Ok((
+            status,
+            Body {
+                request: req,
+                _connection: conn,
+                _session: session,
+            },
+        ))
+    }
+}
 pub(super) fn open(raw: &str, progress: &Progress) -> Local<impl Read + use<>> {
     let github = raw == component_url() || super::cuda::allowed(raw);
     let mut url = Url::parse(raw).map_err(|_| INVALID)?;
     for hop in 0..6 {
         progress.check()?;
-        let domain = wide(host(&url, hop == 0, github)?);
-        let path = wide(&url[url::Position::BeforePath..]);
-        // SAFETY: all inputs are NUL-terminated UTF-16. No asynchronous handles.
-        // Keep the parents alive until the response is consumed or abandoned.
+        let domain = host(&url, hop == 0, github)?;
+        let (status, body) = request(&url, domain, "GLPI-Pilot/6.4", || progress.check())?;
+        if status == 200 {
+            return Ok(body);
+        }
+        let req = &body.request;
+        let mut bytes;
+        // SAFETY: only the location header of this open handle is copied.
         unsafe {
-            let session = Handle::new(WinHttpOpen(
-                wide("GLPI-Pilot/6.4").as_ptr(),
-                WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY,
-                null(),
-                null(),
-                0,
-            ))?;
-            check(WinHttpSetTimeouts(session.0, 5000, 10000, 10000, 15000))?;
-            let conn = Handle::new(WinHttpConnect(session.0, domain.as_ptr(), 443, 0))?;
-            let req = Handle::new(WinHttpOpenRequest(
-                conn.0,
-                wide("GET").as_ptr(),
-                path.as_ptr(),
-                null(),
-                null(),
-                null(),
-                WINHTTP_FLAG_SECURE | WINHTTP_FLAG_ESCAPE_DISABLE_QUERY,
-            ))?;
-            req.set(
-                WINHTTP_OPTION_DISABLE_FEATURE,
-                WINHTTP_DISABLE_AUTHENTICATION
-                    | WINHTTP_DISABLE_REDIRECTS
-                    | WINHTTP_DISABLE_COOKIES,
-            )?;
-            req.set(WINHTTP_OPTION_MAX_RESPONSE_HEADER_SIZE, 32768)?;
-            check(WinHttpSendRequest(req.0, null(), 0, null(), 0, 0, 0))?;
-            check(WinHttpReceiveResponse(req.0, null_mut()))?;
-            let mut status = 0u32;
-            let mut bytes = 4;
-            check(WinHttpQueryHeaders(
-                req.0,
-                WINHTTP_QUERY_STATUS_CODE | WINHTTP_QUERY_FLAG_NUMBER,
-                null(),
-                (&raw mut status).cast(),
-                &mut bytes,
-                null_mut(),
-            ))?;
-            if status == 200 {
-                return Ok(Body {
-                    request: req,
-                    _connection: conn,
-                    _session: session,
-                });
-            }
             if !matches!(status, 301 | 302 | 303 | 307 | 308) {
                 return Err(NETWORK);
             }
@@ -188,4 +214,91 @@ fn no_credentials_downgrade_or_arbitrary_redirect() {
     let url = Url::parse("https://cas-bridge.xethub.hf.co/file").unwrap();
     assert!(host(&url, true, false).is_err());
     assert!(host(&url, false, false).is_ok());
+}
+
+/// A tour provider is nominated separately by the operator. It never uses the
+/// catalogue's redirect loop or any settings from the browser profile.
+pub(in crate::ui::original) fn terrain(
+    url: &Url,
+    maximum: usize,
+    check_live: impl Fn() -> Local<()>,
+) -> Local<Vec<u8>> {
+    if !matches!(url.scheme(), "http" | "https")
+        || !url.username().is_empty()
+        || url.password().is_some()
+        || url.fragment().is_some()
+        || maximum == 0
+        || maximum > 2 * 1024 * 1024
+    {
+        return Err(INVALID);
+    }
+    let started = std::time::Instant::now();
+    let budget = || {
+        check_live()?;
+        if started.elapsed() >= std::time::Duration::from_secs(30) {
+            return Err(NETWORK);
+        }
+        Ok(())
+    };
+    budget()?;
+    let domain = url.host_str().ok_or(INVALID)?;
+    let (status, mut body) = request(url, domain, "GLPI-Pilot-Terrain/1.0", budget)?;
+    if (300..400).contains(&status) {
+        return Err(
+            "Le fournisseur redirige vers une autre adresse ; vérifiez son adresse sans transmettre automatiquement les coordonnées.",
+        );
+    }
+    if !(200..300).contains(&status) {
+        return Err("Le fournisseur terrain a refusé la demande.");
+    }
+    let (mut length, mut size) = (0u32, 4);
+    // SAFETY: this synchronous header lookup can fill one u32 only.
+    if unsafe {
+        WinHttpQueryHeaders(
+            body.request.0,
+            WINHTTP_QUERY_CONTENT_LENGTH | WINHTTP_QUERY_FLAG_NUMBER,
+            null(),
+            (&raw mut length).cast(),
+            &mut size,
+            null_mut(),
+        )
+    } != 0
+        && length as usize > maximum
+    {
+        return Err("La réponse du fournisseur terrain est trop volumineuse.");
+    }
+    limited(&mut body, maximum, budget)
+}
+fn limited(
+    input: &mut impl Read,
+    maximum: usize,
+    check_live: impl Fn() -> Local<()>,
+) -> Local<Vec<u8>> {
+    let mut buffer = [0; 16384];
+    let mut data = Vec::new();
+    loop {
+        check_live()?;
+        let n = input.read(&mut buffer).map_err(|_| NETWORK)?;
+        if n == 0 {
+            break;
+        }
+        if n > maximum - data.len() {
+            return Err("La réponse terrain dépasse 2 Mio.");
+        }
+        data.extend_from_slice(&buffer[..n]);
+    }
+    check_live()?;
+    Ok(data)
+}
+#[test]
+fn tour_reads_stop_on_revocation_and_limit_without_a_connection() {
+    let mut data = &[0u8; 16385][..];
+    assert!(limited(&mut data, 16384, || Ok(())).is_err());
+    let mut data = &b"ok"[..];
+    assert_eq!(
+        limited(&mut data, 2, || Err("contexte modifié")),
+        Err("contexte modifié")
+    );
+    assert_eq!(data, b"ok");
+    assert_eq!(limited(&mut data, 2, || Ok(())).unwrap(), b"ok");
 }

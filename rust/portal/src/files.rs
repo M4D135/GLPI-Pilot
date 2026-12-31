@@ -162,7 +162,7 @@ impl Session {
     pub(crate) fn original_info(&self, id: &str, name: &str) -> Result<serde_json::Value> {
         let t = self.table()?;
         Ok(
-            serde_json::json!({"id":id,"name":display(name),"rows":t.count(),"headers":t.headers.iter().map(|h|display(h)).collect::<Vec<_>>(),"suggested":t.suggested,"tabular":t.tabular,"warnings":t.warnings}),
+            serde_json::json!({"id":id,"name":name,"rows":t.count(),"headers":t.headers,"suggested":t.suggested,"tabular":t.tabular,"warnings":t.warnings}),
         )
     }
     pub(crate) fn original_preview(
@@ -175,32 +175,42 @@ impl Session {
         let Stage::Reading { table, approval } = &mut self.stage else {
             return Err(STALE);
         };
+        let format = match args.get("format") {
+            None | Some(serde_json::Value::Null) => "",
+            Some(s) => s
+                .as_str()
+                .filter(|s| s.encode_utf16().count() <= 8)
+                .ok_or("Champ texte invalide : format")?,
+        };
+        if !FORMATS.contains(&format) {
+            return Err("Format de sortie non pris en charge.");
+        }
+        let options = "Vérifiez les options de masquage.";
         let columns = args["columns"]
             .as_array()
-            .filter(|v| v.len() <= 256)
-            .ok_or(OPTIONS)?
+            .filter(|v| v.len() <= table.headers.len() && args.get("scrub").is_some())
+            .ok_or(options)?;
+        let columns = columns
             .iter()
-            .map(|i| {
-                i.as_u64()
-                    .and_then(|v| usize::try_from(v).ok())
-                    .ok_or(OPTIONS)
+            .map(|n| {
+                n.as_u64()
+                    .and_then(|n| usize::try_from(n).ok())
+                    .ok_or("La sélection de colonnes est invalide.")
             })
             .collect::<Result<Vec<_>>>()?;
-        let plan = table.plan(
-            args["format"].as_str().ok_or(OPTIONS)?,
-            columns,
-            args["scrub"].as_bool().ok_or(OPTIONS)?,
-        )?;
-        let mut rows = table.preview(&plan)?;
-        for row in &mut rows {
-            for cell in row {
-                *cell = display(cell)
-            }
-        }
+        let plan = table.plan(format, columns, args["scrub"].as_bool().ok_or(options)?)?;
+        let rows = table.preview(&plan)?;
         let token = team::guid()?;
-        let result = serde_json::json!({"token":token,"preview":rows,"warnings":table.warnings,"format":plan.format});
+        let result = serde_json::json!({"token":token,"preview":rows});
         *approval = Some((token, plan));
         Ok(result)
+    }
+    pub(crate) fn original_suggestion(&self) -> Result<serde_json::Value> {
+        let table = self.table()?;
+        Ok(
+            serde_json::json!({"format":if table.tabular{"xlsx"}else{"txt"},"columns":table.suggested,"scrub":true,
+            "message":"Détection locale uniquement. La proposition du modèle est absente ou non conforme."}),
+        )
     }
     pub fn overview(&self) -> Result<String> {
         let t = self.table()?;
@@ -353,7 +363,15 @@ impl Session {
             .extension()
             .is_some_and(|s| s.eq_ignore_ascii_case(format))
         {
-            return Err("Conservez l’extension choisie dans l’aperçu.");
+            return Err(match format {
+                "csv" => "Choisissez un nouveau nom terminé par .csv.",
+                "tsv" => "Choisissez un nouveau nom terminé par .tsv.",
+                "xlsx" => "Choisissez un nouveau nom terminé par .xlsx.",
+                "txt" => "Choisissez un nouveau nom terminé par .txt.",
+                "md" => "Choisissez un nouveau nom terminé par .md.",
+                "docx" => "Choisissez un nouveau nom terminé par .docx.",
+                _ => OPTIONS,
+            });
         }
         guides::validate(path).map_err(|_| PATH)?;
         if path.try_exists().map_err(|_| PATH)? {

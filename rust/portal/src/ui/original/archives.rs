@@ -682,7 +682,7 @@ impl Host {
                     }
                     Action::Read(name, args) if name.starts_with("relais.documents.") => {
                         let site = Site::parse(&root).ok_or(INVALID)?;
-                        let mut hub = crate::guides::Hub::open(&base, site.home(), role)?;
+                        let mut hub = crate::guides::Hub::open(&base, site.home(), role)?.desktop();
                         let result = hub.original(&name, &args, || {
                             if publish().is_ok() { role } else { Role::User }
                         })?;

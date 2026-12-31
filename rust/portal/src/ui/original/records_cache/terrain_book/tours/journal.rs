@@ -44,7 +44,7 @@ impl Register {
         }
         Ok(())
     }
-    fn version(&self) -> Option<String> {
+    pub(super) fn version(&self) -> Option<String> {
         self.draft
             .as_ref()
             .map(|d| crate::hash(json!([d.stamp, d.base, d.tour]).to_string()))

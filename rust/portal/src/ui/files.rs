@@ -263,7 +263,7 @@ fn guide_selection_keeps_only_children_of_the_chosen_folder() {
         assert!(decode(&format!("C:\\Guides\0{name}\0")).is_err());
     }
 }
-fn open_folder(win: &Window, path: &Path) -> Local<()> {
+pub(super) fn open_folder(win: &Window, path: &Path) -> Local<()> {
     use windows_sys::Win32::UI::Shell::ShellExecuteW;
     let folder = wide(path.to_str().ok_or(team::IO)?);
     let result = unsafe {

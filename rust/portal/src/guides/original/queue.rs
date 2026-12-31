@@ -6,8 +6,7 @@ use std::sync::{
     atomic::{AtomicBool, Ordering},
 };
 const NOT_WAITING: &str = "Ce guide n’est plus dans la file.";
-const CANCELLED: &str =
-    "Préparation arrêtée. Les passages et les lots terminés sont conservés. Vous pouvez reprendre.";
+const CANCELLED: &str = "Préparation arrêtée. Les passages et les lots terminés sont conservés ; vous pouvez reprendre.";
 
 pub(crate) struct Progress {
     waiting: VecDeque<String>,
@@ -17,7 +16,9 @@ pub(crate) struct Progress {
     current: String,
     issues: Vec<Value>,
     state: &'static str,
-    message: &'static str,
+    message: String,
+    importing: bool,
+    phase: &'static str,
 }
 impl Progress {
     pub(crate) fn new(hub: &Hub, ids: &[String]) -> Result<Self> {
@@ -40,7 +41,9 @@ impl Progress {
             current: String::new(),
             issues: vec![],
             state: "working",
-            message: "Préparation de l’index lexical.",
+            message: "Préparation de l’index lexical.".into(),
+            importing: false,
+            phase: "",
         })
     }
     pub(crate) fn priority(&mut self, id: &str) -> Result<Value> {
@@ -51,7 +54,7 @@ impl Progress {
         Ok(json!({"queued":true}))
     }
     pub(crate) fn view(&self) -> Value {
-        json!({"waiting":self.waiting,"priority":self.priority,"state":self.state,"phase":if self.current.is_empty(){""}else{"index"},
+        json!({"waiting":self.waiting,"priority":self.priority,"state":self.state,"phase":if !self.phase.is_empty(){self.phase}else if self.importing{"import"}else if self.current.is_empty(){""}else{"index"},
         "documentId":self.current,"completed":self.completed,"total":self.total,"message":self.message,"issues":self.issues})
     }
     pub(in crate::guides) fn claim(&mut self) -> Option<String> {
@@ -70,7 +73,9 @@ impl Progress {
     }
     fn finish(&mut self, state: &'static str, message: &'static str) {
         self.state = state;
-        self.message = message;
+        self.message = message.into();
+        self.importing = false;
+        self.phase = "";
         self.waiting.clear();
         self.priority.clear();
         self.current.clear();
@@ -88,13 +93,74 @@ impl Drop for Job {
         self.stop();
     }
 }
+impl Hub {
+    fn accept_file(&mut self, candidate: &Candidate, role: &impl Fn() -> Role) -> Result<()> {
+        check_scope(role(), self.role)?;
+        let bytes = local_read(&candidate.path, MAX_FILE)?;
+        let mut guide = candidate.guide.clone();
+        if bytes.len() != guide.size || hash(&bytes) != guide.hash {
+            return Err(
+                "Le fichier a changé depuis l’aperçu. Vérifiez le nouveau document avant import.",
+            );
+        }
+        let mut catalog = self.catalog.clone();
+        catalog.fits(&guide)?;
+        guide.imported = team::stamp();
+        let id = guide.id.clone();
+        catalog.items.push(guide);
+        self.save(
+            catalog,
+            &[Blob {
+                id: &id,
+                kind: "src",
+                data: &bytes,
+            }],
+            &[],
+            role,
+        )
+    }
+}
 impl Job {
     pub(crate) fn start(
-        mut hub: Hub,
+        hub: Hub,
         ids: &[String],
         role: impl Fn() -> Role + Send + 'static,
     ) -> Result<Self> {
-        let state = Arc::new(Mutex::new(Progress::new(&hub, ids)?));
+        let progress = Progress::new(&hub, ids)?;
+        Self::run(hub, progress, vec![], role)
+    }
+    pub(crate) fn import(
+        hub: Hub,
+        batch: Selection,
+        role: impl Fn() -> Role + Send + 'static,
+    ) -> Result<Self> {
+        if batch.bind != hub.bound()
+            || batch.files.is_empty()
+            || batch.created.elapsed() > Duration::from_secs(300)
+        {
+            return Err(EXPIRED);
+        }
+        let progress = Progress {
+            waiting: VecDeque::new(),
+            total: batch.files.len(),
+            completed: 0,
+            priority: String::new(),
+            current: String::new(),
+            issues: vec![],
+            state: "working",
+            message: String::new(),
+            importing: true,
+            phase: "",
+        };
+        Self::run(hub, progress, batch.files, role)
+    }
+    fn run(
+        mut hub: Hub,
+        initial: Progress,
+        files: Vec<Candidate>,
+        role: impl Fn() -> Role + Send + 'static,
+    ) -> Result<Self> {
+        let state = Arc::new(Mutex::new(initial));
         let snapshot = hub.original("relais.documents.status", &Value::Null, &role)?;
         let stop = Arc::new(AtomicBool::new(false));
         let progress = state.clone();
@@ -110,6 +176,47 @@ impl Job {
                     }
                 };
                 let lock = || progress.lock().unwrap_or_else(|e| e.into_inner());
+                if !files.is_empty(){
+                    // A rejected file does not discard another confirmed source.
+                    // Publish each blob and its metadata in one transaction. Never
+                    // interpret an empty accepted batch as "all enabled guides".
+                    let mut accepted=VecDeque::new();
+                    for (i,candidate) in files.iter().enumerate(){
+                        if current()!=hub.role{
+                            lock().finish("cancelled",CANCELLED);
+                            return;
+                        }
+                        let name=&candidate.guide.name;
+                        {
+                            let mut p=lock();
+                            p.message=format!("Lot {}/{} · Lecture de « {name} ».",i/40+1,files.len().div_ceil(40));
+                            p.current.clear();
+                            p.completed=i;
+                        }
+                        let result=hub.accept_file(candidate,&current);
+                        if current()!=hub.role{
+                            lock().finish("cancelled",CANCELLED);
+                            return;
+                        }
+                        let mut p=lock();
+                        match result{
+                            Ok(())=>{
+                                p.completed=i+1;
+                                p.current.clone_from(&candidate.guide.id);
+                                p.message="Texte original importé et disponible pour la recherche.".into();
+                                accepted.push_back(candidate.guide.id.clone());
+                            }
+                            Err(message)=>p.issues.push(json!({"name":name,"message":message}))
+                        }
+                    }
+                    let mut p=lock();
+                    p.importing=false;
+                    p.current.clear();
+                    p.total=accepted.len();
+                    p.completed=0;
+                    p.waiting=accepted;
+                    p.message="Préparation de l’index lexical.".into();
+                }
                 loop {
                     if current() != hub.role {
                         lock().finish("cancelled", CANCELLED);
@@ -119,14 +226,23 @@ impl Job {
                     let Some(id) = id else {
                         let mut p = lock();
                         let message = if p.issues.is_empty() {
-                            "Préparation terminée."
+                            "Préparation terminée. Consultez l’état d’analyse et d’indexation de chaque document."
                         } else {
-                            "Préparation terminée avec des éléments à vérifier."
+                            "Préparation terminée avec des éléments à vérifier ; les autres documents restent disponibles."
                         };
                         p.finish("done", message);
                         break;
                     };
-                    let result = hub.prepare(&id, current);
+                    let (completed,total)={let p=lock();(p.completed,p.total)};
+                    let result=hub.prepare(&id,current).and_then(|_|{
+                        hub.prepare_models(&id,current,|phase,count,size,message|{
+                            let mut p=lock();
+                            p.phase=phase;
+                            p.total=size;
+                            p.completed=count;
+                            p.message=message;
+                        })
+                    });
                     if current() != hub.role {
                         lock().finish("cancelled", CANCELLED);
                         break;
@@ -137,7 +253,10 @@ impl Job {
                         p.issues.push(json!({"name":name,"message":message}));
                     }
                     p.current.clear();
-                    p.completed += 1;
+                    p.phase="";
+                    p.completed=completed+1;
+                    p.total=total;
+                    p.message="Préparation de l’index lexical.".into();
                 }
             })
             .map_err(|_| IO)?;
@@ -169,7 +288,7 @@ impl Job {
             self.state
                 .lock()
                 .unwrap_or_else(|e| e.into_inner())
-                .finish("failed", "La préparation a échoué.");
+                .finish("failed", "La préparation a échoué. Les documents déjà importés restent conservés ; vous pouvez reprendre.");
         }
     }
 }

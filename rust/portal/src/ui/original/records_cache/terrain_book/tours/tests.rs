@@ -12,7 +12,7 @@ fn stable(v: &mut Value, aliases: &mut BTreeMap<String, String>, fixed: &BTreeSe
                 if let Some(text) = v.as_str() {
                     if matches!(
                         k.as_str(),
-                        "updatedUtc" | "createdUtc" | "atUtc" | "recoveredAt" | "at"
+                        "updatedUtc" | "createdUtc" | "atUtc" | "recoveredAt" | "at" | "created"
                     ) {
                         chrono::DateTime::parse_from_rfc3339(text).unwrap();
                         *v = json!("<time>");
@@ -133,6 +133,65 @@ fn run_with(data: &Value, prefs: Option<&crate::harvest::dispatch::Book>) -> usi
                 search: search.as_ref(),
                 prefs,
             };
+            if matches!(s(c, "name"), "route" | "weather") {
+                let value = book.provider(
+                    &ctx,
+                    access,
+                    ("test", &op),
+                    &args,
+                    || Ok(()),
+                    |_| panic!("missing coordinates must fail before network consent"),
+                )?;
+                return Ok(Reply {
+                    value,
+                    pending: None,
+                    changed: None,
+                    proposal: None,
+                });
+            }
+            if matches!(s(c, "name"), "export" | "departure") {
+                let dest = temp.0.join(format!("visites-{i}.{}", s(&args, "format")));
+                let write = matches!(i, 19 | 21 | 27 | 29 | 32);
+                let mut value = book.briefing(
+                    &ctx,
+                    access,
+                    &op,
+                    &args,
+                    || Ok(()),
+                    |ext, day| {
+                        assert_eq!(day, "2026-03-26");
+                        assert_eq!(ext, args["format"]);
+                        Ok(write.then(|| dest.clone()))
+                    },
+                )?;
+                if let Some(path) = value["path"].as_str() {
+                    assert!(write);
+                    assert_eq!(Path::new(path), dest);
+                    let mut data = std::fs::read_to_string(&dest).unwrap();
+                    if value["format"] == "ics" {
+                        for (id, label) in &aliases {
+                            data = data.replace(id, label);
+                        }
+                        let stamp = data
+                            .lines()
+                            .find_map(|s| s.strip_prefix("DTSTAMP:"))
+                            .unwrap()
+                            .to_string();
+                        chrono::NaiveDateTime::parse_from_str(&stamp, "%Y%m%dT%H%M%SZ").unwrap();
+                        data = data.replace(&format!("DTSTAMP:{stamp}"), "DTSTAMP:<time>");
+                    }
+                    value["exportText"] = json!(data);
+                    value["path"] = json!(dest.file_name().unwrap().to_str().unwrap());
+                } else {
+                    assert!(!dest.exists())
+                }
+                return Ok(Reply {
+                    value,
+                    pending: None,
+                    changed: None,
+                    proposal: None,
+                });
+            }
             let mut reply = book.tour(&ctx, access, &op, &args, || Ok(()))?;
             if let Some(permit) = reply.permit(&args, |proposal| {
                 demo::diary::live::schedule::proposal::compare_proposal(
@@ -445,4 +504,24 @@ fn transition_640_replays_29_calls_including_reopening_and_calendar_review() {
     .unwrap();
     assert_eq!(rows(&source, "calls").unwrap().len(), 29);
     assert_eq!(run(&source), 10);
+}
+
+#[test]
+fn tour_briefing_640_replays_35_requests_and_compares_four_complete_files() {
+    let data: Value = serde_json::from_str(include_str!(
+        "../../../../../../../parity/tourbriefing-session.json"
+    ))
+    .unwrap();
+    assert_eq!(rows(&data, "calls").unwrap().len(), 35);
+    assert_eq!(run(&data), 13);
+}
+
+#[test]
+fn providers_640_replay_33_calls_with_denials_before_any_request() {
+    let data: Value = serde_json::from_str(include_str!(
+        "../../../../../../../parity/tourproviders-session.json"
+    ))
+    .unwrap();
+    assert_eq!(rows(&data, "calls").unwrap().len(), 33);
+    assert_eq!(run(&data), 26);
 }

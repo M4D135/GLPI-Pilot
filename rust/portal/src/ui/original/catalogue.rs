@@ -18,7 +18,7 @@ use std::{
 pub(crate) mod bge;
 pub(crate) mod cuda;
 mod description;
-mod download;
+pub(super) mod download;
 mod master;
 mod store;
 

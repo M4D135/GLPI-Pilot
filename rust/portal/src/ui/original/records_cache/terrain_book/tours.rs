@@ -5,6 +5,7 @@ use std::collections::BTreeSet;
 use std::path::Path;
 mod adjust;
 mod allocate;
+mod briefing;
 mod calendar;
 mod capacity;
 pub(in crate::ui::original) use calendar::Scheduled;
@@ -12,6 +13,8 @@ mod document;
 pub(super) mod grouping;
 mod impacts;
 mod journal;
+mod providers;
+mod requests;
 mod schedule;
 mod transition;
 pub(super) use transition::Permit;
@@ -37,6 +40,7 @@ pub(super) struct Tours {
     session: Session,
     exercise: journal::Register,
     grouping: grouping::Projection,
+    job: Option<requests::Job>,
 }
 #[derive(Clone, Copy)]
 pub(super) struct Access<'a> {

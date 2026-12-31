@@ -1,6 +1,6 @@
 use super::*;
 use std::sync::LazyLock;
-fn address(s: &str, number: usize) -> Result<usize> {
+pub(super) fn address(s: &str, number: usize) -> Result<usize> {
     let n = s.bytes().take_while(u8::is_ascii_uppercase).count();
     if !(1..=3).contains(&n) || s[n..].parse().ok() != Some(number) {
         return Err(BOOK);
@@ -14,7 +14,7 @@ fn hidden(n: Node<'_, '_>, field: &str) -> bool {
     matches!(n.attribute("hidden"), Some("1" | "true"))
         || n.attribute(field).and_then(|v| v.parse::<f64>().ok()) == Some(0.0)
 }
-fn decode(s: &str) -> Result<String> {
+pub(super) fn decode(s: &str) -> Result<String> {
     static RUN: LazyLock<regex::Regex> =
         LazyLock::new(|| regex::Regex::new(r"(?i)_x([a-f0-9]{4})_").unwrap());
     if !s.contains("_x") && !s.contains("_X") {

@@ -38,7 +38,7 @@ impl Default for Settings {
         }
     }
 }
-fn endpoint(raw: &str) -> Result<Url> {
+pub(crate) fn endpoint(raw: &str) -> Result<Url> {
     if raw.encode_utf16().count() > 1000
         || raw.contains(['\\', '@', '?', '#'])
         || raw.chars().any(char::is_control)

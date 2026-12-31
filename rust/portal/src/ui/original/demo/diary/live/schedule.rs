@@ -7,7 +7,7 @@ use crate::ui::original::records_cache::LocalFileState;
 use chrono::{NaiveDate, SecondsFormat, Utc};
 use chrono_tz::Tz;
 pub(in crate::ui::original) mod changes;
-mod exports;
+pub(in crate::ui::original) mod exports;
 mod forward;
 mod issues;
 pub(in crate::ui::original) mod proposal;

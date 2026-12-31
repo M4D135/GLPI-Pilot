@@ -73,13 +73,13 @@ pub(super) fn token_key(s: &str) -> String {
 }
 
 #[derive(Clone, Default)]
-struct Pt {
+pub(super) struct Pt {
     label: String,
-    lat: Option<f64>,
-    lon: Option<f64>,
+    pub(super) lat: Option<f64>,
+    pub(super) lon: Option<f64>,
 }
 #[derive(Clone)]
-struct SiteInfo {
+pub(super) struct SiteInfo {
     closed_dates: Vec<String>,
     openings: Vec<Opening>,
 }
@@ -178,10 +178,25 @@ fn distance_km(a: &Pt, b: &Pt) -> Option<f64> {
     let h = h.clamp(0.0, 1.0);
     Some(6371.0 * 2.0 * h.sqrt().atan2((1.0 - h).sqrt()))
 }
-fn coord_fp(from: &Pt, to: &Pt) -> String {
-    crate::hash(json!([from.lat, from.lon, to.lat, to.lon]).to_string())
+// Match the invariant round-trip representation used in the original
+// numeric JSON array and URIs. An integer coordinate has no decimal suffix.
+pub(super) fn coordinate(v: f64) -> String {
+    if v != 0.0 && v.abs() < 0.0001 {
+        let repr = format!("{v:E}");
+        if let Some((mantissa, exponent)) = repr.split_once('E')
+            && let Ok(n) = exponent.parse::<i32>()
+        {
+            return format!("{mantissa}E{n:+03}");
+        }
+    }
+    v.to_string()
 }
-fn pt_value(v: &Value) -> Pt {
+pub(super) fn coord_fp(from: &Pt, to: &Pt) -> String {
+    let values = [from.lat, from.lon, to.lat, to.lon]
+        .map(|n| n.map_or_else(|| "null".to_owned(), coordinate));
+    crate::hash(format!("[{}]", values.join(","))).to_ascii_uppercase()
+}
+pub(super) fn pt_value(v: &Value) -> Pt {
     if v.is_object() {
         Pt {
             label: get_s(v, "label"),
@@ -229,7 +244,7 @@ pub(super) fn place_name(
 ) -> String {
     location(city, site, cities, sites).0
 }
-fn location<'a>(
+pub(super) fn location<'a>(
     city_id: &str,
     site_id: &str,
     cities: &HashMap<String, &'a Value>,
@@ -304,7 +319,7 @@ fn location<'a>(
         }
     }
 }
-fn point_for<'a>(
+pub(super) fn point_for<'a>(
     place_key: &str,
     cities: &HashMap<String, &'a Value>,
     sites: &HashMap<String, &'a Value>,
@@ -326,7 +341,7 @@ fn point_for<'a>(
     }
     Pt::default()
 }
-fn place_key_of_stop(stop: &Value) -> String {
+pub(super) fn place_key_of_stop(stop: &Value) -> String {
     let site_id = get_s(stop, "siteId");
     if !site_id.is_empty() {
         format!("site:{site_id}")
@@ -334,7 +349,7 @@ fn place_key_of_stop(stop: &Value) -> String {
         format!("city:{}", get_s(stop, "cityId"))
     }
 }
-fn weather_for_stop<'a>(
+pub(super) fn weather_for_stop<'a>(
     tour: &Value,
     stop_id: &str,
     day: &str,
@@ -422,12 +437,12 @@ fn row_place(row: &Value) -> String {
 }
 
 #[derive(Clone)]
-struct Recon {
-    ticket_id: String,
-    source_index: Option<i64>,
-    state: String,
-    detail: String,
-    current_place_key: String,
+pub(super) struct Recon {
+    pub(super) ticket_id: String,
+    pub(super) source_index: Option<i64>,
+    pub(super) state: String,
+    pub(super) detail: String,
+    pub(super) current_place_key: String,
     completed: bool,
     changed: bool,
 }
@@ -435,7 +450,7 @@ fn recon_json(r: &Recon) -> Value {
     json!({"ticketId":r.ticket_id,"sourceIndex":r.source_index,"state":r.state,
     "detail":r.detail,"currentPlaceKey":r.current_place_key,"completed":r.completed,"changed":r.changed})
 }
-fn reconcile(tour: &Value, rows: &[Value], source_info: &Value) -> Vec<Recon> {
+pub(super) fn reconcile(tour: &Value, rows: &[Value], source_info: &Value) -> Vec<Recon> {
     let complete = source_info
         .get("complete")
         .and_then(|x| x.as_bool())
@@ -564,19 +579,19 @@ fn find_road(
 
 #[derive(Clone)]
 pub(super) struct Visit {
-    number: i64,
-    stop_id: String,
-    place: String,
-    address: String,
+    pub(super) number: i64,
+    pub(super) stop_id: String,
+    pub(super) place: String,
+    pub(super) address: String,
     pub(super) technician: String,
     arrival: NaiveDateTime,
     pub(super) start: NaiveDateTime,
-    finish: NaiveDateTime,
+    pub(super) finish: NaiveDateTime,
     wait: i64,
     pub(super) late: bool,
     straight: Option<f64>,
     road_km: Option<f64>,
-    travel_used: i64,
+    pub(super) travel_used: i64,
     pub(super) site_closed: bool,
     pub(super) tech_unavailable: bool,
     due_exceeded: bool,
@@ -593,7 +608,7 @@ fn visit_json(v: &Visit) -> Value {
 pub(super) struct ScheduleData {
     pub(super) visits: Vec<Visit>,
     pub(super) technicians: Vec<Value>,
-    warnings: Vec<String>,
+    pub(super) warnings: Vec<String>,
     pub(super) can_export: bool,
     work: i64,
     travel: i64,

@@ -133,6 +133,14 @@ pub struct Guide {
     #[serde(default)]
     images: bool,
     index: Option<(String, usize)>,
+    #[serde(default)]
+    preparation: Option<original::preparation::Record>,
+    #[serde(default)]
+    frequencies: bool,
+    #[serde(default)]
+    pages: usize,
+    #[serde(default)]
+    warnings: Vec<String>,
 }
 impl Guide {
     pub fn provenance(&self) -> String {
@@ -179,6 +187,8 @@ struct Catalog {
     site: String,
     revision: u64,
     items: Vec<Guide>,
+    #[serde(default)]
+    counts: Vec<original::usage::Counter>,
 }
 impl Catalog {
     fn usage(&self) -> (usize, usize, usize) {
@@ -209,6 +219,7 @@ impl Catalog {
 pub struct Hub {
     db: Database,
     catalog: Catalog,
+    engine: Option<std::sync::Arc<dyn original::preparation::Engine>>,
     role: Role,
 }
 fn get(db: &Database, key: &str) -> Result<Option<Vec<u8>>> {
@@ -226,6 +237,9 @@ struct Blob<'a> {
 }
 impl Hub {
     pub fn open(base: &Path, site: &str, role: Role) -> Result<Self> {
+        if role == Role::User {
+            return Err("Cette opération nécessite le profil Technicien ou Administrateur.");
+        }
         require(role, false)?;
         if site.is_empty() {
             return Err(BAD);
@@ -252,12 +266,18 @@ impl Hub {
                 site: site.clone(),
                 revision: 0,
                 items: vec![],
+                counts: vec![],
             },
         };
         if catalog.site != site {
             return Err(IO);
         }
-        Ok(Self { db, catalog, role })
+        Ok(Self {
+            db,
+            catalog,
+            role,
+            engine: None,
+        })
     }
     pub(crate) fn any_enabled(&self) -> bool {
         self.catalog.items.iter().any(|g| g.enabled)
@@ -274,7 +294,7 @@ impl Hub {
     pub fn status(&self) -> String {
         let (n, b, p) = self.catalog.usage();
         format!(
-            "Guides du poste • révision {}\r\n{n}/400 guides • {b} octets sur 1 Gio • {p}/32 768 passages\r\nTXT, Markdown, DOCX et transcriptions OCR relues. Aucune synchronisation.\r\n\r\n{}",
+            "Guides du poste • révision {}\r\n{n}/400 guides • {b} octets sur 1 Gio • {p}/32 768 passages\r\nTXT, Markdown, DOCX, XLSX et transcriptions OCR relues. Aucune synchronisation.\r\n\r\n{}",
             self.revision(),
             self.catalog
                 .items
@@ -298,7 +318,11 @@ impl Hub {
     }
     pub fn parts(&self, id: &str) -> Result<Vec<Part>> {
         let g = self.guide(id)?;
-        let (parts, _) = text::read(&self.blob(id, "src", g.size, &g.hash)?, &g.format)?;
+        let reading = text::read(&self.blob(id, "src", g.size, &g.hash)?, &g.format)?;
+        if reading.pages != g.pages || reading.warnings != g.warnings {
+            return Err(IO);
+        }
+        let parts = reading.parts;
         if parts.len() != g.count {
             return Err(IO);
         }
@@ -393,10 +417,14 @@ impl Hub {
             Change::Remove(id) => {
                 let g = self.guide(id)?;
                 remove.extend(keys(id, "src", g.size));
+                if let Some(record) = &g.preparation {
+                    record.remove(id, &mut remove);
+                }
                 if let Some((_, n)) = &g.index {
                     remove.extend(keys(id, "idx", *n))
                 }
                 next.items.retain(|d| d.id != id);
+                next.counts.retain(|c| c.document_id != id);
             }
         }
         self.save(next, &[], &remove, role)
@@ -444,7 +472,12 @@ struct Candidate {
 }
 fn inspect(name: &str, bytes: &[u8]) -> Result<Guide> {
     let format = text::format(name)?;
-    let (parts, warning) = text::read(bytes, &format)?;
+    let text::Reading {
+        parts,
+        warning,
+        pages,
+        warnings,
+    } = text::read(bytes, &format)?;
     let legacy = format != "docx" && warning;
     let images = format == "docx" && warning;
     Ok(Guide {
@@ -464,6 +497,10 @@ fn inspect(name: &str, bytes: &[u8]) -> Result<Guide> {
         edition: String::new(),
         reviewed: String::new(),
         index: None,
+        preparation: None,
+        frequencies: false,
+        pages,
+        warnings,
     })
 }
 pub struct Selection {
@@ -495,10 +532,29 @@ impl Selection {
                 .and_then(|n| n.to_str())
                 .unwrap_or("Fichier");
             let probe = || -> Result<Guide> {
-                text::format(name)?;
+                let format = text::format(name)?;
+                validate(path)?;
+                let meta = path.symlink_metadata().map_err(|_| BAD)?;
+                if meta.is_file() && (meta.len() == 0 || meta.len() > MAX_FILE as u64) {
+                    return Err("Le document est vide ou dépasse 50 Mio.");
+                }
                 let bytes = local_read(path, MAX_FILE)?;
+                let digest = hash(&bytes);
+                if next
+                    .items
+                    .iter()
+                    .any(|g| g.hash == digest && g.format == format)
+                {
+                    return Err("doublon");
+                }
+                let (count, total, passages) = next.usage();
+                if count >= 400 || total + bytes.len() > 1024 * 1024 * 1024 {
+                    return Err("capacité insuffisante");
+                }
                 let guide = inspect(name, &bytes)?;
-                next.fits(&guide)?;
+                if passages + guide.count > 32768 {
+                    return Err("quota de passages dépassé");
+                }
                 Ok(guide)
             };
             match probe() {
@@ -593,7 +649,10 @@ impl Selection {
 
 type Index = Vec<Vec<String>>;
 fn index(parts: &[Part]) -> Index {
-    parts.iter().map(|p| content_words(&p.text)).collect()
+    parts
+        .iter()
+        .map(|p| original::rank::tokens(&p.text))
+        .collect()
 }
 pub struct Hit {
     pub document: String,
@@ -627,6 +686,7 @@ impl Hub {
             .map(|(_, n)| keys(id, "idx", *n).collect::<Vec<_>>())
             .unwrap_or_default();
         g.index = Some((hash(&data), data.len()));
+        g.frequencies = true;
         self.save(
             next,
             &[Blob {
@@ -644,36 +704,10 @@ impl Hub {
         if q.is_empty() || q.encode_utf16().count() > 2000 {
             return Err("Indiquez quelques mots, 2 000 caractères au maximum.");
         }
-        let words: BTreeSet<_> = content_words(q).into_iter().take(32).collect();
-        if words.is_empty() {
-            return Ok(vec![]);
-        }
-        let mut ranked = vec![];
-        for g in self.catalog.items.iter().filter(|g| g.enabled) {
-            check_scope(role(), self.role)?;
-            let terms: Index = if let Some((h, n)) = &g.index {
-                serde_json::from_slice(&self.blob(&g.id, "idx", *n, h)?).map_err(|_| IO)?
-            } else {
-                index(&self.parts(&g.id)?)
-            };
-            if terms.len() != g.count {
-                return Err(IO);
-            }
-            let title = content_words(&g.name)
-                .iter()
-                .filter(|w| words.contains(*w))
-                .count();
-            for (i, p) in terms.iter().enumerate() {
-                let score = 2 * p.iter().filter(|t| words.contains(*t)).count() + title;
-                if score > 0 {
-                    ranked.push((std::cmp::Reverse(score), p.len(), &g.id, i));
-                }
-            }
-        }
-        ranked.sort();
+        let ranked = original::rank::order(self, q, &role)?;
         let mut counts = BTreeMap::new();
         let mut result = vec![];
-        for (_, _, id, i) in ranked.into_iter().take(36) {
+        for (id, i) in ranked.into_iter().take(36) {
             let seen = counts.entry(id).or_insert(0usize);
             if *seen >= 2 {
                 continue;

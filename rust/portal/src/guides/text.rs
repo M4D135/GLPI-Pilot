@@ -18,8 +18,9 @@ pub(super) fn format(name: &str) -> Result<String> {
         "md" | "markdown" => Ok("md".into()),
         "txt" => Ok("txt".into()),
         "docx" => Ok("docx".into()),
+        "xlsx" => Ok("xlsx".into()),
         _ => Err(
-            "Utilisez TXT, Markdown ou DOCX. Pour un PDF scanné, ouvrez la reconnaissance de texte.",
+            "Utilisez TXT, Markdown, DOCX ou XLSX. Pour un PDF scanné, ouvrez la reconnaissance de texte.",
         ),
     }
 }
@@ -41,12 +42,37 @@ pub(crate) fn docx(bytes: &[u8]) -> Result<(Vec<Part>, bool)> {
     }
     Ok((parts, images))
 }
-pub(super) fn read(bytes: &[u8], format: &str) -> Result<(Vec<Part>, bool)> {
-    if format == "docx" {
-        docx(bytes)
-    } else {
-        extract(bytes)
+pub(super) struct Reading {
+    pub parts: Vec<Part>,
+    pub warning: bool,
+    pub pages: usize,
+    pub warnings: Vec<String>,
+}
+pub(super) fn read(bytes: &[u8], format: &str) -> Result<Reading> {
+    if format == "xlsx" {
+        let book = glpi_pilot::copies::office::guides::workbook(bytes)?;
+        let mut parts = vec![];
+        for (location, text) in book.sections {
+            split_at(&mut parts, location, &text)?;
+        }
+        return Ok(Reading {
+            parts,
+            warning: false,
+            pages: book.sheets,
+            warnings: book.warnings,
+        });
     }
+    let (parts, warning) = if format == "docx" {
+        docx(bytes)?
+    } else {
+        extract(bytes)?
+    };
+    Ok(Reading {
+        parts,
+        warning,
+        pages: 0,
+        warnings: vec![],
+    })
 }
 fn split_at(parts: &mut Vec<Part>, location: String, s: &str) -> Result<()> {
     let mut body = s.trim();

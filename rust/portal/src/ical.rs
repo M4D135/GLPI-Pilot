@@ -15,7 +15,7 @@ pub struct Event {
     pub reminder: Option<u32>,
     pub revision: u64,
 }
-fn escape(s: &str) -> String {
+pub(crate) fn escape(s: &str) -> String {
     s.replace('\\', "\\\\")
         .replace(';', "\\;")
         .replace(',', "\\,")
@@ -25,7 +25,7 @@ fn escape(s: &str) -> String {
         .filter(|c| !c.is_control())
         .collect()
 }
-fn line(buf: &mut String, text: &str) {
+pub(crate) fn line(buf: &mut String, text: &str) {
     let mut width = 0;
     for c in text.chars() {
         if width + c.len_utf8() > 75 {
