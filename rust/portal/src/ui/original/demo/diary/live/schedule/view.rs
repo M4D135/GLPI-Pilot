@@ -107,7 +107,7 @@ impl Context<'_> {
         }).collect();
         (sites, cities)
     }
-    fn resources(&self, w: &Range) -> Local<Vec<Value>> {
+    pub(super) fn resources(&self, w: &Range) -> Local<Vec<Value>> {
         let mut saved = BTreeMap::new();
         for r in &self.plan.resources {
             let key = text(&r["key"]);

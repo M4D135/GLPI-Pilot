@@ -47,11 +47,14 @@ pub(super) mod interpretation;
 mod offline;
 pub(super) mod people;
 mod queries;
+pub(super) mod technicians;
+mod workload;
 
 pub(super) struct LocalFileState {
     name: String,
     test_mode: bool,
     pub(super) simulated_roster: crate::workspace::Roster,
+    simulated_technicians: Option<crate::harvest::dispatch::Book>,
     queries: Option<demo::requetes::State>,
     // Only the private reader can install an online table. It must not be
     // serialized, suspended or presented as a local workbook.
@@ -91,6 +94,7 @@ impl LocalFileState {
             name,
             test_mode,
             simulated_roster: Default::default(),
+            simulated_technicians: None,
             queries: None,
             browser: None,
             displayed: None,
@@ -203,21 +207,35 @@ impl LocalFileState {
         settings: &Value,
         rev: u64,
     ) -> Local<Value> {
-        if self.instance.is_none() {
-            let key = match &self.fingerprint {
+        let key = match &self.instance {
+            Some((key, _)) => key.clone(),
+            None => match &self.fingerprint {
                 Some(key) => key.clone(),
                 None => team::guid()?,
+            },
+        };
+        // A drill-down, export or copy belongs to the calculation, even after
+        // midnight. Archived rows retain their extraction time, including the
+        // original local day at the offset recorded by the archive.
+        let opened =
+            if let Some((_, previous)) = self.instance.as_ref().filter(|_| op != "dashboard.get") {
+                *previous
+            } else if self.cached {
+                chrono::DateTime::parse_from_rfc3339(&self.loaded_at)
+                    .map_err(|_| ERR_BAD_FILE)?
+                    .naive_local()
+            } else {
+                demo::now()?
             };
-            self.instance = Some((key, demo::now()?));
-        }
-        let (key, opened) = self.instance.as_ref().ok_or(ERR_NO_FILE)?;
         let mut data =
-            demo::tableaux::Source::local(&self.table, session, key, *opened, &self.mapping);
+            demo::tableaux::Source::local(&self.table, session, &key, opened, &self.mapping);
         if let Some(queries) = &self.queries {
             data.queries = queries.library();
         }
         let s = self.settings.get_or_insert_with(|| settings.clone());
-        self.boards.dispatch(&data, op, a, s, rev)
+        let value = self.boards.dispatch(&data, op, a, s, rev)?;
+        self.instance = Some((key, opened));
+        Ok(value)
     }
     pub(super) fn settings<'a>(&'a self, live: &'a Value) -> &'a Value {
         self.settings.as_ref().unwrap_or(live)
@@ -888,6 +906,43 @@ mod source_tests {
         let saved = state.suspend();
         assert!(state.file.is_none());
         assert_eq!(saved.describe(json!({}))["cachedSource"], true);
+    }
+    #[test]
+    fn archived_dashboard_clock_stays_on_the_original_day_for_drill_down() {
+        let mut f = file(
+            "ticket.csv",
+            "Statut;Priorité;Titre;ID\nNouveau;Haute;Panne;18\nEn attente;;Rappel;20",
+            false,
+        );
+        f.cached = true;
+        f.loaded_at = "2026-10-22T00:15:00+02:00".into();
+        let session = f.describe(json!({"revision":5}), false);
+        let settings = preferences::defaults();
+        let q = json!({"businessView":"weather"});
+        let board = f
+            .board("dashboard.get", &q, &session, &settings, 5)
+            .unwrap();
+        assert_eq!(board["snapshot"]["calculatedAt"], "2026-10-22T00:15:00");
+        let rows = json!({"runId":board["runId"],"revision":5,"kind":"metric","key":"active"});
+        f.loaded_at = "unreadable".into();
+        assert_eq!(
+            f.board("dashboard.get", &q, &session, &settings, 5)
+                .unwrap_err(),
+            ERR_BAD_FILE
+        );
+        assert_eq!(
+            f.board("dashboard.rows", &rows, &session, &settings, 5)
+                .unwrap()["total"],
+            2
+        );
+        f.cached = false;
+        let live = f
+            .board("dashboard.get", &q, &session, &settings, 5)
+            .unwrap();
+        assert_ne!(
+            live["snapshot"]["calculatedAt"],
+            board["snapshot"]["calculatedAt"]
+        );
     }
     #[test]
     fn mapped_source_drives_the_dashboard_even_when_the_status_is_not_column_three() {

@@ -1,5 +1,6 @@
 //! Per-site, per-Windows-user local store. Only pending public changes may
 //! cross the shared-folder boundary. Admin backups do not rewind the journal.
+mod appointments;
 pub mod assessment;
 pub mod automation;
 pub mod chat;
@@ -157,17 +158,31 @@ impl Store {
         &self,
         role: Role,
         before: &crate::harvest::dispatch::Book,
+        next: crate::harvest::dispatch::Book,
+    ) -> Result<()> {
+        self.save_dispatch_checked(role, before, next, || Ok(()))
+    }
+    pub(crate) fn save_dispatch_checked(
+        &self,
+        role: Role,
+        before: &crate::harvest::dispatch::Book,
         mut next: crate::harvest::dispatch::Book,
+        guard: impl FnOnce() -> Result<()>,
     ) -> Result<()> {
         if self.dispatch(role, &before.key)? != *before || next.revision != before.revision {
             return Err(crate::analytics::STALE);
         }
         next.revision = before.revision.checked_add(1).ok_or(INVALID)?;
         next.check(&before.key)?;
-        team::write(
+        let bytes = sealed(&next)?;
+        if bytes.len() > 16 * 1024 * 1024 {
+            return Err(INVALID);
+        }
+        team::write_checked(
             &self.root.join(format!("dispatch-{}.v1", before.key)),
-            &sealed(&next)?,
+            &bytes,
             before.revision != 0,
+            guard,
         )
     }
     pub fn records(&self, role: Role, key: &str) -> Result<crate::harvest::records::Settings> {

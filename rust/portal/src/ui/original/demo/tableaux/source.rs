@@ -37,7 +37,7 @@ const ROLES: [&str; 22] = [
 
 pub(in crate::ui::original) struct Source<'a> {
     pub table: &'a List,
-    pub(in crate::ui::original::demo) mapping: Option<&'a Mapping>,
+    pub(in crate::ui::original) mapping: Option<&'a Mapping>,
     pub queries: &'a [Value],
     pub demo: Option<&'a Demo>,
     pub opened: NaiveDateTime,

@@ -4,7 +4,7 @@ using System.Text.Json.Nodes;
 // No server or production settings. Calls are sequenced to exercise the exact
 // same calendar, identity, record scope and revision as the released client.
 internal static class People {
-    public static async Task Run(string path) {
+    public static async Task Run(string path, bool repeat=false) {
         if (File.Exists(path)) throw new IOException("Expected a new output file");
         var cases=new List<object>();
         foreach(var source in new[]{"none","missing","browser"}) {
@@ -55,6 +55,27 @@ internal static class People {
                 var input=JsonSerializer.SerializeToNode(args)!;
                 if(input["revision"]!=null)input["revision"]=input["revision"]!.GetValue<long>()-rev;
                 calls.Add(new{op,input,response,error,events,delta=f.App.Revision-rev});
+            }
+            if (repeat) {
+                await Call("identity.clear",new{});
+                await Call("identity.clear",new{revision=f.App.Revision});
+                await Call("identity.create",new{revision=f.App.Revision,label="Jo Test"});
+                await Call("calendar.identity",new{key="JO TEST"});
+                await Call("identity.set",new{revision=f.App.Revision,key="JO TEST"});
+                await Call("identity.create",new{revision=f.App.Revision,label="Jo Test"});
+                await Call("calendar.identity",new{key="  "});
+                await Call("calendar.identity",new{key="INCONNU"});
+                if(source=="browser"){
+                    await Call("calendar.identity",new{key="LUC BRUN"});
+                    await Call("calendar.identity",new{key="LUC BRUN"});
+                    await Call("identity.set",new{revision=f.App.Revision,key="LUC BRUN"});
+                }
+                await Call("identity.get",new{currentOnly=true});
+                await Call("identity.clear",new{revision=f.App.Revision});
+                await Call("identity.clear",new{revision=f.App.Revision});
+                await Call("identity.get",new{});
+                cases.Add(new{source,headers=d.Headers,rows=d.Rows,calls});
+                continue;
             }
             await Call("identity.get",new{});
             await Call("identity.get",new{currentOnly=true});

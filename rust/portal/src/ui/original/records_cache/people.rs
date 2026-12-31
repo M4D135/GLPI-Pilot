@@ -298,7 +298,6 @@ pub(in crate::ui::original) fn run(
             json!({"current":current,"revision":revision,"total":total,"people":page,"hasSource":file.is_some(),"message":message,"offset":offset,"limit":limit}),
         );
     }
-    let next = revision.checked_add(1).ok_or(CHANGED)?;
     let (id, label) = match op {
         "identity.clear" => (String::new(), String::new()),
         "identity.create" => {
@@ -336,7 +335,13 @@ pub(in crate::ui::original) fn run(
         }
         _ => return Err(SCOPE),
     };
-    roster.select_identity((!id.is_empty()).then_some((&id, &label)))?;
+    let next = if roster.personal().unwrap_or("") == id {
+        revision
+    } else {
+        let next = revision.checked_add(1).ok_or(CHANGED)?;
+        roster.select_identity((!id.is_empty()).then_some((&id, &label)))?;
+        next
+    };
     if op == "calendar.identity" {
         Ok(json!({"personalTechnician":id,"label":label}))
     } else {
@@ -344,6 +349,15 @@ pub(in crate::ui::original) fn run(
     }
 }
 
+pub(in crate::ui::original) fn identity_events(changed: bool) -> &'static [&'static str] {
+    const EVENTS: [&str; 4] = [
+        "session.changed",
+        "settings.changed",
+        "workplace.changed",
+        "calendar.changed",
+    ];
+    if changed { &EVENTS } else { &EVENTS[1..] }
+}
 pub(in crate::ui::original) fn active_store(
     settings: &Value,
     check: bool,
@@ -392,10 +406,13 @@ impl Host {
         if write && (self.relais_live.busy() || self.archives.busy() || self.pending.is_some()) {
             return Err(CHANGED);
         }
+        let changed;
         let result = if self.records_cache.testing() {
             let f = self.records_cache.file.as_mut().ok_or(SCOPE)?;
             let mut simulated = std::mem::take(&mut f.simulated_roster);
+            let previous = simulated.personal().ok().map(str::to_owned);
             let result = run(&mut simulated, Some(f), op, a, self.revision);
+            changed = previous.as_deref() != simulated.personal().ok();
             f.simulated_roster = simulated;
             result?
         } else {
@@ -406,6 +423,7 @@ impl Host {
             }
             let store = active_store(&self.settings.value, self.check, role)?;
             let mut roster = store.identity_roster(role)?;
+            let previous = roster.personal().ok().map(str::to_owned);
             let result = run(
                 &mut roster,
                 self.records_cache.file.as_ref(),
@@ -414,14 +432,15 @@ impl Host {
                 self.revision,
             )?;
             valid()?;
-            if write {
+            changed = previous.as_deref() != roster.personal().ok();
+            if write && changed {
                 store.save_identity_checked(role, &roster, valid)?;
                 self.settings.value["dashboard"]["personalTechnician"] =
                     json!(roster.personal().unwrap_or(""));
             }
             result
         };
-        if write {
+        if write && changed {
             self.after_identity_change();
         }
         Ok(result)
@@ -496,7 +515,26 @@ mod tests {
     }
     #[test]
     fn original_640_identity_calendar_and_intersection_of_personal_team_and_ticket_scopes() {
-        for c in cases().as_array().unwrap() {
+        replay(&cases());
+    }
+    #[test]
+    fn original_640_repeated_identity_preserves_session_and_views() {
+        let source: Value =
+            serde_json::from_str(include_str!("../../../../../parity/choice-session.json"))
+                .unwrap();
+        assert_eq!(
+            source
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|c| c["calls"].as_array().unwrap().len())
+                .sum::<usize>(),
+            39
+        );
+        replay(&source);
+    }
+    fn replay(cases: &Value) {
+        for c in cases.as_array().unwrap() {
             let f = file(c);
             let mut profile = preferences::defaults();
             let mut roster = Roster::default();
@@ -524,7 +562,12 @@ mod tests {
                     Ok(mut result) => {
                         assert_eq!(step["error"], "", "{op} {a}");
                         if op != "records.list" && op != "identity.get" {
-                            revision += 1;
+                            let changed = profile["dashboard"]["personalTechnician"]
+                                .as_str()
+                                .unwrap_or("")
+                                != roster.personal().unwrap_or("");
+                            assert_eq!(json!(identity_events(changed)), step["events"], "{op} {a}");
+                            revision += u64::from(changed);
                             profile["dashboard"]["personalTechnician"] =
                                 json!(roster.personal().unwrap_or(""));
                         }

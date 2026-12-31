@@ -165,6 +165,7 @@ struct Host {
     change: bool,
     editing: bool,
     assistant: Assistant,
+    agenda_edits: demo::diary::live::schedule::changes::Edits,
     calendar_reminders: Option<demo::diary::live::schedule::reminders::Queue>,
     power: power::Power,
     fichier: Option<copies::Work>,
@@ -254,6 +255,7 @@ impl Host {
             editing: false,
             change: false,
             assistant: Default::default(),
+            agenda_edits: Default::default(),
             calendar_reminders: None,
             power: Default::default(),
             fichier: None,
@@ -498,7 +500,10 @@ impl Host {
         ) {
             demo::tableaux::check_access(role, op)?;
         }
-        if op == "calendar.suggest" {
+        if records_cache::technicians::OPS.contains(&op) && role == Role::User {
+            return Err("Cette opération nécessite le profil Technicien ou Administrateur.");
+        }
+        if op == "calendar.suggest" || demo::diary::live::schedule::changes::OPS.contains(&op) {
             demo::diary::live::schedule::slots::access(role)?;
         }
         if role == Role::User
@@ -687,6 +692,12 @@ impl Host {
                 return self.site_patch_action(win, web, id, op, args);
             }
             return self.weather_sites_action(op, args);
+        }
+        if self.demo.is_none() && demo::diary::live::schedule::changes::OPS.contains(&op) {
+            if self.journal.active() {
+                return Err(PROFILE);
+            }
+            return self.change_agenda(web, op, args);
         }
         if self.demo.is_none() && op == "calendar.export" {
             if self.journal.active() || role == Role::User {
@@ -1539,6 +1550,9 @@ impl Host {
                 self.revision,
             );
         }
+        if self.demo.is_none() && records_cache::technicians::OPS.contains(&op) {
+            return self.technicians(web, op, args);
+        }
         if self.demo.is_none() && op == "workplace.scope" {
             return self.workplace_scope();
         }
@@ -1989,16 +2003,21 @@ impl Host {
                                     })
                                     .and_then(Value::as_str)
                                     .unwrap_or_default();
-                                event(web, "session.changed", self.current())?;
                                 let mut settings = self.settings.value.clone();
                                 settings["dashboard"]["personalTechnician"] = json!(key);
-                                event(
-                                    web,
-                                    "settings.changed",
-                                    json!({"settings":settings,"revision":self.revision}),
-                                )?;
-                                event(web, "workplace.changed", json!({"revision":self.revision}))?;
-                                event(web, "calendar.changed", json!({"identity":key}))?;
+                                for &topic in records_cache::people::identity_events(
+                                    prior_revision != self.revision,
+                                ) {
+                                    let value = match topic {
+                                        "session.changed" => self.current(),
+                                        "settings.changed" => {
+                                            json!({"settings":settings,"revision":self.revision})
+                                        }
+                                        "workplace.changed" => json!({"revision":self.revision}),
+                                        _ => json!({"identity":key}),
+                                    };
+                                    event(web, topic, value)?;
+                                }
                             }
                             "library.settings.save" | "library.sync" => event(
                                 web,

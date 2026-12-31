@@ -2,6 +2,7 @@
 //! Les modèles de rubriques viennent de la sonde 6.3.1, jamais les résultats des indicateurs.
 pub(in crate::ui::original) mod boards;
 mod catalogue;
+mod chronology;
 mod indicateurs;
 #[cfg(test)]
 mod layouts;
@@ -55,11 +56,13 @@ pub(in crate::ui::original) fn check_access(
     Ok(())
 }
 pub(in crate::ui::original) fn widget_details(op: &str, a: &Value) -> bool {
-    matches!(a["kind"].as_str(), Some("participation" | "matrix"))
-        && matches!(
-            op,
-            "dashboard.data" | "dashboard.rows" | "dashboard.copyIds"
-        )
+    matches!(
+        a["kind"].as_str(),
+        Some("participation" | "matrix" | "oldest" | "timeline")
+    ) && matches!(
+        op,
+        "dashboard.data" | "dashboard.rows" | "dashboard.copyIds"
+    )
 }
 
 pub(in crate::ui::original) fn inactive(a: &Value, rev: u64) -> &'static str {
@@ -598,6 +601,9 @@ impl State {
                 return Ok(
                     json!({"revision":rev,"deck":deck,"fingerprint":fingerprint,"settings":s}),
                 );
+            }
+            if details && matches!(a["kind"].as_str(), Some("oldest" | "timeline")) {
+                return chronology::details(data, run, b, op, a);
             }
             if details && a["kind"] == "matrix" {
                 return matrices::details(data, run, op, a);

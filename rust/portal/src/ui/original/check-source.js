@@ -54,6 +54,29 @@ void (async () => {
         reloadedPerson.label!=='Banc horaire modifié' || reloadedPerson.workPeriods[0].capacityMinutes!==150) throw Error('rostersave');
     const dueNow=await api.call('calendar.reminders.check',{scope:'all',notify:false});
     if(dueNow.due!==false || dueNow.count!==0 || dueNow.items.length) throw Error('reminders');
+    const proposal={id:'762257d8cf0a47fd9bf361f1d747403d',title:'Visite provisoire',startLocal:'2040-01-03T10:00',
+        endLocal:'2040-01-03T11:00',timeZoneId:period.timeZoneId};
+    const requestVisit={intervention:proposal,expectedRevision:0};
+    const previewVisit=await api.call('calendar.preview',requestVisit);
+    if (!previewVisit.preview || previewVisit.saved || previewVisit.occurrences.length!==1 ||
+        (await api.call('calendar.get',period)).occurrences.length) throw Error('appointment');
+    const saveVisit=await api.call('calendar.save',requestVisit);
+    const visitId={id:proposal.id};
+    const readVisit=()=>api.call('calendar.item',visitId);
+    if (!saveVisit.saved || saveVisit.item.revision!==1 || (await readVisit()).intervention.title!==proposal.title ||
+        (await api.call('calendar.get',period)).occurrences.length!==1) throw Error('appointment');
+    const moveVisit=await api.call('calendar.shift',{items:[{...visitId,expectedRevision:1}],minutes:25});
+    if (!moveVisit.preview || !moveVisit.token || moveVisit.saved) throw Error('appointment');
+    const visitMoved=await api.call('calendar.shift',{token:moveVisit.token});
+    if (!visitMoved.saved || !visitMoved.undoToken || (await readVisit()).intervention.startLocal!=='2040-01-03T10:25')
+        throw Error('appointment');
+    const visitReverted=await api.call('calendar.undo',{token:visitMoved.undoToken});
+    const oldVisit=await readVisit();
+    if (!visitReverted.undone || oldVisit.revision!==3 || oldVisit.intervention.startLocal!==proposal.startLocal)
+        throw Error('appointment');
+    const visitRemoved=await api.call('calendar.remove',{...visitId,expectedRevision:3});
+    if (!visitRemoved.removed || !visitRemoved.saved || (await api.call('calendar.get',period)).occurrences.length)
+        throw Error('appointment');
     const diagnostic=await api.call('records.divergences',{revision});
     if (diagnostic.available!==false || !diagnostic.reason.startsWith('Aucun diagnostic') || diagnostic.document) throw Error('diagnostic');
     const profile=await api.call('dashboard.business.bootstrap',{});
@@ -93,6 +116,17 @@ void (async () => {
     const roster=await api.call('identity.get',{limit:50,search:'Rappel'});
     if (roster.total!==1 || roster.people[0].key!=='RAPPEL' || roster.people[0].ticketCount!==1 ||
         roster.people[0].fromCalendar || !roster.people[0].fromSource) throw Error('roster');
+    const technician='workplace.technicians.';
+    const techKey={technicianKey:'Rappel'};
+    const pickTech=await api.call(technician+'save',{...techKey,preference:{favorite:true,activeTarget:4}});
+    const savedTech=await api.call(technician+'preference',techKey);
+    const workload=await api.call(technician+'get',{revision:applied.revision,favorites:true});
+    const assignedRows=await api.call(technician+'rows',{...techKey,measure:'total',revision:applied.revision});
+    if (pickTech.key!=='RAPPEL' || !savedTech.preference.favorite || savedTech.preference.activeTarget!==4 ||
+        !workload.available || workload.total!==1 || workload.rows[0].key!=='RAPPEL' ||
+        assignedRows.total!==1 || assignedRows.rows[0].rowIndex!==2) throw Error('workload');
+    await api.call(technician+'save',{...techKey,preference:{}});
+    if((await api.call(technician+'preference',techKey)).preference.favorite) throw Error('workload');
     const followup=await api.call('dashboard.get',{businessView:'followup'});
     const writers=followup.widgets.find(w=>w.settings.kind==='participation' && w.settings.sourceKey==='comparison');
     if (!writers?.available || writers.rowCount!==3) throw Error('participants');
@@ -110,6 +144,10 @@ void (async () => {
     const chosen=await api.call('identity.set',{key:'RAPPEL',revision:applied.revision});
     if (chosen.revision!==applied.revision+1 ||
         (await api.call('identity.get',{currentOnly:true})).current?.key!=='RAPPEL') throw Error('choose');
+    const sameCalendar=await api.call('calendar.identity',{key:'RAPPEL'});
+    const samePerson=await api.call('identity.set',{key:'RAPPEL',revision:chosen.revision});
+    if (sameCalendar.personalTechnician!=='RAPPEL' || samePerson.revision!==chosen.revision ||
+        (await api.call('identity.get',{currentOnly:true})).revision!==chosen.revision) throw Error('choose');
     const mine=await api.call('records.list',{mine:true});
     if (mine.total!==1 || mine.rows[0].index!==2) throw Error('mine');
     for (const format of ['csv','xlsx']) {
@@ -144,6 +182,10 @@ void (async () => {
     }
     const pack=await call('export',{category:'Villes'});
     if(!pack.cancelled || pack.preparedRows!==12 || !(pack.preparedBytes>0)) throw Error('querypack');
+    const ageBoard=await api.call('dashboard.get',{businessView:'oldest'});
+    const ageStock=ageBoard.widgets.find(w=>w.settings.kind==='oldest' && w.settings.sourceKey==='tickets');
+    if (!ageStock || ageStock.available || ageStock.content?.datedCount!==0 || ageStock.rowCount!==3 ||
+        !ageStock.unavailableReason.includes('Date d’ouverture')) throw Error('chronology');
     const mainBoard=await api.call('dashboard.get',{});
     const slideKey={runId:mainBoard.runId,revision:mainBoard.revision};
     const initialDeck=await api.call('dashboard.presentation.get',slideKey);
@@ -208,4 +250,4 @@ void (async () => {
     if((await api.call('dashboard.layout.get',{personal:true})).activeBoardId!==id.boardId) throw Error('redo');
     await api.call('dashboard.layout.undo',{personal:true});
     document.body.dataset.localSourceTest = 'ok';
-})().catch(err=>{document.body.dataset.localSourceTest=['matrix','slots','participants','exportagenda','catalog','rostersave','reminders','ticketagenda','agenda','linkedagenda','diagnostic','weatherprofile','import','grid','metrics','rows','restore','view','export','mapping','isolation','quality','query','querysave','queryrun','queryrestore','querycopy','querypack','querypackrestore','queryimport','querywidget','querywidgetrows','queryundo','deckwidget','deckread','deckreset','roster','choose','mine','personalexport','clear','board','undo','redo'].includes(err.message)?err.message:'bridge'});
+})().catch(err=>{document.body.dataset.localSourceTest=['workload','chronology','appointment','matrix','slots','participants','exportagenda','catalog','rostersave','reminders','ticketagenda','agenda','linkedagenda','diagnostic','weatherprofile','import','grid','metrics','rows','restore','view','export','mapping','isolation','quality','query','querysave','queryrun','queryrestore','querycopy','querypack','querypackrestore','queryimport','querywidget','querywidgetrows','queryundo','deckwidget','deckread','deckreset','roster','choose','mine','personalexport','clear','board','undo','redo'].includes(err.message)?err.message:'bridge'});

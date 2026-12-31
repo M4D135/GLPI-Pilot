@@ -57,12 +57,9 @@ impl Host {
         if archives::read(&base)? != self.archives.source {
             return Err(CHANGED);
         }
-        let mut store = active_store(&self.settings.value, self.check, role)?;
-        let reply = match store.cache() {
-            Ok(cache) => lookup(cache, id),
-            Err("Associez un dossier d’équipe.") => Err(MISSING),
-            Err(error) => Err(error),
-        };
+        let store = active_store(&self.settings.value, self.check, role)?;
+        let (cache, _) = store.agenda_snapshot(role)?;
+        let reply = lookup(&cache, id);
         valid()?;
         reply
     }
@@ -121,7 +118,7 @@ fn lookup(cache: &Cache, id: &str) -> Local<Value> {
     }))
 }
 
-#[derive(Deserialize, Serialize)]
+#[derive(Clone, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase")]
 struct Intervention {
     id: String,
@@ -157,13 +154,13 @@ struct Intervention {
     history: Vec<Change>,
 }
 
-#[derive(Deserialize, Serialize)]
+#[derive(Clone, Deserialize, Serialize)]
 struct MergeBase {
     revision: u64,
     fields: BTreeMap<String, String>,
 }
 
-#[derive(Deserialize, Serialize)]
+#[derive(Clone, Deserialize, Serialize)]
 struct Ticket {
     key: String,
     installation: String,
@@ -172,7 +169,7 @@ struct Ticket {
     title: String,
 }
 
-#[derive(Deserialize, Serialize)]
+#[derive(Clone, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase")]
 struct Change {
     at_utc: String,
@@ -181,7 +178,7 @@ struct Change {
     detail: String,
 }
 
-#[derive(Deserialize, Serialize)]
+#[derive(Clone, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase")]
 struct Exception {
     original_start_local: String,

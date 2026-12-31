@@ -100,6 +100,47 @@ pub(crate) fn stamp() -> String {
     t.to_rfc3339_opts(SecondsFormat::Secs, false)
 }
 impl Item {
+    pub(crate) fn local_revision(&self) -> u64 {
+        self.revision
+    }
+    pub(crate) fn private_visit(
+        payload: &serde_json::Value,
+        author: &str,
+        deleted: bool,
+        old: Option<&Self>,
+    ) -> Result<Self> {
+        let now = stamp();
+        let id = payload["id"].as_str().ok_or(INVALID)?.to_owned();
+        if old.is_some_and(|p| p.id != id || p.kind != "calendar-intervention") {
+            return Err(INVALID);
+        }
+        let visit = Self {
+            format: 1,
+            id,
+            kind: "calendar-intervention".into(),
+            title: payload["title"].as_str().ok_or(INVALID)?.to_owned(),
+            body: payload["notes"].as_str().unwrap_or_default().into(),
+            ticket_key: String::new(),
+            assignee: String::new(),
+            status: if matches!(payload["state"].as_str(), Some("done" | "cancelled")) {
+                "done"
+            } else {
+                "open"
+            }
+            .into(),
+            author: author.to_owned(),
+            created_at: old.map_or_else(|| now.clone(), |p| p.created_at.clone()),
+            updated_at: now,
+            deleted,
+            payload: Some(RawValue::from_string(payload.to_string()).map_err(|_| INVALID)?),
+            revision: payload["revision"].as_u64().ok_or(INVALID)?,
+            central_revision: 0,
+            pending: true,
+            conflicts: 0,
+        };
+        visit.validate()?;
+        Ok(visit)
+    }
     pub fn new(kind: &str, title: &str, body: &str, ticket: &str, assignee: &str) -> Result<Self> {
         let now = stamp();
         let item = Self {
@@ -425,7 +466,7 @@ pub(super) fn stream_checked(
     Ok(())
 }
 
-#[derive(Default, Serialize, Deserialize)]
+#[derive(Clone, Default, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Cache {
     pub identity: String,

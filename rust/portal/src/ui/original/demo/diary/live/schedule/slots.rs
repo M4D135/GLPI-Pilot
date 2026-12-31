@@ -11,6 +11,13 @@ const NO_DATA: &str = "Données de calendrier absentes ou trop volumineuses.";
 const KEY: &str = "@temporary-slot";
 
 pub(super) fn intervention(a: &Value, default_zone: &str) -> Local<Intervention> {
+    let value = input(a, default_zone)?;
+    if !value.valid(false) {
+        return Err(INVALID);
+    }
+    Ok(value)
+}
+pub(super) fn input(a: &Value, default_zone: &str) -> Local<Intervention> {
     let raw = &a["intervention"];
     let input = raw.as_object().ok_or(NO_DATA)?;
     if raw.to_string().encode_utf16().count() > 2 * 1024 * 1024 {
@@ -29,9 +36,6 @@ pub(super) fn intervention(a: &Value, default_zone: &str) -> Local<Intervention>
     }
     let mut value: Intervention = serde_json::from_value(fields).map_err(|_| INVALID)?;
     value.time_zone_id = zone(&value.time_zone_id)?.name().to_owned();
-    if !value.valid(false) {
-        return Err(INVALID);
-    }
     Ok(value)
 }
 

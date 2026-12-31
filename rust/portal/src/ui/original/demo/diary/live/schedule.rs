@@ -6,6 +6,7 @@ use crate::harvest::tours::Book;
 use crate::ui::original::records_cache::LocalFileState;
 use chrono::{NaiveDate, SecondsFormat, Utc};
 use chrono_tz::Tz;
+pub(in crate::ui::original) mod changes;
 mod exports;
 mod issues;
 pub(in crate::ui::original) mod reminders;
@@ -399,6 +400,13 @@ impl Host {
         web: &Original,
         read: impl FnOnce(view::Context<'_>) -> Local<T>,
     ) -> Local<T> {
+        self.agenda_transaction(web, |ctx, _| read(ctx))
+    }
+    fn agenda_transaction<T>(
+        &self,
+        web: &Original,
+        read: impl FnOnce(view::Context<'_>, Option<(&crate::workspace::Store, &Cache)>) -> Local<T>,
+    ) -> Local<T> {
         let epoch = policy::generation();
         let profile = self.profile;
         let role = profile.active();
@@ -437,18 +445,20 @@ impl Host {
             .map(|f| issues::deadlines(f, &catalog))
             .transpose()?
             .unwrap_or_default();
-        let (plan, tours) = if self.records_cache.testing() {
+        let (_guard, store, book);
+        let (plan, tours, local) = if self.records_cache.testing() {
             let mut plan = Plan::collect(&Cache::default(), "local")?;
             resources::attach(&mut plan, &file.ok_or(CHANGED)?.simulated_roster)?;
-            (plan, None)
+            (plan, None, None)
         } else {
             let base = work::local(self.check)?;
-            let _guard = team::exclusive(&base.join("source-bibliotheque.lock"))?;
+            _guard = team::exclusive(&base.join("source-bibliotheque.lock"))?;
             if archives::read(&base)? != self.archives.source {
                 return Err(CHANGED);
             }
-            let store = active_store(settings, self.check, role)?;
-            let (cache, mode) = store.calendar_cache();
+            store = active_store(settings, self.check, role)?;
+            let mode;
+            (book, mode) = store.agenda_snapshot(role)?;
             let tours = file
                 .and_then(LocalFileState::calendar_scope)
                 .map(|key| -> Local<TourScope> {
@@ -464,25 +474,28 @@ impl Host {
                     })
                 })
                 .transpose()?;
-            let mut plan = Plan::collect(cache, mode)?;
+            let mut plan = Plan::collect(&book, mode)?;
             resources::attach(&mut plan, &store.identity_roster(role)?)?;
-            (plan, tours)
+            (plan, tours, Some((&store, book.as_ref())))
         };
         valid()?;
-        let result = read(view::Context {
-            plan: &plan,
-            tours: tours.as_ref(),
-            settings,
-            catalog: &catalog,
-            teams: &teams,
-            due: &due,
-            personal,
-            loaded: file.is_some(),
-            revision: self.revision,
-            now: Instant::from(std::time::SystemTime::now()),
-            zone: &crate::library::local_zone_id(),
-            simulated: self.records_cache.testing(),
-        });
+        let result = read(
+            view::Context {
+                plan: &plan,
+                tours: tours.as_ref(),
+                settings,
+                catalog: &catalog,
+                teams: &teams,
+                due: &due,
+                personal,
+                loaded: file.is_some(),
+                revision: self.revision,
+                now: Instant::from(std::time::SystemTime::now()),
+                zone: &crate::library::local_zone_id(),
+                simulated: self.records_cache.testing(),
+            },
+            local,
+        );
         valid()?;
         result
     }

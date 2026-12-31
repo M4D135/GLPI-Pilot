@@ -22,6 +22,10 @@ if (args.Length==2 && args[0]=="--participation") {await Participation.Run(args[
 if (args.Length==2 && args[0]=="--agendaexports") {await AgendaExports.Run(args[1]);return;}
 if (args.Length==2 && args[0]=="--agendaslots") {await AgendaSlots.Run(args[1]);return;}
 if (args.Length==2 && args[0]=="--matrices") {await Matrices.Run(args[1]);return;}
+if (args.Length==2 && args[0]=="--workload") {await Workload.Run(args[1]);return;}
+if (args.Length==2 && args[0]=="--agendachanges") {await AgendaChanges.Run(args[1]);return;}
+if (args.Length==2 && args[0]=="--chronology") {await Chronology.Run(args[1]);return;}
+if (args.Length==2 && args[0]=="--choice") {await People.Run(args[1],true);return;}
 if (args.Length==2 && args[0]=="--exports") {await Exports.Run(args[1]);return;}
 if (args.Length==2 && args[0]=="--history") {await History.Run(args[1]);return;}
 if (args.Length==2 && args[0]=="--views") {await Views.Run(args[1]);return;}

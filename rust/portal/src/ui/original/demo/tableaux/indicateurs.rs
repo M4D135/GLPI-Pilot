@@ -276,24 +276,6 @@ fn label<'a>(d: &'a Source, i: usize, k: &str) -> Local<Option<&'a str>> {
     };
     Ok(Some(if v.is_empty() { "Non renseigné" } else { v }))
 }
-fn axes<'a>(d: &'a Source, i: usize, k: &str) -> Local<Vec<&'a str>> {
-    let v = label(
-        d,
-        i,
-        match k {
-            "group-status" => "group",
-            "category-status" => "category",
-            "type-status" => "type",
-            _ => return Err(UNSUP),
-        },
-    )?
-    .ok_or(BAD)?;
-    Ok(if k == "group-status" {
-        d.parts(v).collect()
-    } else {
-        vec![v]
-    })
-}
 fn matches_filter(d: &Source, i: usize, f: &Value) -> Local<bool> {
     let k = key(&f["sourceKey"])?;
     let included = |s: &str| {
@@ -364,21 +346,6 @@ pub(super) fn indices(d: &Source, rows: &[usize], a: &Value) -> Local<Vec<usize>
         || kind == "distribution" && !SERIES.iter().any(|m| m.0 == k)
     {
         return Err(UNSUP);
-    }
-    if kind == "oldest" {
-        let part = a
-            .get("part")
-            .map_or(Some("stock"), Value::as_str)
-            .ok_or(BAD)?;
-        let gs = oldest_groups(d, rows, k == "scope:")?;
-        let mut ids = gs.get(k).cloned().ok_or(UNSUP)?;
-        match part {
-            "stock" | "dated" => (),
-            "oldest" => ids.truncate(if k == "scope:" { 10 } else { 5 }),
-            "missing" | "future" | "invalid" => ids.clear(),
-            _ => return Err(BAD),
-        }
-        return Ok(ids);
     }
     for &i in rows {
         let yes = match kind {
@@ -476,66 +443,6 @@ pub(super) fn distribution(d: &Source, rows: &[usize], k: &str, top: usize) -> L
     )
 }
 
-fn oldest_groups(d: &Source, rows: &[usize], whole: bool) -> Local<BTreeMap<String, Vec<usize>>> {
-    let mut groups = BTreeMap::<String, Vec<usize>>::new();
-    if whole {
-        groups.insert("scope:".into(), vec![]);
-    }
-    let mut dated = vec![];
-    for &i in rows {
-        if metric(d, i, "active")? {
-            dated.push((d.date(i, 4)?, i));
-        }
-    }
-    dated.sort();
-    for (_, i) in dated {
-        if whole {
-            groups.entry("scope:".into()).or_default().push(i)
-        } else {
-            for g in axes(d, i, "group-status")? {
-                groups.entry(format!("group:{g}")).or_default().push(i)
-            }
-        }
-    }
-    Ok(groups)
-}
-fn oldest(d: &Source, rows: &[usize], k: &str, offset: usize, limit: usize) -> Local<Value> {
-    let whole = k == "tickets";
-    let top = if whole { 10 } else { 5 };
-    let all = oldest_groups(d, rows, whole)?;
-    let total = all.len();
-    let mut groups = Vec::new();
-    let active = indices(d, rows, &json!({"kind":"metric","key":"active"}))?;
-    let age = |i: usize| {
-        d.date(i, 4)
-            .map(|t| (d.opened.date() - t.date()).num_days())
-    };
-    let max = active
-        .iter()
-        .map(|&i| age(i))
-        .collect::<Local<Vec<_>>>()?
-        .into_iter()
-        .max()
-        .unwrap_or(0);
-    for (key, group) in all.into_iter().skip(offset).take(limit) {
-        let mut items = vec![];
-        for &i in group.iter().take(top) {
-            let days = age(i)?;
-            items.push(json!({"index":i,"id":d.cell(i,0),"title":d.cell(i,1),"status":d.cell(i,2),"priority":d.cell(i,5),"assignee":d.cell(i,7),
- "openedAt":d.date(i,4)?.to_string().replace(' ',"T"),"ageDays":days,"relativeAge":days as f64/max.max(1) as f64,
- "color":if days>=30{"#ffccbc"}else{"#ebf5fb"}}))
-        }
-        let label = key.strip_prefix("group:").unwrap_or("Actifs du périmètre");
-        let first = items.first().cloned().unwrap_or_default();
-        groups.push(json!({"key":key,"label":label,"count":group.len(),"datedCount":group.len(),"unrankedCount":0,
- "missingDateCount":0,"invalidDateCount":0,"futureDateCount":0,"oldestOpenedAt":first["openedAt"],"maximumAgeDays":first["ageDays"],"color":first["color"],"oldest":items}))
-    }
-    Ok(
-        json!({"available":true,"unavailableReason":"","referenceDate":d.opened.date().to_string(),"grain":d.grain(),"topCount":top,
- "count":active.len(),"datedCount":active.len(),"unrankedCount":0,"missingDateCount":0,"invalidDateCount":0,"futureDateCount":0,
- "unknownStatusCount":0,"maximumAgeDays":max,"explanation":"Tickets actifs classés par date d’ouverture.","offset":offset,"limit":limit,"total":total,"groups":groups}),
-    )
-}
 fn columns(d: &Source) -> Value {
     let mut out = vec![];
     for (i, k) in [
@@ -573,21 +480,11 @@ fn widget(d: &Source, rows: &[usize], w: &Value) -> Local<Value> {
     match key(&w["kind"])? {
         "metric" => metric_value(d, rows, k),
         "distribution" => distribution(d, rows, k, top),
-        "oldest" => oldest(d, rows, k, 0, top),
+        "oldest" | "timeline" => super::chronology::content(d, rows, w, top),
         "participation" => super::participation::content(d, rows, w, 0, top),
         "matrix" => super::matrices::content(d, rows, k),
         "note" => Ok(json!({"text":w["note"]})),
         "quality" => Ok(json!({"columns":columns(d),"warnings":[]})),
-        "timeline" => {
-            let mut days = BTreeMap::<_, [usize; 2]>::new();
-            for &i in rows {
-                days.entry(d.date(i, 4)?.date()).or_default()[0] += 1;
-                if !d.cell(i, 20).is_empty() {
-                    days.entry(d.date(i, 20)?.date()).or_default()[1] += 1;
-                }
-            }
-            Ok(json!(days.into_iter().map(|(day,n)|json!({"date":day.to_string(),"created":n[0],"resolved":n[1],"closed":null})).collect::<Vec<_>>()))
-        }
         _ => Err(UNSUP),
     }
 }
@@ -642,12 +539,14 @@ pub(super) fn calculate(
         let (content, count, reason) = match res {
             Ok((v, rows)) => {
                 let n = rows.len();
-                run.scopes.insert(id.to_owned(), rows);
-                let reason = if w["kind"] == "matrix" {
+                let reason = if matches!(w["kind"].as_str(), Some("oldest" | "timeline")) {
+                    super::chronology::reason(d, &rows, w, &v)
+                } else if w["kind"] == "matrix" {
                     super::matrices::reason(d, w, &v)
                 } else {
                     super::participation::reason(w, &v).to_owned()
                 };
+                run.scopes.insert(id.to_owned(), rows);
                 (v, Some(n), reason)
             }
             Err(UNSUP) => (Value::Null, None, UNSUP.to_owned()),
@@ -713,7 +612,6 @@ impl Source<'_> {
         let limit = num(&a["limit"], 100, 500)?.max(1);
         let k = key(&a["key"])?;
         let (series, field) = match key(&a["kind"])? {
-            "oldest" => return oldest(self, rows, k, offset, limit),
             "distribution" => (distribution(self, rows, k, usize::MAX)?, "buckets"),
             _ => return Err(UNSUP),
         };

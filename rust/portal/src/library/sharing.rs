@@ -142,6 +142,12 @@ impl Settings {
             _ => Err(INVALID),
         }
     }
+    pub(crate) fn calendar_author(&self) -> Result<&str> {
+        if self.sync_mode != "local" {
+            return Err("Les écritures du calendrier partagé demandent une transaction d’équipe.");
+        }
+        Ok(&self.display_name)
+    }
     pub(crate) fn load(base: &Path, site: &str, role: Role) -> Result<Self> {
         require(role, false)?;
         let p = path(base, site);

@@ -2,7 +2,6 @@
 //! must not remove its own alternatives. Advertise only supported families.
 use super::indicateurs::{METRICS, SERIES, UNSUP, distribution, metric_value};
 use super::{Local, Source, Value, json};
-use crate::signals::status;
 
 pub(super) fn metric_label<'a>(d: &Source, key: &str, label: &'a str) -> &'a str {
     match key {
@@ -85,11 +84,7 @@ pub(super) fn build(d: &Source, baseline: &[usize]) -> Local<Value> {
         );
     }
     let mapped = |k| d.require(k).is_ok();
-    let dated = active
-        && mapped(4)
-        && baseline
-            .iter()
-            .any(|&i| matches!(status(d.cell(i, 2)), 1..=4) && d.date(i, 4).is_ok());
+    let dated = active && mapped(4);
     Ok(json!({
       "metrics":metrics,"distributions":distributions,
       "matrices":[{"key":"category-status","label":"Catégories × statuts","available":mapped(8)&&mapped(2)},

@@ -14,6 +14,7 @@ use std::sync::LazyLock;
 mod commands;
 mod daily;
 pub(crate) mod original;
+mod workload;
 pub use commands::{CHOICES, Outcome, help};
 #[cfg(test)]
 mod tests;
