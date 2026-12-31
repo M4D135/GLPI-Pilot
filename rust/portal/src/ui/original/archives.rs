@@ -496,6 +496,11 @@ impl Host {
             .as_ref()
             .filter(|_| op == "library.get")
             .and_then(|s| s.deadline(&root, role));
+        let exchange = self
+            .archives
+            .outcome
+            .clone()
+            .filter(|_| op == "library.get");
         let remembered = self
             .archives
             .session
@@ -813,7 +818,10 @@ impl Host {
                             let next=next_exchange.filter(|(p,_)|p==&prefs).map(|(_,due)|due);
                             let timing=prefs.timing(&base,&root,&store,role,next);
                             result["stats"]["lastSyncAt"]=timing["lastSuccess"].clone();
-                            result["sync"]=timing;
+                            let shown=exchange.as_ref().and_then(|m|m.shown(&root,role,&prefs));
+                            let tickets=result["stats"]["pendingCount"].as_u64().unwrap_or(0);
+                            let team=store.cache().map_or(0,|cache|cache.pending.len() as u64);
+                            result["sync"]=prefs.exchange_state(&timing,shown,tickets,team);
                             if let Ok(cache)=store.cache(){
                                 result["team"]=json!({"items":cache.items.len(),"pending":cache.pending.len(),"conflicts":cache.conflicts.len()});
                             }
@@ -980,7 +988,11 @@ impl Host {
             } else {
                 Outcome::of(result.as_ref().map(|(v, _)| v).map_err(|e| *e))
             };
-            self.archives.outcome = self.archives.session.as_ref().map(|s| s.mark(outcome));
+            let previous = self.archives.outcome.take();
+            self.archives.outcome = match &self.archives.session {
+                Some(session) => Some(session.mark(outcome, previous.as_ref())),
+                None => previous,
+            };
         }
         if !valid || job.stop.load(Ordering::Acquire) {
             if job.maintenance || (job.index_page && job.id.is_empty()) {

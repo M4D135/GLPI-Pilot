@@ -452,3 +452,9 @@ L’option `--calendarfaults` de SourceSessionReference lance de vrais échanges
 - Les envois et réceptions comptent les documents, y compris ceux que le poste relit après les avoir publiés, comme la 6.4. Un test échange un ticket et une visite entre deux postes sur un vrai dossier.
 - Une destination absente est signalée comme indisponible. Tout autre refus demande de vérifier le partage. Une demande annulée avant son admission ne change pas le libellé. L’interruption en cours d’échange n’est pas couverte par la référence.
 - Deux écarts volontaires demeurent. La 6.4 publie les réglages métier au premier échange et annonce donc un envoi que le client Rust ne fait pas. Après un échec, la 6.4 réessaie seule à l’échéance suivante, le client Rust attend un nouvel accord.
+
+L’option `--exchangedesk` rejoue les mêmes échanges et relit la bibliothèque. Sous Windows, exécuter les tests du portail avec le filtre `exchangedesk_`.
+
+- Les 7 relevés de `library.get` comparent l’état, le libellé, le conseil affiché après un dossier indisponible, le mode, les files de tickets et de contributions, les documents du dernier échange réussi et la présence d’une tentative. Un échec garde les décomptes de la réussite précédente.
+- La référence ne conserve que la présence de l’heure de tentative et du détail d’un registre endommagé. Le client Rust affiche un conseil fixe et jamais le texte d’un refus, qui pourrait citer un chemin ou une réponse du serveur.
+- La chronologie de publication du collecteur, le retard d’import et les conflits du dernier échange ne sont pas suivis par le client Rust. Ces champs restent vides.

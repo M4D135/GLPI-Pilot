@@ -2,7 +2,7 @@
 //! The serialized settings never include a password or permission to send.
 use super::*;
 use crate::{
-    library::sharing::{Outcome, Settings},
+    library::sharing::{Outcome, Settings, Shown},
     ui::folders,
 };
 use std::time::Instant;
@@ -48,19 +48,45 @@ impl Session {
 }
 /// The outcome belongs to one site, profile and destination. Changing any
 /// of them hides it instead of describing another share.
+#[derive(Clone)]
 pub(super) struct Mark {
     site: String,
     role: Role,
     settings: Settings,
     outcome: Outcome,
+    // Documents of the last success for this destination and when the last
+    // exchange was tried. A later failure keeps the earlier counts.
+    counts: (u64, u64),
+    at: String,
+}
+impl Mark {
+    fn matches(&self, site: &str, role: Role, settings: &Settings) -> bool {
+        self.site == site && self.role == role && &self.settings == settings
+    }
+    pub(super) fn shown(&self, site: &str, role: Role, settings: &Settings) -> Option<Shown<'_>> {
+        self.matches(site, role, settings).then_some(Shown {
+            outcome: &self.outcome,
+            counts: self.counts,
+            at: &self.at,
+        })
+    }
 }
 impl Session {
-    pub(super) fn mark(&self, outcome: Outcome) -> Mark {
+    pub(super) fn mark(&self, outcome: Outcome, previous: Option<&Mark>) -> Mark {
+        let counts = match &outcome {
+            Outcome::Done { sent, received, .. } => (*sent, *received),
+            _ => previous
+                .filter(|m| m.matches(&self.site, self.role, &self.settings))
+                .map_or((0, 0), |m| m.counts),
+        };
+        let at: chrono::DateTime<chrono::Utc> = std::time::SystemTime::now().into();
         Mark {
             site: self.site.clone(),
             role: self.role,
             settings: self.settings.clone(),
             outcome,
+            counts,
+            at: at.to_rfc3339_opts(chrono::SecondsFormat::Secs, true),
         }
     }
 }
@@ -117,9 +143,7 @@ impl Host {
         let mut view = prefs.timing(base, site, db, role, next);
         if view["state"] == "idle"
             && let Some(mark) = &self.archives.outcome
-            && mark.site == site
-            && mark.role == role
-            && mark.settings == prefs
+            && mark.matches(site, role, &prefs)
         {
             mark.outcome.show(prefs.postgres(), &mut view);
         }

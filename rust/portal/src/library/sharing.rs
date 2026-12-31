@@ -2,9 +2,9 @@
 //! approved session password never belongs to the serialized projection.
 use super::*;
 mod recent;
-pub(crate) use recent::Outcome;
 #[cfg(test)]
 pub(crate) use recent::exchange_clock;
+pub(crate) use recent::{Outcome, Shown};
 #[cfg(test)]
 mod tests;
 use crate::{site::Site, ui::folders};

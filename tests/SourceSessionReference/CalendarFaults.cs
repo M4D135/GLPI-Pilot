@@ -10,7 +10,8 @@ using GlpiPilot.Runtime;
 internal static class CalendarFaults
 {
     const BindingFlags Fields=BindingFlags.Instance|BindingFlags.NonPublic;
-    public static async Task Run(string path)
+    // With library, the same exchanges are read back through library.get.
+    public static async Task Run(string path,bool library=false)
     {
         if(File.Exists(path))throw new IOException("New output required");
         CultureInfo.CurrentCulture=CultureInfo.GetCultureInfo("fr-FR");
@@ -34,10 +35,18 @@ internal static class CalendarFaults
             if(last.GetValue(record)!=null)last.SetValue(record,success);
         }
         async Task Compare(string phase){
-            foreach(var op in new[]{"calendar.get","calendar.summary"}){
+            foreach(var op in library?new[]{"library.get"}:new[]{"calendar.get","calendar.summary"}){
                 Pin();
-                var response=JsonNode.Parse((await f.Call(op,window)).GetRawText())!.AsObject();
+                var response=JsonNode.Parse((await f.Call(op,library?new{}:window)).GetRawText())!.AsObject();
                 var sync=response["sync"]?.DeepClone()??throw new IOException("No clock returned");
+                if(library){
+                    // The attempt time and the parser detail of a damaged register vary. Keep their presence.
+                    if(sync["lastAttempt"] is JsonValue attempt){
+                        if(!DateTimeOffset.TryParse(attempt.ToString(),out _))throw new InvalidDataException("Invalid attempt time");
+                        sync["lastAttempt"]="@time";
+                    }
+                    if(sync["state"]?.ToString()=="attention"&&sync["lastError"]?.ToString().Length>0)sync["lastError"]="@detail";
+                }
                 visits.Add(new{phase,op,sync,message="",failed=false,cancelled=false});
             }
         }

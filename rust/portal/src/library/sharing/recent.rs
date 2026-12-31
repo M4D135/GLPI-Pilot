@@ -114,6 +114,22 @@ impl Outcome {
             Err(_) => Self::Unreadable,
         }
     }
+    // What a person can do next. The detail of a refusal is never shown:
+    // it may quote a path or a server answer.
+    fn advice(&self, postgres: bool) -> &'static str {
+        match self {
+            Self::Done { .. } | Self::Interrupted => "",
+            Self::Unreachable if postgres => {
+                "Vérifiez la connexion, le certificat TLS et les droits PostgreSQL. Une prochaine synchronisation reprendra les échanges en attente."
+            }
+            Self::Unreachable => {
+                "Vérifiez le dossier commun, la connexion réseau et les droits de la session Windows. La prochaine synchronisation reprendra les échanges en attente."
+            }
+            Self::Unreadable => {
+                "Le registre partagé est incomplet, altéré ou associé à une autre réplique. Rien n’a été remplacé sur ce poste."
+            }
+        }
+    }
     /// Same states and labels as the 6.4 calendar after a manual exchange.
     pub(crate) fn show(&self, postgres: bool, view: &mut Value) {
         let (state, label) = match self {
@@ -147,6 +163,44 @@ impl Outcome {
         };
         view["state"] = json!(state);
         view["label"] = json!(label);
+    }
+}
+
+/// The last exchange of this session as the library page reads it back:
+/// its outcome, the documents of the last success and when it was tried.
+pub(crate) struct Shown<'a> {
+    pub(crate) outcome: &'a Outcome,
+    pub(crate) counts: (u64, u64),
+    pub(crate) at: &'a str,
+}
+impl Settings {
+    /// The exchange block of library.get in 6.4. The publication chronology
+    /// of the collector and the conflicts of the last exchange are not
+    /// tracked by this client: they stay empty rather than guessed.
+    pub(crate) fn exchange_state(
+        &self,
+        timing: &Value,
+        shown: Option<Shown>,
+        tickets: u64,
+        team: u64,
+    ) -> Value {
+        let enabled = self.sync_mode != "local";
+        let mut view = json!({"state":timing["state"],"label":timing["label"]});
+        let (mut error, mut attempt, mut counts) = ("", Value::Null, (0, 0));
+        if !enabled {
+            view = json!({"state":"local","label":"Données enregistrées sur ce poste"});
+        } else if let Some(shown) = shown.filter(|_| timing["state"] == "idle") {
+            shown.outcome.show(self.postgres(), &mut view);
+            error = shown.outcome.advice(self.postgres());
+            attempt = json!(shown.at);
+            counts = shown.counts;
+        }
+        json!({"state":view["state"],"label":view["label"],"lastError":error,"mode":self.sync_mode,
+            "enabled":enabled,"simulated":false,"automatic":enabled&&self.auto_sync,
+            "lastAttempt":attempt,"lastSuccess":timing["lastSuccess"],
+            "lastTicketPublication":null,"lastTicketImport":null,"importDelayGrowing":false,"importBehind":false,
+            "nextSync":timing["nextSync"],"pending":tickets+team,"pendingTickets":tickets,
+            "pendingContributions":team,"pushed":counts.0,"pulled":counts.1,"conflicts":0})
     }
 }
 

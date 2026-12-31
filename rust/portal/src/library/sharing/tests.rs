@@ -234,3 +234,73 @@ fn sync_timing_survives_reopen_and_never_crosses_replicas() {
     assert_eq!(fs::read(&file).unwrap(), b"broken");
     fs::remove_dir_all(&base).unwrap();
 }
+
+#[test]
+fn exchangedesk_640_library_state_after_success_unavailable_and_damaged_share() {
+    let cases: Value = serde_json::from_str(include_str!(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../parity/exchangedesk-session.json"
+    )))
+    .unwrap();
+    let base = root();
+    let mut prefs = shared(&base.join("shared"));
+    prefs.auto_sync = false;
+    let visits = cases["visits"].as_array().unwrap();
+    assert_eq!(visits.len(), 12);
+    let (mut outcome, mut counts, mut seen) = (None, (0, 0), 0);
+    for c in visits {
+        let phase = c["phase"].as_str().unwrap();
+        if c["op"] == "library.sync" {
+            // A request cancelled before its admission exchanged nothing.
+            if c["cancelled"] == true {
+                continue;
+            }
+            let next = if c["failed"] == true {
+                Outcome::of(Err(if phase == "unavailable" {
+                    team::IO
+                } else {
+                    team::INVALID
+                }))
+            } else {
+                let n = if phase == "sent" { 2 } else { 1 };
+                counts = (n, n);
+                Outcome::of(Ok(&json!({"exchanged":{"sent":n,"received":n}})))
+            };
+            outcome = Some(next);
+            continue;
+        }
+        let last = outcome
+            .is_some()
+            .then(|| "2026-01-02T10:00:00+00:00".to_owned());
+        let timing = exchange_clock(true, false, last, None);
+        let shown = outcome.as_ref().map(|outcome| Shown {
+            outcome,
+            counts,
+            at: "2026-01-02T10:00:05Z",
+        });
+        let count = |key: &str| c["sync"][key].as_u64().unwrap();
+        let mut view = prefs.exchange_state(
+            &timing,
+            shown,
+            count("pendingTickets"),
+            count("pendingContributions"),
+        );
+        // The reference keeps only the presence of the attempt time and of
+        // the parser detail of a damaged register.
+        if !view["lastAttempt"].is_null() {
+            view["lastAttempt"] = json!("@time");
+        }
+        if view["state"] == "attention" && view["lastError"] != "" {
+            view["lastError"] = json!("@detail");
+        }
+        assert_eq!(view, c["sync"], "{phase}");
+        seen += 1;
+    }
+    assert_eq!(seen, 7);
+    let local =
+        Settings::default().exchange_state(&exchange_clock(false, false, None, None), None, 3, 0);
+    assert_eq!(local["state"], "local");
+    assert_eq!(local["label"], "Données enregistrées sur ce poste");
+    assert_eq!(local["pending"], 3);
+    fs::remove_dir_all(&base).unwrap();
+}
