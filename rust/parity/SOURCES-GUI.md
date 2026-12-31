@@ -341,3 +341,14 @@ Les essais de référence Windows emploient uniquement des données fictives. Le
 Le registre Windows est chiffré et séparé par installation. Le client refuse de le transférer implicitement dans un espace partagé. Les versions concurrentes et leur résolution, la réplication des fiches et le rattachement des marqueurs à la vue de départ demandent encore une validation distincte.
 
 Les 72 cas de `--updatedesk` comprennent 47 appels de l’interface et 25 paquets rejetés. Trois réponses favorables au Technicien dans la référence sont refusées par le magasin administrateur Rust. Ces écarts sont vérifiés séparément et restent ouverts. Aucune installation, restauration ou écriture dans une version distribuée ne fait partie de cet essai. La préparation finale et la vérification Authenticode restent à porter.
+
+## Carte de travail, reprises de collecte et préférences
+
+Sur le HP, les 100 appels de `--mapdesk` portent sur trois relevés fictifs et trois profils. La vérification compare les réponses, les erreurs, le contenu destiné à la copie et le brouillon de tournée, y compris après sa réouverture. Seuls les identifiants générés sont renommés de manière bijective. La carte distingue les doublons des tickets uniques, les statuts inconnus des tickets clos, les sites vides, les affectations et les lieux ambigus. Les 16 appels de `--tiledesk` après 52 ouvertures vérifient l’accord par aperçu, sa révocation et l’éviction, sans requête vers le fournisseur. Les parcours du portail utilisent le JavaScript de la 6.4 et un fichier synthétique pour vérifier les lignes et la sélection.
+
+Les 69 appels de `--collectiondesk` couvrent le suivi d’une lecture, les demandes de pause et d’arrêt et la réception des fiches. Les 25 étapes de `--collectionrecovery` comparent les reçus de lecture, dont les réutilisations et les arrêts successifs. Le changement de source ou de périmètre invalide une reprise. La qualification de la reprise complète après reconnexion, des anciens journaux sans sélection figée, des quotas et de la planification reste ouverte.
+
+Les 43 appels de `--launchdesk` vérifient le démarrage, les rôles, la copie, le choix du dossier et une sélection de champs des réglages. La référence utilise un sélecteur et un presse-papiers de test. L’état chargé est comparé sur les droits, la visibilité, les compteurs et les révisions. Les titres, dates et libellés de provenance de l’historique de test restent propres au moteur qui les génère. Ces relevés ciblés ne certifient ni l’ensemble des réglages ni l’identité visuelle de tous les écrans.
+
+
+Le vérificateur de la carte exige la séquence réelle de sélection, un unique refus pour la ligne hors périmètre, la relecture des lignes et du point ciblé, puis la désélection. Une erreur de sélection différente ou une récupération incomplète échoue avec et sans modèle.
