@@ -1,0 +1,270 @@
+//! Native commands operate on the same encrypted settings transaction as
+//! dashboard.business.*, never on a second or untrusted reference file.
+use super::*;
+
+// A legacy retained table only includes its column interpretation. Never
+// present a newer live dictionary as if it were the one from that capture.
+fn observed_cities<'a>(file: Option<&'a LocalFileState>, live: &'a Value) -> &'a Value {
+    static EMPTY: LazyLock<Value> =
+        LazyLock::new(|| json!({"cities":[],"sites":[],"buildings":[]}));
+    match file {
+        Some(file) if file.cached => file
+            .settings
+            .as_ref()
+            .and_then(|v| v.get("cities"))
+            .filter(|v| v.is_object())
+            .unwrap_or(&EMPTY),
+        Some(file) => &file.settings(live)["cities"],
+        None => &live["cities"],
+    }
+}
+
+struct Windows<'a> {
+    window: &'a Window,
+    web: &'a Original,
+    id: &'a str,
+    profile: Profile,
+    epoch: i64,
+    check: bool,
+    test: bool,
+    pilot: &'a mut pilot::Pilot,
+    settings: &'a Value,
+    accepted: Option<Value>,
+}
+impl Windows<'_> {
+    fn guard(&self) -> Local<()> {
+        if self.profile.active() == Role::User
+            || policy::profile() != self.profile
+            || policy::generation() != self.epoch
+            || policy::blocked()
+            || self.web.local_source().is_none()
+        {
+            Err(PROFILE)
+        } else {
+            Ok(())
+        }
+    }
+}
+impl LocalIo for Windows<'_> {
+    fn select(&mut self) -> Local<Option<(String, List)>> {
+        self.guard()?;
+        if self.check {
+            return Ok(None);
+        }
+        let path = match files::dialog(self.window, None, "", "CSV\0*.csv\0") {
+            Ok(p) => p,
+            Err("Choix annulé.") => return Ok(None),
+            Err(e) => return Err(e),
+        };
+        self.guard()?;
+        let path = metrics::file_path(path.to_str().ok_or(team::IO)?, "csv")?;
+        let name = path
+            .file_name()
+            .and_then(|n| n.to_str())
+            .ok_or(team::IO)?
+            .to_owned();
+        let data = team::read(path, 8 * 1024 * 1024 + 1)?;
+        if data.len() > 8 * 1024 * 1024 {
+            return Err("Le référentiel CSV dépasse 8 Mio.");
+        }
+        let table = List::csv(
+            std::str::from_utf8(&data)
+                .map_err(|_| "Le référentiel CSV doit être encodé en UTF-8.")?,
+        )?;
+        self.guard()?;
+        Ok(Some((name, table)))
+    }
+    fn export(&mut self, table: List) -> Local<Value> {
+        self.guard()?;
+        let n = table.rows().len();
+        let bytes = table.export(&(0..n).collect::<Vec<_>>(), "csv")?;
+        let cancel = || json!({"cancelled":true});
+        if self.check {
+            return Ok(cancel());
+        }
+        let path = match files::dialog(
+            self.window,
+            Some("csv"),
+            "GLPI-Referentiel-villes-sites.csv",
+            "CSV\0*.csv\0",
+        ) {
+            Ok(p) => p,
+            Err("Choix annulé.") => return Ok(cancel()),
+            Err(e) => return Err(e),
+        };
+        self.guard()?;
+        let name = path.to_str().ok_or(team::IO)?;
+        let target = metrics::file_path(name, "csv")?;
+        if !self.web.confirming(self.id, || {
+            self.window.confirm(&format!(
+                "Créer un nouveau fichier en clair avec {n} entrées du référentiel ?\n{name}"
+            ))
+        }) {
+            return Ok(cancel());
+        }
+        team::write_checked(target, &bytes, false, || self.guard())?;
+        Ok(json!({"path":name,"rows":n}))
+    }
+    fn commit(&mut self, cities: &Value) -> Local<()> {
+        self.guard()?;
+        let mut next = self.settings.clone();
+        next["cities"] = cities.clone();
+        if !self.test {
+            let base = work::local(self.check)?;
+            team::make_local(&base)?;
+            let _guard = team::exclusive(&base.join("terrain-reference.lock"))?;
+            self.guard()?;
+            self.pilot.save(&next, self.profile.active())?;
+        }
+        self.accepted = Some(next);
+        Ok(())
+    }
+}
+impl LocalFileState {
+    pub(super) fn project_terrain(&mut self, table: List) {
+        self.terrain_width.get_or_insert(self.table.headers.len());
+        self.table = table;
+        self.instance = None;
+        self.overview = None;
+        self.boards = Default::default();
+    }
+}
+impl Host {
+    pub(in crate::ui::original) fn terrain_reference(
+        &mut self,
+        win: &Window,
+        web: &Original,
+        id: &str,
+        op: &str,
+        a: &Value,
+    ) -> Local<Value> {
+        let role = self.profile.active();
+        if role == Role::User {
+            return Err(personal::DENIED);
+        }
+        if self.demo.is_some()
+            || self.change
+            || self.archives.busy()
+            || self.journal.active()
+            || self.relais_live.busy()
+        {
+            return Err(PROFILE);
+        }
+        self.check_live_grid(web)?;
+        let file = self.records_cache.file.as_ref();
+        let test = self.records_cache.testing();
+        let effective = file.map_or(&self.settings.value, |f| f.settings(&self.settings.value));
+        let base = if test {
+            effective
+        } else {
+            &self.settings.value
+        };
+        let historical = file.is_some_and(|f| f.cached);
+        let ctx = Context {
+            role,
+            revision: self.revision,
+            saved: &base["cities"],
+            effective: observed_cities(file, &self.settings.value),
+            file,
+            historical,
+        };
+        let mut io = Windows {
+            window: win,
+            web,
+            id,
+            profile: self.profile,
+            epoch: policy::generation(),
+            check: self.check,
+            test,
+            pilot: &mut self.pilot,
+            settings: base,
+            accepted: None,
+        };
+        io.guard()?;
+        let book = if test {
+            let stamp = &file.ok_or(PROFILE)?.loaded_at;
+            let exercise = &mut self.terrain_book.exercise;
+            if exercise.as_ref().is_none_or(|(id, _)| id != stamp) {
+                *exercise = Some((stamp.clone(), Box::default()));
+            }
+            exercise.as_mut().ok_or(PROFILE)?.1.as_mut()
+        } else {
+            self.terrain_book.exercise = None;
+            &mut self.terrain_book
+        };
+        let answer = book.request(&ctx, op, a, &mut io)?;
+        io.guard()?;
+        if let Some(next) = io.accepted {
+            let previous = self.current();
+            if !test {
+                self.settings.value = next.clone();
+            }
+            if let Some(file) = self.records_cache.file.as_mut()
+                && !historical
+            {
+                if test {
+                    file.set_settings(next)
+                } else if let Some(settings) = &mut file.settings {
+                    settings["cities"] = next["cities"].clone();
+                }
+                if let Some(table) = answer.projected {
+                    file.project_terrain(table);
+                }
+            }
+            self.revision = answer.next;
+            self.remap_grid();
+            self.feedback = None;
+            self.proposed = None;
+            self.memory_review = None;
+            let interim = self.revision - u64::from(ctx_current(&answer.value));
+            for (i, name) in answer.events.iter().enumerate() {
+                let data = match (*name, i) {
+                    ("session.changed", 0) => {
+                        let mut session = previous.clone();
+                        session["revision"] = json!(interim);
+                        session
+                    }
+                    ("session.changed", _) => self.current(),
+                    ("settings.changed", _) => {
+                        let v = if test {
+                            self.records_cache
+                                .file
+                                .as_ref()
+                                .ok_or(PROFILE)?
+                                .settings(&self.settings.value)
+                        } else {
+                            &self.settings.value
+                        };
+                        json!({"revision":interim,"settings":v})
+                    }
+                    _ => json!({"revision":self.revision}),
+                };
+                event(web, name, data).map_err(|_| FAILED)?;
+            }
+        }
+        Ok(answer.value)
+    }
+}
+fn ctx_current(value: &Value) -> bool {
+    value["observationKind"] == "current"
+}
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn legacy_cache_never_links_to_live_places() {
+        let live = json!({"cities":{"cities":[{"name":"Courante"}]}});
+        let mut f = LocalFileState::new(
+            "Cache".into(),
+            List::from_snapshot(vec!["ID".into()], vec![vec!["1".into()]]).unwrap(),
+            false,
+        );
+        f.cached = true;
+        assert_eq!(observed_cities(Some(&f), &live)["cities"], json!([]));
+        f.settings = Some(json!({"cities":{"cities":[{"name":"Conservée"}]}}));
+        assert_eq!(
+            observed_cities(Some(&f), &live)["cities"][0]["name"],
+            "Conservée"
+        );
+    }
+}

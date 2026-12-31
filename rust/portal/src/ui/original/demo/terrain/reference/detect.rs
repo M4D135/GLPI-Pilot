@@ -19,7 +19,7 @@ pub(super) fn tokens(text: &str) -> Vec<String> {
 pub(super) fn key(text: &str) -> String {
     tokens(text).concat()
 }
-pub(super) fn phrase(text: &str) -> String {
+pub(in crate::ui::original) fn phrase(text: &str) -> String {
     tokens(text).join(" ")
 }
 fn has(words: &[String], term: &[String]) -> bool {
@@ -27,6 +27,16 @@ fn has(words: &[String], term: &[String]) -> bool {
 }
 fn text<'a>(v: Option<&'a Value>, k: &str) -> &'a str {
     v.and_then(|x| x[k].as_str()).unwrap_or("")
+}
+
+// Only linear-time regular expressions are accepted for real records.
+pub(in crate::ui::original) fn title_format(pattern: &str) -> Local<regex::Regex> {
+    regex::RegexBuilder::new(pattern)
+        .case_insensitive(true)
+        .size_limit(256 * 1024)
+        .dfa_size_limit(128 * 1024)
+        .build()
+        .map_err(|_| "Le format de titre de la règle est invalide.")
 }
 
 struct Pattern<'a> {
@@ -47,13 +57,14 @@ pub(in crate::ui::original) struct Matcher<'a> {
     data: &'a Value,
     patterns: Vec<Pattern<'a>>,
     index: BTreeMap<String, Vec<usize>>,
+    formats: BTreeMap<&'a str, regex::Regex>,
 }
 /// A decision without any place, with the fields of a located one.
 pub(super) fn blank(state: u8, explanation: &str) -> Value {
     json!({"state":state,"cityId":"","cityName":"","siteId":"","siteName":"","buildingId":"","buildingName":"","siteState":"unmatched","candidateIds":[],"isOverride":false,"confidence":"none","explanation":explanation,"evidence":[]})
 }
 /// CityDetectionService.ExplainTitle: the whole title, every kind of place.
-pub(super) fn explain(data: &Value, title: &str, ctx: &Value) -> Local<Value> {
+pub(in crate::ui::original) fn explain(data: &Value, title: &str, ctx: &Value) -> Local<Value> {
     if data["configuration"]["enabled"] != true
         || rows(data, "cities")?.is_empty() && rows(data, "sites")?.is_empty()
     {
@@ -71,6 +82,7 @@ impl<'a> Matcher<'a> {
             data,
             patterns: vec![],
             index: BTreeMap::new(),
+            formats: BTreeMap::new(),
         };
         for city in rows(data, "cities")? {
             let rules = rows(city, "rules")?;
@@ -95,6 +107,13 @@ impl<'a> Matcher<'a> {
             }
             for rule in rules {
                 let term = field(rule, "term", 120)?;
+                let pattern = field(rule, "titlePattern", 500)?;
+                if !pattern.is_empty() && !m.formats.contains_key(pattern) {
+                    if m.formats.len() >= 256 {
+                        return Err("Trop de formats de titre distincts pour une même détection.");
+                    }
+                    m.formats.insert(pattern, title_format(pattern)?);
+                }
                 m.add(Pattern {
                     words: tokens(term),
                     term,
@@ -154,6 +173,7 @@ impl<'a> Matcher<'a> {
         p: &Pattern<'a>,
         words: &[String],
         ctx: &Value,
+        title: &str,
     ) -> Local<(Option<bool>, String)> {
         if let Some(city) = p.city
             && strings(city, "excludedTerms")?
@@ -175,6 +195,21 @@ impl<'a> Matcher<'a> {
             };
             return Ok((Some(true), detail.into()));
         };
+        if let Some(format) = self.formats.get(text(Some(rule), "titlePattern")) {
+            if title.encode_utf16().count() > 20_000 {
+                return Ok((
+                    None,
+                    "Titre trop long pour vérifier son format ; aucune attribution automatique."
+                        .into(),
+                ));
+            }
+            if !format.is_match(title) {
+                return Ok((
+                    Some(false),
+                    "Le titre ne correspond pas au format déclaré.".into(),
+                ));
+            }
+        }
         let column = field(rule, "contextColumn", 120)?;
         let other;
         let context: &[String] = if column.is_empty() {
@@ -253,7 +288,7 @@ impl<'a> Matcher<'a> {
                     continue;
                 }
                 if proofs.get(&pi).is_none_or(|v| v.1 == OUTSIDE) {
-                    let proof = self.accept(p, &words, ctx)?;
+                    let proof = self.accept(p, &words, ctx, title)?;
                     proofs.insert(pi, proof);
                 }
                 let accepted = proofs.get(&pi).and_then(|v| v.0);
@@ -447,7 +482,7 @@ impl<'a> Matcher<'a> {
 }
 
 /// UTF-16 ranges of the retained terms, merged when they touch or overlap.
-pub(super) fn highlights(title: &str, found: &Value) -> Value {
+pub(in crate::ui::original) fn highlights(title: &str, found: &Value) -> Value {
     if title.encode_utf16().count() > 20_000 {
         return json!([]);
     }
@@ -500,7 +535,7 @@ pub(super) fn highlights(title: &str, found: &Value) -> Value {
 }
 
 /// CityDetectionService.InspectDictionary: shared and very short city terms.
-pub(super) fn inspect(data: &Value) -> Local<Vec<String>> {
+pub(in crate::ui::original) fn inspect(data: &Value) -> Local<Vec<String>> {
     let mut groups: Vec<(String, &str, Vec<&Value>)> = vec![];
     let mut known: BTreeMap<String, usize> = BTreeMap::new();
     for city in rows(data, "cities")? {

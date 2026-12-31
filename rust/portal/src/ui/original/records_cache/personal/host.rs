@@ -7,6 +7,7 @@ pub(in crate::ui::original) use reading::ReadTarget;
 
 #[derive(Default)]
 pub(in crate::ui::original) struct Session {
+    comparison: ledger::comparison::Session,
     bodies: opening::Bodies,
     lookup: briefing::Lookup,
     previews: BTreeMap<String, dispatch::Pending>,
@@ -223,6 +224,13 @@ impl Host {
             let mut book = ledger::Book::open(&base, &home, role, &guard)?;
             let result = if op == "workplace.ticket.recurrence" {
                 recurrence::request(&work, a, &doc, &source, book.list(), |meta| book.read(meta))?
+            } else if matches!(
+                op,
+                "history.compare" | "history.changes" | "history.absent.references"
+            ) {
+                self.personal
+                    .comparison
+                    .request(&book, &work, &source, op, a, team::guid)?
             } else {
                 book.request(&work, &source, op, a, team::guid)?
             };

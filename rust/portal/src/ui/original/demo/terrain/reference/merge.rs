@@ -274,6 +274,19 @@ pub(super) fn merge(
     lines: &[Vec<String>],
     fresh: Fresh<'_>,
 ) -> Local<(Value, Vec<Value>)> {
+    let (next, changes) = proposed(current, headers, lines, fresh)?;
+    validate(&next)?;
+    Ok((next, changes))
+}
+
+// Native editing validates this candidate against the full CitySettings
+// contract, while merge() keeps the smaller demonstration limits.
+pub(in crate::ui::original) fn proposed(
+    current: &Value,
+    headers: &[String],
+    lines: &[Vec<String>],
+    fresh: Fresh<'_>,
+) -> Local<(Value, Vec<Value>)> {
     if !(1..=8000).contains(&lines.len()) || headers.len() > CSV_COLUMNS.len() + 1 {
         return Err(INVALID);
     }
@@ -570,7 +583,6 @@ pub(super) fn merge(
         store(&mut next, "buildings", existing, v)?;
         changes.push(json!({"kind":kind,"type":"Bâtiment","id":id,"name":name,"detail":format!("Rattachement au site {site_name}.")}));
     }
-    validate(&next)?;
     Ok((next, changes))
 }
 fn list_len(v: &Value, k: &str) -> usize {

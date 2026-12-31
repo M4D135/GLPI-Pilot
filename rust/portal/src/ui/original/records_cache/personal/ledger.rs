@@ -3,6 +3,7 @@
 use super::*;
 use glpi_pilot::ticket::normalize_id;
 use std::collections::HashMap;
+pub(super) mod comparison;
 mod storage;
 pub(super) use storage::{Book, Payload};
 #[cfg(test)]

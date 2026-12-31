@@ -50,6 +50,7 @@ pub(super) mod people;
 pub(super) mod personal;
 mod queries;
 pub(super) mod technicians;
+pub(super) mod terrain_book;
 pub(super) mod workload;
 
 pub(super) struct LocalFileState {
@@ -66,6 +67,7 @@ pub(super) struct LocalFileState {
     workbook_profile: bool,
     fingerprint: Option<String>,
     table: List,
+    terrain_width: Option<usize>,
     views: demo::vues::State,
     boards: demo::tableaux::State,
     pub(super) mapping: demo::correspondance::State,
@@ -105,6 +107,7 @@ impl LocalFileState {
             workbook_profile: false,
             fingerprint: None,
             table,
+            terrain_width: None,
             views: Default::default(),
             boards: Default::default(),
             mapping: Default::default(),

@@ -3,7 +3,7 @@
 use super::*;
 use tours::page;
 pub(in crate::ui::original) mod detect;
-mod merge;
+pub(in crate::ui::original) mod merge;
 pub(in crate::ui::original) const OPS: &[&str] = &[
     "terrain.review.list",
     "terrain.review.detail",
@@ -59,7 +59,7 @@ fn initial() -> Value {
     v["configuration"] = json!({"enabled":true,"titleColumn":"Titre","locationColumn":"Lieu","sourcePriority":["manual","location","building","site","title"]});
     v
 }
-const CSV_COLUMNS: [&str; 21] = [
+pub(in crate::ui::original) const CSV_COLUMNS: [&str; 21] = [
     "Type",
     "Id",
     "VilleId",
@@ -343,7 +343,7 @@ fn promote(draft: &Value, a: &Value, id: String) -> Local<Value> {
     Ok(next)
 }
 /// The lines of the C# export, in the order of the draft.
-fn table(draft: &Value) -> Local<Vec<Vec<String>>> {
+pub(in crate::ui::original) fn table(draft: &Value) -> Local<Vec<Vec<String>>> {
     let mut data = vec![];
     for (k, name) in [
         ("cities", "Ville"),

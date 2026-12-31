@@ -171,6 +171,7 @@ struct Host {
     power: power::Power,
     fichier: Option<copies::Work>,
     alert_book: records_cache::alerts::Book,
+    terrain_book: records_cache::terrain_book::Book,
     personal: records_cache::personal::Session,
     records_cache: records_cache::State,
     suspended: Option<Box<records_cache::State>>,
@@ -263,6 +264,7 @@ impl Host {
             power: Default::default(),
             fichier: None,
             alert_book: Default::default(),
+            terrain_book: Default::default(),
             personal: Default::default(),
             records_cache: Default::default(),
             suspended: None,
@@ -514,6 +516,7 @@ impl Host {
         }
         if (op == "workplace.scope"
             || records_cache::personal::OPS.contains(&op)
+            || records_cache::terrain_book::OPS.contains(&op)
             || records_cache::alerts::OPS.contains(&op))
             && role == Role::User
         {
@@ -539,6 +542,9 @@ impl Host {
         }
         if !matches!(op, "operations.cancel" | "app.closeReady") {
             self.check_live_grid(web)?;
+        }
+        if self.demo.is_none() && records_cache::terrain_book::OPS.contains(&op) {
+            return self.terrain_reference(win, web, id, op, args);
         }
         if self.demo.is_none() && records_cache::alerts::OPS.contains(&op) {
             return self.alert_request(web, op, args);
@@ -2205,6 +2211,7 @@ impl Host {
                                     json!({"revision":self.revision}),
                                 )?;
                             }
+                            "terrain.reference.apply" if self.demo.is_none() => {}
                             "terrain.reference.apply" | "workplace.actions.confirm" => {
                                 event(web, "session.changed", self.current())?;
                             }
