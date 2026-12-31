@@ -67,6 +67,33 @@ fn period(edits: &[Edit], now: Instant) -> Local<Range> {
 }
 
 impl Transaction<'_> {
+    pub(super) fn participants(&self, edits: &[Edit]) -> Local<Vec<(u64, team::Item)>> {
+        let keys = edits
+            .iter()
+            .flat_map(|e| {
+                std::iter::once(&e.value).chain(
+                    e.value
+                        .exceptions
+                        .iter()
+                        .filter_map(|x| x.replacement.as_deref()),
+                )
+            })
+            .flat_map(|i| i.participant_keys.iter().map(String::as_str))
+            .collect::<BTreeSet<_>>();
+        if keys.is_empty() {
+            return Ok(Vec::new());
+        }
+        let mut window = period(edits, self.view.now)?;
+        window.name = zone(self.view.zone)?.name().to_owned();
+        resources::participants(
+            self.cache,
+            keys,
+            self.view.resources(&window)?,
+            self.author,
+            &window.name,
+        )
+    }
+
     pub(super) fn review(&self, edits: &[Edit]) -> Local<Value> {
         self.review_excluding(edits, &BTreeSet::new())
     }

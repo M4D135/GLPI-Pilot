@@ -425,13 +425,26 @@ impl Host {
             let store = active_store(&self.settings.value, self.check, role)?;
             let mut roster = store.identity_roster(role)?;
             let previous = roster.personal().ok().map(str::to_owned);
-            let result = run(
-                &mut roster,
-                self.records_cache.file.as_ref(),
-                op,
-                a,
-                self.revision,
-            )?;
+            let result = if op == "calendar.identity" && store.calendar_cache().1 != "local" {
+                let site = archives::site(&self.settings.value)?;
+                let prefs = crate::library::sharing::Settings::load(&base, &site, role)?;
+                store.choose_shared_person(
+                    role,
+                    &mut roster,
+                    a,
+                    prefs.calendar_author(&store)?,
+                    valid,
+                    |book| run(book, self.records_cache.file.as_ref(), op, a, self.revision),
+                )?
+            } else {
+                run(
+                    &mut roster,
+                    self.records_cache.file.as_ref(),
+                    op,
+                    a,
+                    self.revision,
+                )?
+            };
             valid()?;
             changed = previous.as_deref() != roster.personal().ok();
             if write && changed {

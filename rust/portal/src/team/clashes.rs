@@ -65,7 +65,7 @@ impl Group {
 #[serde(deny_unknown_fields)]
 pub(crate) struct Ledger {
     pub groups: BTreeMap<String, Group>,
-    outbox: BTreeMap<String, String>,
+    pub(super) outbox: BTreeMap<String, String>,
     #[serde(default)]
     pub(super) cursor: u64,
 }
@@ -248,12 +248,14 @@ impl Cache {
                 resolves_groups: vec![group_id.clone()],
             });
         }
+        self.pending_appointments(&mut batches, &mut used)?;
         Ok((batches, used))
     }
     pub(super) fn acknowledge(&mut self, feed: Ledger, published: &[Batch]) {
         self.clashes.cursor = feed.cursor;
         for batch in published {
             self.clashes.outbox.remove(&batch.mutation_id);
+            self.appointments.remove(&batch.mutation_id);
             for m in &batch.mutations {
                 self.pending.remove(&m.item.id);
             }

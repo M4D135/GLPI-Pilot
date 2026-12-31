@@ -47,12 +47,18 @@ pub(in super::super) struct Payload {
     pub headers: Vec<String>,
     pub rows: Vec<Vec<String>>,
     pub mapping: Value,
+    #[serde(default)]
+    pub dashboard: Option<Value>,
+    #[serde(default)]
+    pub queries: Option<Vec<Value>>,
 }
 #[derive(serde::Serialize)]
 struct Export<'a> {
     headers: &'a [String],
     rows: &'a [Vec<String>],
     mapping: Value,
+    dashboard: Value,
+    queries: Option<&'a [Value]>,
 }
 pub(in super::super) struct Book<'a> {
     folder: PathBuf,
@@ -206,9 +212,8 @@ impl<'a> Book<'a> {
     pub(super) fn save(
         &mut self,
         mut meta: Value,
-        file: &LocalFileState,
+        work: &Work<'_>,
         limits: &Value,
-        now: Stamp,
         generate: impl FnOnce() -> Local<String>,
     ) -> Local<Value> {
         if let Some(prev) = self
@@ -221,7 +226,12 @@ impl<'a> Book<'a> {
         if !team::identifier(&id) || id.bytes().all(|c| c == b'0') {
             return Err(BROKEN);
         }
+        let file = work.file.ok_or(BROKEN)?;
+        let now = work.now;
+        let dash = &file.settings(work.settings)["dashboard"];
         let data = Export {
+            dashboard: json!({"dueSoonHours":dash["dueSoonHours"],"priorityRules":dash["priorityRules"],"satisfactionScale":dash["satisfactionScale"]}),
+            queries: file.queries.as_ref().map(|q| q.library()),
             headers: &file.table.headers,
             rows: file.table.rows(),
             mapping: file.mapping.interpretation(),

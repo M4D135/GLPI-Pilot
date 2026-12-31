@@ -2,11 +2,13 @@
 //! used by the personal identity selector. Browser-supplied revision, presence
 //! and role metadata on a draft are never taken as storage instructions.
 use super::*;
-use crate::workspace::Roster;
+use crate::workspace::{Roster, Store};
+mod shared;
+pub(super) use shared::{participants, save_shared};
 const EMPTY: &str = "Données de calendrier absentes ou trop volumineuses.";
 const INVALID_RESOURCE: &str = "Ressource de planning invalide.";
 const VERSION: &str = "Version du calendrier invalide.";
-const SHARED: &str = "Ce planning est partagé. La modification des disponibilités partagées n’est pas encore prise en charge.";
+
 const LIMIT_PEOPLE: &str = "Le calendrier accepte au maximum 2 000 ressources.";
 
 pub(super) fn attach(plan: &mut Plan, roster: &Roster) -> Local<()> {
@@ -30,13 +32,20 @@ pub(super) fn attach(plan: &mut Plan, roster: &Roster) -> Local<()> {
     Ok(())
 }
 
-struct Edit {
+pub(super) fn project(row: &Value) -> Local<Value> {
+    let zone = row["timeZoneId"].as_str().ok_or(INVALID_RESOURCE)?;
+    if row["key"].as_str().is_none_or(str::is_empty) {
+        return Err(INVALID_RESOURCE);
+    }
+    Ok(Edit::parse(&json!({"resource":row}), zone)?.row)
+}
+pub(super) struct Edit {
     row: Value,
     expected: Option<u64>,
     choose: bool,
 }
 impl Edit {
-    fn parse(a: &Value, default_zone: &str) -> Local<Self> {
+    pub(super) fn parse(a: &Value, default_zone: &str) -> Local<Self> {
         let raw = &a["resource"];
         if !raw.is_object() || raw.to_string().encode_utf16().count() > 2 * 1024 * 1024 {
             return Err(EMPTY);
@@ -148,13 +157,21 @@ impl Host {
                 return Err(CHANGED);
             }
             let store = active_store(&self.settings.value, self.check, role)?;
-            let (cache, mode) = store.calendar_cache();
-            if mode != "local" || !cache.identity.is_empty() {
-                return Err(SHARED);
-            }
+            let site = if self.settings.value["portalUrl"] == "" {
+                "original:private-local".to_owned()
+            } else {
+                archives::site(&self.settings.value)?
+            };
+            let prefs = crate::library::sharing::Settings::load(&base, &site, role)?;
+            let author = prefs.calendar_author(&store)?;
             let mut roster = store.identity_roster(role)?;
-            let output = edit.save(&mut roster)?;
-            store.save_identity_checked(role, &roster, valid)?;
+            let output = if store.calendar_cache().1 == "local" {
+                let output = edit.save(&mut roster)?;
+                store.save_identity_checked(role, &roster, valid)?;
+                output
+            } else {
+                save_shared(&store, role, &mut roster, edit, author, valid)?
+            };
             if output.1 {
                 self.settings.value["dashboard"]["personalTechnician"] =
                     output.0["personalTechnician"].clone()

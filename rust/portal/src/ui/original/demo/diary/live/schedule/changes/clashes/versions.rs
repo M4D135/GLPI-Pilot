@@ -37,7 +37,7 @@ pub(super) fn version(item: &team::Item) -> Local<Value> {
         "intervention":intervention,"resource":resource}),
     )
 }
-fn fields(v: &Intervention) -> Local<BTreeMap<String, String>> {
+pub(in super::super) fn fields(v: &Intervention) -> Local<BTreeMap<String, String>> {
     let mut keys = v.participant_keys.clone();
     keys.sort_by(|a, b| a.encode_utf16().cmp(b.encode_utf16()));
     let parts = [

@@ -142,9 +142,24 @@ impl Settings {
             _ => Err(INVALID),
         }
     }
-    pub(crate) fn calendar_author(&self) -> Result<&str> {
-        if self.sync_mode != "local" {
-            return Err("Les écritures du calendrier partagé demandent une transaction d’équipe.");
+    pub(crate) fn calendar_author(&self, store: &workspace::Store) -> Result<&str> {
+        let (cache, mode) = store.calendar_cache();
+        let same = match (self.sync_mode.as_str(), mode) {
+            ("local", "local") => cache.identity.is_empty(),
+            ("folder", "folder") => {
+                !cache.identity.is_empty()
+                    && store.server().is_none()
+                    && store.folder() == self.folder()?
+            }
+            ("postgres", "postgresql") => {
+                !cache.identity.is_empty()
+                    && store.folder().as_os_str().is_empty()
+                    && store.server() == Some(self.endpoint()?)
+            }
+            _ => false,
+        };
+        if !same {
+            return Err(OTHER);
         }
         Ok(&self.display_name)
     }

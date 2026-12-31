@@ -3,6 +3,7 @@
 use super::*;
 use glpi_pilot::ticket::normalize_id;
 use std::collections::HashMap;
+pub(super) mod analysis;
 pub(super) mod comparison;
 mod reopen;
 mod storage;
@@ -211,13 +212,7 @@ impl Book<'_> {
                     return Err("Le relevé a changé. Rechargez la vue avant de poursuivre.");
                 }
                 let meta = snapshot(work, session, &archives::site(work.settings)?)?;
-                self.save(
-                    meta,
-                    work.file.ok_or(BROKEN)?,
-                    &retention(work.settings),
-                    work.now,
-                    generate,
-                )
+                self.save(meta, work, &retention(work.settings), generate)
             }
             _ => Err(BAD),
         }

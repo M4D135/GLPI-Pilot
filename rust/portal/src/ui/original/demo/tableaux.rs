@@ -15,6 +15,7 @@ mod slides;
 mod source;
 pub(in crate::ui::original) mod weather;
 use super::{BAD, Demo, Local, team};
+pub(in crate::ui::original) use indicateurs::page as analytics_page;
 use indicateurs::{Run, calculate, filtered, filters, indices, scope_for};
 pub(super) use indicateurs::{page as query_page, row_metric};
 use serde_json::{Value, json};

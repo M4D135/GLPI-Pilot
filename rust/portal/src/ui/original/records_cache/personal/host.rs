@@ -7,6 +7,7 @@ pub(in crate::ui::original) use reading::ReadTarget;
 
 #[derive(Default)]
 pub(in crate::ui::original) struct Session {
+    analysis: ledger::analysis::Session,
     comparison: ledger::comparison::Session,
     collection: collection::Session,
     bodies: opening::Bodies,
@@ -15,6 +16,15 @@ pub(in crate::ui::original) struct Session {
     previous: Option<(String, Value)>,
     exercise: Option<Value>,
     notifications: demo::diary::live::schedule::reminders::PersonalNotices,
+}
+impl Session {
+    pub(super) fn after_reopen(&mut self) {
+        let analysis = std::mem::take(&mut self.analysis);
+        *self = Self {
+            analysis,
+            ..Self::default()
+        };
+    }
 }
 pub(super) fn local_now() -> Local<DateTime<FixedOffset>> {
     let utc: DateTime<chrono::Utc> = std::time::SystemTime::now().into();
@@ -272,6 +282,9 @@ impl Host {
                                         | "history.ticket"
                                         | "history.compare"
                                         | "history.changes"
+                                        | "history.analyze"
+                                        | "history.analysis.page"
+                                        | "history.analysis.rows"
                                 ))
                 })
             {
@@ -289,6 +302,21 @@ impl Host {
                 self.personal
                     .comparison
                     .request(&book, &work, &source, op, a, team::guid)?
+            } else if matches!(
+                op,
+                "history.analyze" | "history.analysis.page" | "history.analysis.rows"
+            ) {
+                self.personal.analysis.request(
+                    &book,
+                    &work,
+                    &source,
+                    op,
+                    a,
+                    (team::guid, |value| {
+                        guard()?;
+                        event(web, "analytics.progress", value).map_err(|_| BAD)
+                    }),
+                )?
             } else {
                 book.request(&work, &source, op, a, team::guid)?
             };

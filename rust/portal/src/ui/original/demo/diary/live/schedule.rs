@@ -8,6 +8,7 @@ use chrono::{NaiveDate, SecondsFormat, Utc};
 use chrono_tz::Tz;
 pub(in crate::ui::original) mod changes;
 mod exports;
+mod forward;
 mod issues;
 pub(in crate::ui::original) mod reminders;
 mod resources;
@@ -175,28 +176,12 @@ impl Plan {
                     let raw = serde_json::to_value(row).map_err(|_| INVALID)?;
                     let doc = &raw["payload"];
                     let key = doc["key"].as_str().ok_or(INVALID)?;
-                    if !label(key, 400) || view::resource_id(key) != row.id {
+                    if !label(key, 500) || view::resource_id(key) != row.id {
                         return Err(INVALID);
                     }
-                    let mut r = json!({});
-                    for k in [
-                        "key",
-                        "label",
-                        "teamKeys",
-                        "timeZoneId",
-                        "active",
-                        "workPeriods",
-                        "capacityDays",
-                    ] {
-                        r[k] = doc[k].clone()
-                    }
-                    r["revision"] = json!(
-                        raw["revision"].as_u64().unwrap_or_default().max(
-                            row.central_revision
-                                .checked_add(u64::from(cache.pending.contains_key(&row.id)))
-                                .ok_or(INVALID)?
-                        )
-                    );
+                    let mut r = resources::project(doc)?;
+                    r["revision"] =
+                        json!(row.agenda_revision(cache.pending.contains_key(&row.id))?);
                     resources.push(r);
                 }
                 _ => (),

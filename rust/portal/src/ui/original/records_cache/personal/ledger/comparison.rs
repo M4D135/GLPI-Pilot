@@ -12,14 +12,15 @@ const MISSING_RECEIPT: &str = "Le relevé historique n’est plus disponible.";
 const ABSENT: &str = "Absent du relevé";
 const MAX_CHANGES: usize = 100_000;
 
-struct Grid {
-    meta: Value,
-    data: Payload,
-    map: Mapping,
-    cols: BTreeMap<&'static str, usize>,
+#[derive(Clone)]
+pub(super) struct Grid {
+    pub(super) meta: Value,
+    pub(super) data: std::sync::Arc<Payload>,
+    pub(super) map: Mapping,
+    pub(super) cols: BTreeMap<&'static str, usize>,
 }
 impl Grid {
-    fn fetch(book: &Book<'_>, id: &str) -> Local<Self> {
+    pub(super) fn fetch(book: &Book<'_>, id: &str) -> Local<Self> {
         if !team::identifier(id) || id.bytes().all(|c| c == b'0') {
             return Err(INVALID);
         }
@@ -29,7 +30,7 @@ impl Grid {
         let cols = map.indices(&data.headers);
         Ok(Self {
             meta: meta.clone(),
-            data,
+            data: data.into(),
             map,
             cols,
         })
@@ -459,4 +460,16 @@ impl Session {
             _ => Err(BAD),
         }
     }
+}
+
+pub(super) fn compare_pair(before: &Grid, after: &Grid) -> Value {
+    Comparison {
+        id: String::new(),
+        before: before.clone(),
+        after: after.clone(),
+        compatible: false,
+        truncated: false,
+        changes: Vec::new(),
+    }
+    .compare()
 }

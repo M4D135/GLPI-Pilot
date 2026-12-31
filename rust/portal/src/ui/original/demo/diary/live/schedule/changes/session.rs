@@ -1,12 +1,12 @@
 use super::super::tests::compare;
 use super::*;
 
-fn normalize(node: &mut Value) {
+pub(super) fn normalize(node: &mut Value) {
     match node {
         Value::Array(values) => values.iter_mut().for_each(normalize),
         Value::Object(row) => {
             for (field, v) in row {
-                if matches!(field.as_str(), "updatedAt" | "atUtc") {
+                if matches!(field.as_str(), "updatedAt" | "createdAt" | "atUtc") {
                     v.as_str().unwrap().parse::<Instant>().unwrap();
                     *v = json!("<time>");
                 } else {
@@ -33,17 +33,23 @@ fn state(cache: &Cache) -> Value {
     Value::Array(list)
 }
 
-struct Fixture(std::path::PathBuf);
+pub(super) struct Fixture(pub(super) std::path::PathBuf);
 impl Fixture {
-    fn new() -> Self {
+    pub(super) fn new() -> Self {
         let dir = std::env::temp_dir().join(format!("glpi-transaction-{}", team::guid().unwrap()));
         std::fs::create_dir(&dir).unwrap();
         Self(dir)
     }
-    fn open(&self) -> Store {
+    pub(super) fn open(&self) -> Store {
         Store::open(&self.0, "https://agenda.example/", Role::Tech).unwrap()
     }
-    fn call(&self, session: &mut Edits, op: &str, a: &Value, role: Role) -> Local<Value> {
+    pub(super) fn call(
+        &self,
+        session: &mut Edits,
+        op: &str,
+        a: &Value,
+        role: Role,
+    ) -> Local<Value> {
         slots::access(role)?;
         let store = self.open();
         let (book, mode) = store.agenda_snapshot(role)?;

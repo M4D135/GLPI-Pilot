@@ -1,5 +1,5 @@
-//! Same PostgreSQL team protocol as GLPI-Pilot. A batch from this editor
-//! represents one appointment. Reading current items uses one locked snapshot.
+//! Same PostgreSQL team protocol as GLPI-Pilot. Grouped edits and conflict
+//! resolutions are committed together with their receipts in one transaction.
 use super::*;
 mod clashes;
 use crate::{document::hash, workspace::require};
@@ -261,6 +261,7 @@ impl Cache {
         if feed.cursor > count {
             return Err(INVALID);
         }
+        self.number_appointments(&mut items, send)?;
         require(role(), create)?;
         tx.commit().map_err(|_| DB)?;
         self.acknowledge(feed, &batches);

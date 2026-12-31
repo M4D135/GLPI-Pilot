@@ -1,0 +1,205 @@
+//! Calendar resource documents belong to the same team transaction as the
+//! affected visits. The selection of a personal identity is never replicated.
+use super::*;
+
+const STALE: &str =
+    "Cette contribution a changé. Actualisez-la avant d’enregistrer la modification.";
+const GONE: &str =
+    "La ressource choisie n’existe plus. Ajoutez-la au calendrier avant de l’utiliser.";
+
+fn count(cache: &Cache) -> usize {
+    cache
+        .items
+        .values()
+        .filter(|item| !cache.pending.contains_key(&item.id))
+        .chain(cache.pending.values().map(|p| &p.item))
+        .filter(|item| item.kind == "calendar-resource" && !item.deleted)
+        .count()
+}
+
+fn document(row: &Value) -> Local<Value> {
+    issues::validate_resource(row)?;
+    Ok(
+        json!({"key":row["key"],"label":row["label"],"teamKeys":row["teamKeys"],
+        "timeZoneId":row["timeZoneId"],"workPeriods":row["workPeriods"],"capacityDays":row["capacityDays"],
+        "active":row["active"]}),
+    )
+}
+
+// Only participants of this edit are eligible, including replacements.
+// Do not publish the whole technician directory or send UI metadata.
+pub(in super::super) fn participants(
+    cache: &Cache,
+    keys: BTreeSet<&str>,
+    resources: Vec<Value>,
+    author: &str,
+    zone: &str,
+) -> Local<Vec<(u64, team::Item)>> {
+    let existing = count(cache);
+    let known = resources
+        .iter()
+        .filter_map(|row| Some((row["key"].as_str()?, row)))
+        .collect::<BTreeMap<_, _>>();
+    let mut additional = Vec::new();
+    for key in keys {
+        let id = view::resource_id(key);
+        if let Some(item) = changes::current(cache, &id) {
+            if item.kind != "calendar-resource" || item.deleted {
+                return Err(STALE);
+            }
+            continue;
+        }
+        if existing + additional.len() >= 2000 {
+            return Err(LIMIT_PEOPLE);
+        }
+        let raw = match known.get(key) {
+            Some(row) => document(row)?,
+            None => document(
+                &json!({"key":key,"label":key,"teamKeys":[],"timeZoneId":zone,
+                "workPeriods":[],"capacityDays":[],"active":true}),
+            )?,
+        };
+        additional.push((0, team::Item::calendar_resource(&raw, author, 0)?));
+    }
+    Ok(additional)
+}
+
+pub(in super::super) fn save_shared(
+    store: &Store,
+    role: Role,
+    roster: &mut Roster,
+    edit: Edit,
+    author: &str,
+    guard: impl Fn() -> Local<()>,
+) -> Local<(Value, bool)> {
+    slots::access(role)?;
+    guard()?;
+    let (cache, mode) = store.calendar_cache();
+    if cache.identity.is_empty() || mode == "local" {
+        return Err(CHANGED);
+    }
+    let doc = document(&edit.row)?;
+    let key = doc["key"].as_str().ok_or(INVALID_RESOURCE)?;
+    let id = view::resource_id(key);
+    let old = changes::current(cache, &id);
+    let mut pending = cache.pending.contains_key(&id);
+    let previous = old
+        .map(|r| r.agenda_revision(pending))
+        .transpose()?
+        .unwrap_or_default();
+    if old.is_none() && count(cache) >= 2000 {
+        return Err(LIMIT_PEOPLE);
+    }
+    if edit.expected.unwrap_or_default() != previous {
+        return Err(STALE);
+    }
+    let mut entry = team::Item::calendar_resource(&doc, author, previous)?;
+    let unchanged = if let Some(row) = old {
+        row.validate()?;
+        if row.kind != "calendar-resource" {
+            return Err(INVALID_RESOURCE);
+        }
+        let past = serde_json::to_value(row).map_err(|_| INVALID_RESOURCE)?;
+        if past["payload"]["key"] != key {
+            return Err(INVALID_RESOURCE);
+        }
+        // Semantically equal C# payloads may have a different property order.
+        !row.deleted
+            && row.author == author
+            && row.status == entry.status
+            && row.title == entry.title
+            && row.body.is_empty()
+            && row.assignee.is_empty()
+            && row.ticket_key.is_empty()
+            && project(&past["payload"])? == doc
+    } else {
+        false
+    };
+    let changed = edit.choose && roster.personal().ok() != Some(key);
+    if doc["active"] == false && (edit.choose || roster.personal().ok() == Some(key)) {
+        return Err("Retirez d’abord le choix de votre identité.");
+    }
+    if changed {
+        roster.select_identity(Some((key, &entry.title)))?;
+    }
+    let revision = if unchanged {
+        guard()?;
+        previous
+    } else {
+        if let Some(previous) = old {
+            forward::keep(previous, &mut entry)?;
+        }
+        let revision = entry.local_revision();
+        store.commit_shared_agenda(role, vec![(previous, entry)], &guard)?;
+        pending = true;
+        revision
+    };
+    if changed {
+        store.save_identity_checked(role, roster, guard)?;
+    }
+    Ok((
+        json!({"saved":true,"resource":doc,"id":id,"revision":revision,"pending":pending,
+        "personalTechnician":roster.personal().unwrap_or_default()}),
+        changed,
+    ))
+}
+
+impl Store {
+    // The host persists only the private selection, if it changed. An
+    // unregistered person must first pass the normal source catalogue check.
+    pub(in crate::ui::original) fn choose_shared_person(
+        &self,
+        role: Role,
+        roster: &mut Roster,
+        args: &Value,
+        author: &str,
+        guard: impl Fn() -> Local<()>,
+        from_source: impl FnOnce(&mut Roster) -> Local<Value>,
+    ) -> Local<Value> {
+        slots::access(role)?;
+        guard()?;
+        let (cache, mode) = self.calendar_cache();
+        if cache.identity.is_empty() || mode == "local" {
+            return Err(CHANGED);
+        }
+        let key = args
+            .get("key")
+            .map_or(Some(""), Value::as_str)
+            .filter(|k| k.encode_utf16().count() <= 400)
+            .ok_or("Une sélection de la carte est invalide. Rechargez les choix.")?;
+        if key.is_empty() {
+            return Err("Sélectionner une identité dans les ressources du calendrier.");
+        }
+        if let Some(item) = changes::current(cache, &view::resource_id(key)) {
+            item.validate()?;
+            if item.kind != "calendar-resource" || item.deleted {
+                return Err(GONE);
+            }
+            let raw = serde_json::to_value(item).map_err(|_| INVALID_RESOURCE)?;
+            let doc = document(&raw["payload"])?;
+            if doc["key"] != key || doc["active"] != true {
+                return Err(GONE);
+            }
+            let label = doc["label"].as_str().ok_or(INVALID_RESOURCE)?;
+            if roster.personal().ok() != Some(key) {
+                roster.select_identity(Some((key, label)))?;
+            }
+            return Ok(json!({"personalTechnician":key,"label":label}));
+        }
+        let choice = from_source(roster)?;
+        if choice["personalTechnician"] != key {
+            return Err(GONE);
+        }
+        if count(cache) >= 2000 {
+            return Err(LIMIT_PEOPLE);
+        }
+        let row = roster
+            .calendar_resources()?
+            .into_iter()
+            .find(|r| r["key"] == key)
+            .ok_or(GONE)?;
+        let item = team::Item::calendar_resource(&document(&row)?, author, 0)?;
+        self.commit_shared_agenda(role, vec![(0, item)], guard)?;
+        Ok(choice)
+    }
+}

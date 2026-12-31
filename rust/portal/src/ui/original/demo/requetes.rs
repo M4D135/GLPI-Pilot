@@ -1199,6 +1199,62 @@ fn compute_computed(
         _ => None,
     }
 }
+// Bind every field before scanning. Even a zero-row population cannot make
+// a missing condition, aggregate or grouping column measurable.
+impl QueryDef {
+    fn has_inputs(&self, headers: &[String]) -> bool {
+        fn present(
+            def: &QueryDef,
+            headers: &[String],
+            field: &str,
+            stack: &mut HashSet<String>,
+        ) -> bool {
+            if let Some(role) = field.strip_prefix("role:") {
+                return def
+                    .bindings
+                    .as_ref()
+                    .and_then(|b| b.get(role))
+                    .is_some_and(|&i| i < headers.len());
+            }
+            if let Some(name) = field.strip_prefix("column:") {
+                return headers.iter().filter(|s| s.as_str() == name).count() == 1;
+            }
+            let Some(name) = field.strip_prefix("calc:") else {
+                return false;
+            };
+            let Some(calc) = def.computed_fields.iter().find(|f| f.key == name) else {
+                return false;
+            };
+            if !stack.insert(name.to_owned()) {
+                return false;
+            }
+            let ok = present(def, headers, &calc.field, stack)
+                && (calc.other_field.is_empty() || present(def, headers, &calc.other_field, stack));
+            stack.remove(name);
+            ok
+        }
+        let bound = |field: &str| present(self, headers, field, &mut HashSet::new());
+        self.conditions.iter().all(|c| {
+            let first = !matches!(c.operator.as_str(), "empty" | "not-empty");
+            let second = matches!(
+                c.operator.as_str(),
+                "number-between" | "number-outside" | "date-between" | "date-outside"
+            );
+            bound(&c.field)
+                && (!first || c.value_source != "field" || bound(&c.value))
+                && (!second || c.value2_source != "field" || bound(&c.value2))
+        }) && (matches!(self.aggregate.as_str(), "count" | "percent")
+            || bound(&self.aggregate_field))
+            && [
+                &self.group_by,
+                &self.group_by_secondary,
+                &self.group_by_tertiary,
+            ]
+            .iter()
+            .all(|f| f.is_empty() || bound(f))
+    }
+}
+
 fn resolve_field(
     field: &str,
     row: &[String],
@@ -2160,6 +2216,9 @@ impl super::tableaux::Source<'_> {
             def.grain = self.grain();
             def.mapping = Some(mapping.clone());
             def.bindings = Some(mapping.indices(&self.table.headers));
+            if !def.has_inputs(&self.table.headers) {
+                return Err(super::tableaux::UNSUP);
+            }
             def.cohort = Some(cohort);
         }
         let rows = indices
@@ -2778,6 +2837,41 @@ mod tests {
             "percentile": 90,
             "conditions": []
         })
+    }
+    #[test]
+    fn missing_ambiguous_and_computed_inputs_cannot_report_fictitious_counts() {
+        let mut query = parse_query(&def(
+            "11111111111111111111111111111111",
+            "Historique",
+            "total",
+        ))
+        .unwrap();
+        let headers = ["Lieu".to_owned(), "Groupe".to_owned(), "Lieu".to_owned()];
+        query.bindings = Some(BTreeMap::from([("group", 1)]));
+        assert!(query.has_inputs(&headers));
+        query.group_by = "column:Lieu".into();
+        assert!(!query.has_inputs(&headers));
+        query.group_by = "role:group".into();
+        assert!(query.has_inputs(&headers));
+        query.group_by_secondary = "role:city".into();
+        assert!(!query.has_inputs(&headers));
+        query.group_by_secondary.clear();
+        query.computed_fields.push(ComputedDef {
+            key: "delta".into(),
+            label: "Délai".into(),
+            function: "difference".into(),
+            field: "role:group".into(),
+            other_field: "role:missing".into(),
+            constant: String::new(),
+            unit: String::new(),
+        });
+        query.aggregate = "mean".into();
+        query.aggregate_field = "calc:delta".into();
+        assert!(!query.has_inputs(&headers));
+        query.computed_fields[0].other_field = "column:Groupe".into();
+        assert!(query.has_inputs(&headers));
+        query.computed_fields[0].other_field = "calc:delta".into();
+        assert!(!query.has_inputs(&headers));
     }
     #[test]
     fn list_lists_seeds_and_sorted_catalog() {

@@ -581,7 +581,7 @@ fn clipped_cell(text: &str) -> String {
     }
     text.to_owned()
 }
-pub(in crate::ui::original::demo) fn page(
+pub(in crate::ui::original) fn page(
     table: &super::super::List,
     rows: &[usize],
     a: &Value,

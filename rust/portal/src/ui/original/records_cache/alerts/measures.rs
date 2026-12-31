@@ -7,7 +7,7 @@ use demo::tableaux::participation::{is_missing, members};
 mod facts;
 use facts::{Record, elapsed, range};
 
-pub(super) struct Metric {
+pub(in crate::ui::original::records_cache) struct Metric {
     pub key: String,
     pub label: String,
     pub value: Option<f64>,
@@ -24,6 +24,7 @@ struct Survey<'a> {
     values: Vec<Metric>,
     grain: &'static str,
     records: &'a [Record],
+    keep_rows: bool,
     wanted: Option<&'a HashSet<&'a str>>,
 }
 impl Survey<'_> {
@@ -48,7 +49,7 @@ impl Survey<'_> {
                 value,
                 unit: unit.into(),
                 sample,
-                rows: if self.wanted.is_some() {
+                rows: if self.keep_rows {
                     rows.into()
                 } else {
                     Arc::default()
@@ -70,7 +71,7 @@ impl Survey<'_> {
         let mut rows = Vec::new();
         let value = available.then(|| {
             let matches = self.records.iter().enumerate().filter(|(_, r)| filter(r));
-            if self.wanted.is_none() {
+            if !self.keep_rows {
                 matches.count() as f64
             } else {
                 rows.extend(matches.map(|(i, _)| i));
@@ -145,7 +146,7 @@ impl Survey<'_> {
             let low = values[rank.floor() as usize];
             Some(low + (values[rank.ceil() as usize] - low) * rank.fract())
         };
-        let rows: Arc<[usize]> = if self.wanted.is_some() {
+        let rows: Arc<[usize]> = if self.keep_rows {
             rows.into()
         } else {
             Arc::default()
@@ -172,6 +173,13 @@ impl Survey<'_> {
 }
 
 pub(super) fn all(ctx: &Context<'_>, wanted: Option<&HashSet<&str>>) -> Local<Vec<Metric>> {
+    survey(ctx, wanted, wanted.is_some())
+}
+pub(super) fn survey(
+    ctx: &Context<'_>,
+    wanted: Option<&HashSet<&str>>,
+    keep_rows: bool,
+) -> Local<Vec<Metric>> {
     let Some(source) = &ctx.source else {
         return Ok(vec![]);
     };
@@ -205,6 +213,7 @@ pub(super) fn all(ctx: &Context<'_>, wanted: Option<&HashSet<&str>>) -> Local<Ve
         grain,
         records: &records,
         wanted,
+        keep_rows,
         values: Vec::new(),
     };
     v.count("total", "Relevé", true, n, |_| true);

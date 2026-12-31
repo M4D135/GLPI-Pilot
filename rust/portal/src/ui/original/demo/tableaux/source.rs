@@ -219,6 +219,7 @@ impl<'a> Source<'a> {
             "unassigned" => &[2, 14],
             "active-incidents" | "active-requests" => &[2, 13],
             "without-technician" => &[2, 7],
+            "group-only" => &[2, 7, 14],
             "without-group" | "active-multiple-groups" => &[2, 14],
             "active-no-author" => &[2, 9, 10],
             "active-no-category" => &[2, 8],
@@ -312,6 +313,7 @@ impl<'a> Source<'a> {
             "unassigned" => active && members(7).is_empty() && empty(14),
             "without-technician" => active && members(7).is_empty(),
             "without-group" => active && members(14).is_empty(),
+            "group-only" => active && members(7).is_empty() && !empty(14),
             "active-incidents" => active && self.cell(i, 13).eq_ignore_ascii_case("incident"),
             "active-requests" => {
                 active

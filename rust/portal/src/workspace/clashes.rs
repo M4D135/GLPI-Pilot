@@ -21,6 +21,26 @@ impl Store {
         }
         let mut next = self.data.clone();
         next.cache.queue_resolution(group, items)?;
+        self.publish_calendar(next, guard)
+    }
+
+    pub(crate) fn commit_shared_agenda(
+        &self,
+        role: Role,
+        updates: Vec<(u64, Item)>,
+        guard: impl Fn() -> Result<()>,
+    ) -> Result<()> {
+        require(role, false)?;
+        guard()?;
+        if self.calendar_cache().1 == "local" || self.data.cache.identity.is_empty() {
+            return Err(INVALID);
+        }
+        let mut next = self.data.clone();
+        next.cache.queue_appointments(updates)?;
+        self.publish_calendar(next, guard)
+    }
+
+    fn publish_calendar(&self, mut next: Data, guard: impl Fn() -> Result<()>) -> Result<()> {
         next.revision = next.revision.checked_add(1).ok_or(INVALID)?;
         let bytes = next.protected()?;
         team::write_checked(&self.root.join("workspace.v1"), &bytes, true, || {

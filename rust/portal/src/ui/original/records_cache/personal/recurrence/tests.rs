@@ -51,6 +51,8 @@ fn recurrence_640_compares_23_calls_across_12_source_histories() {
                 |m| {
                     let raw = &case["archives"][m["index"].as_u64().unwrap() as usize];
                     Ok(ledger::Payload {
+                        dashboard: None,
+                        queries: None,
                         headers: serde_json::from_value(raw["headers"].clone()).unwrap(),
                         rows: serde_json::from_value(raw["rows"].clone()).unwrap(),
                         mapping: mapping.clone(),

@@ -27,15 +27,16 @@ fn request(batch: &Batch) -> Result<String> {
     }
     if !identifier(&batch.mutation_id)
         || !(1..=200).contains(&members.len())
-        || batch.resolves_groups.len() != 1
-        || !identifier(&batch.resolves_groups[0])
+        || batch.resolves_groups.len() > 200
+        || batch.resolves_groups.iter().any(|key| !identifier(key))
+        || batch.resolves_groups.windows(2).any(|p| p[0] >= p[1])
     {
         return Err(INVALID);
     }
     Ok(hash(format!(
         "{}\nresolve:{}",
         members.into_values().collect::<Vec<_>>().join("\n"),
-        batch.resolves_groups[0]
+        batch.resolves_groups.join(",")
     )))
 }
 fn verify(batch: &Batch, data: &str) -> Result<()> {
@@ -43,6 +44,7 @@ fn verify(batch: &Batch, data: &str) -> Result<()> {
     let rows = v["receipts"].as_array().ok_or(INVALID)?;
     let expected = match v["outcome"].as_str() {
         Some("conflict") => json!([]),
+        Some("unchanged") if batch.resolves_groups.is_empty() => json!([]),
         Some("accepted") => json!(batch.resolves_groups),
         _ => return Err(INVALID),
     };
@@ -71,6 +73,7 @@ pub(super) fn push_group(tx: &mut Transaction<'_>, batch: &Batch) -> Result<()> 
     }
     let mut before = BTreeMap::new();
     let mut conflict = false;
+    let mut unchanged = batch.resolves_groups.is_empty();
     for c in &batch.mutations {
         let record = tx
             .query_opt(
@@ -85,17 +88,23 @@ pub(super) fn push_group(tx: &mut Transaction<'_>, batch: &Batch) -> Result<()> 
             if current.id != c.item.id || current.kind != c.item.kind {
                 return Err(INVALID);
             }
-            if current.central_revision != c.base_revision
-                && content(&current)? != content(&c.item)?
-            {
-                conflict = true
+            if content(&current)? != content(&c.item)? {
+                unchanged = false;
+                conflict |= current.central_revision != c.base_revision;
             }
             before.insert(current.id.clone(), current);
-        } else if c.base_revision != 0 {
-            conflict = true
+        } else {
+            unchanged = false;
+            conflict |= c.base_revision != 0;
         }
     }
-    let outcome = if conflict { "conflict" } else { "accepted" };
+    let outcome = if conflict {
+        "conflict"
+    } else if unchanged {
+        "unchanged"
+    } else {
+        "accepted"
+    };
     let reason = if conflict {
         "calendar-batch-conflict"
     } else {
@@ -111,6 +120,11 @@ pub(super) fn push_group(tx: &mut Transaction<'_>, batch: &Batch) -> Result<()> 
     let resolved_json = resolved.to_string();
     for change in &batch.mutations {
         let item = &change.item;
+        if unchanged {
+            let current = before.remove(&item.id).ok_or(INVALID)?;
+            receipts.push(json!({"outcome":outcome,"current":current}));
+            continue;
+        }
         let mut next = if conflict {
             before.remove(&item.id).unwrap_or_else(|| {
                 let mut removed = item.clone();

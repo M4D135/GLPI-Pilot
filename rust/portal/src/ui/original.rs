@@ -530,8 +530,17 @@ impl Host {
         if records_cache::technicians::OPS.contains(&op) && role == Role::User {
             return Err("Cette opération nécessite le profil Technicien ou Administrateur.");
         }
-        if op == "calendar.suggest"
-            || demo::diary::live::schedule::changes::OPS.contains(&op)
+        if matches!(
+            op,
+            "calendar.suggest"
+                | "calendar.get"
+                | "calendar.summary"
+                | "calendar.item"
+                | "calendar.identity"
+                | "calendar.resource.save"
+                | "calendar.tickets"
+                | "calendar.reminders.check"
+        ) || demo::diary::live::schedule::changes::OPS.contains(&op)
             || demo::diary::live::schedule::changes::clashes::OPS.contains(&op)
         {
             demo::diary::live::schedule::slots::access(role)?;

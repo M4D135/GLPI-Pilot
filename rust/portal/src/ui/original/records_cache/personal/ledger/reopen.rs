@@ -122,7 +122,7 @@ impl Host {
         self.relais_live.clear();
         self.records_cache = Default::default();
         self.records_cache.file = Some(file);
-        self.personal = Default::default();
+        self.personal.after_reopen();
         self.fichier = None;
         self.feedback = None;
         self.proposed = None;

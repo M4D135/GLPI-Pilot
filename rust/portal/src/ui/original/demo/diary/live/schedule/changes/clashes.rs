@@ -6,7 +6,7 @@ use crate::team::clashes::Group;
 mod host;
 #[cfg(test)]
 mod tests;
-mod versions;
+pub(super) mod versions;
 
 pub(in crate::ui::original) const OPS: &[&str] = &[
     "calendar.conflicts.list",

@@ -92,19 +92,7 @@ fn lookup(cache: &Cache, id: &str) -> Local<Value> {
     // Item keeps its private envelope fields behind its wire format. Do not
     // return this envelope (body, assignee, internal keys, mutation metadata).
     let mut envelope = serde_json::to_value(item).map_err(|_| INVALID)?;
-    let local = envelope["revision"].as_u64().ok_or(INVALID)?;
-    // Shared v1 strips local revisions on publication. Its optimistic version
-    // is the central revision, with at most one outstanding mutation per ID.
-    let revision = if local > 0 {
-        local
-    } else {
-        item.central_revision
-            .checked_add(u64::from(pending.is_some()))
-            .ok_or(INVALID)?
-    };
-    if revision > i64::MAX as u64 {
-        return Err(INVALID);
-    }
+    let revision = item.agenda_revision(pending.is_some())?;
     let mut visit: Intervention =
         serde_json::from_value(envelope["payload"].take()).map_err(|_| INVALID)?;
     visit.revision = revision;

@@ -3,6 +3,7 @@
 pub(crate) mod business;
 pub(crate) mod clashes;
 pub(crate) mod contributions;
+mod editor;
 mod meetings;
 pub(crate) use meetings::ticket_key;
 mod server;
@@ -478,6 +479,8 @@ pub struct Cache {
     pub conflicts: BTreeMap<String, Item>,
     #[serde(default, skip_serializing_if = "clashes::Ledger::empty")]
     pub(crate) clashes: clashes::Ledger,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    appointments: BTreeMap<String, editor::Appointment>,
 }
 impl Change {
     pub(crate) fn new_tour(title: &str, body: &str, payload: &serde_json::Value) -> Result<Self> {
@@ -570,6 +573,7 @@ impl Cache {
             }
         }
         let pushed = receipts.len() + grouped.len();
+        self.number_appointments(&mut log.items, publish)?;
         self.acknowledge(log.clashes, &batches);
         for (id, conflict) in receipts {
             let change = self.pending.remove(&id).ok_or(INVALID)?;

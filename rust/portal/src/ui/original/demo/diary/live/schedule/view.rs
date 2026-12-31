@@ -199,9 +199,14 @@ impl Context<'_> {
     }
     fn sync(&self) -> Value {
         let enabled = self.plan.mode != "local";
-        json!({"enabled":enabled,"mode":self.plan.mode,"simulated":self.simulated,"state":"idle",
+        let mode = if self.plan.mode == "postgresql" {
+            "postgres"
+        } else {
+            self.plan.mode
+        };
+        json!({"enabled":enabled,"mode":mode,"simulated":self.simulated,"state":"idle",
         "pending":self.plan.pending,"conflicts":self.plan.conflicts,"lastSuccess":null,"nextSync":null,
-        "label":if enabled{"Planning partagé, état local"}else{"Planning enregistré sur ce poste"}})
+        "label":if enabled{"Prêt"}else{"Planning enregistré sur ce poste"}})
     }
     pub(super) fn render(
         &self,

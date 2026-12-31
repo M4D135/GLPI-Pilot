@@ -1,11 +1,13 @@
-//! Mutations of the active, private calendar. Stage an entire change, then
-//! publish the encrypted file once, including series and undo batches.
+//! One protected local commit for a series, move or undo. Private edits
+//! stay private. Shared edits enter the attached workspace's durable queue.
 use super::*;
 use crate::{ui::original::event, workspace::Store};
 use std::collections::VecDeque;
 use std::time::{Duration, Instant as Clock};
 
 pub(in crate::ui::original) mod clashes;
+#[cfg(test)]
+mod editor;
 mod prepare;
 mod review;
 #[cfg(test)]
@@ -66,9 +68,10 @@ pub(in crate::ui::original) struct Edits {
     scope: String,
     undos: VecDeque<Pending>,
     shifts: VecDeque<Pending>,
+    committed: Vec<String>,
 }
 
-fn current<'a>(cache: &'a Cache, id: &str) -> Option<&'a team::Item> {
+pub(super) fn current<'a>(cache: &'a Cache, id: &str) -> Option<&'a team::Item> {
     cache
         .pending
         .get(id)
@@ -89,10 +92,11 @@ fn expected(a: &Value) -> Local<Option<u64>> {
             .ok_or(VERSION),
     }
 }
-fn check_revision(item: Option<&team::Item>, rev: Option<u64>) -> Local<()> {
-    if item.map_or(rev.unwrap_or_default() != 0, |p| {
-        Some(p.local_revision()) != rev
-    }) {
+fn check_revision(cache: &Cache, item: Option<&team::Item>, rev: Option<u64>) -> Local<()> {
+    let stored = item
+        .map(|p| p.agenda_revision(cache.pending.contains_key(&p.id)))
+        .transpose()?;
+    if stored.map_or(rev.unwrap_or_default() != 0, |p| Some(p) != rev) {
         return Err(STALE);
     }
     if item.is_some_and(|p| p.deleted) {
@@ -101,6 +105,31 @@ fn check_revision(item: Option<&team::Item>, rev: Option<u64>) -> Local<()> {
     Ok(())
 }
 
+// Never trust merge metadata from the editor. Edits before the next
+// synchronization must retain the original server base, not each other.
+fn record_base(cache: &Cache, value: &mut Intervention) -> Local<()> {
+    value.merge_base = None;
+    if value.recurrence.is_some() {
+        return Ok(());
+    }
+    let Some(row) = current(cache, &value.id).filter(|v| !v.deleted && v.central_revision > 0)
+    else {
+        return Ok(());
+    };
+    let old = read_visit(cache, &value.id)?;
+    if old.recurrence.is_none() && old.series_id == value.series_id {
+        value.merge_base = if cache.pending.contains_key(&value.id) {
+            old.merge_base
+                .filter(|m| m.revision == row.central_revision)
+        } else {
+            Some(MergeBase {
+                revision: row.central_revision,
+                fields: clashes::versions::fields(&old)?,
+            })
+        };
+    }
+    Ok(())
+}
 struct Transaction<'a> {
     store: &'a Store,
     cache: &'a Cache,
@@ -122,6 +151,14 @@ impl Edits {
         self.shifts.retain(|d| d.expires > now);
     }
 
+    fn notice(&self, op: &str, a: &Value) -> Value {
+        match op {
+            "calendar.remove" => json!({"id":a["id"],"removed":true}),
+            "calendar.undo" => json!({"undone":true,"ids":self.committed}),
+            _ => json!({"saved":true,"ids":self.committed}),
+        }
+    }
+
     fn perform(
         &mut self,
         tx: &Transaction<'_>,
@@ -130,7 +167,13 @@ impl Edits {
         valid: impl Fn() -> Local<()>,
     ) -> Local<Value> {
         valid()?;
-        if tx.view.plan.mode != "local" || tx.view.simulated || !tx.cache.identity.is_empty() {
+        self.committed.clear();
+        slots::access(tx.role)?;
+        let shared = tx.view.plan.mode != "local";
+        if tx.view.simulated
+            || shared == tx.cache.identity.is_empty()
+            || tx.store.calendar_cache().1 != tx.view.plan.mode
+        {
             return Err(LOCAL);
         }
         let token = if matches!(op, "calendar.shift" | "calendar.undo") {
@@ -151,7 +194,9 @@ impl Edits {
                     .clone();
                 for edit in &mut entries {
                     let cur = current(tx.cache, &edit.value.id).ok_or(MISSING)?;
-                    if cur.local_revision() != edit.expected {
+                    if cur.agenda_revision(tx.cache.pending.contains_key(&edit.value.id))?
+                        != edit.expected
+                    {
                         return Err(OUTDATED);
                     }
                     edit.audit(tx.author, "undo", "Dernière modification locale annulée.")?;
@@ -166,7 +211,11 @@ impl Edits {
                     .ok_or(MOVED)?
                     .edits;
                 for change in entries {
-                    check_revision(current(tx.cache, &change.value.id), Some(change.expected))?;
+                    check_revision(
+                        tx.cache,
+                        current(tx.cache, &change.value.id),
+                        Some(change.expected),
+                    )?;
                 }
                 entries.clone()
             }
@@ -217,6 +266,11 @@ impl Edits {
                 return Ok(review);
             }
         }
+        let extra = if shared && matches!(op, "calendar.save" | "calendar.shift") {
+            tx.participants(&edits)?
+        } else {
+            Vec::new()
+        };
         let undo = op == "calendar.undo";
         let ticket = team::guid()?;
         let mut restored = Vec::new();
@@ -238,15 +292,21 @@ impl Edits {
                 });
             }
             edit.value.revision = revision;
+            if shared && !edit.deleted {
+                record_base(tx.cache, &mut edit.value)?;
+            }
             if !edit.value.valid(false) {
                 return Err(INVALID);
             }
             let raw = serde_json::to_value(&edit.value).map_err(|_| INVALID)?;
-            let row = team::Item::private_visit(&raw, tx.author, edit.deleted, old)?;
+            let mut row = team::Item::private_visit(&raw, tx.author, edit.deleted, old)?;
             if op == "calendar.save" {
                 let metadata = serde_json::to_value(&row).map_err(|_| INVALID)?;
                 replies.push(json!({"intervention":raw,"revision":revision,"pending":true,"conflicts":0,"deleted":false,
                     "author":tx.author,"updatedAt":metadata["updatedAt"],"history":edit.value.history}));
+            }
+            if let Some(previous) = old {
+                forward::keep(previous, &mut row)?;
             }
             batch.push((edit.expected, row));
         }
@@ -261,7 +321,14 @@ impl Edits {
                 "checkedFrom":review["checkedFrom"],"checkedTo":review["checkedTo"]})
             }
         };
-        tx.store.commit_appointments(tx.role, batch, valid)?;
+        let ids = batch.iter().map(|(_, i)| i.id.clone()).collect();
+        if shared {
+            batch.extend(extra);
+            tx.store.commit_shared_agenda(tx.role, batch, valid)?;
+        } else {
+            tx.store.commit_appointments(tx.role, batch, valid)?;
+        }
+        self.committed = ids;
         if undo {
             self.undos.retain(|p| p.token != token);
         } else {
@@ -319,8 +386,10 @@ impl Host {
                 archives::site(&self.settings.value)?
             };
             let prefs = crate::library::sharing::Settings::load(&base, &site, role)?;
-            let author = prefs.calendar_author()?;
-            state.bind(crate::hash(json!([site, author, epoch]).to_string()));
+            let author = prefs.calendar_author(store)?;
+            state.bind(crate::hash(
+                json!([site, author, epoch, cache.identity, store.destination()]).to_string(),
+            ));
             let tx = Transaction {
                 view,
                 store,
@@ -334,13 +403,7 @@ impl Host {
         let answer = result?;
         if answer["saved"] == true {
             self.calendar_reminders = None;
-            let notice = match op {
-                "calendar.remove" => json!({"id":a["id"],"removed":true}),
-                "calendar.undo" => json!({"undone":true}),
-                _ => {
-                    json!({"saved":true,"ids":answer["items"].as_array().into_iter().flatten().map(|r|&r["intervention"]["id"]).collect::<Vec<_>>()})
-                }
-            };
+            let notice = self.agenda_edits.notice(op, a);
             // Publication is already durable: never invite a duplicate write
             // by turning a disconnected WebView into a failed transaction.
             let _ = event(web, "calendar.changed", notice);

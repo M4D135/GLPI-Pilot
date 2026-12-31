@@ -94,7 +94,7 @@ impl Host {
                 archives::site(&self.settings.value)?
             };
             let prefs = crate::library::sharing::Settings::load(&base, &site, role)?;
-            let author = prefs.calendar_author()?;
+            let author = prefs.calendar_author(store)?;
             let registry = store.clash_storage_path();
             let mut io = Windows {
                 window: win,

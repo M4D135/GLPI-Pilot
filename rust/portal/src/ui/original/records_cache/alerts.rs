@@ -9,6 +9,26 @@ use std::sync::Arc;
 
 mod evaluate;
 mod measures;
+pub(super) use measures::Metric;
+// A historical observation is never allowed to advance a live alert rule.
+pub(super) fn observed(
+    source: Source<'_>,
+    settings: &Value,
+    now: Time,
+    role: Role,
+    detail: bool,
+) -> Local<Vec<Metric>> {
+    let context = Context {
+        source: Some(source),
+        role,
+        settings,
+        now,
+        session: &Value::Null,
+        revision: 0,
+    };
+    let names = HashSet::from(["total", "active", "overdue", "high"]);
+    measures::survey(&context, (!detail).then_some(&names), detail)
+}
 mod storage;
 #[cfg(test)]
 mod tests;

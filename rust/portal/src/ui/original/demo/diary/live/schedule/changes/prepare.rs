@@ -102,7 +102,7 @@ impl Transaction<'_> {
     fn previous(&self, a: &Value) -> Local<Intervention> {
         let id = param(a, "id", 32, "")?;
         let visit = read_visit(self.cache, id)?;
-        check_revision(current(self.cache, id), expected(a)?)?;
+        check_revision(self.cache, current(self.cache, id), expected(a)?)?;
         Ok(visit)
     }
 
@@ -119,7 +119,7 @@ impl Transaction<'_> {
         if current.is_some_and(|item| item.kind != "calendar-intervention") {
             return Err("Cette identité n’appartient pas à une intervention.");
         }
-        check_revision(current, expected(a)?)?;
+        check_revision(self.cache, current, expected(a)?)?;
         let previous = current.map(|p| read_visit(self.cache, &p.id)).transpose()?;
         let mut scope = param(a, "scope", 20, "series")?;
         if !matches!(scope, "series" | "occurrence" | "following") {
