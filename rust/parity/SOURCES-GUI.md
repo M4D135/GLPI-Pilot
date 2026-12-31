@@ -412,3 +412,16 @@ La référence `--alertseries` complète les mesures sur quatre configurations p
 ## Plannings et conflits simultanés
 
 `--calendarpairs` enregistre sept demandes dans la base SQLite jetable, dont un refus de profil et deux divergences pour le même rendez-vous. La projection Rust décompte séparément les conflits par identifiant. `--calendarclock` compare les quatorze états exposés par la fiche et le résumé, après réouverture ou changement de destination. Les dates fixes sont injectées uniquement dans le profil temporaire. Les pannes et interruptions de synchronisation ne sont pas couvertes par ce dernier essai.
+
+## Calendrier par profil, tournées, export de carte, total, conservation et routines
+
+Les options `--calendarroles`, `--calendarroutes`, `--mapexport`, `--librarytotal`, `--retentiondesk` et `--routinedesk` de SourceSessionReference produisent chacune un fichier sur une destination neuve. Sous Windows, exécuter les tests du portail avec les filtres `calendar_roles`, `calendar_routes`, `mapexport_`, `retentiondesk_` et `routinedesk_`, ainsi que les tests du module `relais_live::connection::totals`.
+
+- Les 97 appels du calendrier rejouent l’aperçu, le déplacement, l’enregistrement et la synchronisation pour chaque profil, avec réouverture du registre à chaque étape. Un aperçu ne franchit ni un changement de profil, ni une expiration, ni une réouverture. Un identifiant falsifié n’est pas ramené à la série connue.
+- Les 31 appels des tournées relisent le registre chiffré et l’agenda réel à chaque appel. Les étapes enregistrées ou terminées bloquent les créneaux proposés. Les tournées d’un autre portail, d’un profil verrouillé ou d’un registre corrompu sont exclues. Le passage de minuit UTC et deux tournées qui se chevauchent sont testés séparément. Aucun écran ni réseau n’intervient dans cet essai.
+- Les 40 exports CSV et Excel depuis la carte combinent lieux, panier, recherche et tri, y compris une sélection périmée ou invalide. Le client transmet des numéros de ligne issus du résultat de la carte Rust. Un nom de lieu ou un périmètre fourni par la page n’autorise jamais un export.
+- Les 70 appels du total des tickets couvrent les profils, les modes et les refus. La page peut demander un total, jamais en fournir un. Seule la session native apporte l’identité, l’observation et les titres. Le total reste indisponible hors source vérifiée.
+- Les 21 appels de conservation lisent et enregistrent la durée, le nombre maximal d’archives et le budget disque pour tous les profils. Un refus conserve les réglages précédents et les valeurs injectées sont rejetées. Les anciens profils restent lisibles.
+- Les 29 appels de planification lisent et enregistrent la même planification chiffrée que le panneau Sources. Lire ou enregistrer ne rattache ni navigateur, ni partage, ni tâche de fond. Une source non vérifiée, un conflit ou une annulation n’activent jamais de collecte. Le journal des services et la santé des sources ne sont pas couverts.
+
+Le tri privé expliqué, la relecture d’une journée et le mode compact sont des extensions du client Rust. Ils ne modifient pas le décompte des 537 commandes. Les extensions de la fenêtre d’origine sont contrôlées avec des fins de ligne Windows et Unix.
