@@ -80,6 +80,7 @@ fn request(
     url: &Url,
     host: &str,
     agent: &str,
+    offset: Option<u64>,
     guard: impl Fn() -> Local<()>,
 ) -> Local<(u32, Body)> {
     let domain = wide(host);
@@ -120,7 +121,19 @@ fn request(
         )?;
         req.set(WINHTTP_OPTION_MAX_RESPONSE_HEADER_SIZE, 32768)?;
         guard()?;
-        check(WinHttpSendRequest(req.0, null(), 0, null(), 0, 0, 0))?;
+        let headers = offset.map(|start| {
+            if start == 0 {
+                wide("Accept-Encoding: identity\r\n")
+            } else {
+                wide(&format!(
+                    "Accept-Encoding: identity\r\nRange: bytes={start}-\r\n"
+                ))
+            }
+        });
+        let (p, n) = headers
+            .as_ref()
+            .map_or((null(), 0), |s| (s.as_ptr(), (s.len() - 1) as u32));
+        check(WinHttpSendRequest(req.0, p, n, null(), 0, 0, 0))?;
         check(WinHttpReceiveResponse(req.0, null_mut()))?;
         let mut status = 0u32;
         let mut bytes = 4;
@@ -143,14 +156,93 @@ fn request(
     }
 }
 pub(super) fn open(raw: &str, progress: &Progress) -> Local<impl Read + use<>> {
+    open_from(raw, progress, None).map(|(body, _)| body)
+}
+
+pub(super) fn component(offset: u64, progress: &Progress) -> Local<(impl Read + use<>, bool)> {
+    use glpi_pilot::models::opencode::BYTES;
+    if offset >= BYTES as u64 {
+        return Err(INVALID);
+    }
+    open_from(&component_url(),progress,Some(offset)).map_err(|e|if e==NETWORK {
+        "Le dépôt du composant est injoignable. Vérifiez la connexion, puis relancez le téléchargement : il reprendra où il s’est arrêté."
+    }else{e})
+}
+
+fn field(req: &Handle, key: u32) -> Local<Option<String>> {
+    let mut buffer = [0u16; 128];
+    let mut size = std::mem::size_of_val(&buffer) as u32;
+    // SAFETY: the live request is queried synchronously into a fixed UTF-16
+    // buffer. Header names are built-in numeric constants.
+    let ok = unsafe {
+        WinHttpQueryHeaders(
+            req.0,
+            key,
+            null(),
+            buffer.as_mut_ptr().cast(),
+            &mut size,
+            null_mut(),
+        )
+    };
+    if ok == 0 {
+        // SAFETY: no intervening system call after the failed query.
+        if unsafe { windows_sys::Win32::Foundation::GetLastError() }
+            == ERROR_WINHTTP_HEADER_NOT_FOUND
+        {
+            return Ok(None);
+        }
+        return Err(NETWORK);
+    }
+    let raw = buffer.get(..size as usize / 2).ok_or(NETWORK)?;
+    String::from_utf16(raw).map(Some).map_err(|_| NETWORK)
+}
+
+// The release is served in a single segment. Only the exact remaining
+// range can be appended. A full HTTP 200 response restarts from zero.
+fn segment(
+    status: u32,
+    offset: u64,
+    content_range: Option<&str>,
+    length: Option<&str>,
+) -> Local<bool> {
+    let total = glpi_pilot::models::opencode::BYTES as u64;
+    let resume = match status {
+        206 if offset < total
+            && content_range == Some(format!("bytes {offset}-{}/{total}", total - 1).as_str()) =>
+        {
+            true
+        }
+        206 => return Err("La plage reçue ne correspond pas à celle demandée."),
+        200 if content_range.is_none() => false,
+        _ => return Err("Réponse de téléchargement inattendue."),
+    };
+    let expected = if resume { total - offset } else { total };
+    if length.is_some_and(|s| s.parse::<u64>() != Ok(expected)) {
+        return Err("La taille annoncée diffère de celle publiée pour ce modèle.");
+    }
+    Ok(resume)
+}
+
+fn open_from(raw: &str, progress: &Progress, offset: Option<u64>) -> Local<(Body, bool)> {
     let github = raw == component_url() || super::cuda::allowed(raw);
     let mut url = Url::parse(raw).map_err(|_| INVALID)?;
     for hop in 0..6 {
         progress.check()?;
         let domain = host(&url, hop == 0, github)?;
-        let (status, body) = request(&url, domain, "GLPI-Pilot/6.4", || progress.check())?;
+        let (status, body) = request(&url, domain, "GLPI-Pilot/6.4", offset, || progress.check())?;
+        if let Some(start) = offset
+            && matches!(status, 200 | 206)
+        {
+            let append = segment(
+                status,
+                start,
+                field(&body.request, WINHTTP_QUERY_CONTENT_RANGE)?.as_deref(),
+                field(&body.request, WINHTTP_QUERY_CONTENT_LENGTH)?.as_deref(),
+            )?;
+            return Ok((body, append));
+        }
         if status == 200 {
-            return Ok(body);
+            return Ok((body, false));
         }
         let req = &body.request;
         let mut bytes;
@@ -180,6 +272,21 @@ pub(super) fn component_url() -> String {
         "https://github.com/anomalyco/opencode/releases/download/v{}/opencode-windows-x64-baseline.zip",
         glpi_pilot::models::opencode::VERSION
     )
+}
+#[test]
+fn harnessdesk_validates_range_before_overwriting_or_appending_a_partial() {
+    let n = glpi_pilot::models::opencode::BYTES;
+    let field = format!("bytes 42-{}/{n}", n - 1);
+    let remaining = (n - 42).to_string();
+    assert_eq!(segment(206, 42, Some(&field), Some(&remaining)), Ok(true));
+    assert_eq!(segment(200, 42, None, Some(&n.to_string())), Ok(false));
+    assert!(segment(200, 42, None, Some(&remaining)).is_err());
+    assert!(segment(206, 41, Some(&field), None).is_err());
+    assert!(segment(206, 42, None, None).is_err());
+    assert!(segment(206, 42, Some(&field), Some("42")).is_err());
+    assert!(segment(206, 42, Some("bytes 42-45/*"), Some("4")).is_err());
+    assert!(segment(200, 42, Some(&field), None).is_err());
+    assert!(segment(416, 42, None, None).is_err());
 }
 #[test]
 fn pinned_release_is_separate_from_model_sources() {
@@ -242,7 +349,7 @@ pub(in crate::ui::original) fn terrain(
     };
     budget()?;
     let domain = url.host_str().ok_or(INVALID)?;
-    let (status, mut body) = request(url, domain, "GLPI-Pilot-Terrain/1.0", budget)?;
+    let (status, mut body) = request(url, domain, "GLPI-Pilot-Terrain/1.0", None, budget)?;
     if (300..400).contains(&status) {
         return Err(
             "Le fournisseur redirige vers une autre adresse ; vérifiez son adresse sans transmettre automatiquement les coordonnées.",

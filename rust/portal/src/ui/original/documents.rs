@@ -1,13 +1,13 @@
 //! Original WebView handlers for the 12 guide management & PDF OCR commands
 //! (`relais.documents.{import,commit,priority,describe,versions,process,cancel,remove,query}`
 //! and `relais.documents.ocr.{select,preview,import}`).
-//! Delegates storage and cryptographic integrity to `crate::guides::{Hub, Selection, scan::Scan,original::queue::Job}`.
+//! Delegates storage and cryptographic integrity to `crate::guides::{Hub, Selection, scan::Review,original::queue::Job}`.
 use super::*;
 use crate::{
     guides::{
         Hub, Selection,
         original::{self as guides_api, queue::Job},
-        scan::Scan,
+        scan::Review,
     },
     site::Site,
 };
@@ -31,12 +31,11 @@ const ERR_UNAVAILABLE: &str =
     "Fermez la simulation et déverrouillez le poste pour gérer les guides locaux.";
 const ERR_EXPIRED_SELECTION: &str = guides_api::EXPIRED;
 const ERR_EXPIRED_SCAN: &str = guides_api::EXPIRED_SCAN;
-const ERR_REVIEW_FIRST: &str = "Relisez cette page avant de l’importer.";
 
 #[derive(Default)]
 pub(super) struct State {
     selection: guides_api::Slot,
-    scan: Option<(u64, String, Scan, String)>,
+    scan: Option<Review>,
     job: Option<Job>,
     owner: Option<(u64, i64, Role)>,
     progress: Value,
@@ -50,26 +49,6 @@ impl State {
         self.progress = Value::Null;
         self.owner = None;
     }
-}
-
-pub(super) fn mask_unverified_numbers(text: &str) -> String {
-    let mut out = String::with_capacity(text.len());
-    let mut chars = text.chars().peekable();
-    while let Some(c) = chars.next() {
-        if c.is_ascii_digit() {
-            while let Some(&next) = chars.peek() {
-                if next.is_ascii_digit() || matches!(next, '.' | ',' | ':' | '/' | '-') {
-                    chars.next();
-                } else {
-                    break;
-                }
-            }
-            out.push_str("[nombre incertain]");
-        } else {
-            out.push(c);
-        }
-    }
-    out
 }
 
 const BUSY: &str = "Une préparation de documents est déjà en cours. Attendez sa fin ou arrêtez-la.";
@@ -226,6 +205,9 @@ impl Host {
         a: &Value,
     ) -> Local<Value> {
         let role = self.profile.active();
+        if op.starts_with("relais.documents.ocr.") {
+            Review::allowed(role)?;
+        }
         if role == Role::User {
             return Err(PROFILE);
         }
@@ -277,7 +259,7 @@ impl Host {
             "relais.documents.import" => {
                 let paths = match files::documents(
                     win,
-                    "Documents (*.docx;*.md;*.txt;*.xlsx)\0*.docx;*.md;*.markdown;*.txt;*.xlsx\0",
+                    "Documents (*.docx;*.md;*.pdf;*.txt;*.xlsx)\0*.docx;*.md;*.markdown;*.pdf;*.txt;*.xlsx\0",
                 ) {
                     Ok(p) => p,
                     Err("Choix annulé.") => {
@@ -342,92 +324,32 @@ impl Host {
             }
             "relais.documents.ocr.select" => {
                 let path = match files::dialog(win, None, "", "Document PDF (*.pdf)\0*.pdf\0") {
-                    Ok(p) => p,
-                    Err("Choix annulé.") => return Ok(guides_api::cancelled(true)),
+                    Ok(path) => Some(path),
+                    Err("Choix annulé.") => None,
                     Err(e) => return Err(e),
                 };
-                if current_role() != role {
-                    return Err(PROFILE);
-                }
-                let name = path
-                    .file_name()
-                    .and_then(|n| n.to_str())
-                    .unwrap_or("document.pdf")
-                    .to_owned();
-                let (scan, info) = Scan::select(hub.bound(), path)?;
-                let sel_id = team::guid()?;
-                if current_role() != role {
-                    return Err(PROFILE);
-                }
+                let value = Review::select(
+                    &mut self.guides_state.scan,
+                    &hub,
+                    self.revision,
+                    path,
+                    current_role,
+                )?;
                 self.guides_state.owner = Some(self.guide_owner());
-                self.guides_state.scan = Some((self.revision, sel_id.clone(), scan, String::new()));
-                Ok(json!({
-                    "cancelled": false,
-                    "name": name,
-                    "selection": sel_id,
-                    "info": info
-                }))
+                Ok(value)
             }
-            "relais.documents.ocr.preview" => {
-                let sel_id = a["selection"].as_str().unwrap_or("").trim();
-                let page = a["page"]
-                    .as_u64()
-                    .and_then(|n| u32::try_from(n).ok())
-                    .filter(|p| (1..=1000).contains(p))
-                    .ok_or("Page hors du PDF.")?;
-                let (rev, saved_id, scan, _) =
-                    self.guides_state.scan.take().ok_or(ERR_EXPIRED_SCAN)?;
-                if rev != self.revision || saved_id != sel_id {
-                    return Err(ERR_EXPIRED_SCAN);
-                }
-                scan.check(&hub)?;
-                let (next_scan, text) = scan.preview(page)?;
-                let review = team::guid()?;
-                if current_role() != role {
-                    return Err(PROFILE);
-                }
-                self.guides_state.scan = Some((rev, saved_id, next_scan, review.clone()));
-                Ok(json!({
-                    "page": page,
-                    "review": review,
-                    "text": text
-                }))
-            }
-            "relais.documents.ocr.import" => {
-                let sel_id = a["selection"].as_str().unwrap_or("").trim();
-                let review = a["review"].as_str().unwrap_or("").trim();
-                if a["confirmed"] != true || review.is_empty() {
-                    return Err(ERR_REVIEW_FIRST);
-                }
-                let (rev, saved_id, scan, saved_review) =
-                    self.guides_state.scan.take().ok_or(ERR_EXPIRED_SCAN)?;
-                if rev != self.revision
-                    || saved_id != sel_id
-                    || saved_review.is_empty()
-                    || saved_review != review
-                    || scan.page() == 0
-                {
-                    return Err(ERR_REVIEW_FIRST);
-                }
-                let raw_body = a["text"].as_str().unwrap_or("").trim();
-                if raw_body.is_empty() || raw_body.contains('\0') {
-                    return Err("Texte de la page manquant ou illisible.");
-                }
-                let numbers_verified = a["numbersVerified"] == true;
-                let body = if numbers_verified {
-                    raw_body.to_owned()
-                } else {
-                    mask_unverified_numbers(raw_body)
-                };
-                let (next, imported) =
-                    scan.import(&mut hub, &body, numbers_verified, current_role)?;
-                self.revision += 1;
-                self.guides_state.owner = Some(self.guide_owner());
-                self.guides_state.scan = Some((self.revision, saved_id, next, String::new()));
-                Ok(json!({
-                    "imported": true,
-                    "summary": imported
-                }))
+            "relais.documents.ocr.preview" | "relais.documents.ocr.import" => {
+                let command = op
+                    .strip_prefix("relais.documents.ocr.")
+                    .ok_or(UNAVAILABLE)?;
+                Review::request(
+                    &mut self.guides_state.scan,
+                    &mut hub,
+                    self.revision,
+                    command,
+                    a,
+                    current_role,
+                )
             }
             _ => Err(UNAVAILABLE),
         }
@@ -441,7 +363,7 @@ mod tests {
     #[test]
     fn unverified_ocr_numbers_are_masked_consistently() {
         let input = "Serveur 10.20.30.40 port 8443 et ticket 12345";
-        let masked = mask_unverified_numbers(input);
+        let masked = crate::guides::scan::mask_numbers(input);
         assert!(!masked.contains("10.20.30.40"));
         assert!(!masked.contains("8443"));
         assert!(!masked.contains("12345"));

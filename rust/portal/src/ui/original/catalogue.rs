@@ -167,24 +167,25 @@ impl Progress {
     pub(super) fn count(&self) -> u64 {
         self.bytes.load(Ordering::Acquire)
     }
-    pub(super) fn component(&self) -> Local<Vec<u8>> {
-        use glpi_pilot::models::opencode::{ARCHIVE, BYTES};
-        let url = download::component_url();
-        let mut bytes = Vec::new();
-        bytes.try_reserve_exact(BYTES).map_err(|_| team::IO)?;
-        let expected = Part {
-            name: "opencode.zip".into(),
-            bytes: BYTES as u64,
-            sha256: ARCHIVE.into(),
-            download_url: url,
-        };
-        store::write_part(
-            download::open(&expected.download_url, self)?,
-            &mut bytes,
-            &expected,
-            self,
-        )?;
-        Ok(bytes)
+    pub(super) fn count_component(&self, n: u64) {
+        self.bytes.store(n, Ordering::Release);
+    }
+    pub(super) fn component(
+        &self,
+        component: &crate::harness::component::Component,
+        check: impl Fn() -> Local<()>,
+    ) -> Local<()> {
+        let transfer = component.receive(
+            check,
+            capacity,
+            |n| self.count_component(n),
+            || self.check(),
+            |offset| download::component(offset, self),
+        );
+        if transfer.is_err() {
+            self.check()?;
+        }
+        transfer
     }
     pub(super) fn check(&self) -> Local<()> {
         if self.stop.load(Ordering::Acquire) {

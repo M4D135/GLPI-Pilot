@@ -149,16 +149,6 @@ impl Session {
                     assert_eq!(map["importedAt"], true);
                 }
             }
-            if map.contains_key("formats") {
-                assert_eq!(
-                    map.remove("formats").unwrap(),
-                    if native {
-                        json!(["docx", "md", "txt", "xlsx"])
-                    } else {
-                        json!(["pdf", "docx", "md", "txt", "xlsx"])
-                    }
-                );
-            }
             for child in map.values_mut() {
                 self.project(child, native);
             }
@@ -199,21 +189,6 @@ fn guides_640_documents_queries_issued_sources_receipts_and_restart() {
         session.expand(&mut expected);
         session.project(&mut actual, true);
         session.project(&mut expected, false);
-        if case["pick"] == "refus.csv" {
-            // The import button only offers formats currently readable by this port.
-            assert_eq!(
-                actual["rejected"],
-                json!([
-                    "refus.csv · Utilisez TXT, Markdown, DOCX ou XLSX. Pour un PDF scanné, ouvrez la reconnaissance de texte."
-                ])
-            );
-            assert_eq!(
-                expected["rejected"],
-                json!(["refus.csv · Formats pris en charge : DOCX, PDF, MD, TXT et XLSX."])
-            );
-            actual["rejected"] = Value::Null;
-            expected["rejected"] = Value::Null;
-        }
         assert_eq!(actual, expected, "step {n} {command}");
     }
     assert_eq!(denied, 41);

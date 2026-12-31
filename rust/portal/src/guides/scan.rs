@@ -1,48 +1,11 @@
 //! Windows PDF rasterization and OCR stay in memory. A preview is never a commit.
 use super::*;
-use windows::{
-    Data::Pdf::{PdfDocument, PdfPageRenderOptions},
-    Graphics::Imaging::BitmapDecoder,
-    Media::Ocr::OcrEngine,
-    Storage::Streams::{DataWriter, InMemoryRandomAccessStream},
-    Win32::System::WinRT::{RO_INIT_MULTITHREADED, RoInitialize, RoUninitialize},
-};
-const OCR: &str = "Reconnaissance impossible. Vérifiez le PDF et les langues de Windows.";
-fn render(bytes: &[u8], page: u32) -> windows::core::Result<(u32, String)> {
-    let stream = InMemoryRandomAccessStream::new()?;
-    let writer = DataWriter::CreateDataWriter(&stream.GetOutputStreamAt(0)?)?;
-    writer.WriteBytes(bytes)?;
-    writer.StoreAsync()?.join()?;
-    writer.DetachStream()?;
-    stream.Seek(0)?;
-    let pdf = PdfDocument::LoadFromStreamAsync(&stream)?.join()?;
-    let count = pdf.PageCount()?;
-    if page == 0 || page > count || count > 1000 {
-        return Ok((count, String::new()));
-    }
-    let sheet = pdf.GetPage(page - 1)?;
-    let size = sheet.Size()?;
-    if !size.Width.is_finite() || !size.Height.is_finite() || size.Width < 1. || size.Height < 1. {
-        return Ok((0, String::new()));
-    }
-    let longest = OcrEngine::MaxImageDimension()?.min(2600) as f32;
-    let scale = (longest / size.Width.max(size.Height)).min(3.);
-    let opts = PdfPageRenderOptions::new()?;
-    opts.SetDestinationWidth((size.Width * scale).max(1.) as u32)?;
-    opts.SetDestinationHeight((size.Height * scale).max(1.) as u32)?;
-    let image = InMemoryRandomAccessStream::new()?;
-    sheet
-        .RenderWithOptionsToStreamAsync(&image, &opts)?
-        .join()?;
-    image.Seek(0)?;
-    let bitmap = BitmapDecoder::CreateAsync(&image)?
-        .join()?
-        .GetSoftwareBitmapAsync()?
-        .join()?;
-    let engine = OcrEngine::TryCreateFromUserProfileLanguages()?;
-    let text = engine.RecognizeAsync(&bitmap)?.join()?.Text()?.to_string();
-    Ok((count, text))
-}
+mod desk;
+mod render;
+pub(crate) use desk::Review;
+use render::process;
+const OCR: &str =
+    "Windows n’a pas pu lire cette page. Vérifiez le PDF et les langues OCR disponibles.";
 #[derive(Clone)]
 pub struct Scan {
     path: PathBuf,
@@ -51,12 +14,6 @@ pub struct Scan {
     bind: (String, u64, Role),
     pages: u32,
     page: u32,
-}
-fn process(b: &[u8], page: u32) -> Result<(u32, String)> {
-    unsafe { RoInitialize(RO_INIT_MULTITHREADED) }.map_err(|_| OCR)?;
-    let result = render(b, page).map_err(|_| OCR);
-    unsafe { RoUninitialize() }
-    result
 }
 impl Scan {
     pub fn select(bind: (String, u64, Role), path: PathBuf) -> Result<(Self, String)> {
@@ -68,7 +25,7 @@ impl Scan {
             return Err(OCR);
         }
         let bytes = local_read(&path, MAX_FILE)?;
-        let (pages, _) = process(&bytes, 0)?;
+        let (pages, _, _) = process(&bytes, 0)?;
         if !(1..=1000).contains(&pages) {
             return Err("Choisissez un PDF de 1 à 1 000 pages.");
         }
@@ -96,8 +53,11 @@ impl Scan {
     }
     fn bytes(&self) -> Result<Vec<u8>> {
         let bytes = local_read(&self.path, MAX_FILE)?;
-        if self.created.elapsed() > Duration::from_secs(1200) || hash(&bytes) != self.digest {
-            return Err(STALE);
+        if self.created.elapsed() > Duration::from_secs(1200) {
+            return Err(original::EXPIRED_SCAN);
+        }
+        if hash(&bytes) != self.digest {
+            return Err("Le PDF a changé. Choisissez-le à nouveau.");
         }
         Ok(bytes)
     }
@@ -105,7 +65,7 @@ impl Scan {
         if page == 0 || page > self.pages {
             return Err("Page hors du PDF.");
         }
-        let (_, mut text) = process(&self.bytes()?, page)?;
+        let (_, mut text, _) = process(&self.bytes()?, page)?;
         if text.trim().is_empty() || text.contains('\0') || text.encode_utf16().count() > 60000 {
             return Err(OCR);
         }
@@ -117,13 +77,29 @@ impl Scan {
         self.page
     }
     pub fn import(
-        mut self,
+        self,
         hub: &mut Hub,
         body: &str,
         verified: bool,
         role: impl Fn() -> Role,
     ) -> Result<(Self, String)> {
+        let (next, guide, known) = self.save_review(hub, body, verified, role)?;
+        let state = if known {
+            "déjà connue"
+        } else {
+            "relue enregistrée"
+        };
+        Ok((next, format!("Transcription {state} • {}", guide.label())))
+    }
+    fn save_review(
+        mut self,
+        hub: &mut Hub,
+        body: &str,
+        verified: bool,
+        role: impl Fn() -> Role,
+    ) -> Result<(Self, Guide, bool)> {
         self.check(hub)?;
+        check_scope(role(), hub.role)?;
         self.bytes()?;
         if self.page == 0
             || body.trim().is_empty()
@@ -147,12 +123,12 @@ impl Scan {
             data.as_bytes(),
         )?;
         let mut next = hub.catalog.clone();
-        let info = if let Some(previous) = next
+        let (saved, known) = if let Some(previous) = next
             .items
             .iter()
             .find(|g| g.hash == guide.hash && g.format == guide.format)
         {
-            format!("Transcription déjà connue • {}", previous.label())
+            (previous.clone(), true)
         } else {
             next.fits(&guide)?;
             next.items.push(guide.clone());
@@ -166,23 +142,23 @@ impl Scan {
                 &[],
                 role,
             )?;
-            format!("Transcription relue enregistrée • {}", guide.label())
+            (guide, false)
         };
         self.page = 0;
         self.bind = hub.bound();
-        Ok((self, info))
+        Ok((self, saved, known))
     }
 }
-fn transcript(name: &str, page: u32, body: &str, verified: bool) -> String {
+pub(crate) fn mask_numbers(body: &str) -> String {
     static NUM: std::sync::LazyLock<regex::Regex> =
         std::sync::LazyLock::new(|| regex::Regex::new(r"\p{Nd}+(?:[.,:/-]\p{Nd}+)*").unwrap());
+    NUM.replace_all(body, "[nombre incertain]").into_owned()
+}
+fn transcript(name: &str, page: u32, body: &str, verified: bool) -> String {
     let (label, text) = if verified {
         ("nombres vérifiés manuellement", body.to_owned())
     } else {
-        (
-            "nombres incertains retirés",
-            NUM.replace_all(body, "[nombre incertain]").into_owned(),
-        )
+        ("nombres incertains retirés", mask_numbers(body))
     };
     format!("Transcription OCR relue · {name} · page {page} · {label}\n{text}")
 }

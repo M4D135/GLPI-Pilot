@@ -1,4 +1,5 @@
 //! Text and Markdown ingestion. All visible limits and boundaries are UTF-16 units.
+pub(super) mod pdf;
 use super::{BAD, Part, Result, hash};
 use std::path::Path;
 pub(super) fn format(name: &str) -> Result<String> {
@@ -19,9 +20,8 @@ pub(super) fn format(name: &str) -> Result<String> {
         "txt" => Ok("txt".into()),
         "docx" => Ok("docx".into()),
         "xlsx" => Ok("xlsx".into()),
-        _ => Err(
-            "Utilisez TXT, Markdown, DOCX ou XLSX. Pour un PDF scanné, ouvrez la reconnaissance de texte.",
-        ),
+        "pdf" => Ok("pdf".into()),
+        _ => Err("Formats pris en charge : DOCX, PDF, MD, TXT et XLSX."),
     }
 }
 use crate::codec::{decode, legacy};
@@ -49,6 +49,9 @@ pub(super) struct Reading {
     pub warnings: Vec<String>,
 }
 pub(super) fn read(bytes: &[u8], format: &str) -> Result<Reading> {
+    if format == "pdf" {
+        return pdf::read(bytes);
+    }
     if format == "xlsx" {
         let book = glpi_pilot::copies::office::guides::workbook(bytes)?;
         let mut parts = vec![];

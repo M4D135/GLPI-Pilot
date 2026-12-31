@@ -129,6 +129,16 @@ pub(super) fn edit(current: &Value, revision: u64, args: &Value) -> Local<Value>
 pub(super) fn snapshot(v: &Value) -> Local<Vec<u8>> {
     valid(v)?;
     let mut profile = selected(v);
+    if let Some(hash) = v.get("sitePatchAppliedHash")
+        && hash != ""
+    {
+        if !hash.as_str().is_some_and(|s| {
+            s.is_empty() || s.len() == 64 && s.bytes().all(|n| n.is_ascii_hexdigit())
+        }) {
+            return Err(BAD);
+        }
+        profile["sitePatchAppliedHash"] = hash.clone();
+    }
     for k in ["layout", "personalLayout"] {
         super::demo::tableaux::validate(&v["dashboard"][k])?;
         profile[k] = v["dashboard"][k].clone();
@@ -147,6 +157,14 @@ pub(super) fn restore(current: &Value, bytes: &[u8]) -> Local<Value> {
     let mut next = current.clone();
     next["dashboard"]["business"] = doc["settings"]["business"].clone();
     next["cities"] = doc["settings"]["cities"].clone();
+    if let Some(hash) = doc["settings"].get("sitePatchAppliedHash") {
+        if !hash.as_str().is_some_and(|s| {
+            s.is_empty() || s.len() == 64 && s.bytes().all(|n| n.is_ascii_hexdigit())
+        }) {
+            return Err(BAD);
+        }
+        next["sitePatchAppliedHash"] = hash.clone();
+    }
     for k in ["layout", "personalLayout"] {
         if let Some(l) = doc["settings"].get(k) {
             super::demo::tableaux::validate(l)?;
@@ -221,10 +239,28 @@ impl Pilot {
         }
         Ok(draft.next)
     }
+    pub(super) fn unchanged(&self) -> Local<()> {
+        if self.path.as_os_str().is_empty() {
+            return Err(PROFILE);
+        }
+        if storage(&self.path)? != self.source {
+            return Err(OLD);
+        }
+        Ok(())
+    }
     pub(super) fn save(&mut self, value: &Value, role: Role) -> Local<()> {
+        self.guarded(value, role, || Ok(()))
+    }
+    pub(super) fn guarded(
+        &mut self,
+        value: &Value,
+        role: Role,
+        guard: impl Fn() -> Local<()>,
+    ) -> Local<()> {
         if role == Role::User || self.path.as_os_str().is_empty() {
             return Err(PROFILE);
         }
+        guard()?;
         let epoch = policy::generation();
         let bytes = snapshot(value)?;
         std::fs::create_dir_all(self.path.parent().ok_or(team::IO)?).map_err(|_| team::IO)?;
@@ -235,10 +271,8 @@ impl Pilot {
             {
                 return Err(PROFILE);
             }
-            if storage(&self.path)? != self.source {
-                return Err(OLD);
-            }
-            Ok(())
+            guard()?;
+            self.unchanged()
         })?;
         self.source = Some(bytes);
         Ok(())

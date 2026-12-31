@@ -1,6 +1,10 @@
 //! Distribution lookup and sites-v1 transfer. Installation is never invoked.
 //! A checksum binds bytes to the selected manifest, not to a trusted publisher.
+// The original client now reviews the full CitySettings beside the editor.
+// Keep the flat atlas bridge as a regression fixture for the alternate tools.
+#[cfg(test)]
 pub(crate) mod portal;
+pub(crate) mod sites;
 use super::*;
 use base64::{Engine, engine::general_purpose::STANDARD};
 use sha2::{Digest, Sha256};
@@ -254,7 +258,7 @@ impl Catalog {
         self.merge_rows(&rows)
     }
 }
-fn export_local(folder: &Path, book: &Catalog) -> Result<PathBuf> {
+fn export_folder(folder: &Path) -> Result<()> {
     valid_source(folder)?;
     if !matches!(folder.components().next(),Some(std::path::Component::Prefix(p)) if matches!(p.kind(),std::path::Prefix::Disk(_)))
     {
@@ -265,7 +269,10 @@ fn export_local(folder: &Path, book: &Catalog) -> Result<PathBuf> {
     if unsafe { windows_sys::Win32::Storage::FileSystem::GetDriveTypeW(root.as_ptr()) } != 3 {
         return Err("Utilisez un disque local fixe pour la préparation.");
     }
-    team::directory(folder)?;
+    team::directory(folder)
+}
+fn export_local(folder: &Path, book: &Catalog) -> Result<PathBuf> {
+    export_folder(folder)?;
     let body = book.patch_export()?;
     let hash = digest(&body);
     let path = folder.join(format!("GLPI-Pilot-Sites-{}", team::guid()?));
@@ -447,7 +454,11 @@ impl Draft {
                     return Err(MISMATCH);
                 }
                 patch.valid(&source)?;
-                let name = store.backup(role())?;
+                let backup = store.verified_backup_path(role())?;
+                let name = backup
+                    .file_name()
+                    .and_then(|s| s.to_str())
+                    .ok_or(team::IO)?;
                 *store.edit() = next;
                 if let Err(e) = store.save(role(), true) {
                     *store.edit() = self.base.clone();

@@ -122,6 +122,7 @@ pub(super) fn rules_out(rules: &Value) -> Local<String> {
 }
 
 struct Sheet {
+    read_list: fn(&str) -> Local<Vec<String>>,
     cols: BTreeMap<usize, usize>,
 }
 impl Sheet {
@@ -154,13 +155,13 @@ impl Sheet {
         }
     }
     /// Replaces the variants, or adds the unknown ones with Compléter.
-    fn terms(&self, row: &[String], c: usize, v: &mut Value, complete: bool) {
+    fn terms(&self, row: &[String], c: usize, v: &mut Value, complete: bool) -> Local<()> {
         if !self.has(c) {
-            return;
+            return Ok(());
         }
         let k = CSV_KEYS[c];
         let previous = list(v, k);
-        let mut next = split(self.cell(row, c));
+        let mut next = (self.read_list)(self.cell(row, c))?;
         if complete {
             let mut keys: BTreeSet<String> = previous.iter().map(|t| phrase(t)).collect();
             let mut merged = previous.clone();
@@ -174,17 +175,19 @@ impl Sheet {
         if next != previous {
             v[k] = json!(next)
         }
+        Ok(())
     }
     /// Replaces a whole list, unless Compléter finds one already there.
-    fn whole(&self, row: &[String], c: usize, v: &mut Value, complete: bool) {
+    fn whole(&self, row: &[String], c: usize, v: &mut Value, complete: bool) -> Local<()> {
         let k = CSV_KEYS[c];
         let previous = list(v, k);
         if self.has(c) && (!complete || previous.is_empty()) {
-            let next = split(self.cell(row, c));
+            let next = (self.read_list)(self.cell(row, c))?;
             if next != previous {
                 v[k] = json!(next)
             }
         }
+        Ok(())
     }
     fn position(&self, row: &[String], v: &Value, complete: bool) -> Local<(Value, Value)> {
         let (lat, lon) = (v["latitude"].clone(), v["longitude"].clone());
@@ -287,6 +290,17 @@ pub(in crate::ui::original) fn proposed(
     lines: &[Vec<String>],
     fresh: Fresh<'_>,
 ) -> Local<(Value, Vec<Value>)> {
+    with_lists(current, headers, lines, fresh, |text| Ok(split(text)))
+}
+// SitePatchFormat v1 stores each list as an independent JSON array. Do
+// not split its elements at punctuation, including "|" inside an alias.
+pub(in crate::ui::original) fn with_lists(
+    current: &Value,
+    headers: &[String],
+    lines: &[Vec<String>],
+    fresh: Fresh<'_>,
+    read_list: fn(&str) -> Local<Vec<String>>,
+) -> Local<(Value, Vec<Value>)> {
     if !(1..=8000).contains(&lines.len()) || headers.len() > CSV_COLUMNS.len() + 1 {
         return Err(INVALID);
     }
@@ -302,7 +316,7 @@ pub(in crate::ui::original) fn proposed(
             return Err(INVALID);
         }
     }
-    let sheet = Sheet { cols };
+    let sheet = Sheet { cols, read_list };
     if !sheet.has(3) || lines.iter().any(|row| row.len() != headers.len()) {
         return Err(INVALID);
     }
@@ -356,11 +370,11 @@ pub(in crate::ui::original) fn proposed(
         if !complete || before.is_none() {
             rename(&mut v, name)
         }
-        sheet.terms(row, 4, &mut v, complete);
+        sheet.terms(row, 4, &mut v, complete)?;
         for c in [5, 6, 7, 8, 14] {
             sheet.text(row, c, &mut v, complete)
         }
-        sheet.whole(row, 12, &mut v, complete);
+        sheet.whole(row, 12, &mut v, complete)?;
         let position = sheet.position(row, &v, complete)?;
         locate(&mut v, position);
         if sheet.has(13) && (!complete || list_len(&v, "rules") == 0) {
@@ -465,7 +479,7 @@ pub(in crate::ui::original) fn proposed(
         if !complete || before.is_none() {
             rename(&mut v, name)
         }
-        sheet.terms(row, 4, &mut v, complete);
+        sheet.terms(row, 4, &mut v, complete)?;
         let known = v["address"].as_str().unwrap_or("").to_owned();
         let mut address = if sheet.has(9) && (!complete || known.trim().is_empty()) {
             sheet.cell(row, 9).to_owned()
@@ -488,7 +502,7 @@ pub(in crate::ui::original) fn proposed(
         }
         sheet.text(row, 19, &mut v, complete);
         sheet.text(row, 20, &mut v, complete);
-        sheet.whole(row, 18, &mut v, complete);
+        sheet.whole(row, 18, &mut v, complete)?;
         if sheet.has(17) && (!complete || list_len(&v, "openings") == 0) {
             let raw = sheet.cell(row, 17);
             let openings: Value = if raw.is_empty() {
@@ -577,7 +591,7 @@ pub(in crate::ui::original) fn proposed(
             }
             rename(&mut v, name)
         }
-        sheet.terms(row, 4, &mut v, complete);
+        sheet.terms(row, 4, &mut v, complete)?;
         sheet.text(row, 16, &mut v, complete);
         let kind = verdict(&before, &v);
         store(&mut next, "buildings", existing, v)?;

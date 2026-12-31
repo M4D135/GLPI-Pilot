@@ -8,6 +8,28 @@ void (async () => {
         throw Error('import');
     // The operator's alert book is outside the exercise used earlier. The
     // isolated file has a real mapping but must never trigger incidents.
+    // Self-check only. This profile cannot access real documents or install a
+    // component. Require the precise denial, not a missing command or timeout.
+    {
+        const idle=await api.call('relais.harness.status',{});
+        const gpu=await api.call('relais.graphics.status',{});
+        if(idle.available||idle.installed||idle.enabled||idle.running||idle.install||
+           gpu.active||gpu.available||gpu.use!=='auto')throw Error('component-check');
+        const blocked=async(op,args,expected,stage)=>{
+            try{await api.call(op,args);}catch(error){
+                if(error?.message===expected)return;
+            }
+            throw Error(stage);
+        };
+        const locked='Déverrouillez le poste et fermez la simulation pour gérer les modèles.';
+        const expired='La sélection a changé ou expiré. Choisissez de nouveau le PDF.';
+        await blocked('relais.harness.install.cancel',{},locked,'component-check');
+        await blocked('relais.harness.enable',{on:false},locked,'component-check');
+        await blocked('relais.graphics.use',{use:'auto'},locked,'graphics-check');
+        const stale={selection:'missing',page:2};
+        await blocked('relais.documents.ocr.preview',stale,expired,'ocr-check');
+        await blocked('relais.documents.ocr.import',{...stale,confirmed:false},expired,'ocr-check');
+    }
     const bookBefore=await api.call('alerts.get',{});
     const measuresHere=await api.call('alerts.measures',{});
     if (bookBefore.rules.length || bookBefore.incidents.length ||
@@ -351,4 +373,4 @@ void (async () => {
     if((await api.call('dashboard.layout.get',{personal:true})).activeBoardId!==id.boardId) throw Error('redo');
     await api.call('dashboard.layout.undo',{personal:true});
     document.body.dataset.localSourceTest = 'ok';
-})().catch(err=>{document.body.dataset.localSourceTest=['map-read','map-rows','map-select','map-search','map-close','sheet-options','sheet-get','sheet-catalogue.get','sheet-open','sheet-kits','sheet-close','private','planning','overview','coverage','workload','chronology','appointment','matrix','slots','participants','exportagenda','catalog','rostersave','reminders','ticketagenda','agenda','linkedagenda','diagnostic','weatherprofile','import','grid','metrics','rows','restore','view','export','mapping','isolation','quality','query','querysave','queryrun','queryrestore','querycopy','querypack','querypackrestore','queryimport','querywidget','querywidgetrows','queryundo','deckwidget','deckread','deckreset','roster','choose','mine','personalexport','clear','board','undo','redo'].includes(err.message)?err.message:'bridge'});
+})().catch(err=>{document.body.dataset.localSourceTest=['component-check','graphics-check','ocr-check','map-read','map-rows','map-select','map-search','map-close','sheet-options','sheet-get','sheet-catalogue.get','sheet-open','sheet-kits','sheet-close','private','planning','overview','coverage','workload','chronology','appointment','matrix','slots','participants','exportagenda','catalog','rostersave','reminders','ticketagenda','agenda','linkedagenda','diagnostic','weatherprofile','import','grid','metrics','rows','restore','view','export','mapping','isolation','quality','query','querysave','queryrun','queryrestore','querycopy','querypack','querypackrestore','queryimport','querywidget','querywidgetrows','queryundo','deckwidget','deckread','deckreset','roster','choose','mine','personalexport','clear','board','undo','redo'].includes(err.message)?err.message:'bridge'});

@@ -25,7 +25,7 @@ fn city_error(index: usize, kind: usize) -> &'static str {
     static TEXT: [OnceLock<String>; 6000] = [const { OnceLock::new() }; 6000];
     TEXT[index * 6 + kind].get_or_init(|| format!("Ville {} : {}", index + 1, CITY_ERRORS[kind]))
 }
-fn canonical(raw: &str) -> Option<String> {
+pub(super) fn canonical(raw: &str) -> Option<String> {
     let s = raw.trim();
     let bare = s
         .strip_prefix('{')

@@ -16,6 +16,7 @@ base64 = "0.22"
 flate2 = "1"
 
 [target.'cfg(windows)'.dependencies]
+lopdf = { version = "=0.48.0", default-features = false }
 pilot-desktop = { path = "../desktop" }
 zip = { version = "9.10", default-features = false, features = ["deflate-flate2"] }
 redb = "3"

@@ -15,9 +15,12 @@ const CHANGED: &str = "Le contenu du composant ne correspond pas au programme at
 fn exists(p: &Path) -> Result<bool> {
     p.try_exists().map_err(|_| IO)
 }
+mod resume;
+#[derive(Clone)]
 pub(crate) struct Component {
     root: PathBuf,
     bundle: PathBuf,
+    pack: fn() -> Option<PathBuf>,
 }
 impl Component {
     pub(crate) fn system() -> Result<Self> {
@@ -30,7 +33,20 @@ impl Component {
             .with_file_name("wad")
             .join("components")
             .join(format!("opencode-{VERSION}"));
-        Ok(Self { root, bundle })
+        if [&root,&bundle].iter().any(|p|!matches!(p.components().next(),Some(std::path::Component::Prefix(p)) if matches!(p.kind(),std::path::Prefix::Disk(_)|std::path::Prefix::VerbatimDisk(_)))){return Err(IO);}
+        Ok(Self {
+            root,
+            bundle,
+            pack: || crate::assistant::pack().ok(),
+        })
+    }
+    #[cfg(test)]
+    pub(crate) fn fixture(root: PathBuf, bundle: PathBuf) -> Self {
+        Self {
+            root,
+            bundle,
+            pack: || None,
+        }
     }
     fn component(&self) -> PathBuf {
         self.root.join(format!("opencode-{VERSION}"))
@@ -88,13 +104,21 @@ impl Component {
         } else {
             self.inspect()?
         };
-        let pack = (!isolated)
-            .then(crate::assistant::pack)
-            .and_then(Result::ok);
-        let engine = pack
-            .as_ref()
-            .is_some_and(|p| p.join("bin/llama-server.exe").is_file());
-        let ready = pack.is_some_and(|p| crate::workspace::model::resolve(&p).is_ok());
+        let pack = (!isolated).then(self.pack).flatten();
+        let engine = pack.as_ref().is_some_and(|p| {
+            let bin = p.join("bin");
+            team::directory(&bin).is_ok()
+                && bin
+                    .join("llama-server.exe")
+                    .symlink_metadata()
+                    .is_ok_and(|m| m.is_file() && m.file_attributes() & 0x400 == 0)
+        });
+        // RelaisHarnessFits excludes the two slow legacy languages. Current
+        // languages and the legacy extractive 2B remain eligible.
+        let ready = pack.is_some_and(|p| {
+            crate::workspace::model::resolve(&p)
+                .is_ok_and(|(_, id)| !matches!(id.as_str(), "bonsai-2.5-27b" | "qwen3.8-27b"))
+        });
         Ok(
             json!({"available":!isolated&&cfg!(target_arch="x86_64"),"name":format!("OpenCode {VERSION}"),
      "downloadBytes":BYTES,"sourceUrl":format!("https://github.com/anomalyco/opencode/releases/tag/v{VERSION}"),
@@ -102,9 +126,12 @@ impl Component {
      "engineInstalled":engine,"modelReady":ready,"install":null}),
         )
     }
-    fn lock(&self) -> Result<File> {
+    fn lock(&self) -> Result<(Vec<File>, File)> {
         team::make_local(&self.root)?;
-        team::exclusive(&self.root.join(".install.lock"))
+        let pins = crate::transfer::pin(&self.root)?;
+        let lease = team::exclusive(&self.root.join(".install.lock"))
+            .map_err(|_| "Le composant est déjà en cours d’installation.")?;
+        Ok((pins, lease))
     }
     fn verify(&self, bundled: bool) -> Result<File> {
         let dir = if bundled {
@@ -141,7 +168,11 @@ impl Component {
         if exists(&other)? {
             team::read(&other, 64)?;
         }
-        team::write_checked(&self.root.join(set), bytes.as_bytes(), true, check)?;
+        // 6.4 only needs a durable opt-out to override an actual bundled
+        // directory. Never clear a prior opt-out on an unbundled installation.
+        if on || exists(&self.bundle)? {
+            team::write_checked(&self.root.join(set), bytes.as_bytes(), true, check)?;
+        }
         if exists(&other)? {
             check()?;
             fs::remove_file(other).map_err(|_| IO)?
@@ -183,6 +214,10 @@ impl Component {
             );
         }
         let _lock = self.lock()?;
+        self.install_locked(data, check)
+    }
+    fn install_locked(&self, data: &[u8], check: impl Fn() -> Result<()>) -> Result<()> {
+        check()?;
         let dest = self.component();
         if exists(&dest)? {
             return Err(UNKNOWN);
@@ -223,10 +258,22 @@ impl Component {
     }
     pub(crate) fn remove(&self, check: impl Fn() -> Result<()>) -> Result<()> {
         check()?;
+        if !exists(&self.root)? && !exists(&self.bundle)? {
+            return Ok(());
+        }
         let _lock = self.lock()?;
         let (installed, _, bundled) = self.inspect()?;
         if !installed {
-            return Err(INSTALL);
+            // A second removal is harmless. Do not repair or erase a component
+            // with an unrecognised receipt or a directory we cannot authenticate.
+            if exists(&self.component())? || exists(&self.bundle)? {
+                return Err(UNKNOWN);
+            }
+            self.discard_partial(&check)?;
+            if exists(&self.root.join("actif"))? {
+                self.set_choice(false, &check)?;
+            }
+            return Ok(());
         }
         if bundled {
             return self.set_choice(false, &check);
@@ -242,6 +289,7 @@ impl Component {
             }
         }
         let verified = self.verify(false)?;
+        self.discard_partial(&check)?;
         self.set_choice(false, &check)?;
         let quarantine = self.root.join(format!("{}.retired", team::guid()?));
         check()?;
@@ -260,10 +308,7 @@ mod tests {
     #[test]
     fn component_rejects_forged_receipt_and_keeps_bundled_and_unrelated_files() {
         let root = std::env::temp_dir().join(team::guid().unwrap());
-        let c = Component {
-            root: root.join("user"),
-            bundle: root.join("pack"),
-        };
+        let c = Component::fixture(root.join("user"), root.join("pack"));
         let ok = || Ok(());
         assert!(c.enable(true, || Err("interdit")).is_err());
         assert!(!c.root.exists());

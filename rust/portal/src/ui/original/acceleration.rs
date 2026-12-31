@@ -86,6 +86,45 @@ fn save(dir: &Path, choice: &str, check: impl FnOnce() -> Local<()>) -> Local<()
         Ok(())
     })
 }
+pub(super) fn graphics_request(
+    role: Role,
+    op: &str,
+    args: &Value,
+    dir: &Path,
+    previous: &Path,
+    available: bool,
+    guard: impl Fn() -> Local<()>,
+) -> Local<Value> {
+    opencode::access(role)?;
+    guard()?;
+    match op {
+        "relais.graphics.use" => {
+            let choice = match &args["use"] {
+                Value::Null => "",
+                Value::String(s) if s.encode_utf16().count() <= 16 => s.as_str(),
+                _ => return Err("Champ texte invalide : use"),
+            };
+            // 6.4 remembers the selection even when the optional driver is absent.
+            save(dir, choice, &guard)?;
+        }
+        "relais.graphics.status" => {}
+        _ => return Err(UNAVAILABLE),
+    }
+    guard()?;
+    let choice = if marker(dir, GRAPHICS, 32).is_some() {
+        graphics(dir)
+    } else {
+        graphics(previous)
+    };
+    // Keep an explicit CPU indication when the card is visible. A DLL and a
+    // preference do not mean this client actually generated an answer on Vulkan.
+    let cause = if available {
+        "Préférence mémorisée. Ce client utilise le processeur."
+    } else {
+        ""
+    };
+    Ok(json!({"available":available,"use":choice,"active":false,"cause":cause}))
+}
 const URL: &str = "https://docs.nvidia.com/cuda/eula/index.html";
 const QUESTION: &str = "Ouvrir la licence NVIDIA CUDA dans le navigateur par défaut ?";
 fn licence(
@@ -144,12 +183,19 @@ impl Host {
         op: &str,
         args: &Value,
     ) -> Local<Value> {
-        let isolated = self.check || self.demo.is_some();
+        let graphics_op = op.starts_with("relais.graphics.");
+        if graphics_op {
+            opencode::access(self.profile.active())?;
+        }
+        let epoch = policy::generation();
+        let isolated =
+            self.check || self.demo.is_some() || (graphics_op && self.records_cache.testing());
         if !isolated && op.starts_with("relais.cuda.") && op != "relais.cuda.licence" {
             return self.cuda_action(win, web, id, op, args);
         }
         let guard = || {
             if isolated
+                || epoch != policy::generation()
                 || policy::blocked()
                 || policy::profile() != self.profile
                 || self.profile.active() == Role::User
@@ -173,6 +219,8 @@ impl Host {
                 json!({"available":false,"installed":false,"bundled":false,"enabled":false,"removable":false,"downloading":false,"message":"","last":""})
             } else if op == "relais.graphics.status" {
                 json!({"available":false,"use":"auto","active":false,"cause":""})
+            } else if graphics_op {
+                return Err(opencode::LOCKED);
             } else {
                 return Err(PROFILE);
             });
@@ -184,19 +232,15 @@ impl Host {
 
         let available = installed_graphics(&base);
         let dir = local.join("Relais");
-        if op == "relais.graphics.use" {
-            if !available {
-                return Err("Moteur graphique non installé.");
-            }
-            save(&dir, args["use"].as_str().unwrap_or_default(), guard)?;
-        }
-        let choice = if marker(&dir, GRAPHICS, 32).is_some() {
-            graphics(&dir)
-        } else {
-            graphics(&previous)
-        };
-        Ok(json!({"available":available,"use":choice,"active":false,
- "cause":"Préférence mémorisée. Ce client utilise le processeur."}))
+        graphics_request(
+            self.profile.active(),
+            op,
+            args,
+            &dir,
+            &previous,
+            available,
+            guard,
+        )
     }
 }
 #[cfg(test)]

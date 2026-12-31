@@ -111,7 +111,7 @@ impl Slot {
     }
 }
 
-fn card(g: &Guide) -> Value {
+pub(in crate::guides) fn card(g: &Guide) -> Value {
     let warnings = if !g.warnings.is_empty() {
         g.warnings.iter().map(String::as_str).collect()
     } else if g.legacy {
@@ -135,7 +135,7 @@ fn card(g: &Guide) -> Value {
     result
 }
 pub(crate) fn inactive(message: &str) -> Value {
-    json!({"formats":["docx","md","txt","xlsx"],"documents":[],"job":{"state":"idle","message":message},
+    json!({"formats":["pdf","docx","md","txt","xlsx"],"documents":[],"job":{"state":"idle","message":message},
  "meaningAvailable":false,"modelAvailable":false,"available":false,"message":message})
 }
 impl Selection {
@@ -183,7 +183,7 @@ impl Hub {
         check_scope(role(), self.role)?;
         if op == "relais.documents.status" {
             let (analysis, meaning) = self.model_status();
-            let mut state = json!({"formats":["docx","md","txt","xlsx"],"job":{
+            let mut state = json!({"formats":["pdf","docx","md","txt","xlsx"],"job":{
           "waiting":[],"priority":"","state":"idle","phase":"","documentId":"","completed":0,"total":0,"message":"","issues":[]},
           "usage":self.usage_view(),"meaningAvailable":meaning,"modelAvailable":analysis});
             state["documents"] = json!(

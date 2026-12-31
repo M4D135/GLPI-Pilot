@@ -304,6 +304,9 @@ impl Atlas {
     }
 }
 fn csv(text: &str) -> Result<Vec<Vec<String>>> {
+    csv_escaped(text, INVALID)
+}
+fn csv_escaped(text: &str, bad_text: &'static str) -> Result<Vec<Vec<String>>> {
     use base64::{Engine, engine::general_purpose::STANDARD};
     let mut list = Vec::new();
     let mut row = Vec::new();
@@ -328,8 +331,8 @@ fn csv(text: &str) -> Result<Vec<Vec<String>>> {
                 it.next();
             }
             let cell = if let Some(value) = s.strip_prefix("~glpi-text-v1:") {
-                String::from_utf8(STANDARD.decode(value).map_err(|_| INVALID)?)
-                    .map_err(|_| INVALID)?
+                String::from_utf8(STANDARD.decode(value).map_err(|_| bad_text)?)
+                    .map_err(|_| bad_text)?
             } else {
                 std::mem::take(&mut s)
             };
@@ -358,8 +361,8 @@ fn csv(text: &str) -> Result<Vec<Vec<String>>> {
     }
     if !row.is_empty() || !s.is_empty() || end {
         if let Some(value) = s.strip_prefix("~glpi-text-v1:") {
-            s = String::from_utf8(STANDARD.decode(value).map_err(|_| INVALID)?)
-                .map_err(|_| INVALID)?
+            s = String::from_utf8(STANDARD.decode(value).map_err(|_| bad_text)?)
+                .map_err(|_| bad_text)?
         }
         row.push(s);
         list.push(row)

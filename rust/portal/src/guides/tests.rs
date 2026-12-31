@@ -1,3 +1,4 @@
+mod ocrdesk;
 mod session;
 mod viewer;
 mod workbooks;

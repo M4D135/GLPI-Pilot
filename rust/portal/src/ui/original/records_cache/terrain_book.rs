@@ -10,6 +10,7 @@ mod entries;
 mod host;
 mod listing;
 mod overrides;
+pub(in crate::ui::original) mod patches;
 mod projection;
 mod services;
 #[cfg(test)]

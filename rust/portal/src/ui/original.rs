@@ -535,6 +535,15 @@ impl Host {
         if overview {
             demo::tableaux::check_access(role, op)?;
         }
+        if matches!(
+            op,
+            "admin.sites.export"
+                | "update.sites.preview"
+                | "update.sites.page"
+                | "update.sites.apply"
+        ) {
+            weather_sites::access(role, op)?;
+        }
         if matches!(op, "maps.preview" | "maps.tiles") || demo::terrain::MAP_OPS.contains(&op) {
             Self::map_access(role)?;
         }
@@ -572,6 +581,11 @@ impl Host {
             || demo::diary::live::schedule::changes::clashes::OPS.contains(&op)
         {
             demo::diary::live::schedule::slots::access(role)?;
+        }
+        if opencode::OPS.contains(&op)
+            || matches!(op, "relais.graphics.status" | "relais.graphics.use")
+        {
+            opencode::access(role)?;
         }
         if role == Role::User && op == "relais.memory.export" {
             return Err("Cette opération nécessite le profil Technicien ou Administrateur.");
