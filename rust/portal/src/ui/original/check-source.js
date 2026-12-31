@@ -15,7 +15,7 @@ void (async () => {
     const savedHere=await api.call('workplace.ticket.list',{saved:true});
     // An imported row must never turn into a live ticket or a private body.
     // Verify that refusing the whole group leaves the user's tabs alone.
-    for(const action of ['open','section','cell','search','intelligence']) {
+    for(const action of ['open','section','cell','search','intelligence','links','insights','compare','handover']) {
         const denied=await api.call('workplace.ticket.'+action,{rowIndex:2,revision:source.revision})
             .then(()=>false,e=>e?.message?.startsWith('Cette source CSV / Excel contient la liste des tickets'));
         if(!denied) throw Error('private');

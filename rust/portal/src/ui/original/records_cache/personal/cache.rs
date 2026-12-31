@@ -2,7 +2,7 @@
 //! detail without replacing evidence about when the main body was read.
 use super::*;
 use chrono::TimeDelta;
-mod source;
+pub(super) mod source;
 #[cfg(test)]
 mod tests;
 

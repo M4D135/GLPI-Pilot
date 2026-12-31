@@ -45,6 +45,16 @@ impl Reader {
     }
 }
 impl TicketRead {
+    pub(in crate::ui) fn current_view(&self, reader: &Reader) -> Result<&Browser> {
+        if !reader.valid()
+            || reader.epoch != self.epoch
+            || reader.session.scope != self.run.scope
+            || self.run.scope.is_none()
+        {
+            return Err(LOST);
+        }
+        Ok(&self.browser)
+    }
     pub(in crate::ui) fn checked_view(&self, reader: &Reader) -> Result<&Browser> {
         let url = self.browser.site.ticket(self.id);
         if !reader.valid()

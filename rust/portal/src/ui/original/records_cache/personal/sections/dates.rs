@@ -47,7 +47,9 @@ pub(super) fn bound(a: &Value, key: &str) -> Local<Option<NaiveDate>> {
             "Date invalide : to"
         })
 }
-pub(super) fn timestamp(raw: &str) -> Option<DateTime<FixedOffset>> {
+pub(in crate::ui::original::records_cache::personal) fn timestamp(
+    raw: &str,
+) -> Option<DateTime<FixedOffset>> {
     let s = raw.trim();
     if let Some(t) = offset(s) {
         return Some(t);

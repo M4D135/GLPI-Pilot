@@ -48,7 +48,10 @@ fn id(value: &str) -> Local<String> {
     })
 }
 
-pub(super) fn installation(record: &Value, settings: &Value) -> Local<String> {
+pub(in crate::ui::original::records_cache::personal) fn installation(
+    record: &Value,
+    settings: &Value,
+) -> Local<String> {
     let number = id(record["id"].as_str().ok_or(BAD)?)?;
     let target = http(record["url"].as_str().ok_or(BAD)?).ok_or(ADDRESS)?;
     if ambiguous(target.path()) {
@@ -138,7 +141,10 @@ fn source_key(value: &Value) -> Option<String> {
     )))
 }
 
-pub(super) fn can_write(work: &Work<'_>, session: &Value) -> bool {
+pub(in crate::ui::original::records_cache::personal) fn can_write(
+    work: &Work<'_>,
+    session: &Value,
+) -> bool {
     let Some(file) = work.file else {
         return false;
     };

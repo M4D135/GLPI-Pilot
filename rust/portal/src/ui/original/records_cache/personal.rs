@@ -6,6 +6,7 @@ use demo::personal::{clean, save};
 use std::collections::BTreeSet;
 mod adapters;
 mod cache;
+mod details;
 mod drafting;
 mod host;
 pub(in crate::ui) mod inspection;
@@ -14,10 +15,12 @@ mod observed;
 pub(in crate::ui::original) mod opening;
 mod panels;
 mod queue;
+mod receipts;
 mod sections;
 #[cfg(test)]
 mod session;
 mod tabs;
+mod transfers;
 mod waiting;
 pub(in crate::ui::original) use host::{ReadTarget, Session};
 
@@ -26,6 +29,15 @@ pub(in crate::ui::original) const OPS: &[&str] = &[
     "workplace.ticket.read",
     "workplace.ticket.tab",
     "workplace.ticket.intelligence",
+    "workplace.ticket.insights",
+    "workplace.ticket.browser",
+    "workplace.actions.invalidate",
+    "workplace.actions.review",
+    "workplace.document.download",
+    "workplace.relation.open",
+    "workplace.ticket.compare",
+    "workplace.ticket.links",
+    "workplace.ticket.handover",
     "workplace.actions.get",
     "workplace.actions.inspect",
     "workplace.actions.adapter.save",

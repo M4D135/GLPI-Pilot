@@ -3,10 +3,10 @@
 //! indicator. It cannot authorize a preview or a submission.
 use super::*;
 
-mod reference;
+pub(super) mod reference;
 #[cfg(test)]
 mod tests;
-mod validation;
+pub(super) mod validation;
 
 const READ: &str = "workplace.actions.get";
 const SAVE: &str = "workplace.actions.adapter.save";

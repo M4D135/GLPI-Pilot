@@ -5,7 +5,9 @@ use crate::{ui::collect::live::original::Reader, workspace::sources};
 const LOST: &str = "Session GLPI fermée ou modifiée. Reconnectez-vous.";
 const CLOSED: &str = "Connexion interrompue.";
 mod displayed;
+mod outgoing;
 mod private_ticket;
+pub(in crate::ui::original) use outgoing::Destination;
 use private_ticket::PendingRead;
 const COLLECT_DISPLAYED: usize = 0x4c32;
 const NAME_LIVE: *const u16 = w!("GlpiPilotOriginalLive64");
@@ -38,6 +40,9 @@ impl Drop for Frame {
 }
 impl Frame {
     fn new(parent: HWND) -> Local<Self> {
+        Self::create(parent, true)
+    }
+    fn create(parent: HWND, visible: bool) -> Local<Self> {
         // SAFETY: this STA owns the frame and destroys the WebView first.
         unsafe {
             let module = GetModuleHandleW(null());
@@ -69,7 +74,9 @@ impl Frame {
             if hwnd.is_null() {
                 return Err(FAILED);
             }
-            ShowWindow(hwnd, SW_SHOWNORMAL);
+            if visible {
+                ShowWindow(hwnd, SW_SHOWNORMAL);
+            }
             Ok(Self(hwnd))
         }
     }
@@ -80,6 +87,7 @@ impl Frame {
     }
 }
 pub(super) struct Connection {
+    outgoing: Option<outgoing::View>,
     ticket: Option<PendingRead>,
     inspection: Option<private_ticket::CheckedForms>,
     browser: Browser,
@@ -112,6 +120,7 @@ impl Connection {
         let frame = Frame::new(win.hwnd)?;
         let browser = Browser::new(Parent(frame.0), site, fixture_only).map_err(|_| FAILED)?;
         let mut c = Self {
+            outgoing: None,
             ticket: None,
             inspection: None,
             browser,
@@ -200,6 +209,14 @@ impl Connection {
         self.layout()?;
         if !self.reader.valid() {
             return Err(LOST);
+        }
+        if self.outgoing.is_some()
+            && let Some(value) = self.advance_outgoing()?
+        {
+            return Ok(Some(value));
+        }
+        if self.outgoing.as_ref().is_some_and(|v| v.pending()) {
+            return Ok(None);
         }
         if self.request.is_none() {
             if self.idle.elapsed() > Duration::from_secs(900) {
@@ -298,7 +315,7 @@ impl State {
     pub(in crate::ui::original) fn cancel(&mut self, id: &str) {
         if self.pending(id) {
             if let Some(c) = self.connection.as_mut()
-                && c.ticket.take().is_some()
+                && (c.ticket.take().is_some() || c.abort_outgoing())
             {
                 c.request = None;
                 return;
@@ -512,7 +529,7 @@ impl Host {
             }
             Err(reason) => {
                 let id = c.request.take();
-                if c.ticket.take().is_some()
+                if (c.ticket.take().is_some() || c.abort_outgoing())
                     && valid
                     && c.ticket_ready()
                     && let Some(id) = &id
@@ -840,6 +857,63 @@ pub(in crate::ui) fn check_live(file: &mut std::fs::File) -> Result<()> {
     writeln!(
         file,
         "LIVE personal tab · verified panel merged, last action and conversation retained"
+    )?;
+    let document = |id: u64| crate::read::Reference {
+        ticket: 42,
+        target: format!(
+            "{}front/document.send.php?docid={id}&tickets_id=42",
+            fixture::HOME
+        ),
+        document: true,
+        label: "Capture".into(),
+        identity: id.to_string(),
+        filename: "Capture.pdf".into(),
+    };
+    let destination = std::env::temp_dir().join(format!("glpi-verified-{}.pdf", team::guid()?));
+    if destination.try_exists()? {
+        return Err(FAILED.into());
+    }
+    c.begin_outgoing(
+        &win,
+        "document",
+        42,
+        Destination::Save(document(8), destination.clone()),
+    )?;
+    let answer = wait(&win, &mut c)?;
+    let bytes = std::fs::read(&destination)?;
+    std::fs::remove_file(&destination)?;
+    if answer["saved"] != true
+        || bytes != b"%PDF-1.6\nfixture\n%%EOF"
+        || c.browser.current() != active
+    {
+        return Err(LOST.into());
+    }
+    writeln!(
+        file,
+        "LIVE personal document · verified PDF from ticket 42, original grid preserved"
+    )?;
+    c.begin_outgoing(
+        &win,
+        "unseen",
+        42,
+        Destination::Save(document(99), destination.clone()),
+    )?;
+    if wait(&win, &mut c).is_ok() || destination.try_exists()? || !c.abort_outgoing() {
+        return Err(LOST.into());
+    }
+    c.request = None;
+    c.begin_outgoing(&win, "show-75", 75, Destination::Show)?;
+    if wait(&win, &mut c)?["shown"] != true
+        || !c.ticket_ready()
+        || c.browser.current() != active
+        || fixture::posts() != 0
+    {
+        return Err(LOST.into());
+    }
+    c.outgoing = None;
+    writeln!(
+        file,
+        "LIVE personal browser · unseen attachment rejected, ticket 75 displayed, 0 POST"
     )?;
     let s = grid.describe(home::session(rev));
     let cell = grid.grid(

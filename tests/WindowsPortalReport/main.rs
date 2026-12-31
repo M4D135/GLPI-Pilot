@@ -480,7 +480,14 @@ fn gui(log: &str, rows: &mut Table, ai: bool) -> Check<()> {
         if row.visible != [true, false, false, true, true] {
             return Err(format!("invalid business access: {op}"));
         }
-        if op == "workplace.ticket.intelligence" {
+        if matches!(
+            op,
+            "workplace.ticket.intelligence"
+                | "workplace.ticket.links"
+                | "workplace.ticket.compare"
+                | "workplace.ticket.insights"
+                | "workplace.ticket.handover"
+        ) {
             file_refusal(log, op, row, index)?;
             continue;
         }

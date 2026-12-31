@@ -118,7 +118,9 @@ pub(super) fn version(work: &Work<'_>, p: &Value) -> Local<Value> {
     )
 }
 
-fn stamp(time: DateTime<FixedOffset>) -> String {
+pub(in crate::ui::original::records_cache::personal) fn stamp(
+    time: DateTime<FixedOffset>,
+) -> String {
     let mut date = time.format("%Y-%m-%dT%H:%M:%S").to_string();
     let ticks = time.timestamp_subsec_nanos() / 100;
     if ticks != 0 {

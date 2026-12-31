@@ -115,7 +115,10 @@ pub(super) fn budget(profiles: &[Value]) -> Local<()> {
     Ok(())
 }
 
-pub(super) fn receipts(rows: &Value, key: &str) -> Local<Vec<Value>> {
+pub(in crate::ui::original::records_cache::personal) fn receipts(
+    rows: &Value,
+    key: &str,
+) -> Local<Vec<Value>> {
     let values = rows
         .as_array()
         .ok_or("Le registre des reçus est illisible.")?;

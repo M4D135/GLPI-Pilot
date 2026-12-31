@@ -30,6 +30,9 @@ if (args.Length==2 && args[0]=="--scopechoices") {await ScopeChoices.Run(args[1]
 if (args.Length==2 && args[0]=="--intelligence") {await Intelligence.Run(args[1]);return;}
 if (args.Length==2 && args[0]=="--adapters") {await Adapters.Run(args[1]);return;}
 if (args.Length==2 && args[0]=="--inspection") {await Inspection.Run(args[1]);return;}
+if (args.Length==2 && args[0]=="--details") {await Details.Run(args[1]);return;}
+if (args.Length==2 && args[0]=="--transfers") {await Transfers.Run(args[1]);return;}
+if (args.Length==2 && args[0]=="--receipts") {await Receipts.Run(args[1]);return;}
 if (args.Length==2 && args[0]=="--panels") {await Panels.Run(args[1]);return;}
 if (args.Length==2 && args[0]=="--drafting") {await Drafting.Run(args[1]);return;}
 if (args.Length==2 && args[0]=="--observed") {await Observed.Run(args[1]);return;}

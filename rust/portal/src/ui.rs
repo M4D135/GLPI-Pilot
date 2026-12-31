@@ -668,7 +668,14 @@ impl Window {
         ))
     }
     fn choose(&self, item: &crate::read::Reference) -> Option<std::path::PathBuf> {
-        let mut name = wide(&item.suggested());
+        self.choose_suggested(item, &item.suggested())
+    }
+    fn choose_suggested(
+        &self,
+        item: &crate::read::Reference,
+        suggested: &str,
+    ) -> Option<std::path::PathBuf> {
+        let mut name = wide(suggested);
         name.resize(4096, 0);
         let suffix = wide(item.extension().trim_start_matches('.'));
         let mut dialog = OPENFILENAMEW {

@@ -9,6 +9,7 @@ pub(in crate::ui::original) use reading::ReadTarget;
 pub(in crate::ui::original) struct Session {
     bodies: opening::Bodies,
     lookup: briefing::Lookup,
+    previews: BTreeMap<String, Value>,
     previous: Option<(String, Value)>,
     exercise: Option<Value>,
     notifications: demo::diary::live::schedule::reminders::PersonalNotices,
@@ -147,6 +148,14 @@ impl Host {
         {
             return Err(PROFILE);
         }
+        if op == "workplace.actions.invalidate" {
+            return receipts::invalidate(role, a, |key| match key {
+                Some(token) => {
+                    self.personal.previews.remove(token);
+                }
+                None => self.personal.previews.clear(),
+            });
+        }
         let mut source = self.current();
         let settings = &self.settings.value;
         let file = self.records_cache.file.as_ref();
@@ -207,9 +216,104 @@ impl Host {
         bodies.bind(scope, epoch);
         let mut save_body = None;
         let mut pending_profiles = None;
-        let mut result = if op.starts_with("workplace.actions.")
-            && op != "workplace.actions.inspect"
-        {
+        let mut related = false;
+        let mut result = if matches!(
+            op,
+            "workplace.ticket.browser" | "workplace.document.download" | "workplace.relation.open"
+        ) {
+            use relais_live::connection::Destination;
+            use transfers::Transfer;
+            let file_only = testing || file.is_some_and(|f| !f.cached && f.browser.is_none());
+            if file_only && op != "workplace.relation.open" {
+                return Err(FILE_DETAIL);
+            }
+            if file.is_some_and(|f| f.cached) {
+                return Err(OFFLINE);
+            }
+            let (_, store, before) = local.as_ref().ok_or(PROFILE)?;
+            let record = &doc["tickets"][index(&doc, a)?];
+            if op == "workplace.ticket.browser" {
+                opening::verified(settings, record)?;
+                guard()?;
+                self.relais_live
+                    .open_private(win, id, self.revision, record, Destination::Show)?;
+                return Ok(Value::Null);
+            }
+            if opening::verified(settings, record).is_ok() {
+                bodies.restore(&work, record, store, before)?;
+            }
+            let launch = |state: &mut relais_live::State,
+                          ticket: &Value,
+                          destination: Destination|
+             -> Local<Value> {
+                guard()?;
+                if store.private_records(role, fresh)? != *before {
+                    return Err(crate::analytics::STALE);
+                }
+                state.open_private(win, id, self.revision, ticket, destination)?;
+                Ok(Value::Null)
+            };
+            let reference = |ticket: &Value,
+                             item: &Value,
+                             target: url::Url,
+                             filename: String|
+             -> Local<crate::read::Reference> {
+                Ok(crate::read::Reference {
+                    ticket: ticket["id"]
+                        .as_str()
+                        .and_then(|v| v.parse().ok())
+                        .ok_or(BAD)?,
+                    target: target.into(),
+                    label: item["title"].as_str().unwrap_or_default().into(),
+                    document: item["kind"] == "document",
+                    identity: item["identity"].as_str().ok_or(BAD)?.into(),
+                    filename,
+                })
+            };
+            match transfers::request(&work, op, a, &mut doc, &bodies.details)? {
+                Transfer::Internal(value) => {
+                    related = true;
+                    value
+                }
+                Transfer::Relation {
+                    ticket,
+                    item,
+                    target,
+                } => {
+                    let link = reference(&ticket, &item, target, String::new())?;
+                    return launch(&mut self.relais_live, &ticket, Destination::Link(link));
+                }
+                Transfer::Document {
+                    ticket,
+                    item,
+                    target,
+                    filename,
+                } => {
+                    let link = reference(&ticket, &item, target, filename)?;
+                    let suggestion = if link
+                        .filename
+                        .to_ascii_lowercase()
+                        .ends_with(&link.extension())
+                        && !link.filename.starts_with('.')
+                    {
+                        link.filename.clone()
+                    } else {
+                        link.suggested()
+                    };
+                    if self.check {
+                        return Ok(json!({"saved":false,"cancelled":true}));
+                    }
+                    let Some(path) = win.choose_suggested(&link, &suggestion) else {
+                        return Ok(json!({"saved":false,"cancelled":true}));
+                    };
+                    return launch(
+                        &mut self.relais_live,
+                        &ticket,
+                        Destination::Save(link, path),
+                    );
+                }
+            }
+        } else if op.starts_with("workplace.actions.") && op != "workplace.actions.inspect" {
             if testing || file.is_some_and(|f| !f.cached && f.browser.is_none()) {
                 return Err(FILE_DETAIL);
             }
@@ -219,12 +323,16 @@ impl Host {
             } else {
                 before.registry.clone()
             };
-            let observed = self.relais_live.action_forms(
-                self.revision,
-                a["ticketKey"].as_str().unwrap_or_default(),
-                role,
-            )?;
-            let answer = adapters::request(&work, op, a, &doc, &source, &observed, &mut profiles)?;
+            let answer = if op == "workplace.actions.review" {
+                receipts::review(&work, a, &doc, &mut profiles)?
+            } else {
+                let observed = self.relais_live.action_forms(
+                    self.revision,
+                    a["ticketKey"].as_str().unwrap_or_default(),
+                    role,
+                )?;
+                adapters::request(&work, op, a, &doc, &source, &observed, &mut profiles)?
+            };
             if op != "workplace.actions.get" {
                 pending_profiles = Some(profiles)
             }
@@ -359,6 +467,48 @@ impl Host {
                 bodies.restore(&work, record, store, before)?;
             }
             sections::request(role, op, a, &doc, &bodies.details, &bodies.changes)?
+        } else if matches!(
+            op,
+            "workplace.ticket.links"
+                | "workplace.ticket.insights"
+                | "workplace.ticket.handover"
+                | "workplace.ticket.compare"
+        ) {
+            if testing || file.is_some_and(|f| !f.cached && f.browser.is_none()) {
+                return Err(FILE_DETAIL);
+            }
+            if let Some((_, store, before)) = &local {
+                for key in ["ticketKey", "otherKey"] {
+                    if key == "otherKey" && op != "workplace.ticket.compare" {
+                        continue;
+                    }
+                    if let Some(id) = a[key].as_str()
+                        && let Some(record) = doc["tickets"]
+                            .as_array()
+                            .and_then(|rows| rows.iter().find(|t| t["key"] == id))
+                        && opening::verified(settings, record).is_ok()
+                    {
+                        bodies.restore(&work, record, store, before)?;
+                    }
+                }
+            }
+            let answer = details::request(&work, op, a, &doc, &bodies.details)?;
+            if op == "workplace.ticket.handover" && a["copy"] == true {
+                win.copy_value(
+                    self.check || testing,
+                    || {
+                        guard()?;
+                        if let Some((_, store, before)) = &local
+                            && store.private_records(role, fresh)? != *before
+                        {
+                            return Err(crate::analytics::STALE);
+                        }
+                        Ok(answer["text"].as_str().ok_or(BAD)?.to_owned())
+                    },
+                    "la passation du ticket",
+                )?;
+            }
+            answer
         } else if op == "workplace.personal.save" && a["offline"] == true {
             let record = &doc["tickets"][index(&doc, a)?];
             if record["offline"] != true {
@@ -393,7 +543,8 @@ impl Host {
             work.request(&mut doc, op, a)?
         };
         valid(&doc)?;
-        let notify = writes(op, a)
+        let notify = related
+            || writes(op, a)
             || (op == "workplace.day.get"
                 && local.as_ref().is_some_and(|(_, _, before)| {
                     ["dayBaselineAt", "dayBaselineScope"]

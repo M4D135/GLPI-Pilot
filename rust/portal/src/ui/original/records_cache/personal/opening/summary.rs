@@ -8,6 +8,7 @@ use glpi_pilot::{copies::lists::mapping::norm, ticket::treatment::contains};
 use std::collections::BTreeMap;
 
 mod insights;
+pub(in crate::ui::original::records_cache::personal) use insights::report;
 mod observations;
 pub(in crate::ui::original) use observations::observations;
 #[cfg(test)]

@@ -1,7 +1,7 @@
 use super::*;
 use glpi_pilot::copies::lists::mapping::norm;
 
-fn audience(row: &[Value]) -> &'static str {
+pub(in crate::ui::original::records_cache::personal) fn audience(row: &[Value]) -> &'static str {
     let private = |s: &str| matches!(s, "prive" | "privee" | "private" | "internal");
     let visibility = norm(at(row, 5));
     if visibility == "ambigue" {
