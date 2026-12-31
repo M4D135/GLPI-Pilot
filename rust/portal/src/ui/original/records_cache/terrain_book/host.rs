@@ -19,6 +19,35 @@ fn observed_cities<'a>(file: Option<&'a LocalFileState>, live: &'a Value) -> &'a
     }
 }
 
+pub(super) fn decode_reference(data: &[u8]) -> Local<List> {
+    if data.starts_with(&[255, 254, 0, 0]) || data.starts_with(&[0, 0, 254, 255]) {
+        return Err(
+            "L’encodage UTF-32 n’est pas pris en charge. Enregistre le CSV en UTF-8 ou UTF-16.",
+        );
+    }
+    if [
+        b"PK\x03\x04".as_slice(),
+        b"PK\x05\x06",
+        b"%PDF-",
+        b"GIF8",
+        b"MZ",
+        b"\xd0\xcf\x11\xe0",
+        b"\x89PNG",
+        b"\xff\xd8\xff",
+        b"\x1f\x8b",
+        b"\x7fELF",
+    ]
+    .iter()
+    .any(|sig| data.starts_with(sig))
+    {
+        return Err("Le téléchargement contient un format binaire ou un document autre qu’un CSV.");
+    }
+    crate::ui::lists::decode(data).map(|(list, _)| list)
+}
+pub(super) fn encode_reference(table: &List) -> Local<Vec<u8>> {
+    table.export(&(0..table.rows().len()).collect::<Vec<_>>(), "csv")
+}
+
 struct Windows<'a> {
     window: &'a Window,
     web: &'a Original,
@@ -67,17 +96,14 @@ impl LocalIo for Windows<'_> {
         if data.len() > 8 * 1024 * 1024 {
             return Err("Le référentiel CSV dépasse 8 Mio.");
         }
-        let table = List::csv(
-            std::str::from_utf8(&data)
-                .map_err(|_| "Le référentiel CSV doit être encodé en UTF-8.")?,
-        )?;
+        let table = decode_reference(&data)?;
         self.guard()?;
         Ok(Some((name, table)))
     }
     fn export(&mut self, table: List) -> Local<Value> {
         self.guard()?;
         let n = table.rows().len();
-        let bytes = table.export(&(0..n).collect::<Vec<_>>(), "csv")?;
+        let bytes = encode_reference(&table)?;
         let cancel = || json!({"cancelled":true});
         if self.check {
             return Ok(cancel());

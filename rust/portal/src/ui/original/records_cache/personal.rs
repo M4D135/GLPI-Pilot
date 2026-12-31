@@ -41,6 +41,8 @@ pub(in crate::ui::original) const OPS: &[&str] = &[
     "library.collection.scope",
     "library.collection.preview",
     "library.collection.queues",
+    "history.open",
+    "history.export",
     "history.compare",
     "history.changes",
     "history.absent.references",

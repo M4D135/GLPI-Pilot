@@ -4,6 +4,7 @@ use super::*;
 use glpi_pilot::ticket::normalize_id;
 use std::collections::HashMap;
 pub(super) mod comparison;
+mod reopen;
 mod storage;
 pub(super) use storage::{Book, Payload};
 #[cfg(test)]
@@ -147,7 +148,7 @@ impl Book<'_> {
         let sources:Vec<_>=sources.into_iter().map(|(key,label)|json!({"key":key,"label":format!("{label} · {} relevés",counts[key])})).collect();
         Ok(
             json!({"rows":rows,"sources":sources,"total":total,"limit":limit,"offset":offset,
-            "currentSourceKey":enrichment::source_key(session).unwrap_or_default(),"retention":retention(settings)}),
+            "currentSourceKey":session["archive"].as_str().map(String::from).or_else(||enrichment::source_key(session)).unwrap_or_default(),"retention":retention(settings)}),
         )
     }
     fn ticket_observations(&self, a: &Value) -> Local<Value> {

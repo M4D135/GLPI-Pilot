@@ -167,6 +167,7 @@ struct Host {
     editing: bool,
     assistant: Assistant,
     agenda_edits: demo::diary::live::schedule::changes::Edits,
+    calendar_reviews: demo::diary::live::schedule::changes::clashes::Reviews,
     calendar_reminders: Option<demo::diary::live::schedule::reminders::Queue>,
     power: power::Power,
     fichier: Option<copies::Work>,
@@ -261,6 +262,7 @@ impl Host {
             change: false,
             assistant: Default::default(),
             agenda_edits: Default::default(),
+            calendar_reviews: Default::default(),
             calendar_reminders: None,
             power: Default::default(),
             fichier: None,
@@ -528,7 +530,10 @@ impl Host {
         if records_cache::technicians::OPS.contains(&op) && role == Role::User {
             return Err("Cette opération nécessite le profil Technicien ou Administrateur.");
         }
-        if op == "calendar.suggest" || demo::diary::live::schedule::changes::OPS.contains(&op) {
+        if op == "calendar.suggest"
+            || demo::diary::live::schedule::changes::OPS.contains(&op)
+            || demo::diary::live::schedule::changes::clashes::OPS.contains(&op)
+        {
             demo::diary::live::schedule::slots::access(role)?;
         }
         if role == Role::User
@@ -729,6 +734,9 @@ impl Host {
                 return self.site_patch_action(win, web, id, op, args);
             }
             return self.weather_sites_action(op, args);
+        }
+        if self.demo.is_none() && demo::diary::live::schedule::changes::clashes::OPS.contains(&op) {
+            return self.calendar_clashes(win, web, id, op, args);
         }
         if self.demo.is_none() && demo::diary::live::schedule::changes::OPS.contains(&op) {
             if self.journal.active() {

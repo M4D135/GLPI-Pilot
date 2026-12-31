@@ -68,6 +68,14 @@ fn period(edits: &[Edit], now: Instant) -> Local<Range> {
 
 impl Transaction<'_> {
     pub(super) fn review(&self, edits: &[Edit]) -> Local<Value> {
+        self.review_excluding(edits, &BTreeSet::new())
+    }
+
+    pub(super) fn review_excluding(
+        &self,
+        edits: &[Edit],
+        removed: &BTreeSet<&str>,
+    ) -> Local<Value> {
         let ctx = &self.view;
         let window = period(edits, ctx.now)?;
         let ids = edits
@@ -78,7 +86,7 @@ impl Transaction<'_> {
             .plan
             .visits
             .iter()
-            .filter(|v| !ids.contains(v.id.as_str()))
+            .filter(|v| !ids.contains(v.id.as_str()) && !removed.contains(v.id.as_str()))
             .chain(edits.iter().map(|e| &e.value));
         let mut invalid = Vec::new();
         let mut all = ctx.plan.expand_checked(&window, source, &mut invalid)?;

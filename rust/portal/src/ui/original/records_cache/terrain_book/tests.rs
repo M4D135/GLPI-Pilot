@@ -7,6 +7,7 @@ struct Probe {
     busy: bool,
     commits: usize,
     exports: usize,
+    written: Vec<u8>,
 }
 impl Default for Probe {
     fn default() -> Self {
@@ -17,6 +18,7 @@ impl Default for Probe {
             busy: false,
             commits: 0,
             exports: 0,
+            written: vec![],
         }
     }
 }
@@ -37,6 +39,7 @@ impl LocalIo for Probe {
                 .all(|r| matches!(r[0].as_str(), "Ville" | "Site" | "Bâtiment"))
         );
         self.exports += 1;
+        self.written = host::encode_reference(&table)?;
         Ok(json!({"cancelled":true}))
     }
     fn commit(&mut self, cities: &Value) -> Local<()> {
@@ -285,4 +288,67 @@ fn repeated_projection_preserves_the_native_columns_basket_and_colliding_headers
         assert_eq!(f.table.rows()[0][3], "Alpha");
         assert!(f.table.basket().contains(&0));
     }
+}
+
+#[test]
+fn terrain_csv_640_replays_four_encodings_and_checks_every_export_byte() {
+    let data: Value = serde_json::from_str(include_str!(
+        "../../../../../../parity/terraincsv-session.json"
+    ))
+    .unwrap();
+    let mut exported = 0;
+    for c in data["cases"].as_array().unwrap() {
+        let mut io = Probe::default();
+        let saved = io.settings["cities"].clone();
+        let ctx = Context {
+            saved: &saved,
+            effective: &saved,
+            revision: c["revision"].as_u64().unwrap(),
+            role: Role::Tech,
+            file: None,
+            historical: false,
+        };
+        let mut book = Book::default();
+        let state = book
+            .request(&ctx, "terrain.reference.state", &json!({}), &mut io)
+            .unwrap();
+        assert_eq!(state.value["draftVersion"], c["draftVersion"]);
+        let bytes: Vec<u8> = serde_json::from_value(c["bytes"].clone()).unwrap();
+        let table = match host::decode_reference(&bytes) {
+            Ok(table) => table,
+            Err(e) => {
+                assert_eq!(e, c["error"]);
+                continue;
+            }
+        };
+        io.file = Some((s(c, "name").to_owned(), table));
+        let p = book
+            .request(
+                &ctx,
+                "terrain.reference.import",
+                &json!({"draftVersion":book.version}),
+                &mut io,
+            )
+            .unwrap();
+        assert_eq!(p.value, c["preview"]);
+        book.request(
+            &ctx,
+            "terrain.reference.importApply",
+            &json!({"draftVersion":book.version,"token":p.value["token"],"confirmed":true}),
+            &mut io,
+        )
+        .unwrap();
+        book.request(
+            &ctx,
+            "terrain.reference.export",
+            &json!({"draftVersion":book.version}),
+            &mut io,
+        )
+        .unwrap();
+        assert_eq!(io.commits, 0);
+        assert_eq!(io.exports, 1);
+        assert_eq!(String::from_utf8(io.written).unwrap(), c["csv"]);
+        exported += 1;
+    }
+    assert_eq!(exported, 4);
 }

@@ -54,7 +54,10 @@ impl LocalFileState {
 }
 impl State {
     fn summary(&self, sim: bool, saved: Option<&Snapshot>) -> Value {
-        let live = self.file.as_ref().filter(|v| v.cached && !sim);
+        let live = self
+            .file
+            .as_ref()
+            .filter(|v| v.cached && v.archive.is_none() && !sim);
         let recovered = live.is_some_and(|v| v.recovered);
         let saved = saved.filter(|_| !sim);
         let available = saved.is_some();

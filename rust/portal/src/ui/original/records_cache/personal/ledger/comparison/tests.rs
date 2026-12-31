@@ -24,47 +24,7 @@ fn comparisons_640_keep_the_last_valid_receipt_and_recheck_absences() {
     let now = DateTime::parse_from_rfc3339("2026-01-30T09:00:00+01:00").unwrap();
     let mut counter = 100;
     let revision = data["revision"].as_u64().unwrap();
-    let mut active = None;
-    for (i, v) in data["sources"].as_array().unwrap().iter().enumerate() {
-        let mut file = LocalFileState::new(
-            "source fictive".into(),
-            List::from_snapshot(
-                serde_json::from_value(v["headers"].clone()).unwrap(),
-                serde_json::from_value(v["rows"].clone()).unwrap(),
-            )
-            .unwrap(),
-            false,
-        );
-        file.browser = Some(SITE.into());
-        file.loaded_at = v["extractedAt"].as_str().unwrap().into();
-        file.mapping =
-            Mapping::restored(&json!({"columnMappings":data["columnMappings"]})).unwrap();
-        let session = json!({"complete":v["complete"],"expectedTotal":v["expectedTotal"],
-            "provenance":{"method":v["method"],"sourceKind":"browser","scopeVerified":v["scopeVerified"],"searchVerified":true,
-                "requestedUrl":v["requestedUrl"],"runId":v["runId"],"scopeFingerprint":v["scopeFingerprint"]}});
-        let work = Work {
-            role: Role::Tech,
-            revision,
-            file: Some(&file),
-            now,
-            identity: "",
-            auto_read: false,
-            settings: &settings,
-        };
-        let mut book = Book::open(&root, SITE, Role::Tech, &|| Ok(())).unwrap();
-        book.request(
-            &work,
-            &session,
-            "history.archive",
-            &json!({"revision":revision}),
-            || Ok(format!("{:032x}", i + 1)),
-        )
-        .unwrap();
-        if i == 1 {
-            active = Some((file, session))
-        }
-    }
-    let (file, session) = active.unwrap();
+    let (file, session) = super::super::tests::populate(&root, &data, &settings, now, 1);
     let mut cache = Session::default();
     let calls = data["calls"].as_array().unwrap();
     assert_eq!(calls.len(), 38);

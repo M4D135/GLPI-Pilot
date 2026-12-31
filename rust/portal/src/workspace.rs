@@ -4,6 +4,7 @@ mod appointments;
 pub mod assessment;
 pub mod automation;
 pub mod chat;
+mod clashes;
 pub mod enrichment;
 pub mod field;
 pub mod model;
@@ -33,7 +34,7 @@ use std::{
     path::{Path, PathBuf},
 };
 
-#[derive(Default, Serialize, Deserialize)]
+#[derive(Default, Clone, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Data {
     version: u32,
@@ -51,6 +52,17 @@ struct Backup {
     version: u32,
     site: String,
     atlas: Atlas,
+}
+impl Data {
+    // Refuse to replace a readable workspace with one too big to reopen.
+    // In particular a resolution retains both versions until acknowledgement.
+    fn protected(&self) -> Result<Vec<u8>> {
+        let bytes = sealed(self)?;
+        if bytes.len() > 16 * 1024 * 1024 {
+            return Err(INVALID);
+        }
+        Ok(bytes)
+    }
 }
 pub struct Store {
     _lock: File,
@@ -320,7 +332,9 @@ impl Store {
         self.data.atlas.validate()?;
         let old = self.data.revision;
         self.data.revision = old.checked_add(1).ok_or(INVALID)?;
-        let result = sealed(&self.data)
+        let result = self
+            .data
+            .protected()
             .and_then(|bytes| team::write(&self.root.join("workspace.v1"), &bytes, true));
         if result.is_err() {
             self.data.revision = old;

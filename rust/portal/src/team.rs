@@ -1,6 +1,7 @@
 //! GLPI-Pilot-Shared v1. Only public contributions are serialized.
 //! Unsupported formats stop the exchange before any transaction is appended.
 pub(crate) mod business;
+pub(crate) mod clashes;
 pub(crate) mod contributions;
 mod meetings;
 pub(crate) use meetings::ticket_key;
@@ -475,6 +476,8 @@ pub struct Cache {
     pub items: BTreeMap<String, Item>,
     pub pending: BTreeMap<String, Change>,
     pub conflicts: BTreeMap<String, Item>,
+    #[serde(default, skip_serializing_if = "clashes::Ledger::empty")]
+    pub(crate) clashes: clashes::Ledger,
 }
 impl Change {
     pub(crate) fn new_tour(title: &str, body: &str, payload: &serde_json::Value) -> Result<Self> {
@@ -496,6 +499,7 @@ impl Change {
 }
 impl Cache {
     pub fn stage(&mut self, c: Change) -> Result<()> {
+        self.require_individual(&c.item.id)?;
         if self.pending.contains_key(&c.item.id) {
             return Err("Synchronisez d’abord la version en attente.");
         }
@@ -507,6 +511,7 @@ impl Cache {
         Ok(())
     }
     pub fn resolve(&mut self, id: &str, keep_mine: bool) -> Result<()> {
+        self.require_individual(id)?;
         let mut item = self.conflicts.get(id).ok_or("Conflit absent.")?.clone();
         if keep_mine {
             item.central_revision = self.items.get(id).ok_or(INVALID)?.central_revision;
@@ -537,8 +542,22 @@ impl Cache {
             return Err(INVALID);
         }
         let mut receipts = Vec::new();
+        let (batches, grouped) = if publish {
+            self.resolutions()?
+        } else {
+            Default::default()
+        };
         if publish {
+            for batch in &batches {
+                if role() == Role::User {
+                    return Err(DENIED);
+                }
+                log.append_calendar_batch(batch.clone())?;
+            }
             for change in self.pending.values() {
+                if grouped.contains(&change.item.id) {
+                    continue;
+                }
                 if role() == Role::User {
                     return Err(DENIED);
                 }
@@ -550,7 +569,8 @@ impl Cache {
                 receipts.push((change.item.id.clone(), conflict))
             }
         }
-        let pushed = receipts.len();
+        let pushed = receipts.len() + grouped.len();
+        self.acknowledge(log.clashes, &batches);
         for (id, conflict) in receipts {
             let change = self.pending.remove(&id).ok_or(INVALID)?;
             if conflict {
@@ -581,6 +601,7 @@ struct Replica {
     items: BTreeMap<String, Item>,
     seen: BTreeMap<String, (String, bool)>,
     batches: BTreeMap<String, (String, bool)>,
+    clashes: clashes::Ledger,
 }
 fn json<T: serde::de::DeserializeOwned>(path: &Path, maximum: usize) -> Result<T> {
     serde_json::from_slice(&read(path, maximum)?).map_err(|_| INVALID)
@@ -638,6 +659,7 @@ impl Replica {
             items: BTreeMap::new(),
             seen: BTreeMap::new(),
             batches: Default::default(),
+            clashes: Default::default(),
         };
         let head = log.root.join("head.json");
         let checkpoint: Head = if head.try_exists().map_err(|_| IO)? {
@@ -791,6 +813,9 @@ impl Replica {
             mutations: vec![c.clone()],
             resolves_groups: vec![],
         };
+        self.append_calendar_batch(batch)
+    }
+    fn append_calendar_batch(&mut self, batch: Batch) -> Result<bool> {
         if let Some((hash, conflict)) = self.batches.get(&batch.mutation_id) {
             if digest(&batch, false)? != *hash {
                 return Err(INVALID);
@@ -897,14 +922,15 @@ impl Replica {
             "accepted"
         };
         self.batches
-            .insert(batch.mutation_id, (fingerprint, conflict));
+            .insert(batch.mutation_id.clone(), (fingerprint, conflict));
+        let mut pairs = Vec::new();
         let mut receipts = Vec::new();
         for change in batch.mutations {
             let old = self.items.get(&change.item.id);
             let mut next = if unchanged || conflict {
                 old.unwrap_or(&change.item).clone()
             } else {
-                change.item
+                change.item.clone()
             };
             if conflict && old.is_none() {
                 next.deleted = true
@@ -917,6 +943,9 @@ impl Replica {
                 next.central_revision = self.revision;
                 self.items.insert(next.id.clone(), next.clone());
             }
+            if conflict {
+                pairs.push((next.clone(), change.item.clone()));
+            }
             let bytes = wire(
                 &Receipt {
                     outcome,
@@ -927,8 +956,10 @@ impl Replica {
             receipts.push(serde_json::from_slice::<Box<RawValue>>(&bytes).map_err(|_| INVALID)?);
         }
         let resolved_groups = if conflict {
+            self.clashes.record(batch.mutation_id, pairs, stamp())?;
             vec![]
         } else {
+            self.clashes.settle(&batch.resolves_groups);
             batch.resolves_groups
         };
         let raw = serde_json::to_vec(&BatchReceipt {

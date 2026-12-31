@@ -134,7 +134,7 @@ impl Context<'_> {
         self.file.is_some() && !self.historical
     }
     fn annotate(&self, value: &mut Value) {
-        let kind = if self.file.is_some_and(|f| f.cached) {
+        let kind = if self.file.is_some_and(|f| f.cached && f.archive.is_none()) {
             "cache"
         } else if self.historical {
             "archive"

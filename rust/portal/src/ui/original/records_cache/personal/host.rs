@@ -172,6 +172,9 @@ impl Host {
                 None => self.personal.previews.clear(),
             });
         }
+        if matches!(op, "history.open" | "history.export") {
+            return self.read_receipt(win, web, id, op, a);
+        }
         let mut source = self.current();
         let settings = &self.settings.value;
         let file = self.records_cache.file.as_ref();
@@ -257,7 +260,21 @@ impl Host {
             .unwrap_or_else(fresh);
         valid(&doc)?;
         if op.starts_with("history.") || op == "workplace.ticket.recurrence" {
-            if testing || file.is_some_and(|f| f.test_mode || f.cached || f.browser.is_none()) {
+            if testing
+                || file.is_some_and(|f| {
+                    f.test_mode
+                        || (f.cached || f.browser.is_none())
+                            && !(f.archive.is_some()
+                                && matches!(
+                                    op,
+                                    "history.list"
+                                        | "history.protect"
+                                        | "history.ticket"
+                                        | "history.compare"
+                                        | "history.changes"
+                                ))
+                })
+            {
                 return Err(FILE_DETAIL);
             }
             let base = work::local(self.check)?;

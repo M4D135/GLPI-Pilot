@@ -26,6 +26,15 @@ impl LocalFileState {
         }
         projection.encode(&options, session, true)
     }
+    pub(super) fn archive_bytes(&self, format: &str) -> Local<Vec<u8>> {
+        let src = self.describe(json!({"revision":0}), false);
+        if self.archive.is_none() {
+            return Err(UNAVAILABLE);
+        }
+        Ok(self
+            .encode(&json!({"revision":0,"format":format}), &src, false)?
+            .bytes)
+    }
     fn prepare_export(&self, a: &Value, session: &Value) -> Local<Export> {
         self.encode(a, session, false)
     }
@@ -153,7 +162,7 @@ impl LocalFileState {
         let mut kinds = vec!["text"; self.table.headers.len()];
         // The original Query export never passes a type converter, even
         // for hierarchy counts. Grid exports intentionally do.
-        if !query && format == "xlsx" {
+        if !query && self.archive.is_none() && format == "xlsx" {
             for &k in &columns {
                 if k >= kinds.len() {
                     return Err(UNAVAILABLE);
@@ -298,7 +307,7 @@ impl Host {
     }
 }
 #[cfg(test)]
-mod tests {
+pub(super) mod tests {
     use super::*;
     use std::io::{Cursor, Read};
     fn part(zip: &mut zip::ZipArchive<Cursor<&[u8]>>, name: &str) -> String {
@@ -309,7 +318,10 @@ mod tests {
             .unwrap();
         text
     }
-    fn check_book(bytes: &[u8], case: &Value) {
+    pub(in crate::ui::original::records_cache) fn check_cells(
+        bytes: &[u8],
+        case: &Value,
+    ) -> String {
         let mut zip = zip::ZipArchive::new(Cursor::new(bytes)).unwrap();
         assert_eq!(zip.len(), 9);
         let xml = part(&mut zip, "xl/worksheets/sheet1.xml");
@@ -335,7 +347,10 @@ mod tests {
                 .attribute("ref"),
             case["filter"].as_str()
         );
-        let meta = part(&mut zip, "xl/worksheets/sheet2.xml");
+        part(&mut zip, "xl/worksheets/sheet2.xml")
+    }
+    fn check_book(bytes: &[u8], case: &Value) {
+        let meta = check_cells(bytes, case);
         let info = roxmltree::Document::parse(&meta).unwrap();
         let labels: Vec<_> = info
             .descendants()

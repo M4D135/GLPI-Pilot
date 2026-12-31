@@ -5,6 +5,7 @@ use crate::{ui::original::event, workspace::Store};
 use std::collections::VecDeque;
 use std::time::{Duration, Instant as Clock};
 
+pub(in crate::ui::original) mod clashes;
 mod prepare;
 mod review;
 #[cfg(test)]

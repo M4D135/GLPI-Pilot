@@ -1,13 +1,14 @@
 //! Same PostgreSQL team protocol as GLPI-Pilot. A batch from this editor
 //! represents one appointment. Reading current items uses one locked snapshot.
 use super::*;
+mod clashes;
 use crate::{document::hash, workspace::require};
 use postgres::{Client, Transaction};
 use serde_json::json;
 const DB: &str =
     "Registre PostgreSQL indisponible ou incompatible. Les propositions restent sur ce poste.";
 const SCHEMA: &str = include_str!("team.sql");
-fn content(item: &Item) -> Result<String> {
+pub(super) fn content(item: &Item) -> Result<String> {
     #[derive(Serialize)]
     #[serde(rename_all = "camelCase")]
     struct Content<'a> {
@@ -203,8 +204,20 @@ impl Cache {
             return Err(INVALID);
         }
         let mut receipts = Vec::new();
+        let (batches, grouped) = if send {
+            self.resolutions()?
+        } else {
+            Default::default()
+        };
         if send {
+            for batch in &batches {
+                require(role(), false)?;
+                clashes::push_group(&mut tx, batch)?;
+            }
             for change in self.pending.values() {
+                if grouped.contains(&change.item.id) {
+                    continue;
+                }
                 require(role(), false)?;
                 receipts.push((change.item.id.clone(), push(&mut tx, change)?))
             }
@@ -244,8 +257,13 @@ impl Cache {
         {
             return Err(INVALID);
         }
+        let feed = clashes::read(&mut tx, &self.clashes)?;
+        if feed.cursor > count {
+            return Err(INVALID);
+        }
         require(role(), create)?;
         tx.commit().map_err(|_| DB)?;
+        self.acknowledge(feed, &batches);
         for (id, conflict) in receipts {
             let entry = self.pending.remove(&id).ok_or(INVALID)?;
             if conflict {

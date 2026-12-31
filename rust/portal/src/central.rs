@@ -338,6 +338,180 @@ mod tests {
         )
         .unwrap()
     }
+    // Called only after postgres_roundtrip has checked the loopback cluster,
+    // its canonical scratch directory and exact isolation marker.
+    fn queue_incoming(cache: &mut team::Cache, id: &str) {
+        let group = &cache.clashes.groups[id];
+        let current = group.latest(cache).unwrap();
+        let items = group
+            .members
+            .iter()
+            .zip(current)
+            .map(|(member, old)| {
+                let original = serde_json::to_value(&old).unwrap();
+                let mut item = serde_json::to_value(&member.incoming).unwrap();
+                let revision = old.local_revision() + 1;
+                item["revision"] = revision.into();
+                item["centralRevision"] = old.central_revision.into();
+                item["pending"] = true.into();
+                item["conflicts"] = original["conflicts"].clone();
+                item["createdAt"] = original["createdAt"].clone();
+                item["updatedAt"] = team::stamp().into();
+                if item["kind"] == "calendar-intervention" && item["deleted"] == false {
+                    item["payload"]["revision"] = revision.into();
+                }
+                serde_json::from_str::<team::Item>(&item.to_string()).unwrap()
+            })
+            .collect();
+        cache.queue_resolution(id, items).unwrap();
+    }
+    fn pg_calendar_batch(pg: &mut Client, writer: &mut team::Cache, peer: &mut team::Cache) {
+        // Reuse a real, two-member review from the disposable 6.4 fixture as
+        // the initial LOCAL queue. Seed ordinary appointments on the server
+        // only through Cache::server. No fabricated server receipt or SQL write.
+        let source: serde_json::Value =
+            serde_json::from_str(include_str!("../../parity/calendarclashes-session.json"))
+                .unwrap();
+        let mut sample = source["snapshots"][2]["group"].clone();
+        sample.as_object_mut().unwrap().remove("latest");
+        let initial: team::clashes::Group = serde_json::from_str(&sample.to_string()).unwrap();
+        assert_eq!(initial.members.len(), 2);
+        let first = initial.members[0].item_id.clone();
+        let second = initial.members[1].item_id.clone();
+        let tech = || Role::Tech;
+        let open = |cache: &team::Cache| {
+            cache
+                .clashes
+                .groups
+                .values()
+                .filter(|g| !g.resolved)
+                .map(|g| g.id.clone())
+                .collect::<Vec<_>>()
+        };
+        assert!(open(writer).is_empty() && open(peer).is_empty());
+        assert!(writer.pending.is_empty() && peer.pending.is_empty());
+        for member in &initial.members {
+            let mut item = member.current.clone();
+            assert!(!writer.items.contains_key(&item.id));
+            item.central_revision = 0;
+            writer
+                .stage(team::Change {
+                    mutation_id: team::guid().unwrap(),
+                    base_revision: 0,
+                    item,
+                })
+                .unwrap();
+        }
+        writer.server(pg, false, true, tech).unwrap();
+        peer.server(pg, false, false, tech).unwrap();
+        let initial_id = initial.id.clone();
+        assert!(
+            peer.clashes
+                .groups
+                .insert(initial_id.clone(), initial)
+                .is_none()
+        );
+        queue_incoming(peer, &initial_id);
+        assert_eq!(peer.pending.len(), 2);
+        assert!(peer.items[&second].deleted && !peer.pending[&second].item.deleted);
+        // Only the first item changes remotely. The second revival must also
+        // be held for review, never published on its own.
+        let mut current = serde_json::to_value(&writer.items[&first]).unwrap();
+        let title = "Visite concurrente du poste A";
+        current["title"] = title.into();
+        current["payload"]["title"] = title.into();
+        let item: team::Item = serde_json::from_str(&current.to_string()).unwrap();
+        writer
+            .stage(team::Change {
+                mutation_id: team::guid().unwrap(),
+                base_revision: item.central_revision,
+                item,
+            })
+            .unwrap();
+        writer.server(pg, false, true, tech).unwrap();
+        peer.server(pg, false, true, tech).unwrap();
+        writer.server(pg, false, false, tech).unwrap();
+        let ids = open(peer);
+        assert_eq!(ids.len(), 1);
+        assert_eq!(ids, open(writer));
+        let id = &ids[0];
+        assert_ne!(id, &initial_id);
+        for side in [&*writer, &*peer] {
+            let review = &side.clashes.groups[id];
+            assert_eq!(review.members.len(), 2);
+            assert_eq!(review.members[0].item_id, first);
+            assert_eq!(review.members[1].item_id, second);
+            assert_eq!(review.members[0].current.title, title);
+            assert!(review.members[1].current.deleted);
+            assert!(!review.members[1].incoming.deleted);
+            assert_eq!(side.items[&first].title, title);
+            assert!(side.items[&second].deleted);
+            assert!(side.pending.is_empty());
+            assert!(side.conflicts.contains_key(&first) && side.conflicts.contains_key(&second));
+        }
+        let count = |db: &mut Client| -> i64 {
+            db.query_one("SELECT count(*) FROM public.gp_shared_changes", &[])
+                .unwrap()
+                .get(0)
+        };
+        let before = count(pg);
+        assert!(writer.resolve(&first, true).is_err());
+        queue_incoming(writer, id);
+        assert_eq!(writer.pending.len(), 2);
+        let snapshot = workspace::sealed(writer).unwrap();
+        let checks = std::cell::Cell::new(0);
+        assert!(
+            writer
+                .server(pg, false, true, || {
+                    checks.set(checks.get() + 1);
+                    if checks.get() < 3 {
+                        Role::Tech
+                    } else {
+                        Role::User
+                    }
+                })
+                .is_err()
+        );
+        assert_eq!(count(pg), before);
+        assert_eq!(writer.pending.len(), 2);
+        writer.server(pg, false, true, tech).unwrap();
+        assert_eq!(count(pg), before + 2);
+        // Lose the post-commit state and retry the exact sealed queue.
+        *writer = workspace::unseal(&snapshot).unwrap();
+        assert_eq!(writer.pending.len(), 2);
+        writer.server(pg, false, true, tech).unwrap();
+        peer.server(pg, false, false, tech).unwrap();
+        assert_eq!(count(pg), before + 2);
+        let expected = serde_json::to_string(&[id]).unwrap();
+        let row=pg.query_one("SELECT count(DISTINCT batch_id),count(*),count(DISTINCT item_id) FROM public.gp_shared_changes WHERE batch_size=2 AND resolved_groups=$1 AND incoming_json IS NULL",&[&expected]).unwrap();
+        assert_eq!(
+            (
+                row.get::<_, i64>(0),
+                row.get::<_, i64>(1),
+                row.get::<_, i64>(2)
+            ),
+            (1, 2, 2)
+        );
+        for side in [&*writer, &*peer] {
+            let group = &side.clashes.groups[id];
+            assert!(group.resolved && open(side).is_empty());
+            assert!(side.pending.is_empty() && side.conflicts.is_empty());
+            for m in &group.members {
+                let item = &side.items[&m.item_id];
+                assert_eq!(item.title, m.incoming.title);
+                assert!(!item.deleted);
+                assert!(item.central_revision > m.current.central_revision);
+                assert_eq!(
+                    item.central_revision,
+                    peer.items[&m.item_id].central_revision
+                );
+            }
+        }
+        println!(
+            "PG calendar batch PASS two peers, whole-group conflict, permission rollback, two acknowledgements and lost-receipt retry"
+        );
+    }
+
     #[test]
     fn postgres_roundtrip() {
         assert!(Endpoint::parse("localhost;0;base;user").is_err());
@@ -534,7 +708,16 @@ mod tests {
         peer.server(&mut pg, false, true, tech).unwrap();
         assert!(peer.conflicts.contains_key(&key));
         assert_ne!(peer.items[&key].status, "done");
-        peer.resolve(&key, true).unwrap();
+        assert!(peer.resolve(&key, true).is_err());
+        let review = peer
+            .clashes
+            .groups
+            .values()
+            .find(|g| !g.resolved && g.members.len() == 1 && g.members[0].item_id == key)
+            .unwrap()
+            .id
+            .clone();
+        queue_incoming(&mut peer, &review);
         peer.server(&mut pg, false, true, tech).unwrap();
         group.server(&mut pg, false, false, tech).unwrap();
         assert_eq!(group.items[&key].status, "done");
@@ -551,6 +734,7 @@ mod tests {
                     .success()
             )
         }
+        pg_calendar_batch(&mut pg, &mut group, &mut peer);
         let jobs = (0..2)
             .map(|_| {
                 let mut client = connect();

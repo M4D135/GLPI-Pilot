@@ -42,6 +42,9 @@ if (args.Length==2 && args[0]=="--terrainbook") {await TerrainBook.Run(args[1]);
 if (args.Length==2 && args[0]=="--comparereceipts") {await CompareReceipts.Run(args[1]);return;}
 if (args.Length==2 && args[0]=="--scopeplanner") {await ScopePlanner.Run(args[1]);return;}
 if (args.Length==2 && args[0]=="--populationbook") {await PopulationBook.Run(args[1]);return;}
+if (args.Length==2 && args[0]=="--readreceipts") {await ReadReceipts.Run(args[1]);return;}
+if (args.Length==2 && args[0]=="--terraincsv") {await TerrainCsv.Run(args[1]);return;}
+if (args.Length==2 && args[0]=="--calendarclashes") {await CalendarClashes.Run(args[1]);return;}
 if (args.Length==2 && args[0]=="--receipts") {await Receipts.Run(args[1]);return;}
 if (args.Length==2 && args[0]=="--panels") {await Panels.Run(args[1]);return;}
 if (args.Length==2 && args[0]=="--drafting") {await Drafting.Run(args[1]);return;}

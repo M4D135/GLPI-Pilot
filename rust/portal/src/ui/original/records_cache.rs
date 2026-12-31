@@ -77,6 +77,7 @@ pub(super) struct LocalFileState {
     pub(super) loaded_at: String,
     saved: Option<String>,
     cached: bool,
+    archive: Option<Value>,
     recovered: bool,
     missing: usize,
     hidden: bool,
@@ -117,6 +118,7 @@ impl LocalFileState {
             loaded_at: team::stamp(),
             saved: None,
             cached: false,
+            archive: None,
             recovered: false,
             missing: 0,
             hidden: false,
@@ -251,6 +253,24 @@ impl LocalFileState {
     fn describe(&self, mut session: Value, restore: bool) -> Value {
         let rows = self.table.rows().len();
         let columns = self.table.headers.len();
+        if let Some(snapshot) = &self.archive {
+            let meta = json!({
+                "loaded":true,"title":self.name,"historical":true,"cachedSource":false,"fileSource":false,
+                "testMode":false,"sourceKind":"browser","rows":rows,"columns":columns,
+                "date":self.loaded_at,"loadedAt":self.loaded_at,"complete":snapshot["complete"],
+                "source":snapshot["sourceLabel"],"expectedTotal":snapshot["expectedTotal"],
+                "archive":snapshot["sourceKey"],"snapshotId":snapshot["id"],
+                "status":format!("Archive en lecture seule · {rows} lignes · {columns} colonnes"),
+                "provenance":{"method":snapshot["method"],"sourceKind":"browser","runId":snapshot["runId"],
+                    "requestedUrl":snapshot["sourceLabel"],"searchVerified":snapshot["searchVerified"],
+                    "scopeVerified":snapshot["scopeVerified"],"finishedAt":self.loaded_at},
+                "capabilities":{"ticketDetails":false,"ticketDetailsReason":OFFLINE,"automaticCollection":false}
+            });
+            if let (Some(target), Value::Object(fields)) = (session.as_object_mut(), meta) {
+                target.extend(fields)
+            }
+            return session;
+        }
         if let Some(home) = &self.browser {
             let mut meta = json!({
                 "loaded":true,"title":self.name,"sourceKind":"browser","rows":rows,"columns":columns,

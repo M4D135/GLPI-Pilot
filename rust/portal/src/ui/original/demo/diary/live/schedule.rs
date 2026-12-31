@@ -207,11 +207,7 @@ impl Plan {
             .values()
             .filter(|v| v.item.kind.starts_with("calendar-"))
             .count();
-        let conflicts = cache
-            .conflicts
-            .values()
-            .filter(|v| v.kind.starts_with("calendar-"))
-            .count();
+        let conflicts = cache.calendar_group_count();
         Ok(Self {
             visits,
             resources,

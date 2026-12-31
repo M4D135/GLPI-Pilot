@@ -118,3 +118,56 @@ fn archivebook_replays_37_calls_with_encrypted_reopens_comparing_states_and_righ
     drop(second);
     std::fs::remove_dir_all(&root).unwrap();
 }
+
+pub(super) fn populate(
+    root: &std::path::Path,
+    data: &Value,
+    settings: &Value,
+    now: Stamp,
+    selected: usize,
+) -> (LocalFileState, Value) {
+    let revision = data["revision"].as_u64().unwrap();
+    let mut active = None;
+    for (i, v) in data["sources"].as_array().unwrap().iter().enumerate() {
+        let mut file = LocalFileState::new(
+            "source fictive".into(),
+            List::from_snapshot(
+                serde_json::from_value(v["headers"].clone()).unwrap(),
+                serde_json::from_value(v["rows"].clone()).unwrap(),
+            )
+            .unwrap(),
+            false,
+        );
+        file.browser = Some(SITE.into());
+        file.loaded_at = v["extractedAt"].as_str().unwrap().into();
+        file.mapping = demo::correspondance::State::restored(
+            &json!({"columnMappings":data["columnMappings"]}),
+        )
+        .unwrap();
+        let session = json!({"complete":v["complete"],"expectedTotal":v["expectedTotal"],
+            "provenance":{"method":v["method"],"sourceKind":"browser","scopeVerified":v["scopeVerified"],"searchVerified":true,
+                "requestedUrl":v["requestedUrl"],"runId":v["runId"],"scopeFingerprint":v["scopeFingerprint"]}});
+        let work = Work {
+            role: Role::Tech,
+            revision,
+            file: Some(&file),
+            now,
+            identity: "",
+            auto_read: false,
+            settings,
+        };
+        let mut book = Book::open(root, SITE, Role::Tech, &|| Ok(())).unwrap();
+        book.request(
+            &work,
+            &session,
+            "history.archive",
+            &json!({"revision":revision}),
+            || Ok(format!("{:032x}", i + 1)),
+        )
+        .unwrap();
+        if i == selected {
+            active = Some((file, session))
+        }
+    }
+    active.unwrap()
+}
