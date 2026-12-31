@@ -333,3 +333,11 @@ Les 35 étapes de `--tourbriefing` comparent les visites, les changements après
 Les 68 appels de `--relaiscopies` couvrent le chargement, l’aperçu, les fichiers enregistrés, les annulations et 42 refus. Les 103 étapes de `--relaisguides` incluent deux réouvertures, une réécriture de source et 41 refus. Les 20 étapes de `--relaispreparation` vérifient la reprise et la préparation. Les 22 classeurs de `--relaisworkbooks` testent sept lectures et quinze refus. La conservation du dernier résultat lors d’un changement de profil diffère du témoin pour protéger les données. Le PDF, l’OCR positif et la consultation pendant le traitement restent incomplets.
 
 Les essais Windows de BGE vérifient que les deux vecteurs chiffrés sont réutilisés après réouverture. Le test CPU de Qwen 3.5 2B contraint la structure de sortie et vérifie que la citation figure dans le guide fictif. Il ne valide ni une réponse libre ni le circuit complet OpenCode.
+
+## Préparations des visites et contrôles des mises à jour
+
+Les essais de référence Windows emploient uniquement des données fictives. Les 33 appels de `--fieldcatalogue` comparent les droits, les révisions et le catalogue relu après fermeture. Les 48 appels de `--fielddesk` vérifient les fiches par ticket et les besoins en matériel. Les 57 appels de `--fieldvisits` couvrent dix états de calendrier avec répétition, modification, suppression et réouverture. Les 38 appels de `--fieldprint` comparent les pages HTML, les marques d’impression, les annulations et les refus. Des essais Rust complémentaires vérifient les kits non vides et la sélection d’une tournée entière.
+
+Le registre Windows est chiffré et séparé par installation. Le client refuse de le transférer implicitement dans un espace partagé. Les versions concurrentes et leur résolution, la réplication des fiches et le rattachement des marqueurs à la vue de départ demandent encore une validation distincte.
+
+Les 72 cas de `--updatedesk` comprennent 47 appels de l’interface et 25 paquets rejetés. Trois réponses favorables au Technicien dans la référence sont refusées par le magasin administrateur Rust. Ces écarts sont vérifiés séparément et restent ouverts. Aucune installation, restauration ou écriture dans une version distribuée ne fait partie de cet essai. La préparation finale et la vérification Authenticode restent à porter.
