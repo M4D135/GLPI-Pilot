@@ -6,11 +6,12 @@ use demo::personal::{clean, save};
 use std::collections::BTreeSet;
 mod adapters;
 mod cache;
+mod collection;
 mod details;
 mod dispatch;
 pub(in crate::ui::original) use dispatch::check_confirmations;
 mod drafting;
-mod enrichment;
+pub(super) mod enrichment;
 mod host;
 pub(in crate::ui) mod inspection;
 mod intelligence;
@@ -37,6 +38,9 @@ pub(in crate::ui::original) const OPS: &[&str] = &[
     "workplace.ticket.intelligence",
     "workplace.ticket.insights",
     "workplace.ticket.recurrence",
+    "library.collection.scope",
+    "library.collection.preview",
+    "library.collection.queues",
     "history.compare",
     "history.changes",
     "history.absent.references",

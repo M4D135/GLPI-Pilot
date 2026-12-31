@@ -46,10 +46,10 @@ pub(super) fn address(
         pattern.replace("{id}", id),
     ))
 }
-pub(super) fn resolve(file: &LocalFileState, settings: &Value, index: usize) -> Local<Value> {
+pub(super) fn identity_column(headers: &[String], settings: &Value) -> Local<usize> {
     let details = &settings["ticketDetails"];
     let configured = details["idColumn"].as_str().unwrap_or_default();
-    let mut ids = file.table.headers.iter().enumerate().filter(|(_, name)| {
+    let mut ids = headers.iter().enumerate().filter(|(_, name)| {
         if !configured.is_empty() {
             return name.as_str() == configured;
         }
@@ -73,6 +73,10 @@ pub(super) fn resolve(file: &LocalFileState, settings: &Value, index: usize) -> 
             "Plusieurs colonnes peuvent contenir l’identifiant du ticket. Configure une colonne au nom exact et unique.",
         );
     }
+    Ok(column)
+}
+pub(super) fn resolve(file: &LocalFileState, settings: &Value, index: usize) -> Local<Value> {
+    let column = identity_column(&file.table.headers, settings)?;
     let row = file.table.rows().get(index).ok_or(SELECT)?;
     let raw = row[column].trim();
     if raw.is_empty() || raw.encode_utf16().count() > 64 {

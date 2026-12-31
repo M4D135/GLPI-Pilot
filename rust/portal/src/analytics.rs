@@ -31,7 +31,7 @@ pub fn text(s: &str, n: usize) -> bool {
 pub fn guid(id: &str) -> bool {
     id.len() == 32 && id.bytes().all(|b| b.is_ascii_hexdigit()) && id.bytes().any(|b| b != b'0')
 }
-fn canonical(id: &str) -> Option<String> {
+pub(crate) fn canonical(id: &str) -> Option<String> {
     if id.len() != 32
         && !(id.len() == 36 && [8, 13, 18, 23].iter().all(|&i| id.as_bytes()[i] == b'-'))
     {
@@ -117,7 +117,7 @@ pub struct Population {
     #[serde(default, skip_serializing)]
     pub unit_label: Option<String>,
 }
-fn date(s: &str) -> bool {
+pub(crate) fn date(s: &str) -> bool {
     s.len() == 10
         && s.as_bytes()[..4] != *b"0000"
         && NaiveDate::parse_from_str(s, "%Y-%m-%d").is_ok_and(|d| d.to_string() == s)

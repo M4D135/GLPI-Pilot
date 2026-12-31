@@ -598,6 +598,76 @@ impl Doc {
             "observedAt":self.seed.observed_at,"mainReadComplete":complete,"mainReadAt":detail.read_at}});
         Ok(Some((d, receipt)))
     }
+    pub(crate) fn collection_description(&self) -> &str {
+        self.detail
+            .iter()
+            .flat_map(|d| &d.sections)
+            .filter(|s| s["kind"] == "fields")
+            .filter_map(|s| s["data"]["rows"].as_array())
+            .flatten()
+            .find(|row| {
+                row[0]
+                    .as_str()
+                    .is_some_and(|s| s.trim().eq_ignore_ascii_case("description"))
+            })
+            .and_then(|row| row[1].as_str())
+            .unwrap_or_default()
+    }
+
+    fn basic_reader(&self) -> bool {
+        matches!(
+            self.reader_signature.as_str(),
+            "glpi-browser-library-v2-confirmed"
+                | "glpi-browser-library-v3-confirmed"
+                | "glpi-browser-library-v4-confirmed"
+        )
+    }
+
+    /// A preview has no authority to refresh a confirmation or a read time.
+    pub(crate) fn collection_status(
+        &self,
+        raw: &str,
+        observed: Option<(DateTime<FixedOffset>, i64)>,
+        now: DateTime<FixedOffset>,
+    ) -> (&'static str, Option<DateTime<FixedOffset>>) {
+        let read = self.read_at.as_deref().and_then(|v| at(v).ok());
+        if self.detail.is_none() {
+            return ("missing", read);
+        }
+        if !self.complete() {
+            return ("partial", read);
+        }
+        if let Some((stamp, seconds)) = observed
+            && self.seed.last_modified_reliable
+            && let Some(previous) = self.detail_modified_at.as_deref().and_then(|v| at(v).ok())
+        {
+            let precision = if seconds == 1 { "seconds" } else { "minutes" };
+            if self.detail_modified_raw != raw
+                || previous != stamp
+                || self.seed.last_modified_precision != precision
+            {
+                return ("changed", read);
+            }
+            if self.conflicts == 0
+                && self.confirmed()
+                && (self.basic_reader()
+                    || self.reader_signature == "glpi-browser-library-v4-all-tabs")
+                && self.seed.last_modified_raw == raw
+                && self
+                    .seed
+                    .last_modified_at
+                    .as_deref()
+                    .and_then(|v| at(v).ok())
+                    == Some(stamp)
+                && read.is_some_and(|v| {
+                    v <= now && v - stamp >= chrono::TimeDelta::seconds(120 + seconds)
+                })
+            {
+                return ("complete", read);
+            }
+        }
+        ("unconfirmed", read)
+    }
     pub(crate) fn complete(&self) -> bool {
         self.detail_complete
     }
@@ -627,12 +697,7 @@ impl Doc {
 
 fn extends(a: &Doc, b: &Doc) -> bool {
     if b.reader_signature != "glpi-browser-library-v4-all-tabs"
-        || !matches!(
-            a.reader_signature.as_str(),
-            "glpi-browser-library-v2-confirmed"
-                | "glpi-browser-library-v3-confirmed"
-                | "glpi-browser-library-v4-confirmed"
-        )
+        || !a.basic_reader()
         || a.conflicts != 0
         || b.conflicts != 0
         || a.detail_modified_raw != b.detail_modified_raw
@@ -870,6 +935,43 @@ pub fn sample() -> Doc {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn collection_preview_respects_existing_readers_clock_margin_and_disputes() {
+        let mut d = sample();
+        let now = at("2026-10-20T12:40:00+00:00").unwrap();
+        let modified = at("2026-10-20T12:34:00+00:00").unwrap();
+        let state = |doc: &Doc| {
+            doc.collection_status("2026-10-20 12:34", Some((modified, 60)), now)
+                .0
+        };
+        assert_eq!(state(&d), "complete");
+        assert_eq!(
+            d.collection_status(
+                "2026-10-20 12:35",
+                Some((modified + TimeDelta::minutes(1), 60)),
+                now
+            )
+            .0,
+            "changed"
+        );
+        assert_eq!(d.collection_status("inconnue", None, now).0, "unconfirmed");
+        d.read_at = Some("2026-10-20T12:36:59+00:00".into());
+        assert_eq!(state(&d), "unconfirmed");
+        d.read_at = Some("2026-10-20T12:37:00+00:00".into());
+        for reader in ["v2-confirmed", "v3-confirmed", "v4-all-tabs"] {
+            d.reader_signature = format!("glpi-browser-library-{reader}");
+            assert_eq!(state(&d), "complete");
+        }
+        d.conflicts = 1;
+        assert_eq!(state(&d), "unconfirmed");
+        d.conflicts = 0;
+        d.reader_signature = "unknown".into();
+        assert_eq!(state(&d), "unconfirmed");
+        d.detail_complete = false;
+        assert_eq!(state(&d), "partial");
+        d.detail = None;
+        assert_eq!(state(&d), "missing");
+    }
     #[test]
     fn reference_hash_and_no_silent_version_winner() {
         let a = sample();

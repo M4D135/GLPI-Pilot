@@ -148,6 +148,9 @@ impl Settings {
         }
         Ok(&self.display_name)
     }
+    pub(crate) fn collection_clock(&self) -> (&str, &str) {
+        (&self.source_time_zone, &self.source_date_order)
+    }
     pub(crate) fn load(base: &Path, site: &str, role: Role) -> Result<Self> {
         require(role, false)?;
         let p = path(base, site);

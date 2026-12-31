@@ -48,6 +48,7 @@ pub(super) mod interpretation;
 mod offline;
 pub(super) mod people;
 pub(super) mod personal;
+pub(super) mod population_book;
 mod queries;
 pub(super) mod technicians;
 pub(super) mod terrain_book;

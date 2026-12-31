@@ -172,6 +172,7 @@ struct Host {
     fichier: Option<copies::Work>,
     alert_book: records_cache::alerts::Book,
     terrain_book: records_cache::terrain_book::Book,
+    population_book: records_cache::population_book::Book,
     personal: records_cache::personal::Session,
     records_cache: records_cache::State,
     suspended: Option<Box<records_cache::State>>,
@@ -265,6 +266,7 @@ impl Host {
             fichier: None,
             alert_book: Default::default(),
             terrain_book: Default::default(),
+            population_book: Default::default(),
             personal: Default::default(),
             records_cache: Default::default(),
             suspended: None,
@@ -516,6 +518,7 @@ impl Host {
         }
         if (op == "workplace.scope"
             || records_cache::personal::OPS.contains(&op)
+            || records_cache::population_book::OPS.contains(&op)
             || records_cache::terrain_book::OPS.contains(&op)
             || records_cache::alerts::OPS.contains(&op))
             && role == Role::User
@@ -542,6 +545,9 @@ impl Host {
         }
         if !matches!(op, "operations.cancel" | "app.closeReady") {
             self.check_live_grid(web)?;
+        }
+        if self.demo.is_none() && records_cache::population_book::OPS.contains(&op) {
+            return self.population_request(win, web, id, op, args);
         }
         if self.demo.is_none() && records_cache::terrain_book::OPS.contains(&op) {
             return self.terrain_reference(win, web, id, op, args);
@@ -2129,7 +2135,7 @@ impl Host {
                                 "settings.changed",
                                 json!({"settings":self.settings.value,"revision":self.revision}),
                             )?,
-                            "populations.import.commit" => {
+                            "populations.import.commit" if self.demo.is_some() => {
                                 event(web, "populations.changed", Value::Null)?
                             }
                             "cache.clear" => {
@@ -2286,11 +2292,19 @@ impl Host {
                             reply(web, &pending, Err(glpi_pilot::models::local::CANCELLED))?;
                         }
                     }
-                    if op == "workplace.ticket.open"
-                        && let Err(reason) = &answer
-                        && let Some(message) =
+                    let operation_message = match (&*op, &answer) {
+                        ("workplace.ticket.open", Err(reason)) => {
                             records_cache::personal::opening::numbered_error(&args, reason)
-                    {
+                        }
+                        (_, Err(reason))
+                            if self.demo.is_none()
+                                && records_cache::population_book::OPS.contains(&op.as_str()) =>
+                        {
+                            self.population_book.message(reason)
+                        }
+                        _ => None,
+                    };
+                    if let Some(message) = operation_message {
                         web.send(&json!({"id":id,"ok":false,"error":{"code":"OPERATION_FAILED","message":message}}).to_string())?;
                     } else {
                         reply(web, &id, answer)?;

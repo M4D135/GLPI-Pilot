@@ -135,6 +135,9 @@ pub(crate) fn lookup(
 }
 impl Library {
     /// Do not create an empty ticket collection just to inspect one dossier.
+    pub(crate) fn inventory_copy(&self, id: &str) -> Result<Option<Doc>> {
+        self.local_copy(id)
+    }
     pub(crate) fn private_copy(
         base: &std::path::Path,
         site: &str,

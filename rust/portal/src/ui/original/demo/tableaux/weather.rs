@@ -196,6 +196,23 @@ fn profile(s: &Value, groups: &[String], categories: &[String]) -> Local<(Value,
     Ok((b, configured, defaults && !overridden))
 }
 
+fn team_groups(b: &Value) -> Local<Vec<Value>> {
+    let focus=list(&b["weatherRules"])?.iter().filter(|r|r["kind"]=="team").map(|r|json!({
+        "key":format!("team:{}",r["id"].as_str().unwrap_or_default()),"label":r["label"],"groups":r["values"]
+    })).collect::<Vec<_>>();
+    Ok(focus)
+}
+pub(in crate::ui::original) fn collection_teams(settings: &Value) -> Local<Value> {
+    let (b, _, _) = profile(settings, &[], &[])?;
+    let mut groups = team_groups(&b)?;
+    groups.retain(|g| {
+        g["groups"]
+            .as_array()
+            .is_some_and(|values| !values.is_empty())
+    });
+    Ok(Value::Array(groups))
+}
+
 pub(in crate::ui::original) fn bootstrap(
     s: &Value,
     rev: u64,
@@ -209,9 +226,7 @@ pub(in crate::ui::original) fn bootstrap(
         .iter()
         .find(|board| board["id"] == "business-workspace")
         .map(|board| &board["savedSelection"]);
-    let focus=list(&b["weatherRules"])?.iter().filter(|r|r["kind"]=="team").map(|r|json!({
-        "key":format!("team:{}",r["id"].as_str().unwrap_or_default()),"label":r["label"],"groups":r["values"]
-    })).collect::<Vec<_>>();
+    let focus = team_groups(&b)?;
     let views=MODELS.iter().map(|m|if m["id"]=="business-workspace"{json!({"key":"workspace","title":"Pilotage","description":"La météo, les risques et l’activité du service dans un périmètre commun."})}else{json!({"key":m["id"].as_str().unwrap_or("").trim_start_matches("business-"),"title":m["name"],"description":m["description"]})}).collect::<Vec<_>>();
     let cities = list(&s["cities"]["cities"])?
         .iter()

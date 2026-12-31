@@ -8,6 +8,7 @@ pub(in crate::ui::original) use reading::ReadTarget;
 #[derive(Default)]
 pub(in crate::ui::original) struct Session {
     comparison: ledger::comparison::Session,
+    collection: collection::Session,
     bodies: opening::Bodies,
     lookup: briefing::Lookup,
     previews: BTreeMap<String, dispatch::Pending>,
@@ -118,6 +119,20 @@ pub(super) fn writes(op: &str, a: &Value) -> bool {
     ) || op == "workplace.day.handover" && a.get("waitingFor").is_some()
 }
 impl Host {
+    pub(in crate::ui::original) fn bind_verified_search(&self, source: &mut Value) {
+        let settings = &self.settings.value;
+        // A configured search may supply a key only when this revision
+        // was actually read through that verified search.
+        let expected = adapters::reference::source_key(&settings["portalUrl"]);
+        if expected.is_some()
+            && self.relais_live.verified_grid(self.revision, |url| {
+                adapters::reference::source_key(&json!(url)) == expected
+            })
+        {
+            source["provenance"]["requestedUrl"] = settings["portalUrl"].clone();
+        }
+    }
+
     pub(in crate::ui::original) fn private_workplace(
         &mut self,
         win: &Window,
@@ -181,20 +196,46 @@ impl Host {
                 && source["provenance"]["method"] != "ticket-library",
         };
         if op.starts_with("history.")
+            || op.starts_with("library.collection.")
             || op == "workplace.ticket.recurrence"
             || op.starts_with("workplace.enrichment.")
             || op.starts_with("workplace.actions.")
         {
-            // A configured search may supply a key only when this revision
-            // was actually read through that verified search.
-            let expected = adapters::reference::source_key(&settings["portalUrl"]);
-            if expected.is_some()
-                && self.relais_live.verified_grid(self.revision, |url| {
-                    adapters::reference::source_key(&json!(url)) == expected
-                })
-            {
-                source["provenance"]["requestedUrl"] = settings["portalUrl"].clone();
+            self.bind_verified_search(&mut source);
+        }
+        if op.starts_with("library.collection.") {
+            let mut prefs = crate::library::sharing::Settings::default();
+            let mut library = None;
+            let _lock;
+            if !testing && adapters::reference::can_write(&work, &source) {
+                let base = work::local(self.check)?;
+                _lock = team::exclusive(&base.join("source-bibliotheque.lock"))?;
+                if archives::read(&base)? != self.archives.source {
+                    return Err(PROFILE);
+                }
+                let home = archives::site(settings)?;
+                prefs = crate::library::sharing::Settings::load(&base, &home, role)?;
+                if op == "library.collection.preview" && a["scope"]["enabled"] == true {
+                    library = crate::library::Library::existing_local(&base, &home, role)?;
+                }
             }
+            let (zone, order) = prefs.collection_clock();
+            let lookup = |number: &str| {
+                guard()?;
+                library
+                    .as_ref()
+                    .map_or(Ok(None), |db| db.inventory_copy(number))
+            };
+            let ctx = collection::Context {
+                work: &work,
+                source: &source,
+                zone,
+                order,
+                lookup: &lookup,
+            };
+            let result = self.personal.collection.request(&ctx, op, a, team::guid)?;
+            guard()?;
+            return Ok(result);
         }
         let reminder = op == "workplace.reminders.check";
         let local = if testing {
