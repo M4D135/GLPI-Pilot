@@ -434,6 +434,11 @@ L’option `--sourcedesk` de SourceSessionReference produit un fichier sur une d
 - La sélection, les limites et la connexion sont enregistrées en une seule écriture chiffrée, après confirmation. Un changement de portail efface la recherche active et le total attendu. Le catalogue de veille séparé n’est pas modifié et aucune collecte n’est lancée.
 - La fenêtre ne reprend que sept réglages d’acquisition. Une recherche qui contient des sélecteurs ou d’autres réglages est refusée et la source précédente est conservée. La 6.4 compte aussi un retrait sans effet sur une liste vide, le client Rust ne compte que les changements réels.
 
-L’option `--collectdesk` enregistre 25 cas de démarrage et d’interruption de la collecte, identiques sur deux exécutions. Ce jeu est contrôlé par la référence C# seule. Sa relecture par le client Rust reste à écrire.
+L’option `--collectdesk` enregistre 25 situations de démarrage et d’interruption de la collecte, identiques sur deux exécutions. Sous Windows, exécuter les tests du portail avec le filtre `collectdesk_`.
+
+- Les 163 appels sont rejoués par l’admission Rust : offre figée au premier affichage, jeton du lancement, demande consommée une seule fois, y compris si le poste est occupé, verrouillé ou en cours de saisie.
+- Une fois l’exécution réservée, les réglages, le relevé affiché, le navigateur et le réseau sont contrôlés une seconde fois. Un changement depuis l’ouverture annule la collecte automatique sans la reporter. Une autre collecte demandée pendant le lancement désarme l’offre.
+- Seul le détenteur du lancement peut l’interrompre. La lecture des tickets arrête la collecte automatique et n’aboutit qu’après la remise en état de la vue.
+- Comme dans la référence, la collecte ordinaire et la lecture des tickets sont fictives. La fenêtre d’origine n’attache toujours pas de collecteur authentifié : elle ne démarre aucune collecte GLPI réelle à l’ouverture.
 
 L’export du diagnostic de collecte reproduit l’écriture indentée de .NET sous Windows : deux espaces, fins de ligne CRLF et échappements `\uXXXX` hors ASCII imprimable.

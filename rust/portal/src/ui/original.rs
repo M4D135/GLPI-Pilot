@@ -979,7 +979,7 @@ impl Host {
             return self.collect_history(win, web, id, args);
         }
         if op == "collect.startup" {
-            return self.startup.skip(args);
+            return self.startup.skip(args, &self.settings.value, self.check);
         }
         if op == "collect.startup.interrupt" {
             return Ok(self.startup.interrupt(args));
