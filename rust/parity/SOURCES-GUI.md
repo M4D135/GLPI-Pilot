@@ -165,3 +165,27 @@ Les 18 appels de `--technicianfiles` couvrent un relevé complet, un relevé vid
 Les 41 appels de `--coverage` couvrent la couverture par demi-journée et le remplacement en cas d’absence déclarée. Les salariés et les tickets sont fictifs. L’interface prépare les déclarations, retrouve deux demi-journées et vérifie l’absence de relais sur une liste locale sans identité de ticket vérifiée. Le secteur de répartition privilégie le nom de la ville contrairement au lieu du rendez-vous, qui peut être un bâtiment. L’ordre de lecture des préférences du poste reste à vérifier avec une saisie non alphabétique. Empreinte SHA-256 `318409fe10c7588698e14de576df9a58bfbe0d4e97ee9730495a70890083e375`.
 
 Le premier passage graphique sans IA a atteint la limite de temps pendant la dernière série de manipulations de tableau de bord. Le même binaire a réussi cette étape et le parcours complet sans compilation concurrente. Le passage graphique avec IA a réussi au premier essai. Les résultats du premier échec restent conservés séparément.
+
+## Propositions de répartition, aperçu et pannes
+
+Les 55 appels de `--planning` reprennent les six configurations de couverture. Les essais rouvrent les états enregistrés, comparent les refus et les résultats des recommandations, les passations, le presse-papiers demandé et les octets du CSV. Le scénario contient des propositions privées, sans affectation sur le serveur GLPI. Le test d’ordre des préférences vérifie deux territoires saisis dans un ordre différent de celui du dictionnaire après sérialisation. Les anciennes préférences sans ordre enregistré conservent leur ordre disponible. Empreinte SHA-256 `556fa4e6812e86d36a1562da36e8738d086ee0e8b187a42dd3cdb3253f3da667`.
+
+Les 58 appels de `--overview` contrôlent la lecture de l’aperçu, des lignes associées à la sélection et des groupes de pannes. Ils incluent l’absence de source, de statut et d’attribution, une collecte incomplète, des équipes, des personnes et des sélections périmées. Les identifiants de sélection générés à chaque ouverture sont comparés par leur validité au fil des appels. Empreinte SHA-256 `480719e3ba9a136e235a41cb3235b20c62b189a0259d9bf8aa11f52bdd1ccdf6`.
+
+Le contrôle de la fenêtre d’origine porte sur un CSV isolé de trois lignes. Il vérifie la priorité des lignes actives, le message d’absence de service et de date d’ouverture, les techniciens, l’absence initiale de propositions, la passation et la préparation de l’export. Le classement en commande portée décrit le chemin natif sur le périmètre documenté. La colonne de comparaison reste partielle.
+
+## Poste personnel, journée et onglets
+
+Les 55 appels de `--personal` comparent les réponses, les droits et les refus, l’ordre de la file et le document rechargé. Un modèle renvoie les valeurs saisies puis affiche les valeurs normalisées à la relecture. Le poste Rust isole ses fichiers chiffrés par installation et vérifie la version avant remplacement. Empreinte SHA-256 `5a0ebba38df974dc11b37cc07a8210013e5d391f8905f63871574ba1538e33b9`.
+
+Les 43 appels de `--day` utilisent une horloge contrôlée et la référence de la session précédente. La comparaison exige un même périmètre pour les deux relevés. Le contrôle de la fenêtre rétablit les préférences après lecture et vérifie les rappels différés. L’apparition d’une notification Windows et les actions en attente dans la bibliothèque ne sont pas démontrées par ce scénario. Empreinte SHA-256 `990468cb0dd4946d554b9db879291b94786449c2134870e0e82dee519dbe97a1`.
+
+Les 73 appels de `--tabs` couvrent les listes du poste et du relevé, les recherches, la pagination, les positions de lecture, la fermeture et la restauration des onglets. Le contrôle sur le fichier isolé vérifie également la recherche de « Rappel » et la liste des dossiers conservés. Empreinte SHA-256 `631ca116f5bfaca6985a5e9b8acdf2434be1a7ec6be2c5bf97ac32197f7323af`.
+
+## Fiches, contenu privé et consultation
+
+La sonde `--opening` comprend 57 ouvertures et deux modifications du mode hors connexion. Le test Rust ferme et rouvre le stockage pour contrôler l’ordre des onglets, le dossier actif et la présence du contenu après chaque appel. Pour les horodatages et les jetons variables, les vérifications portent sur la date imposée au poste, la forme des jetons et leur stabilité entre deux ouvertures comparables. Le dossier et le corps chiffré sont distincts. Le fichier du corps porte l’empreinte du contenu chiffré et contient les identifiants de l’installation et du ticket. Les essais de refus sur un autre numéro et sur une autorisation révoquée laissent le contenu précédent lisible. Empreinte SHA-256 `47a9528e098eeed5a7682e30f8f3ee6fc059cf4b78f790a54bf93f7aea1469bc`.
+
+La sonde `--sections` compare 28 consultations de rubrique, 19 lectures de cellule et 15 recherches, y compris les refus et les filtres par date et auteur. Le contrôle dans l’interface d’origine vérifie également qu’un fichier CSV seul ne donne pas accès aux fiches et ne change pas la liste privée. Les formats de dates testés comprennent les dates numériques françaises et les horodatages ISO. La reconnaissance de toutes les dates rédigées en toutes lettres n’est pas établie. Empreinte SHA-256 `9c9afc26934ac4296e3d7366f10e556a73e92c2db1055a1fb4377998ac81d2b3`.
+
+Ces comparaisons portent sur le poste, l’ouverture et la lecture du contenu déjà disponible. Elles ne qualifient ni la récupération d’un nouvel onglet sur le serveur ni l’envoi d’une modification dans GLPI.
