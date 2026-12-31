@@ -11,6 +11,7 @@ pub mod model;
 pub mod objects;
 pub mod operations;
 pub(crate) mod personal;
+pub(crate) mod preparations;
 pub mod providers;
 pub(crate) mod ratings;
 pub mod reading;
@@ -302,14 +303,23 @@ impl Store {
         Ok(path)
     }
     pub fn set_distribution(&self, role: Role, path: &Path) -> Result<()> {
+        self.set_distribution_checked(role, path, || Ok(()))
+    }
+    pub(crate) fn set_distribution_checked(
+        &self,
+        role: Role,
+        path: &Path,
+        check: impl FnOnce() -> Result<()>,
+    ) -> Result<()> {
         require(role, true)?;
         if !path.as_os_str().is_empty() {
             crate::atlas::draft::patch::valid_source(path)?;
         }
-        team::write(
+        team::write_checked(
             &self.root.join("distribution.v1"),
             &sealed(&(&self.data.site, path))?,
             true,
+            check,
         )
     }
     pub fn update_policy(&self, role: Role) -> Result<crate::update::Policy> {
@@ -323,9 +333,22 @@ impl Store {
         Ok(policy)
     }
     pub fn set_update_policy(&self, role: Role, policy: &crate::update::Policy) -> Result<()> {
+        self.set_update_policy_checked(role, policy, || Ok(()))
+    }
+    pub(crate) fn set_update_policy_checked(
+        &self,
+        role: Role,
+        policy: &crate::update::Policy,
+        check: impl FnOnce() -> Result<()>,
+    ) -> Result<()> {
         require(role, true)?;
         policy.validate()?;
-        team::write(&self.root.join("update-policy.v1"), &sealed(policy)?, true)
+        team::write_checked(
+            &self.root.join("update-policy.v1"),
+            &sealed(policy)?,
+            true,
+            check,
+        )
     }
     pub fn save(&mut self, role: Role, admin: bool) -> Result<()> {
         require(role, admin)?;

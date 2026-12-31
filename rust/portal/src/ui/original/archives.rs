@@ -112,6 +112,7 @@ pub(super) fn read(base: &Path) -> Local<Option<Vec<u8>>> {
 }
 type Outcome = Local<(Value, Option<Review>)>;
 struct Job {
+    update_copy: Arc<AtomicBool>,
     synchronizing: bool,
     query: Option<super::memory::Query>,
     trial: Option<super::journal::Capture>,
@@ -407,6 +408,8 @@ impl Host {
                 Some((std::time::Instant::now() + Duration::from_secs(8), epoch));
             self.archives.session = None;
             self.update = None;
+            self.shared = None;
+            self.weather_sites = Default::default();
             self.settings.value = updated;
             self.archives.source = Some(bytes);
             if self.records_cache.forget_history() {
@@ -470,13 +473,20 @@ impl Host {
                 if role != Role::Admin {
                     return Err(PROFILE);
                 }
-                Action::Shared(updates::shared::Shared::take(self, args, &root)?)
+                let offer = updates::shared::Shared::take(&mut self.shared, args, &root, epoch)?;
+                Action::Shared(offer)
             }
             "update.prepareLocal" => {
                 if role != Role::Admin {
                     return Err(PROFILE);
                 }
-                Action::Verify(updates::take(self, &root)?, args.clone())
+                let selected = updates::take(&mut self.update, &root, epoch, args, |message| {
+                    event(web, "update.progress", json!({"message":message})).map_err(|_| CANCELLED)
+                })?;
+                if !valid() {
+                    return Err(PROFILE);
+                }
+                Action::Verify(selected, args.clone())
             }
             "library.relais.export" => {
                 let mut selected = None;
@@ -543,6 +553,8 @@ impl Host {
         };
         let stop = Arc::<AtomicBool>::default();
         let cancelled = stop.clone();
+        let update_copy = Arc::<AtomicBool>::default();
+        let copying = update_copy.clone();
         let worker = std::thread::Builder::new()
             .spawn(move || {
                 let check = || {
@@ -578,9 +590,9 @@ impl Host {
                         })?,
                         None,
                     )),
-                    Action::Shared(offer) => Ok((offer.verify(&base, publish)?, None)),
+                    Action::Shared(offer) => Ok((offer.prepare(&base, &pack::root()?, publish,||copying.store(true,Ordering::Release))?, None)),
                     Action::Verify(archive, options) => {
-                        Ok((archive.verify(&options, check)?, None))
+                        Ok((archive.prepare(&base,&options,publish)?,None))
                     }
                     Action::Preview(path) => {
                         let review = Review::read(path, &root, role, epoch, &check)?;
@@ -719,6 +731,7 @@ impl Host {
             })
             .map_err(|_| team::IO)?;
         self.archives.job = Some(Job {
+            update_copy,
             synchronizing: matches!(op, "library.sync" | "library.tick"),
             trial: self.journal.capture(op, args),
             query: (op == "library.relais.ask")
@@ -851,7 +864,16 @@ impl Host {
         if !valid {
             j.stop.store(true, Ordering::Release)
         }
-        if !j.worker.as_ref().is_some_and(|w| w.is_finished()) {
+        let finished = j.worker.as_ref().is_some_and(|w| w.is_finished());
+        if valid && !j.stop.load(Ordering::Acquire) && j.update_copy.swap(false, Ordering::Acquire)
+        {
+            event(
+                web,
+                "update.progress",
+                json!({"message":updates::shared::PROGRESS}),
+            )?;
+        }
+        if !finished {
             return Ok(());
         }
         let mut job = self.archives.job.take().unwrap();

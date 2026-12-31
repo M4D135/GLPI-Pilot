@@ -51,6 +51,14 @@ pub(in super::super) fn list(dir: &Path, base: Option<&Path>) -> Value {
     }
     result
 }
+fn valid_name(s: &str) -> bool {
+    !s.is_empty()
+        && s.len() <= 1024
+        && !s.contains(['\\', ':', '*', '?', '"', '<', '>', '|'])
+        && !s.chars().any(char::is_control)
+        && s.split('/')
+            .all(|c| !c.is_empty() && !c.ends_with(['.', ' ']) && c.len() <= 255)
+}
 fn safe(name: &str) -> bool {
     valid_name(name)
         && name.split('/').all(|part| {

@@ -42,48 +42,65 @@ fn manifest(folder: &Path, filename: &str) -> Result<BTreeMap<String, String>> {
     valid_source(folder)?;
     team::directory(folder)?;
     let bytes = team::read(&folder.join(filename), 1024 * 1024)?;
-    let document = std::str::from_utf8(&bytes)
-        .map_err(|_| INVALID)?
-        .trim_start_matches('\u{feff}');
+    inventory(std::str::from_utf8(&bytes).map_err(|_| INVALID)?)
+}
+// Archive entries and manifests must agree on every Windows name restriction.
+pub(crate) fn relative(name: &str) -> Result<()> {
+    if name.is_empty()
+        || name.starts_with('/')
+        || name.encode_utf16().count() > 240
+        || name
+            .chars()
+            .any(|c| c.is_control() || "\\<>:\"|?*".contains(c))
+    {
+        return Err("Chemin d’archive non portable ou dangereux.");
+    }
+    for part in name.split('/') {
+        let stem = part
+            .split('.')
+            .next()
+            .unwrap_or_default()
+            .trim_end()
+            .to_uppercase();
+        if part.is_empty()
+            || part.ends_with(['.', ' '])
+            || matches!(
+                stem.as_str(),
+                "CON" | "PRN" | "NUL" | "AUX" | "CONIN$" | "CONOUT$"
+            )
+            || stem
+                .strip_prefix("COM")
+                .or_else(|| stem.strip_prefix("LPT"))
+                .is_some_and(|s| s.chars().count() == 1 && "0123456789¹²³".contains(s))
+        {
+            return Err("Le chemin d’archive contient une traversée ou un nom Windows réservé.");
+        }
+    }
+    Ok(())
+}
+pub(crate) fn inventory(document: &str) -> Result<BTreeMap<String, String>> {
+    const LINE: &str = "Une ligne de l’inventaire SHA-256 est invalide.";
     let mut entries = BTreeMap::new();
     let mut unique = BTreeSet::new();
-    for line in document.lines().filter(|s| !s.is_empty()) {
-        let (hash, name) = line.split_once("  ").ok_or(INVALID)?;
-        if hash.len() != 64
-            || !hash.bytes().all(|c| c.is_ascii_hexdigit())
-            || name.encode_utf16().count() > 240
-            || name
-                .chars()
-                .any(|c| c.is_control() || "\\<>:\"|?*".contains(c))
-            || !unique.insert(name.to_uppercase())
-            || unique.len() > 50000
-        {
-            return Err(INVALID);
+    for line in document
+        .trim_start_matches('\u{feff}')
+        .lines()
+        .filter(|s| !s.is_empty())
+    {
+        let (hash, name) = line.split_once("  ").ok_or(LINE)?;
+        if hash.len() != 64 || name.is_empty() || !hash.bytes().all(|c| c.is_ascii_hexdigit()) {
+            return Err(LINE);
         }
-        for part in name.split('/') {
-            let stem = part
-                .split('.')
-                .next()
-                .unwrap_or_default()
-                .trim_end()
-                .to_uppercase();
-            if part.is_empty()
-                || part.ends_with(['.', ' '])
-                || matches!(
-                    stem.as_str(),
-                    "CON" | "PRN" | "NUL" | "AUX" | "CONIN$" | "CONOUT$"
-                )
-                || stem
-                    .strip_prefix("COM")
-                    .or_else(|| stem.strip_prefix("LPT"))
-                    .is_some_and(|s| s.chars().count() == 1 && "0123456789¹²³".contains(s))
-            {
-                return Err(INVALID);
-            }
+        relative(name)?;
+        if !unique.insert(name.to_uppercase()) || unique.len() > 50000 {
+            return Err("L’inventaire SHA-256 contient des doublons ou trop de fichiers.");
         }
         entries.insert(name.into(), hash.to_ascii_lowercase());
     }
     Ok(entries)
+}
+pub(crate) fn publications(folder: &Path) -> Result<BTreeMap<String, String>> {
+    manifest(folder, "SHA256SUMS.txt")
 }
 #[derive(Debug, PartialEq, Eq)]
 pub(crate) struct Offer {
@@ -93,6 +110,18 @@ pub(crate) struct Offer {
     pub(crate) hash: String,
 }
 pub(crate) fn find(folder: &Path, edition: &str) -> Result<Offer> {
+    if !matches!(edition, "PROD" | "PROD-LIGHT" | "correctif") {
+        return Err("Précisez PROD, PROD-LIGHT ou correctif.");
+    }
+    for_edition(folder, edition, &publications(folder)?)
+}
+pub(crate) fn for_edition(
+    folder: &Path,
+    edition: &str,
+    entries: &BTreeMap<String, String>,
+) -> Result<Offer> {
+    valid_source(folder)?;
+    team::directory(folder)?;
     let pattern = match edition {
         "PROD" | "PROD-LIGHT" => {
             format!(r"^GLPI-Pilot_([0-9]+\.[0-9]+\.[0-9]+)_{edition}_Windows-x64\.zip$")
@@ -105,13 +134,13 @@ pub(crate) fn find(folder: &Path, edition: &str) -> Result<Offer> {
     };
     let re = regex::Regex::new(&pattern).map_err(|_| INVALID)?;
     let mut choices = vec![];
-    for (name, hash) in manifest(folder, "SHA256SUMS.txt")? {
-        if let Some(captures) = re.captures(&name) {
+    for (name, hash) in entries {
+        if let Some(captures) = re.captures(name) {
             let v = captures[1]
                 .split('.')
                 .map(|s| s.parse::<i32>().map_err(|_| INVALID))
                 .collect::<Result<Vec<_>>>()?;
-            choices.push((v, name, hash));
+            choices.push((v, name.clone(), hash.clone()));
         }
     }
     choices.sort();
@@ -121,9 +150,10 @@ pub(crate) fn find(folder: &Path, edition: &str) -> Result<Offer> {
     if choices.last().is_some_and(|c| c.0 == version) {
         return Err("Plusieurs publications annoncent la même version.");
     }
-    let m = folder.join(&name).symlink_metadata().map_err(|_| INVALID)?;
+    const MISSING: &str = "Le pack annoncé est absent, incomplet ou dépasse la taille autorisée.";
+    let m = folder.join(&name).symlink_metadata().map_err(|_| MISSING)?;
     if !m.is_file() || m.file_attributes() & 0x400 != 0 || !(1..=4u64 << 30).contains(&m.len()) {
-        return Err(INVALID);
+        return Err(MISSING);
     }
     Ok(Offer {
         name,

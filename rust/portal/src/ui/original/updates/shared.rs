@@ -4,7 +4,14 @@ use crate::atlas::draft::patch::{self, Offer};
 use std::io::Write;
 use std::path::PathBuf;
 use windows_sys::Win32::Storage::FileSystem::FILE_FLAG_DELETE_ON_CLOSE;
-const STALE: &str = "La publication ou les réglages ont changé. Recherchez de nouveau le pack.";
+
+use desktop::Edition;
+pub(in super::super) const PROGRESS: &str = desktop::COPY;
+const CHOOSE: &str = "Recherchez le pack sur le partage puis confirmez sa copie locale.";
+const STALE: &str =
+    "La publication du partage a changé. Actualisez son bilan avant de préparer le pack.";
+const FOLDER: &str = r"Choisissez un dossier absolu ou un partage réseau Windows accessible, par exemple \\serveur\diffusion\GLPI-Pilot.";
+#[cfg(test)]
 const EDITION: &str = "PROD";
 
 pub(in super::super) struct Shared {
@@ -14,36 +21,128 @@ pub(in super::super) struct Shared {
     site: String,
     epoch: i64,
     policy: Policy,
+    edition: Edition,
 }
-fn version(s: &str) -> Local<Vec<u32>> {
-    s.split('.')
-        .map(|v| v.parse().map_err(|_| INVALID))
-        .collect()
-}
-impl Shared {
-    fn newer(&self) -> Local<bool> {
-        Ok(version(&self.offer.version)? > version(env!("CARGO_PKG_VERSION"))?)
+
+fn empty(edition: &str) -> &'static str {
+    match edition {
+        "PROD-LIGHT" => {
+            "Le partage ne contient aucun pack PROD-LIGHT Windows x64 déclaré dans SHA256SUMS.txt. Le correctif public ne met à jour que le pack public complet."
+        }
+        "correctif" => {
+            "Le partage ne contient aucun correctif déclaré dans SHA256SUMS.txt. Le pack complet en trois parties s’installe à la main, dans un nouveau dossier. Déposez aussi le correctif de la même publication, nommé GLPI-Pilot_…-vers-…_Windows-x64.zip."
+        }
+        _ => {
+            "Le partage ne contient aucun pack PROD Windows x64 déclaré dans SHA256SUMS.txt. Le correctif public ne met à jour que le pack public complet."
+        }
     }
-    fn available(&self) -> Local<Value> {
+}
+
+// One bounded manifest for all candidates. On ties prefer the workstation's
+// original edition (and a public patch over enterprise archives for public packs).
+fn newest(folder: &Path, edition: Edition) -> Local<Offer> {
+    let entries = patch::publications(folder)?;
+    let mut best: Option<(Vec<u32>, Offer)> = None;
+    let mut first = None;
+    for &kind in edition.candidates() {
+        match patch::for_edition(folder, kind, &entries) {
+            Ok(offer) => {
+                let v = package::version(&offer.version)?;
+                if best.as_ref().is_none_or(|(current, _)| v > *current) {
+                    best = Some((v, offer));
+                }
+            }
+            Err(error) => {
+                first.get_or_insert(if error == "Aucune publication pour cette édition." {
+                    empty(kind)
+                } else {
+                    error
+                });
+            }
+        }
+    }
+    best.map(|(_, offer)| offer).ok_or(first.unwrap_or(INVALID))
+}
+
+pub(super) fn find_args(args: &Value, folder: &Path) -> Local<()> {
+    if !desktop::flag(args, "consent")? {
+        return Err("Lancez explicitement la recherche sur le partage.");
+    }
+    if folder.as_os_str().is_empty() {
+        return Err(FOLDER);
+    }
+    Ok(())
+}
+pub(super) fn save_arg(args: &Value) -> Local<PathBuf> {
+    normalize(desktop::field(args, "folder", 3000)?).map_err(|_| FOLDER)
+}
+pub(super) fn save(
+    db: &Store,
+    previous: &Path,
+    next: &Path,
+    guard: impl FnOnce() -> Local<()>,
+) -> Local<Value> {
+    if db.distribution(Role::Admin)? != previous {
+        return Err(STALE);
+    }
+    db.set_distribution_checked(Role::Admin, next, guard)?;
+    Ok(json!({"folder":next}))
+}
+
+impl Shared {
+    pub(super) fn find(
+        db: &Store,
+        dir: &Path,
+        folder: PathBuf,
+        site: &str,
+        epoch: i64,
+    ) -> Local<Self> {
+        if db.distribution(Role::Admin)? != folder {
+            return Err(STALE);
+        }
+        let edition = Edition::read(dir)?;
+        Ok(Self {
+            offer: newest(&folder, edition)?,
+            token: team::guid()?,
+            folder,
+            policy: db.update_policy(Role::Admin)?,
+            epoch,
+            site: site.into(),
+            edition,
+        })
+    }
+    fn newer(&self) -> Local<bool> {
+        Ok(package::version(&self.offer.version)? > package::version(env!("CARGO_PKG_VERSION"))?)
+    }
+    pub(super) fn available(&self) -> Local<Value> {
         Ok(
             json!({"token":self.token,"version":self.offer.version,"archiveName":self.offer.name,"archiveSha256":self.offer.hash,"bytes":self.offer.bytes,"newer":self.newer()?}),
         )
     }
     fn approve(&self, args: &Value, site: &str, epoch: i64) -> Local<()> {
-        if args["consent"] != true
-            || args["token"] != self.token
-            || self.site != site
+        if self.site != site
             || self.epoch != epoch
+            || desktop::field(args, "token", 40)? != self.token
+            || !desktop::flag(args, "consent")?
             || !self.newer()?
         {
-            return Err(STALE);
+            return Err(CHOOSE);
         }
         Ok(())
     }
-    pub(in super::super) fn take(host: &mut Host, args: &Value, site: &str) -> Local<Box<Self>> {
-        let selected = host.shared.take().ok_or(STALE)?;
-        selected.approve(args, site, policy::generation())?;
-        Ok(selected)
+    pub(in super::super) fn take(
+        slot: &mut Option<Box<Self>>,
+        args: &Value,
+        site: &str,
+        epoch: i64,
+    ) -> Local<Box<Self>> {
+        let selected = slot.as_ref().ok_or(CHOOSE)?;
+        if selected.site != site || selected.epoch != epoch {
+            *slot = None;
+            return Err(CHOOSE);
+        }
+        selected.approve(args, site, epoch)?;
+        slot.take().ok_or(CHOOSE)
     }
     fn matches(&self, base: &Path) -> Local<()> {
         let root = Site::parse(&self.site).ok_or(STALE)?;
@@ -55,20 +154,23 @@ impl Shared {
         }
         Ok(())
     }
-    pub(in super::super) fn verify(
-        self,
+
+    fn inspect(
+        &self,
         base: &Path,
         check: impl Fn() -> Local<()>,
-    ) -> Local<Value> {
+        copying: impl FnOnce(),
+    ) -> Local<package::Audit> {
         let valid = || {
             check()?;
             self.matches(base)?;
-            if patch::find(&self.folder, EDITION)? != self.offer {
+            if newest(&self.folder, self.edition)? != self.offer {
                 return Err(STALE);
             }
-            Ok(())
+            check()
         };
         valid()?;
+        copying();
         let source = self.folder.join(&self.offer.name);
         let mut file = File::options()
             .read(true)
@@ -116,15 +218,39 @@ impl Shared {
             site: self.site.clone(),
             epoch: self.epoch,
         };
-        let result = selection.verify(&json!({"sha256":self.offer.hash}), &check)?;
-        if result["version"] != self.offer.version || result["edition"] != EDITION {
-            return Err(STALE);
-        }
+
+        let result = selection.audit(
+            &json!({"sha256":self.offer.hash}),
+            Some(&self.offer),
+            &check,
+        )?;
         valid()?;
         Ok(result)
     }
+    pub(in super::super) fn prepare(
+        self,
+        base: &Path,
+        dir: &Path,
+        check: impl Fn() -> Local<()>,
+        copying: impl FnOnce(),
+    ) -> Local<Value> {
+        let active = || {
+            check()?;
+            if Edition::read(dir)? != self.edition {
+                return Err(STALE);
+            }
+            Ok(())
+        };
+        active()?;
+        let report = self.inspect(base, &check, copying)?;
+        active()?;
+        report.refusal("", &self.policy)
+    }
+    #[cfg(test)]
+    fn verify(self, base: &Path, check: impl Fn() -> Local<()>) -> Local<Value> {
+        self.inspect(base, check, || {})?.integrity_only("")
+    }
 }
-
 fn source(input: &str) -> Local<PathBuf> {
     let folder = folders::checked(input, true)?;
     patch::valid_source(&folder)?;
@@ -137,13 +263,14 @@ fn normalize(input: &str) -> Local<PathBuf> {
     }
     source(s)
 }
-fn picked(value: Local<PathBuf>) -> Local<Value> {
+pub(super) fn picked(value: Local<PathBuf>) -> Local<Value> {
     match value {
         Ok(path) => Ok(json!({"folder":source(path.to_str().ok_or(INVALID)?)?,"cancelled":false})),
         Err("Choix annulé.") => Ok(json!({"cancelled":true,"folder":""})),
         Err(e) => Err(e),
     }
 }
+
 impl Host {
     pub(in super::super) fn shared_settings(
         &mut self,
@@ -154,42 +281,40 @@ impl Host {
         args: &Value,
         site: &str,
     ) -> Local<Value> {
-        if self.check || self.demo.is_some() || self.profile.active() != Role::Admin {
+        if self.check || self.demo.is_some() {
             return Err(PROFILE);
         }
+        desktop::profile(self.profile.active())?;
         let epoch = policy::generation();
+        let base = work::local(false)?;
         let valid = || {
             if policy::profile() != self.profile
                 || policy::blocked()
                 || epoch != policy::generation()
                 || web.local_source().is_none()
+                || archives::read(&base)? != self.archives.source
             {
                 return Err(PROFILE);
             }
             Ok(())
         };
         valid()?;
-        self.shared = None;
         if op == "update.shared.pick" {
             let mut selected = None;
             if !web.confirming(id, || {
                 selected = Some(folders::pick(win, false, 34));
                 true
             }) {
-                return Ok(json!({"cancelled":true}));
+                return picked(Err("Choix annulé."));
             }
             valid()?;
             return picked(selected.ok_or(STALE)?);
         }
         let root = Site::parse(site).ok_or(INVALID)?;
-        let base = work::local(false)?;
         let open = || Store::open(&base, root.home(), Role::Admin);
         let folder = open()?.distribution(Role::Admin)?;
         if op == "update.shared.save" {
-            let selected = normalize(args["folder"].as_str().ok_or(INVALID)?)?;
-            if !selected.as_os_str().is_empty() {
-                patch::valid_source(&selected)?;
-            }
+            let selected = save_arg(args)?;
             if !web.confirming(id, || {
                 win.confirm(&format!(
                     "Changer le dossier de diffusion de {site} ?\n{}\nAucun accès automatique.",
@@ -199,45 +324,33 @@ impl Host {
                 return Err("Choix annulé.");
             }
             valid()?;
-            let store = open()?;
-            if store.distribution(Role::Admin)? != folder {
-                return Err(STALE);
-            }
-            store.set_distribution(Role::Admin, &selected)?;
+            let reply = save(&open()?, &folder, &selected, valid)?;
+            self.shared = None;
+            self.weather_sites = Default::default();
             self.update = None;
-            return Ok(json!({"folder":selected}));
+            return Ok(reply);
         }
-        if op != "update.shared.find" || args["consent"] != true || folder.as_os_str().is_empty() {
+        if op != "update.shared.find" {
             return Err(STALE);
         }
+        find_args(args, &folder)?;
+        self.shared = None;
         if !web.confirming(id, || {
             win.confirm(&format!(
-                "Lire le manifeste de l’édition PROD Windows x64 ?\n{}",
+                "Lire le manifeste Windows x64 pour l’édition de ce poste ?\n{}",
                 folder.display()
             ))
         }) {
             return Err("Recherche annulée.");
         }
         valid()?;
-        let store = open()?;
-        if store.distribution(Role::Admin)? != folder {
-            return Err(STALE);
-        }
-        let selected = Shared {
-            offer: patch::find(&folder, EDITION)?,
-            token: team::guid()?,
-            folder,
-            policy: store.update_policy(Role::Admin)?,
-            epoch,
-            site: site.into(),
-        };
+        let selected = Shared::find(&open()?, &pack::root()?, folder, site, epoch)?;
         valid()?;
         let view = selected.available()?;
         self.shared = Some(Box::new(selected));
         Ok(view)
     }
 }
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -305,6 +418,7 @@ mod tests {
             site: site.into(),
             epoch: 11,
             policy: Policy::default(),
+            edition: Edition::Full,
         };
         let args = json!({"consent":true,"token":"case"});
         assert!(offer().approve(&args, site, 11).is_ok());

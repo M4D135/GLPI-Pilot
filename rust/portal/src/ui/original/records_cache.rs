@@ -44,6 +44,7 @@ pub(super) use calendar_tickets::tests as ticket_trace;
 mod diagnostic;
 pub(super) mod divergences;
 mod export;
+pub(super) mod field_book;
 pub(super) mod history;
 mod import;
 pub(super) mod interpretation;

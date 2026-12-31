@@ -27,6 +27,9 @@ fn at(stop: &Value, t: &Value) -> String {
     .to_owned()
 }
 impl Scheduled {
+    pub(in crate::ui::original) fn saved_tours(&self) -> &[Value] {
+        &self.saved
+    }
     pub(in crate::ui::original) fn read(
         root: &Path,
         role: Role,

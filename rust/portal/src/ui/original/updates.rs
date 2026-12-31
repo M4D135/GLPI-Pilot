@@ -10,7 +10,15 @@ use std::{
     os::windows::fs::{MetadataExt, OpenOptionsExt},
     path::{Component, Path, Prefix},
 };
+mod desktop;
 pub(super) mod exercise;
+mod package;
+pub(super) fn access(role: Role) -> Local<()> {
+    desktop::profile(role)
+}
+pub(super) fn denied(op: &str, args: &Value) -> Local<Value> {
+    desktop::denied(op, args)
+}
 pub(super) mod offline;
 pub(super) mod shared;
 const INVALID: &str = "Archive de mise à jour absente, incomplète ou incorrecte.";
@@ -37,25 +45,51 @@ pub(super) struct Selection {
     site: String,
     epoch: i64,
 }
+const COMPLETE_PACK: &str = "C’est le pack complet, avec ses modèles. Il s’installe à la main, dans un nouveau dossier, avec Assembler.cmd. Pour mettre à jour ce poste, choisissez le correctif de la même publication, nommé GLPI-Pilot_…-vers-…_Windows-x64.zip.";
 fn select(path: &Path, site: &str, epoch: i64) -> Local<Selection> {
+    const EMPTY: &str = "Choisissez une archive existante et non vide.";
     let name = path.file_name().and_then(|s| s.to_str()).ok_or(INVALID)?;
     if !matches!(path.components().next(),Some(Component::Prefix(p)) if matches!(p.kind(), Prefix::Disk(_)|Prefix::VerbatimDisk(_)))
-        || !name.to_ascii_lowercase().ends_with(".zip")
+        || !path.is_absolute()
         || name.contains(':')
     {
         return Err(INVALID);
     }
-    team::directory(path.parent().ok_or(INVALID)?)?;
+    let lower = name.to_ascii_lowercase();
+    let split = lower
+        .rsplit_once(".zip.")
+        .is_some_and(|(_, part)| part.len() == 3 && part.bytes().all(|b| b.is_ascii_digit()));
+    if !lower.ends_with(".zip") && !split {
+        return Err(INVALID);
+    }
+    crate::atlas::draft::patch::relative(name)?;
+    let dir = path.parent().ok_or(INVALID)?;
+    // Reject a mapped drive as well as UNC paths. The controlled sharing
+    // workflow has its own explicit consent and manifest checks.
+    let folder = dir.to_str().ok_or(INVALID)?;
+    folders::checked(folder.strip_prefix(r"\\?\").unwrap_or(folder), false)?;
+    team::directory(dir)?;
     let file = File::options()
         .read(true)
         .share_mode(1)
         .custom_flags(0x00200000)
         .open(path)
-        .map_err(|_| INVALID)?;
+        .map_err(|e| {
+            if e.kind() == std::io::ErrorKind::NotFound {
+                EMPTY
+            } else {
+                INVALID
+            }
+        })?;
     let meta = file.metadata().map_err(|_| INVALID)?;
-    if !meta.is_file() || meta.file_attributes() & 0x400 != 0 || !(1..=LIMIT).contains(&meta.len())
-    {
+    if !meta.is_file() || meta.file_attributes() & 0x400 != 0 {
         return Err(INVALID);
+    }
+    if meta.len() == 0 {
+        return Err(EMPTY);
+    }
+    if split || meta.len() > LIMIT {
+        return Err(COMPLETE_PACK);
     }
     Ok(Selection {
         file,
@@ -64,14 +98,6 @@ fn select(path: &Path, site: &str, epoch: i64) -> Local<Selection> {
         site: site.into(),
         epoch,
     })
-}
-fn valid_name(s: &str) -> bool {
-    !s.is_empty()
-        && s.len() <= 1024
-        && !s.contains(['\\', ':', '*', '?', '"', '<', '>', '|'])
-        && !s.chars().any(char::is_control)
-        && s.split('/')
-            .all(|c| !c.is_empty() && !c.ends_with(['.', ' ']) && c.len() <= 255)
 }
 fn hex(s: &str, n: usize) -> bool {
     s.len() == n && s.bytes().all(|b| b.is_ascii_hexdigit())
@@ -110,144 +136,61 @@ impl Selection {
     fn view(&self) -> Value {
         json!({"name":self.name,"bytes":self.size})
     }
-    pub(super) fn verify(mut self, args: &Value, check: impl Fn() -> Local<()>) -> Local<Value> {
-        let expected = args["sha256"].as_str().unwrap_or("").trim();
-        let commit = args["commit"].as_str().unwrap_or("").trim();
-        if !hex(expected, 64) || !commit.is_empty() && !hex(commit, 40) {
-            return Err("Vérifiez l’empreinte de publication et le commit.");
-        }
-        self.file.rewind().map_err(|_| INVALID)?;
-        if !digest(&self.file, self.size, &check, None)?
-            .0
-            .eq_ignore_ascii_case(expected)
-        {
-            return Err("L’empreinte de publication ne correspond pas au ZIP.");
-        }
-        self.file.rewind().map_err(|_| INVALID)?;
-        crate::library::bootstrap::bounded_directory(&mut self.file, 3, 55000)?;
-        let mut zip = zip::ZipArchive::new(self.file).map_err(|_| INVALID)?;
-        if !(3..=55000).contains(&zip.len()) {
-            return Err(INVALID);
-        }
-        let mut paths = BTreeSet::new();
-        let mut hashes = BTreeMap::new();
-        let mut inventory = vec![];
-        let mut version = vec![];
-        let mut total = 0u64;
-        for i in 0..zip.len() {
-            let mut entry = zip.by_index(i).map_err(|_| INVALID)?;
-            let path = entry.name().map_err(|_| INVALID)?;
-            let name = path.strip_suffix('/').unwrap_or(&path).to_owned();
-            if !valid_name(&name) || !paths.insert(name.to_lowercase()) || entry.is_symlink() {
-                return Err(INVALID);
-            }
-            if entry.is_dir() {
-                if name != "wad" && !name.starts_with("wad/") {
-                    return Err(INVALID);
-                }
-                continue;
-            }
-            if !entry.is_file()
-                || !(matches!(name.as_str(), CLIENT | "GLPI-Pilot-Admin.exe")
-                    || name.starts_with("wad/"))
-            {
-                return Err(INVALID);
-            }
-            let len = entry.size();
-            if len > 1024 * 1024 * 1024
-                || len > 1024 * 1024 && len / entry.compressed_size().max(1) > 250
-            {
-                return Err(INVALID);
-            }
-            total += len;
-            if total > 6 * 1024 * 1024 * 1024 {
-                return Err(INVALID);
-            }
-            let limit = match name.as_str() {
-                INVENTORY => Some(3 * 1024 * 1024),
-                VERSION => Some(32768),
-                _ => None,
-            };
-            let (hash, bytes) = digest(&mut entry, len, &check, limit)?;
-            if name == INVENTORY {
-                inventory = bytes;
-                continue;
-            }
-            if name == VERSION {
-                version = bytes
-            }
-            hashes.insert(name, hash);
-            if hashes.len() >= 50000 {
-                return Err(INVALID);
-            }
-        }
-        let lines = std::str::from_utf8(&inventory).map_err(|_| INVALID)?;
-        let mut declared = BTreeMap::new();
-        for l in lines
-            .trim_start_matches('\u{feff}')
-            .lines()
-            .filter(|l| !l.is_empty())
-        {
-            let (digest, name) = l.split_once("  ").ok_or(INVALID)?;
-            if !hex(digest, 64)
-                || !valid_name(name)
-                || declared
-                    .insert(name.to_owned(), digest.to_ascii_lowercase())
-                    .is_some()
-                || declared.len() > 50000
-            {
-                return Err(INVALID);
-            }
-        }
-        if hashes != declared {
-            return Err(
-                "L’inventaire et les fichiers du ZIP diffèrent. Les correctifs différentiels nécessitent le pack d’origine.",
-            );
-        }
-        let meta =
-            bridge::configuration_document(std::str::from_utf8(&version).map_err(|_| INVALID)?)
-                .ok_or(INVALID)?;
-        let v = meta["version"].as_str().ok_or(INVALID)?;
-        let source = meta["source_commit"].as_str().ok_or(INVALID)?;
-        if meta["application"] != "GLPI Pilot"
-            || meta["target"] != "win-x64"
-            || meta["self_contained"] != true
-            || !matches!(
-                meta["distribution"].as_str(),
-                Some("PROD" | "PROD-LIGHT" | "DEV")
-            )
-            || v.len() > 40
-            || !(3..=4).contains(&v.split('.').count())
-            || v.split('.').any(|p| p.parse::<u32>().is_err())
-            || !hex(source, 40)
-            || !commit.is_empty() && !source.eq_ignore_ascii_case(commit)
-            || !meta["executable_sha256"].as_str().is_some_and(|s| {
-                hashes
-                    .get(CLIENT)
-                    .is_some_and(|h| h.eq_ignore_ascii_case(s))
-            })
-        {
-            return Err(INVALID);
-        }
+
+    pub(super) fn prepare(
+        self,
+        base: &Path,
+        args: &Value,
+        check: impl Fn() -> Local<()>,
+    ) -> Local<Value> {
+        let root = Site::parse(&self.site).ok_or(INVALID)?;
+        let load = || Store::open(base, root.home(), Role::Admin)?.update_policy(Role::Admin);
         check()?;
-        // No install token. A successful integrity check is never an install decision.
-        Ok(
-            json!({"version":v,"edition":meta["distribution"],"commit":source,"files":hashes.len()+1,"reused":0,
-    "isRollback":false,"originProven":false,"backup":"Aucune installation disponible",
-    "signature":{"description":"Intégrité des fichiers contrôlée. Signature de l’éditeur non vérifiée. Installation désactivée.","certificateSha256":""}}),
-        )
+        let policy = load()?;
+        let result = self.audit(args, None, &check)?;
+        check()?;
+        if load()? != policy {
+            return Err(desktop::CHANGED);
+        }
+        result.refusal(desktop::refs(args)?.1, &policy)
     }
 }
-pub(super) fn take(host: &mut Host, site: &str) -> Local<Selection> {
-    let archive = host
-        .update
-        .take()
-        .ok_or("Choisissez une archive depuis le sélecteur Windows.")?;
-    if archive.site != site || archive.epoch != policy::generation() {
+fn selected(
+    slot: &mut Option<Selection>,
+    pick: Option<&Path>,
+    site: &str,
+    epoch: i64,
+) -> Local<Value> {
+    let Some(path) = pick else {
+        return Ok(json!({"cancelled":true}));
+    };
+    let archive = select(path, site, epoch)?;
+    let info = archive.view();
+    *slot = Some(archive);
+    Ok(info)
+}
+pub(super) fn take(
+    slot: &mut Option<Selection>,
+    site: &str,
+    epoch: i64,
+    args: &Value,
+    progress: impl FnOnce(&str) -> Local<()>,
+) -> Local<Selection> {
+    let archive = slot.as_ref().ok_or(desktop::MISSING)?;
+    if archive.site != site || archive.epoch != epoch {
+        *slot = None;
         return Err(INVALID);
     }
-    Ok(archive)
+    let (sha, commit) = desktop::refs(args)?;
+    progress(desktop::PROGRESS)?;
+    if !hex(sha, 64) || !commit.is_empty() && !hex(commit, 40) {
+        return Err(desktop::FAILED_REF);
+    }
+    // Correcting a typo does not need another picker. Only a validated
+    // request can transfer the locked file handle to the verification worker.
+    slot.take().ok_or(desktop::MISSING)
 }
+
 impl Host {
     pub(super) fn update_settings(
         &mut self,
@@ -259,15 +202,24 @@ impl Host {
         site: &str,
     ) -> Local<Value> {
         let epoch = policy::generation();
-        let valid = || {
-            !policy::blocked()
-                && policy::profile() == self.profile
-                && epoch == policy::generation()
-                && web.local_source().is_some()
-        };
-        if self.profile.active() != Role::Admin || self.check || self.demo.is_some() || !valid() {
+        let profile = self.profile;
+        desktop::profile(profile.active())?;
+        if self.check || self.demo.is_some() {
             return Err(PROFILE);
         }
+        let base = work::local(false)?;
+        let valid = || {
+            if policy::blocked()
+                || policy::profile() != profile
+                || epoch != policy::generation()
+                || web.local_source().is_none()
+                || archives::read(&base)? != self.archives.source
+            {
+                return Err(PROFILE);
+            }
+            Ok(())
+        };
+        valid()?;
         if op == "update.selectArchive" {
             let mut chosen = None;
             if !web.confirming(id, || {
@@ -278,61 +230,46 @@ impl Host {
                     "Correctif ou pack ZIP\0*.zip;*.zip.001;*.zip.002;*.zip.003\0",
                 ));
                 true
-            }) || !valid()
-            {
+            }) {
                 return Ok(json!({"cancelled":true}));
             }
+            valid()?;
             let path = match chosen.ok_or(INVALID)? {
-                Err("Choix annulé.") => return Ok(json!({"cancelled":true})),
-                p => p?,
+                Err("Choix annulé.") => None,
+                p => Some(p?),
             };
-            let archive = select(&path, site, epoch)?;
-            let info = archive.view();
-            self.update = Some(archive);
-            return Ok(info);
+            return selected(&mut self.update, path.as_deref(), site, epoch);
         }
         let root = Site::parse(site).ok_or(INVALID)?;
-        let base = work::local(false)?;
         let open = || Store::open(&base, root.home(), Role::Admin);
-        let mut policy = open()?.update_policy(Role::Admin)?;
+        let dir = pack::root()?;
         if op == "update.policy" {
-            let raw = &args["policy"];
-            let value = Policy {
-                require_signature: raw["requireSignature"].as_bool().ok_or(INVALID)?,
-                trusted_publisher_sha256: raw["trustedPublisherSha256"]
-                    .as_str()
-                    .ok_or(INVALID)?
-                    .into(),
-            };
-            value.validate()?;
+            let value = desktop::policy_arg(args)?;
+            let policy = open()?.update_policy(Role::Admin)?;
             if value != policy {
                 if !web.confirming(id, || {
                     win.confirm(&format!(
                         "Modifier la règle de signature de {site} ?\n{}",
                         value.description()
                     ))
-                }) || !valid()
-                {
-                    return Err(PROFILE);
+                }) {
+                    return Err("Choix annulé.");
                 }
+                valid()?;
                 let db = open()?;
-                if db.update_policy(Role::Admin)? != policy {
-                    return Err("Politique modifiée. Actualisez l’écran.");
-                }
-                db.set_update_policy(Role::Admin, &value)?;
-                policy = value;
+                desktop::set_policy(&db, &policy, &value, valid)?;
                 self.shared = None;
-                self.update = None
             }
+        } else if op != "update.state" {
+            return Err(INVALID);
         }
-        Ok(
-            json!({"version":env!("CARGO_PKG_VERSION"),"windows":false,"administration":true,"installRoot":pack::root()?,
-    "sharedFolder":open()?.distribution(Role::Admin)?,"installedEdition":"Client Rust","automatic":false,"policy":{"requireSignature":policy.require_signature,"trustedPublisherSha256":policy.trusted_publisher_sha256},
-    "archive":self.update.as_ref().filter(|a|a.site==site).map(Selection::view),"prepared":null,"outcome":null}),
-        )
+        let state = desktop::state(&open()?, &dir, self.update.as_ref(), site, epoch)?;
+        valid()?;
+        Ok(state)
     }
 }
-
+#[cfg(test)]
+mod session;
 #[cfg(test)]
 mod tests {
     use super::*;

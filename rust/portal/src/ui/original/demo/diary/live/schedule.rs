@@ -8,6 +8,8 @@ use chrono::{NaiveDate, SecondsFormat, Utc};
 use chrono_tz::Tz;
 pub(in crate::ui::original) mod changes;
 pub(in crate::ui::original) mod exports;
+mod field;
+pub(in crate::ui::original) use field::{VisitIndex, preparation_window};
 mod forward;
 mod issues;
 pub(in crate::ui::original) mod proposal;

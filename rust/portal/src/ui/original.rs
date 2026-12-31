@@ -172,6 +172,7 @@ struct Host {
     power: power::Power,
     fichier: Option<copies::Work>,
     alert_book: records_cache::alerts::Book,
+    field_book: records_cache::field_book::Book,
     terrain_book: records_cache::terrain_book::Book,
     population_book: records_cache::population_book::Book,
     personal: records_cache::personal::Session,
@@ -268,6 +269,7 @@ impl Host {
             power: Default::default(),
             fichier: None,
             alert_book: Default::default(),
+            field_book: Default::default(),
             terrain_book: Default::default(),
             population_book: Default::default(),
             personal: Default::default(),
@@ -580,6 +582,9 @@ impl Host {
         if self.demo.is_none() && records_cache::population_book::OPS.contains(&op) {
             return self.population_request(win, web, id, op, args);
         }
+        if self.demo.is_none() && (demo::materiel::OPS.contains(&op) || op == "field.export") {
+            return self.field_request(win, web, id, op, args);
+        }
         if self.demo.is_none() && records_cache::terrain_book::OPS.contains(&op) {
             return self.terrain_reference(win, web, id, op, args);
         }
@@ -719,10 +724,9 @@ impl Host {
                 }
                 return exercise.updates.run(op, args);
             }
+            updates::access(role)?;
             if matches!(op, "update.install" | "update.prepareRollback") {
-                return Err(
-                    "Installation et retour arrière disponibles uniquement dans la démonstration.",
-                );
+                return updates::denied(op, args);
             }
         }
         if matches!(op, "library.collection.get" | "library.collection.settings")
