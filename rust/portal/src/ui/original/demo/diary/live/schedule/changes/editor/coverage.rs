@@ -11,7 +11,7 @@ fn trace() -> Value {
     .unwrap()
 }
 
-fn seed(file: &Fixture, data: &Value) {
+pub(super) fn seed(file: &Fixture, data: &Value) {
     let store = file.open();
     let role = Role::Tech;
     let before = store.dispatch(role, &technicians::key()).unwrap();
@@ -154,7 +154,6 @@ fn calendar_editor_private_identity_gets_its_own_timetable_without_publishing() 
         .choose_calendar_person(role, &mut roster, &input, "", || Ok(()), source)
         .unwrap();
     assert_eq!(selection, data["calls"][28]["answer"]);
-    store.save_identity(role, &roster).unwrap();
     drop(store);
     let store = file.open();
     assert!(store.calendar_cache().0.pending.is_empty());

@@ -2083,6 +2083,12 @@ impl Host {
                                         "workplace.changed",
                                         json!({"revision":self.revision}),
                                     )?;
+                                } else if answer.is_ok() && args["chooseAsMe"] == true {
+                                    event(
+                                        web,
+                                        "workplace.changed",
+                                        json!({"revision":self.revision}),
+                                    )?;
                                 }
                                 if let Ok(result) = &answer {
                                     event(

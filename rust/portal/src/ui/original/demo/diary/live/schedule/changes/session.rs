@@ -33,15 +33,15 @@ fn state(cache: &Cache) -> Value {
     Value::Array(list)
 }
 
-pub(super) struct Fixture(pub(super) std::path::PathBuf);
+pub(super) struct Fixture(pub(super) std::path::PathBuf, pub(super) &'static str);
 impl Fixture {
     pub(super) fn new() -> Self {
         let dir = std::env::temp_dir().join(format!("glpi-transaction-{}", team::guid().unwrap()));
         std::fs::create_dir(&dir).unwrap();
-        Self(dir)
+        Self(dir, "https://agenda.example/")
     }
     pub(super) fn open(&self) -> Store {
-        Store::open(&self.0, "https://agenda.example/", Role::Tech).unwrap()
+        Store::open(&self.0, self.1, Role::Tech).unwrap()
     }
     pub(super) fn call(
         &self,

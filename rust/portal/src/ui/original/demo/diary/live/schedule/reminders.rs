@@ -77,6 +77,14 @@ impl view::Context<'_> {
     }
 }
 
+pub(super) fn reminder_event(result: &Value) -> Local<Value> {
+    let items = result["items"].as_array().ok_or(INVALID)?;
+    let keys = items
+        .iter()
+        .map(|item| item["key"].as_str().ok_or(INVALID))
+        .collect::<Local<Vec<_>>>()?;
+    Ok(json!({"count":items.len(),"keys":keys}))
+}
 fn quiet(settings: &Value, hour: u32) -> bool {
     let rules = &settings["automation"];
     if rules["quietHours"] == false {
@@ -261,15 +269,10 @@ impl Host {
         a: &Value,
     ) -> Local<Value> {
         let (result, simulated) =
-            self.with_agenda(web, |ctx| Ok((ctx.reminders(a)?, ctx.simulated)))?;
+            self.agenda_source(web, true, |ctx, _| Ok((ctx.reminders(a)?, ctx.simulated)))?;
         let items = result["items"].as_array().ok_or(INVALID)?;
-        let keys = items.iter().map(|item| &item["key"]).collect::<Vec<_>>();
-        event(
-            web,
-            "calendar.reminders.due",
-            json!({"count":items.len(),"keys":keys}),
-        )
-        .map_err(|_| "Impossible d’afficher les rappels du calendrier.")?;
+        event(web, "calendar.reminders.due", reminder_event(&result)?)
+            .map_err(|_| "Impossible d’afficher les rappels du calendrier.")?;
         if a["notify"] == true && !self.check && !simulated {
             let epoch = policy::generation();
             let profile = self.profile;

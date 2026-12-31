@@ -279,7 +279,7 @@ pub(in crate::ui::original) fn run(
             .filter(|n| (1..=100).contains(n))
             .ok_or(SCOPE)?;
         let current = roster
-            .personal()
+            .calendar_personal()
             .ok()
             .and_then(|k| people.get(k).map(|p| json!({"key":k,"label":p.label})));
         let mut matches: Vec<_> = people
@@ -336,7 +336,7 @@ pub(in crate::ui::original) fn run(
         }
         _ => return Err(SCOPE),
     };
-    let next = if roster.personal().unwrap_or("") == id {
+    let next = if roster.calendar_personal().unwrap_or("") == id {
         revision
     } else {
         let next = revision.checked_add(1).ok_or(CHANGED)?;
@@ -377,7 +377,7 @@ pub(in crate::ui::original) fn hydrate(settings: &mut Value, check: bool, role: 
         return Ok(());
     }
     let roster = active_store(settings, check, role)?.identity_roster(role)?;
-    settings["dashboard"]["personalTechnician"] = json!(roster.personal().unwrap_or(""));
+    settings["dashboard"]["personalTechnician"] = json!(roster.calendar_personal().unwrap_or(""));
     Ok(())
 }
 impl Host {
@@ -411,9 +411,9 @@ impl Host {
         let result = if self.records_cache.testing() {
             let f = self.records_cache.file.as_mut().ok_or(SCOPE)?;
             let mut simulated = std::mem::take(&mut f.simulated_roster);
-            let previous = simulated.personal().ok().map(str::to_owned);
+            let previous = simulated.calendar_personal().ok().map(str::to_owned);
             let result = run(&mut simulated, Some(f), op, a, self.revision);
-            changed = previous.as_deref() != simulated.personal().ok();
+            changed = previous.as_deref() != simulated.calendar_personal().ok();
             f.simulated_roster = simulated;
             result?
         } else {
@@ -424,7 +424,7 @@ impl Host {
             }
             let store = active_store(&self.settings.value, self.check, role)?;
             let mut roster = store.identity_roster(role)?;
-            let previous = roster.personal().ok().map(str::to_owned);
+            let previous = roster.calendar_personal().ok().map(str::to_owned);
             let result = if op == "calendar.identity" {
                 let site = if self.settings.value["portalUrl"] == "" {
                     "original:private-local".to_owned()
@@ -454,11 +454,13 @@ impl Host {
                 )?
             };
             valid()?;
-            changed = previous.as_deref() != roster.personal().ok();
+            changed = previous.as_deref() != roster.calendar_personal().ok();
             if write && changed {
-                store.save_identity_checked(role, &roster, valid)?;
+                if op != "calendar.identity" {
+                    store.save_identity_checked(role, &roster, valid)?;
+                }
                 self.settings.value["dashboard"]["personalTechnician"] =
-                    json!(roster.personal().unwrap_or(""));
+                    json!(roster.calendar_personal().unwrap_or(""));
             }
             result
         };
@@ -475,7 +477,7 @@ impl Host {
             f.instance = None;
             if let Some(s) = f.settings.as_mut() {
                 s["dashboard"]["personalTechnician"] = if f.test_mode {
-                    json!(f.simulated_roster.personal().unwrap_or(""))
+                    json!(f.simulated_roster.calendar_personal().unwrap_or(""))
                 } else {
                     self.settings.value["dashboard"]["personalTechnician"].clone()
                 };

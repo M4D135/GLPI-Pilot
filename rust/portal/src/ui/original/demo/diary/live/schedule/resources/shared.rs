@@ -115,38 +115,40 @@ pub(in super::super) fn save_shared(
     } else {
         false
     };
-    let changed = edit.choose && roster.personal().ok() != Some(key);
-    if doc["active"] == false && (edit.choose || roster.personal().ok() == Some(key)) {
-        return Err("Retirez d’abord le choix de votre identité.");
-    }
+    let changed = edit.choose && roster.calendar_personal().ok() != Some(key);
     if changed {
-        roster.select_identity(Some((key, &entry.title)))?;
+        roster.select_shared_resource(key, &entry.title, doc["active"] == true)?;
     }
     let revision = if unchanged {
-        guard()?;
+        if changed {
+            store.save_identity_checked(role, roster, &guard)?;
+        } else {
+            guard()?;
+        }
         previous
     } else {
         if let Some(previous) = old {
             forward::keep(previous, &mut entry)?;
         }
         let revision = entry.local_revision();
-        store.commit_shared_agenda(role, vec![(previous, entry)], &guard)?;
+        if changed {
+            store.commit_shared_identity(role, roster, (previous, entry), &guard)?;
+        } else {
+            store.commit_shared_agenda(role, vec![(previous, entry)], &guard)?;
+        }
         pending = true;
         revision
     };
-    if changed {
-        store.save_identity_checked(role, roster, guard)?;
-    }
     Ok((
         json!({"saved":true,"resource":doc,"id":id,"revision":revision,"pending":pending,
-        "personalTechnician":roster.personal().unwrap_or_default()}),
+        "personalTechnician":roster.calendar_personal().unwrap_or_default()}),
         changed,
     ))
 }
 
 impl Store {
-    // The host persists only the private selection, if it changed. An
-    // unregistered person must first pass the normal source catalogue check.
+    // The selection remains private. Publish only the validated resource
+    // and couple its commit with any change to the local choice.
     pub(in crate::ui::original) fn choose_calendar_person(
         &self,
         role: Role,
@@ -177,12 +179,13 @@ impl Store {
             }
             let raw = serde_json::to_value(item).map_err(|_| INVALID_RESOURCE)?;
             let doc = document(&raw["payload"])?;
-            if doc["key"] != key || doc["active"] != true {
+            if doc["key"] != key {
                 return Err(GONE);
             }
             let label = doc["label"].as_str().ok_or(INVALID_RESOURCE)?;
-            if roster.personal().ok() != Some(key) {
-                roster.select_identity(Some((key, label)))?;
+            if roster.calendar_personal().ok() != Some(key) {
+                roster.select_shared_resource(key, label, doc["active"] == true)?;
+                self.save_identity_checked(role, roster, &guard)?;
             }
             return Ok(json!({"personalTechnician":key,"label":label}));
         }
@@ -200,9 +203,6 @@ impl Store {
             false
         };
         if !tour && local.is_none() && !directory.keys().any(|k| k == key) {
-            return Err(GONE);
-        }
-        if local.as_ref().is_some_and(|r| r["active"] != true) {
             return Err(GONE);
         }
         let catalog = file
@@ -239,22 +239,23 @@ impl Store {
             person["label"] = row["label"].clone();
         }
         let label = person["label"].as_str().ok_or(INVALID_RESOURCE)?;
-        let same = roster.personal().ok() == Some(key);
-        if mode == "local" && stored.is_none() {
-            roster.calendar_save(&document(&person)?, Some(0), true)?;
-            if same {
+        let same = roster.calendar_personal().ok() == Some(key);
+        if mode == "local" {
+            if stored.is_none() || !same {
+                let revision = person["revision"].as_u64().ok_or(INVALID_RESOURCE)?;
+                roster.calendar_save(&document(&person)?, Some(revision), true)?;
                 self.save_identity_checked(role, roster, &guard)?;
             }
         } else {
-            if !same {
-                roster.select_identity(Some((key, label)))?;
+            if count(cache) >= 2000 {
+                return Err(LIMIT_PEOPLE);
             }
-            if mode != "local" {
-                if count(cache) >= 2000 {
-                    return Err(LIMIT_PEOPLE);
-                }
-                let item = team::Item::calendar_resource(&document(&person)?, author, 0)?;
+            let item = team::Item::calendar_resource(&document(&person)?, author, 0)?;
+            if same {
                 self.commit_shared_agenda(role, vec![(0, item)], guard)?;
+            } else {
+                roster.select_shared_resource(key, label, person["active"] == true)?;
+                self.commit_shared_identity(role, roster, (0, item), guard)?;
             }
         }
         Ok(json!({"personalTechnician":key,"label":label}))

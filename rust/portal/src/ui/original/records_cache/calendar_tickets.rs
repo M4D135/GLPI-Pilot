@@ -760,7 +760,7 @@ impl Host {
 }
 
 #[cfg(test)]
-mod tests {
+pub(in crate::ui::original) mod tests {
     use super::*;
 
     fn cases() -> Vec<Value> {
@@ -770,7 +770,7 @@ mod tests {
         .unwrap()
     }
 
-    fn source(case: &Value) -> Option<LocalFileState> {
+    pub(in crate::ui::original) fn source(case: &Value) -> Option<LocalFileState> {
         if case["source"] == "none" {
             return None;
         }
@@ -793,10 +793,31 @@ mod tests {
         Some(f)
     }
 
-    fn settings(case: &Value) -> Value {
+    pub(in crate::ui::original) fn settings(case: &Value) -> Value {
         let mut s = preferences::defaults();
         s["portalUrl"] = case["home"].clone();
         s
+    }
+
+    pub(in crate::ui::original) fn with_calendar(
+        file: &LocalFileState,
+        settings: &Value,
+        role: Role,
+        rev: u64,
+        a: &Value,
+        bookings: impl FnOnce() -> Local<BTreeSet<String>>,
+    ) -> Local<Value> {
+        authorize(role, a, rev)?;
+        let rows = search_rows(Some(file), settings, a, rev)?;
+        page(
+            Some(file),
+            settings,
+            a,
+            rev,
+            rows.as_ref(),
+            bookings,
+            |_| Ok(None),
+        )
     }
 
     fn query(file: Option<&LocalFileState>, s: &Value, rev: u64, a: &Value) -> Local<Value> {

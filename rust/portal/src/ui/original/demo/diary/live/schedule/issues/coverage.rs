@@ -11,7 +11,11 @@ fn participants(event: &Event) -> impl Iterator<Item = &str> {
         .filter_map(Value::as_str)
 }
 
-fn opens(site: &Value, start: chrono::NaiveDateTime, end: chrono::NaiveDateTime) -> Local<bool> {
+pub(in super::super) fn opens(
+    site: &Value,
+    start: chrono::NaiveDateTime,
+    end: chrono::NaiveDateTime,
+) -> Local<bool> {
     let day = start.date().to_string();
     if site["closedDates"]
         .as_array()

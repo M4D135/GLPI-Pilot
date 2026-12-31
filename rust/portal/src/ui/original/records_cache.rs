@@ -39,6 +39,8 @@ const FILE_DETAIL: &str = "Cette source CSV / Excel contient la liste des ticket
 const OFFLINE: &str = "Ce relevé conservé est consulté hors connexion. Lancez explicitement une nouvelle collecte GLPI pour retrouver les lectures et actions en ligne.";
 pub(super) mod alerts;
 mod calendar_tickets;
+#[cfg(test)]
+pub(super) use calendar_tickets::tests as ticket_trace;
 mod diagnostic;
 pub(super) mod divergences;
 mod export;

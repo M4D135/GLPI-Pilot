@@ -299,7 +299,7 @@ impl Context<'_> {
                 resources: &resources,
                 sites: &sites,
                 tours: &tour_issues,
-                due: self.due,
+                context: self,
             };
             return inputs.suggest(a, value, &all);
         }

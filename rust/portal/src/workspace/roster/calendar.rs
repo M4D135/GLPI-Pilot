@@ -7,6 +7,33 @@ const OUTDATED: &str =
     "Cette contribution a changé. Actualisez-la avant d’enregistrer la modification.";
 
 impl Roster {
+    /// A calendar identity is a display/filter preference. Selecting a
+    /// deactivated resource does not grant presence or assignment rights.
+    pub(crate) fn calendar_personal(&self) -> Result<&str> {
+        self.personal
+            .as_deref()
+            .filter(|key| self.people.contains_key(*key))
+            .ok_or(MISSING)
+    }
+    pub(crate) fn select_shared_resource(
+        &mut self,
+        key: &str,
+        label: &str,
+        active: bool,
+    ) -> Result<()> {
+        if let Some(person) = self.people.get_mut(key) {
+            let revision = self.revision.checked_add(1).ok_or(BAD)?;
+            person.check()?;
+            self.personal = Some(key.to_owned());
+            self.revision = revision;
+        } else {
+            self.select_identity(Some((key, label)))?;
+        }
+        let row = self.people.get_mut(key).ok_or(BAD)?;
+        row.active = active;
+        row.label = label.into();
+        row.check()
+    }
     pub(crate) fn calendar_resources(&self) -> Result<Vec<Value>> {
         let mut rows = Vec::with_capacity(self.people.len());
         for (key, person) in &self.people {
@@ -44,9 +71,6 @@ impl Roster {
         if self.people.len() >= 2000 && !self.people.contains_key(&key) {
             return Err("Le calendrier accepte au maximum 2 000 ressources.");
         }
-        if !next.active && (choose || self.personal.as_ref() == Some(&key)) {
-            return Err("Retirez d’abord le choix de votre identité.");
-        }
         let choose = choose && self.personal.as_ref() != Some(&key);
         let canonical = serde_json::to_value(&next).map_err(|_| BAD)?;
         let changed = rev == 0
@@ -70,7 +94,7 @@ impl Roster {
         self.revision = new;
         Ok((
             json!({"saved":true,"resource":canonical,"id":id,"revision":version,"pending":true,
-            "personalTechnician":self.personal().unwrap_or_default()}),
+            "personalTechnician":self.calendar_personal().unwrap_or_default()}),
             choose,
         ))
     }

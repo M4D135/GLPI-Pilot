@@ -40,6 +40,58 @@ impl Store {
         self.publish_calendar(next, guard)
     }
 
+    /// Both files belong to this locked installation. Stage the encrypted
+    /// identity first, publish the resource at its last guard, and restore
+    /// only our own exact bytes if final authorization or replacement fails.
+    pub(crate) fn commit_shared_identity(
+        &self,
+        role: Role,
+        roster: &Roster,
+        update: (u64, Item),
+        guard: impl Fn() -> Result<()>,
+    ) -> Result<()> {
+        require(role, false)?;
+        guard()?;
+        if self.calendar_cache().1 == "local" || self.data.cache.identity.is_empty() {
+            return Err(INVALID);
+        }
+        let path = self.clash_storage_path();
+        const SIZE: usize = 16 * 1024 * 1024;
+        let before = team::read(&path, SIZE)?;
+        let current: Data = unseal(&before)?;
+        if current.revision != self.data.revision
+            || current.site != self.data.site
+            || current.cache.identity != self.data.cache.identity
+        {
+            return Err(INVALID);
+        }
+        let mut next = self.data.clone();
+        next.cache.queue_appointments(vec![update])?;
+        next.revision = next.revision.checked_add(1).ok_or(INVALID)?;
+        let after = next.protected()?;
+        let published = std::cell::Cell::new(false);
+        let result = self.save_identity_checked(role, roster, || {
+            guard()?;
+            team::write_checked(&path, &after, true, || {
+                if team::read(&path, SIZE)? != before {
+                    return Err(INVALID);
+                }
+                guard()
+            })?;
+            published.set(true);
+            guard()
+        });
+        if published.get() && result.is_err() {
+            // The profile may have changed. This compensating write can
+            // restore the pre-call state only, never touch a concurrent edit.
+            team::write_checked(&path,&before,true,||{
+                if team::read(&path,SIZE)?!=after{return Err(INVALID);}
+                Ok(())
+            }).map_err(|_|"Le rétablissement du calendrier a échoué. Vérifiez la ressource et votre identité avant de réessayer.")?;
+        }
+        result
+    }
+
     fn publish_calendar(&self, mut next: Data, guard: impl Fn() -> Result<()>) -> Result<()> {
         next.revision = next.revision.checked_add(1).ok_or(INVALID)?;
         let bytes = next.protected()?;

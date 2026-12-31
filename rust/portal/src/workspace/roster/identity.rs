@@ -314,7 +314,7 @@ impl Store {
             return Err(STALE);
         }
         if r.personal.is_some() {
-            r.personal()?;
+            r.calendar_personal()?;
         }
         let data = sealed(r)?;
         if data.len() > 16 * 1024 * 1024 {

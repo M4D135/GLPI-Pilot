@@ -325,7 +325,7 @@ impl Store {
             || r.calendar_revisions
                 .iter()
                 .any(|(key, n)| *n == 0 || !r.people.contains_key(key))
-            || r.personal.is_some() && r.personal().is_err()
+            || r.personal.is_some() && r.calendar_personal().is_err()
         {
             return Err(BAD);
         }

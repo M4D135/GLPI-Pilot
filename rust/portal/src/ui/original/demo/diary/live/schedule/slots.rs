@@ -8,6 +8,8 @@ pub(super) const RANGE: &str =
 const DURATION: &str = "Les propositions automatiques concernent les interventions d’une journée maximum avec un intervalle local positif.";
 const ROOM: &str = "Choisissez une salle du référentiel et les participants sur place.";
 const NO_DATA: &str = "Données de calendrier absentes ou trop volumineuses.";
+// The reference raises a platform-localized JsonException at the root.
+pub(super) const ROOMS_TYPE: &str = "La liste des salles compatibles est invalide.";
 const KEY: &str = "@temporary-slot";
 
 pub(super) fn intervention(a: &Value, default_zone: &str) -> Local<Intervention> {
@@ -43,7 +45,7 @@ pub(super) struct Inputs<'a> {
     pub window: &'a Range,
     pub resources: &'a [Value],
     pub sites: &'a [Value],
-    pub due: &'a [Value],
+    pub context: &'a view::Context<'a>,
     pub tours: &'a [Value],
 }
 
@@ -93,6 +95,11 @@ fn reject(
 
 impl Inputs<'_> {
     pub(super) fn suggest(&self, a: &Value, v: Intervention, all: &[Event]) -> Local<Value> {
+        if a.get("originalStartLocal").is_some_and(|s| {
+            !s.is_null() && s.as_str().is_none_or(|v| v.encode_utf16().count() > 16)
+        }) {
+            return Err("Champ texte invalide : originalStartLocal");
+        }
         let exclusive = match a.get("exclusiveRoom") {
             None => false,
             Some(Value::Bool(b)) => *b,
@@ -104,9 +111,20 @@ impl Inputs<'_> {
             if v.remote || v.participant_keys.is_empty() || room(&v.site_id).is_none() {
                 return Err(ROOM);
             }
-            for id in a["compatibleRooms"].as_array().ok_or(ROOM)? {
-                let id = id.as_str().ok_or(ROOM)?;
+            let rooms = a
+                .get("compatibleRooms")
+                .ok_or("Champ requis : compatibleRooms")?;
+            if rooms.is_null() {
+                return Err("Données absentes ou illisibles.");
+            }
+            let mut seen = BTreeSet::new();
+            for id in rooms.as_array().ok_or(ROOMS_TYPE)? {
+                if id.is_null() {
+                    continue;
+                }
+                let id = id.as_str().ok_or(ROOMS_TYPE)?;
                 if !id.is_empty()
+                    && seen.insert(id)
                     && id != v.site_id
                     && let Some(site) = room(id)
                 {
@@ -168,6 +186,7 @@ impl Inputs<'_> {
             start: self.window.start,
             end: self.window.end,
             record: json!({"state":v.state,"kind":v.kind,"participantKeys":v.participant_keys,"tickets":v.tickets,
+                "siteId":v.site_id,"remote":v.remote,"timeZoneId":v.time_zone_id,
                 "requiredSkills":v.required_skills,"travelBeforeMinutes":v.travel_before_minutes,"travelAfterMinutes":v.travel_after_minutes}),
         };
         for local in requested_slot.into_iter().chain(rest).take(3100) {
@@ -194,6 +213,8 @@ impl Inputs<'_> {
             }
             event.start = begin;
             event.end = end;
+            event.record["startLocal"] = json!(calendar::format_local(local));
+            event.record["endLocal"] = json!(calendar::format_local(finish));
             let nearby = relevant
                 .iter()
                 .copied()
@@ -202,7 +223,7 @@ impl Inputs<'_> {
                 })
                 .chain([&event])
                 .collect();
-            let issues = issues::check(nearby, &people, self.due)?;
+            let issues = issues::candidate(self.context, nearby, &people)?;
             let mut messages = vec![];
             let mut blockers = vec![];
             for issue in &issues {
@@ -252,21 +273,23 @@ impl Inputs<'_> {
                     messages,
                 });
             } else {
-                let alt = blockers
-                    .iter()
-                    .all(|(k, _)| *k == "room")
-                    .then(|| {
-                        alternatives.iter().copied().find(|site| {
-                            let empty = |key: &str| {
-                                site[key].is_null()
-                                    || site[key].as_array().is_some_and(Vec::is_empty)
-                            };
-                            empty("openings")
-                                && empty("closedDates")
-                                && site["id"].as_str().is_some_and(|id| !occupied(id))
-                        })
-                    })
-                    .flatten();
+                let mut alt = None;
+                // All non-site constraints were checked for this exact interval
+                // and participant set. A different room only changes these two.
+                if exclusive
+                    && blockers
+                        .iter()
+                        .all(|(k, _)| matches!(*k, "room" | "site-closed"))
+                {
+                    for &site in &alternatives {
+                        if !occupied(site["id"].as_str().ok_or(ROOM)?)
+                            && issues::coverage::opens(site, local, finish)?
+                        {
+                            alt = Some(site);
+                            break;
+                        }
+                    }
+                }
                 rejected.push(reject(local, finish, &blockers, alt))
             }
         }

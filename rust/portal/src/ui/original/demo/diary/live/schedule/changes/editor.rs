@@ -13,6 +13,7 @@ fn reference() -> Value {
     .unwrap()
 }
 
+mod advice;
 mod coverage;
 struct Bench {
     sites: Value,
@@ -41,7 +42,11 @@ fn source<'a>(plan: &'a Plan, personal: &'a str, revision: u64) -> view::Context
 }
 impl Bench {
     fn new() -> Self {
-        let file = Fixture::new();
+        Self::at("https://agenda.example/")
+    }
+    fn at(home: &'static str) -> Self {
+        let mut file = Fixture::new();
+        file.1 = home;
         let folder = file.0.join("peer");
         std::fs::create_dir(&folder).unwrap();
         let settings =
@@ -103,6 +108,8 @@ impl Bench {
                     resources::save_shared(&store, role, &mut roster, edit, author, || Ok(()))?;
                 if changed {
                     self.revision += 1;
+                }
+                if args["chooseAsMe"] == true {
                     notice("workplace.changed", json!({"revision":self.revision}));
                 }
                 notice(
@@ -112,7 +119,7 @@ impl Bench {
                 return Ok(reply);
             }
             "identity" => {
-                let old = roster.personal().ok().map(str::to_owned);
+                let old = roster.calendar_personal().ok().map(str::to_owned);
                 let out = store.choose_calendar_person(
                     role,
                     &mut roster,
@@ -121,9 +128,8 @@ impl Bench {
                     || Ok(()),
                     (None, &self.sites, &self.zone),
                 )?;
-                let changed = old.as_deref() != roster.personal().ok();
+                let changed = old.as_deref() != roster.calendar_personal().ok();
                 if changed {
-                    store.save_identity(role, &roster)?;
                     self.revision += 1;
                 }
                 for &topic in people::identity_events(changed) {
@@ -146,7 +152,11 @@ impl Bench {
         let mut plan = Plan::collect(&book, mode)?;
         plan.directory = store.calendar_directory(role, None)?;
         resources::attach(&mut plan, &roster)?;
-        let mut ctx = source(&plan, roster.personal().unwrap_or_default(), self.revision);
+        let mut ctx = source(
+            &plan,
+            roster.calendar_personal().unwrap_or_default(),
+            self.revision,
+        );
         ctx.settings = &self.sites;
         ctx.zone = &self.zone;
         if matches!(operation, "get" | "summary") {

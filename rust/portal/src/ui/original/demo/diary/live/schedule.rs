@@ -155,6 +155,9 @@ struct Plan {
 }
 impl Plan {
     fn collect(cache: &Cache, mode: &'static str) -> Local<Self> {
+        Self::read(cache, mode, false)
+    }
+    fn read(cache: &Cache, mode: &'static str, reminders_only: bool) -> Local<Self> {
         let mut visits = Vec::new();
         let mut resources = Vec::new();
         for row in cache
@@ -176,7 +179,7 @@ impl Plan {
                         serde_json::from_value(doc["intervention"].clone()).map_err(|_| INVALID)?,
                     );
                 }
-                "calendar-resource" => {
+                "calendar-resource" if !reminders_only => {
                     row.validate()?;
                     let raw = serde_json::to_value(row).map_err(|_| INVALID)?;
                     let doc = &raw["payload"];
@@ -354,7 +357,19 @@ fn booked(
         return Err(RESERVED);
     }
     let ahead = range.future(now)?;
-    let next = plan.expand(&ahead)?;
+    // A dense year of meetings unrelated to any ticket must not
+    // exhaust the expansion budget for the unplanned-ticket query.
+    let next = plan.expand_visits(
+        &ahead,
+        plan.visits.iter().filter(|v| {
+            !v.tickets.is_empty()
+                || v.exceptions.iter().any(|e| {
+                    e.replacement
+                        .as_ref()
+                        .is_some_and(|r| !r.tickets.is_empty())
+                })
+        }),
+    )?;
     let mut keys = all
         .iter()
         .chain(&next)
@@ -369,6 +384,13 @@ fn booked(
             &ahead.from.to_string(),
         );
         for t in catalog {
+            // The same ticket number on a second portal is unrelated.
+            if t["installation"]
+                .as_str()
+                .is_none_or(|site| site.trim_end_matches('/') != tours.home.trim_end_matches('/'))
+            {
+                continue;
+            }
             if t["id"]
                 .as_str()
                 .and_then(|s| s.parse::<u64>().ok())
@@ -394,6 +416,14 @@ impl Host {
         web: &Original,
         read: impl FnOnce(view::Context<'_>, Option<(&crate::workspace::Store, &Cache)>) -> Local<T>,
     ) -> Local<T> {
+        self.agenda_source(web, false, read)
+    }
+    fn agenda_source<T>(
+        &self,
+        web: &Original,
+        reminders_only: bool,
+        read: impl FnOnce(view::Context<'_>, Option<(&crate::workspace::Store, &Cache)>) -> Local<T>,
+    ) -> Local<T> {
         let epoch = policy::generation();
         let profile = self.profile;
         let role = profile.active();
@@ -410,17 +440,21 @@ impl Host {
             Ok(())
         };
         valid()?;
-        let file = self.records_cache.file.as_ref();
+        // A reminder pass needs the private identity and appointments only.
+        // Do not load ticket titles, preferences, site data or tour records.
+        let source = self.records_cache.file.as_ref();
+        let file = source.filter(|_| !reminders_only);
         let settings = &self.settings.value;
         let catalog = file
             .map(|f| f.calendar_catalog(settings))
             .transpose()?
             .unwrap_or_default();
         let teams=match file{
+            _ if reminders_only=>Vec::new(),
             Some(file)=>file.calendar_teams(settings)?,
             None=>settings["dashboard"]["business"]["weatherRules"].as_array().into_iter().flatten().filter(|r|r["kind"]=="team").map(|r|json!({"key":format!("team:{}",r["id"].as_str().unwrap_or_default()),"label":r["label"],"groups":r["values"]})).collect(),
         };
-        let personal = file.map_or_else(
+        let personal = source.map_or_else(
             || {
                 settings["dashboard"]["personalTechnician"]
                     .as_str()
@@ -435,7 +469,9 @@ impl Host {
         let (_guard, store, book);
         let (plan, tours, local) = if self.records_cache.testing() {
             let mut plan = Plan::collect(&Cache::default(), "local")?;
-            resources::attach(&mut plan, &file.ok_or(CHANGED)?.simulated_roster)?;
+            if !reminders_only {
+                resources::attach(&mut plan, &file.ok_or(CHANGED)?.simulated_roster)?;
+            }
             (plan, None, None)
         } else {
             let base = work::local(self.check)?;
@@ -461,9 +497,15 @@ impl Host {
                     })
                 })
                 .transpose()?;
-            let mut plan = Plan::collect(&book, mode)?;
-            plan.directory = store.calendar_directory(role, file)?;
-            resources::attach(&mut plan, &store.identity_roster(role)?)?;
+            let mut plan = if reminders_only {
+                Plan::read(&book, mode, true)?
+            } else {
+                Plan::collect(&book, mode)?
+            };
+            if !reminders_only {
+                plan.directory = store.calendar_directory(role, file)?;
+                resources::attach(&mut plan, &store.identity_roster(role)?)?;
+            }
             (plan, tours, Some((&store, book.as_ref())))
         };
         valid()?;
@@ -507,17 +549,33 @@ impl Host {
         web: &Original,
         a: &Value,
     ) -> Local<BTreeSet<String>> {
-        self.with_agenda(web, |c| {
-            let range = Range::parse(a, c.now, false, c.zone)?;
-            booked(
-                c.plan,
-                &range,
-                &c.plan.expand(&range)?,
-                c.tours,
-                c.catalog,
-                c.now,
-            )
-        })
+        self.with_agenda(web, |c| c.booked_for(a))
+    }
+}
+impl view::Context<'_> {
+    fn booked_for(&self, a: &Value) -> Local<BTreeSet<String>> {
+        let range = Range::parse(a, self.now, false, self.zone)?;
+        let scope = &a["scope"];
+        if !scope.is_null() && !matches!(scope.as_str(), Some("mine" | "all")) {
+            return Err(SCOPE);
+        }
+        if (scope != "mine" || !self.personal.is_empty())
+            && !a["siteId"].is_null()
+            && a["siteId"]
+                .as_str()
+                .is_none_or(|s| s.encode_utf16().count() > 80)
+        {
+            return Err("Champ texte invalide : siteId");
+        }
+        // The visible page and its technician filters may never hide a booking.
+        booked(
+            self.plan,
+            &range,
+            &self.plan.expand(&range)?,
+            self.tours,
+            self.catalog,
+            self.now,
+        )
     }
 }
 

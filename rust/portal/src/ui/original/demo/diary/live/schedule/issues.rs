@@ -2,7 +2,7 @@
 //! Compute on the whole window. The caller filters by visible keys afterwards.
 use super::*;
 use chrono::{Datelike, TimeZone};
-mod coverage;
+pub(super) mod coverage;
 
 const INTERVAL: &str = "Une réservation contient un intervalle invalide.";
 const RESOURCE: &str = "Ressource de planning invalide.";
@@ -498,7 +498,16 @@ pub(super) fn issues(all: &[Event], resources: &[Value], catalog: &[Value]) -> L
     check(all.iter().collect(), resources, catalog)
 }
 
-pub(super) fn check(all: Vec<&Event>, resources: &[Value], catalog: &[Value]) -> Local<Vec<Value>> {
+pub(super) fn candidate(
+    ctx: &view::Context<'_>,
+    nearby: Vec<&Event>,
+    people: &[Value],
+) -> Local<Vec<Value>> {
+    calculate(nearby, people, ctx.due, Some(ctx))
+}
+
+#[cfg(test)]
+fn check(all: Vec<&Event>, resources: &[Value], catalog: &[Value]) -> Local<Vec<Value>> {
     calculate(all, resources, catalog, None)
 }
 fn calculate(
