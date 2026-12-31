@@ -80,6 +80,12 @@ jobs:
             src/GlpiPilot/Resources
             src/GlpiPilot/Runtime
           persist-credentials: false
+      # The Windows 6.4 fixtures contain local dates with both winter and summer offsets.
+      - name: Reprendre le fuseau de Paris du témoin Windows
+        shell: pwsh
+        run: |
+          Set-TimeZone -Id 'Romance Standard Time' -ErrorAction Stop
+          if ((Get-TimeZone).Id -ne 'Romance Standard Time') { throw 'Fuseau du témoin indisponible' }
       - name: Tester le portail et les contrats de la version 6.3.1
         shell: pwsh
         run: |
@@ -155,6 +161,12 @@ jobs:
           if ($observed.Replace("`r`n","`n").TrimEnd() -cne $expected.Replace("`r`n","`n").TrimEnd()) {
             throw "Divergence avec les cellules ou le cache de la version 6.4"
           }
+      # The Windows 6.4 fixtures contain local dates with both winter and summer offsets.
+      - name: Reprendre le fuseau de Paris du témoin Windows
+        shell: pwsh
+        run: |
+          Set-TimeZone -Id 'Romance Standard Time' -ErrorAction Stop
+          if ((Get-TimeZone).Id -ne 'Romance Standard Time') { throw 'Fuseau du témoin indisponible' }
       - name: Vérifier les changements de révision sur le moteur de session 6.4
         shell: pwsh
         run: |
