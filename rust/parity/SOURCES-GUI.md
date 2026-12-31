@@ -279,3 +279,13 @@ Le test de la première analyse attend les 28 mêmes variations, dont quatre pro
 La sonde `--calendareditor` compare 54 commandes et huit synchronisations sur un registre fictif déjà rattaché. Elle contrôle les réponses, révisions, notifications, sélections et données relues après chaque étape. Le registre privé reste isolé et réapparaît après détachement. Le client vérifie la destination avant toute écriture partagée. Les écritures exigent une première synchronisation et une résolution des conflits déjà connus. Les tests supplémentaires vérifient la reprise après perte d’un reçu, la révocation des droits et la conservation des champs futurs.
 
 Les contrôles de disponibilité des techniciens et des sites, les choix de ressource inactive, les indicateurs de synchronisation en cours et les conflits multiples d’une même intervention restent à comparer. La trace d’édition partagée utilise un registre local. Le test PostgreSQL distinct ne démontre pas à lui seul ces dix commandes dans l’interface.
+
+## Localisation des tickets, réglages de tournée et heures de présence
+
+Trois sondes reproduisent 127 appels de la version 6.4 sur des données fictives. Les deux captures de chaque sonde doivent être identiques. Les échecs attendus portent notamment sur les droits, la version du relevé, les doublons et les saisies invalides.
+
+- `--terraindecisions` suit 65 appels dont 29 refus. Le test vérifie les cellules natives à chaque étape et rouvre les décisions locales chiffrées. Il contrôle cinq modifications, les aperçus sans effet, le remplacement des explications automatiques et le retrait des corrections. Les dates de mise à jour et les identifiants de sélection sont comparés après normalisation. La sélection est limitée à 2 000 lignes et les identifiants doivent être uniques dans tout le relevé.
+- `--tourservices` compare 25 appels dont 17 refus. Les paramètres sont protégés par Windows, isolés par installation et relus après chaque appel. Le client refuse aussi les adresses ambiguës. Aucune adresse de fournisseur n’est appelée pendant ce test. Ces réglages ne prouvent ni le calcul routier ni le téléchargement de prévisions.
+- `--calendarcoverage` compare 37 appels dont 10 refus concernant les plages horaires, les sites et les conflits. Le premier choix d’une identité inactive, la compensation en cas d’erreur d’écriture et les indicateurs du partage nécessitent des contrôles complémentaires.
+
+Les impacts sur les tournées déjà enregistrées, la restauration à froid des anciennes archives avec corrections et les parcours complets dans la fenêtre restent à vérifier.
