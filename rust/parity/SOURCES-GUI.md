@@ -325,3 +325,11 @@ Les quatre sondes de tournée cumulent 119 appels et 49 refus. Les 42 appels de 
 Les 57 appels de `--relaisexam`, dont 33 refus, comparent l’examen sur la bibliothèque fictive, les réponses en recherche seule, la notation et les exports. Les comparaisons portent sur les champs sémantiques, le rôle et la reprise. Le passage en direct et le ZIP isolé de 144 questions restent à porter. L’essai Windows du modèle local ne qualifie pas les réponses du banc avec génération.
 
 La sonde `--titleindex` contrôle 65 commandes, neuf réouvertures et dix recherches internes. Les 41 refus et le classement sur vecteurs fictifs sont distincts du test du modèle BGE réel. Les réglages de cadence sont chiffrés par source. La collecte en ligne, les filtres détaillés, l’acceptation d’un pack proposé et l’ouverture externe restent à vérifier.
+
+## Documents de Relais, briefing et services de tournée
+
+Les 35 étapes de `--tourbriefing` comparent les visites, les changements après écriture et les fichiers HTML et ICS. La vérification contrôle les dates et les identifiants avant de normaliser les seules valeurs variables. Le rattachement du matériel au départ reste à vérifier. Les 33 étapes de `--tourproviders` vérifient les demandes et les refus. Les huit cas de `--tourresponses` passent par des réponses HTTP en mémoire, dont six en erreur. Le transport Windows est raccordé sans contacter les fournisseurs pendant les essais.
+
+Les 68 appels de `--relaiscopies` couvrent le chargement, l’aperçu, les fichiers enregistrés, les annulations et 42 refus. Les 103 étapes de `--relaisguides` incluent deux réouvertures, une réécriture de source et 41 refus. Les 20 étapes de `--relaispreparation` vérifient la reprise et la préparation. Les 22 classeurs de `--relaisworkbooks` testent sept lectures et quinze refus. La conservation du dernier résultat lors d’un changement de profil diffère du témoin pour protéger les données. Le PDF, l’OCR positif et la consultation pendant le traitement restent incomplets.
+
+Les essais Windows de BGE vérifient que les deux vecteurs chiffrés sont réutilisés après réouverture. Le test CPU de Qwen 3.5 2B contraint la structure de sortie et vérifie que la citation figure dans le guide fictif. Il ne valide ni une réponse libre ni le circuit complet OpenCode.
