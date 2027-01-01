@@ -6,6 +6,7 @@ use crate::{ui::collect::live::original::Reader, workspace::sources};
 const LOST: &str = "Session GLPI fermée ou modifiée. Reconnectez-vous.";
 pub(in crate::ui::original) const CLOSED: &str = "Connexion interrompue.";
 mod capture;
+mod choices;
 mod displayed;
 mod outgoing;
 mod private_ticket;
@@ -106,6 +107,8 @@ pub(super) struct Connection {
     viewing: bool,
     publishing: bool,
     displayed: bool,
+    browsing: bool,
+    instance: String,
     active: Option<u64>,
     last_title: String,
     size: (i32, i32),
@@ -143,6 +146,8 @@ impl Connection {
             viewing: false,
             publishing: false,
             displayed: false,
+            browsing: false,
+            instance: team::guid()?,
             active: None,
             last_title: String::new(),
             size: (0, 0),
@@ -203,7 +208,9 @@ impl Connection {
             self.browser
                 .bounds(Bounds {
                     left: 0,
-                    top: if self.displayed && self.publishing {
+                    top: if self.displayed
+                        && (self.publishing || self.browsing && self.request.is_some())
+                    {
                         40
                     } else {
                         0
@@ -272,8 +279,11 @@ impl Connection {
                 if self.idle.elapsed() > Duration::from_secs(900) {
                     return Err(LOST);
                 }
-                self.frame
-                    .title("GLPI · Réglez la recherche puis chargez la liste affichée");
+                self.frame.title(if self.browsing {
+                    "GLPI · Réglez la recherche puis confirmez l’onglet"
+                } else {
+                    "GLPI · Réglez la recherche puis chargez la liste affichée"
+                });
                 return Ok(None);
             }
             if !self.reader.connect(&self.browser)? || !self.reader.displayed_ready(&self.browser) {
@@ -289,8 +299,11 @@ impl Connection {
         self.active = self.browser.current();
         self.checked = Instant::now();
         self.idle = Instant::now();
-        self.frame
-            .title("GLPI · Relevé vérifié · Fermer pour déconnecter");
+        self.frame.title(if self.browsing {
+            "GLPI · Onglet prêt à inspecter · Fermer pour déconnecter"
+        } else {
+            "GLPI · Relevé vérifié · Fermer pour déconnecter"
+        });
         unsafe {
             ShowWindow(self.frame.0, SW_SHOWMINNOACTIVE);
         }
@@ -562,6 +575,11 @@ impl Host {
                     reply(web, &id, result)?;
                     return Ok(());
                 }
+                if c.browsing && value["connected"] == true {
+                    let result = self.browser_choices(web, "collect.pages", &json!({}));
+                    reply(web, &id, result)?;
+                    return Ok(());
+                }
                 if c.publishing && value["connected"] == true {
                     let site = c.browser.site.home().to_owned();
                     let valid = self.live_site().is_ok_and(|s| s.home() == site)
@@ -690,9 +708,15 @@ impl Host {
         }
         let epoch = policy::generation();
         let publish = op == "collect.run";
-        if op == "relais.agent.connect" || publish {
+        let browsing = op == "collect.connect";
+        if op == "relais.agent.connect" || publish || browsing {
             let displayed = publish && displayed_request(a);
-            let message = if displayed {
+            let message = if browsing {
+                format!(
+                    "Ouvrir {} dans une fenêtre privée ? Réglez la recherche dans Tickets puis cliquez sur « Confirmer cet onglet ». La session privée précédente sera fermée. Aucune extraction automatique, aucune écriture dans GLPI.",
+                    site.home()
+                )
+            } else if displayed {
                 format!(
                     "Ouvrir {} ? Réglez la recherche dans Tickets puis cliquez sur « Charger cette recherche ». Un export CSV direct de GLPI sera contrôlé s’il est disponible. La session privée précédente sera fermée. Aucune écriture dans GLPI.",
                     site.home()
@@ -723,9 +747,11 @@ impl Host {
             }
             let result = (|| -> Local<Value> {
                 self.forget_grid(web)?;
+                self.relais_live.choices.clear();
                 self.relais_live.connection = None;
                 let mut c = Connection::new(win, site, self.revision, id, false)?;
-                if displayed {
+                c.browsing = browsing;
+                if displayed || browsing {
                     c.request_displayed()?
                 } else if publish {
                     c.request_grid()?;
@@ -903,6 +929,23 @@ pub(in crate::ui) fn check_live(file: &mut std::fs::File) -> Result<()> {
         Err(format!("Délai · {}", c.reader.progress()).into())
     }
     let win = Window::new(true, true)?;
+    {
+        let mut browse = Connection::new(
+            &win,
+            Site::parse(fixture::HOME).ok_or(FAILED)?,
+            1,
+            "browse",
+            true,
+        )?;
+        browse.browsing = true;
+        browse.request_displayed()?;
+        wait(&win, &mut browse)?;
+        choices::check_on_fixture(&mut browse)?;
+        writeln!(
+            file,
+            "LIVE browser · pages, inspection, selection, single page, visibility, stale revision, 0 POST"
+        )?;
+    }
     {
         let mut current = Connection::new(
             &win,

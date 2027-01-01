@@ -33,6 +33,32 @@ fn isolated_chromium_reads_all_statuses_and_opens_only_proved_treatment() {
             json!(uri)
         )
     };
+    let url = site.list("");
+    let wrap = |source: String| format!("((location)=>{source})(new URL({}))", json!(url));
+    let inventory = wrap(choices::inspect_script(&site));
+    let headers = json!(["ID", "Titre"]);
+    let fingerprint = headers
+        .to_string()
+        .encode_utf16()
+        .fold(2166136261_u32, |hash, c| {
+            (hash ^ u32::from(c)).wrapping_mul(16777619)
+        });
+    let observation=choices::Observation::new(&site,"fixture",1,&url,json!({"title":"","tables":[{
+        "key":"table-1","label":"Tableau 1","headers":headers,"columnCount":2,"rowCount":1,"headerFingerprint":format!("{fingerprint:08x}")
+    }]})).unwrap();
+    let mut choice = choices::Choices::default();
+    for (op, revision) in [
+        ("collect.pages", 0),
+        ("collect.inspect", 1),
+        ("collect.table", 2),
+    ] {
+        choice
+            .apply(true, op, &json!({"revision":revision}), Some(&observation))
+            .unwrap();
+    }
+    assert!(choice.unique());
+    let highlight = wrap(choice.selected_script(&site, true).unwrap());
+    let chosen = wrap(choice.selected_script(&site, false).unwrap());
     let html=r##"<!doctype html><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; form-action 'none'; base-uri 'none'">
  <body><form>
  <select name="criteria[0][field]"><option value="12" selected>Statut</option></select>
@@ -43,6 +69,11 @@ fn isolated_chromium_reads_all_statuses_and_opens_only_proved_treatment() {
  <tbody><tr><td>42</td><td>Écran</td></tr></tbody></table></form>
  <script>
  const results=[];
+ const choices=[@INVENTORY@,@HIGHLIGHT@,@CHOSEN@];
+ const header=document.querySelector('thead th');
+ header.textContent='Altéré';
+ choices.push(@CHOSEN@);
+ header.textContent='ID';
  results.push(@LIST@);
  document.getElementById('scope').value='1';
  results.push(@LIST@);
@@ -58,9 +89,12 @@ fn isolated_chromium_reads_all_statuses_and_opens_only_proved_treatment() {
  button.addEventListener('click',()=>{clicks++;button.setAttribute('aria-selected','true');document.getElementById('page').hidden=false});
  results.push(@LAND@); results.push(@OPEN@); results.push(@WAIT@);
  document.querySelector('input[name=id]').value='43';
- results.push(@LAND@);results.push(clicks);results.push(second);
+ results.push(@LAND@);results.push(clicks);results.push(second);results.push(choices);
  document.body.textContent='SCAN='+encodeURIComponent(JSON.stringify(results));
  </script></body>"##
+ .replace("@INVENTORY@",&inventory)
+ .replace("@HIGHLIGHT@",&highlight)
+ .replace("@CHOSEN@",&chosen)
  .replace("@LIST@",&script(Page::List,"landing"))
  .replace("@NEXT@",&script(Page::List,"landing").replace("start=0","start=1"))
  .replace("@LAND@",&script(Page::Ticket(42),"landing"))
@@ -97,7 +131,14 @@ fn isolated_chromium_reads_all_statuses_and_opens_only_proved_treatment() {
         .unwrap()
         .0;
     let data: Vec<serde_json::Value> = serde_json::from_str(&raw).unwrap();
-    assert_eq!(data.len(), 8);
+    assert_eq!(data.len(), 9);
+    let observed = &data[8][0];
+    assert!(choices::Observation::new(&site, "fixture", 1, &url, observed.clone()).is_ok());
+    assert_eq!(observed["tables"][0]["headers"], headers);
+    assert_eq!(data[8][1], true);
+    assert_eq!(data[8][2]["sections"][0]["rows"][0], json!(["42", "Écran"]));
+    assert!(data[8][3].is_null());
+    assert!(!observed.to_string().contains("Écran"));
     let first = scan(&site, Page::List, &data[0].to_string()).unwrap();
     let Scan::Page {
         view,

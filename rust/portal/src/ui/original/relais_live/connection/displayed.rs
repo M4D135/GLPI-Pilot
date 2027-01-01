@@ -14,11 +14,15 @@ const CHANGED: &str =
     "La recherche affichée a changé pendant la lecture. Aucune liste n’a été importée.";
 const BAD_CSV: &str = "L’export CSV direct de GLPI est inaccessible, ambigu ou dépasse 1 Mio.";
 type Mapping = demo::correspondance::State;
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) enum Extent {
+    Page,
+    VisibleComplete,
+    All,
+}
 
-fn page(b: &Browser) -> Local<(List, usize, bool)> {
-    let v = b
-        .read_objects(read::script(&b.site, Page::List).ok_or(LOST)?)
-        .ok_or(LOST)?;
+fn page(b: &Browser, script: &str) -> Local<(List, usize, bool)> {
+    let v = b.read_objects(script.to_owned()).ok_or(LOST)?;
     let Scan::Page {
         view,
         total: Some(total),
@@ -68,6 +72,26 @@ fn identities(list: &List, mapping: &Mapping) -> Local<BTreeSet<String>> {
         }
     }
     Ok(ids)
+}
+
+fn single_page(
+    before: (List, usize, bool),
+    after: (List, usize, bool),
+    mapping: &Mapping,
+) -> Local<List> {
+    let (page, total, more) = before;
+    if total != after.1
+        || more != after.2
+        || page.rows() != after.0.rows()
+        || page.headers != after.0.headers
+    {
+        return Err(CHANGED);
+    }
+    let count = identities(&page, mapping)?.len();
+    if count == 0 || count > total || more && count == total {
+        return Err(INCOMPLETE);
+    }
+    Ok(page)
 }
 
 fn reconcile(
@@ -127,7 +151,11 @@ impl Connection {
             CreateWindowExW(
                 0,
                 w!("BUTTON"),
-                w!("Charger cette recherche"),
+                if self.browsing {
+                    w!("Confirmer cet onglet")
+                } else {
+                    w!("Charger cette recherche")
+                },
                 WS_CHILD | WS_VISIBLE | WS_TABSTOP | BS_PUSHBUTTON as u32,
                 4,
                 3,
@@ -143,7 +171,7 @@ impl Connection {
             return Err(FAILED);
         }
         self.displayed = true;
-        self.publishing = true;
+        self.publishing = !self.browsing;
         self.size = (0, 0);
         self.layout()
     }
@@ -152,6 +180,16 @@ impl Connection {
         state: &mut records_cache::State,
         mapping: &Mapping,
     ) -> Local<usize> {
+        let script = read::script(&self.browser.site, Page::List).ok_or(LOST)?;
+        self.publish_list(state, mapping, &script, Extent::All)
+    }
+    pub(super) fn publish_list(
+        &self,
+        state: &mut records_cache::State,
+        mapping: &Mapping,
+        script: &str,
+        extent: Extent,
+    ) -> Local<usize> {
         let b = &self.browser;
         if !self.reader.displayed_ready(b) {
             return Err(LOST);
@@ -159,19 +197,35 @@ impl Connection {
         let role = policy::profile().active();
         let run = team::guid()?;
         let at = team::stamp();
-        let before = page(b)?;
-        let scope = self.reader.displayed_scope(b, before.1)?;
-        let download = csv(b)?;
+        let before = page(b, script)?;
+        let single = extent == Extent::Page;
+        let expected = before.1;
+        let scope = self.reader.displayed_scope(
+            b,
+            if single {
+                before.0.rows().len()
+            } else {
+                expected
+            },
+        )?;
+        let download = if extent == Extent::All { csv(b)? } else { None };
         if !self.reader.displayed_ready(b) {
             return Err(LOST);
         }
-        let after = page(b)?;
-        let (table, report) = reconcile(before, after, download, mapping, &run, &at)?;
+        let after = page(b, script)?;
+        let (table, report) = if single {
+            (single_page(before, after, mapping)?, None)
+        } else {
+            reconcile(before, after, download, mapping, &run, &at)?
+        };
         let rows = table.rows().len();
         if self.reader.displayed_scope(b, rows)? != scope || b.current() != self.active {
             return Err(LOST);
         }
         state.install_displayed(b.site.home(), table, scope, run, report, role)?;
+        if single {
+            state.mark_single_page(expected)?;
+        }
         Ok(rows)
     }
 }
@@ -187,6 +241,17 @@ mod tests {
                 .collect(),
         )
         .unwrap()
+    }
+    #[test]
+    fn manual_page_never_includes_rows_from_other_pages() {
+        let map = Mapping::default();
+        let first = || (list(&["42"]), 2, true);
+        let page = single_page(first(), first(), &map).unwrap();
+        assert_eq!(page.rows().len(), 1);
+        assert!(single_page(first(), (list(&["75"]), 2, true), &map).is_err());
+        assert!(single_page(first(), (list(&["42"]), 3, true), &map).is_err());
+        let dup = || (list(&["42", "42"]), 3, true);
+        assert!(single_page(dup(), dup(), &map).is_err());
     }
     #[test]
     fn displayed_never_widens_an_incomplete_or_changing_search() {

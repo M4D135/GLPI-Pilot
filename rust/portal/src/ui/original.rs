@@ -976,6 +976,20 @@ impl Host {
         {
             return Ok(json!({"skipped":true,"simulated":self.demo.is_some()}));
         }
+        if self.demo.is_none()
+            && matches!(
+                op,
+                "collect.connect"
+                    | "collect.pages"
+                    | "collect.inspect"
+                    | "collect.table"
+                    | "collect.show"
+                    | "collect.hide"
+                    | "collect.manual"
+            )
+        {
+            return self.browser_request(win, web, id, op, args);
+        }
         if op == "collect.run" && self.demo.is_none() {
             return self.collect_history(win, web, id, args);
         }

@@ -10,6 +10,8 @@ use serde_json::json;
 use std::collections::HashSet;
 use url::Url;
 
+pub(crate) mod choices;
+
 const LIST: &str = include_str!("../../../src/GlpiPilot/BrowserScripts/bridge.js");
 const DETAILS: &str = include_str!("../../../src/GlpiPilot/BrowserScripts/ticket-details.js");
 const MAX_BYTES: usize = 2 * 1024 * 1024;

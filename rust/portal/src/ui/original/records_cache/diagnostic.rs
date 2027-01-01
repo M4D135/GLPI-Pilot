@@ -10,6 +10,7 @@ pub(super) struct Capture {
     run: String,
     summary: Value,
     protected: Option<Vec<u8>>,
+    page_total: Option<usize>,
 }
 
 impl Capture {
@@ -29,6 +30,7 @@ impl Capture {
             run,
             summary,
             protected,
+            page_total: None,
         })
     }
     pub(super) fn describe(&self, meta: &mut Value, rows: usize) {
@@ -39,6 +41,16 @@ impl Capture {
         } else {
             "native-csv"
         });
+        if let Some(total) = self.page_total {
+            meta["status"] = json!(format!("Page affichée · {rows} tickets sur {total}"));
+            meta["complete"] = json!(rows == total);
+            meta["expectedTotal"] = json!(total);
+            meta["provenance"]["method"] = json!("displayed-page");
+            meta["quality"]["allPagesRequested"] = json!(false);
+            meta["quality"]["expectedRows"] = json!(total);
+            meta["quality"]["rowCountVerified"] = json!(rows == total);
+            meta["quality"]["finalTotalVerified"] = json!(rows == total);
+        }
         if let Some(fields) = self.summary.as_object() {
             let q = &mut meta["quality"];
             for (key, value) in fields {
@@ -87,6 +99,14 @@ fn action(
 }
 
 impl State {
+    pub(in crate::ui::original) fn mark_single_page(&mut self, total: usize) -> Local<()> {
+        let file = self.file.as_mut().ok_or(PROFILE)?;
+        if file.table.rows().len() > total {
+            return Err(PROFILE);
+        }
+        file.displayed.as_mut().ok_or(PROFILE)?.page_total = Some(total);
+        Ok(())
+    }
     pub(in crate::ui::original) fn install_displayed(
         &mut self,
         home: &str,

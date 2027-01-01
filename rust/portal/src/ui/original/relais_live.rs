@@ -39,12 +39,14 @@ const ERR_LINK_EXPIRED: &str = "Relancez la recherche avant d’ouvrir cette sou
 #[derive(Default)]
 pub(super) struct State {
     connection: Option<connection::Connection>,
+    choices: crate::read::choices::Choices,
     last_public_links: Option<(Owner, BTreeSet<String>)>,
 }
 
 impl State {
     pub(super) fn clear(&mut self) {
         self.last_public_links = None;
+        self.choices.clear();
         self.connection = None;
     }
 

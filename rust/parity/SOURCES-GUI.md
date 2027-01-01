@@ -464,3 +464,15 @@ L’option `--exchangedesk` rejoue les mêmes échanges et relit la bibliothèqu
 - Les 7 relevés de `library.get` comparent l’état, le libellé, le conseil affiché après un dossier indisponible, le mode, les files de tickets et de contributions, les documents du dernier échange réussi et la présence d’une tentative. Un échec garde les décomptes de la réussite précédente.
 - La référence ne conserve que la présence de l’heure de tentative et du détail d’un registre endommagé. Le client Rust affiche un conseil fixe et jamais le texte d’un refus, qui pourrait citer un chemin ou une réponse du serveur.
 - La chronologie de publication du collecteur, le retard d’import et les conflits du dernier échange ne sont pas suivis par le client Rust. Ces champs restent vides.
+
+## Inspection d’une recherche GLPI dans la fenêtre d’origine
+
+Hors démonstration, « Connecter le navigateur » demande une confirmation native. L’opérateur ouvre Tickets, règle la recherche et clique sur « Confirmer cet onglet ». La fenêtre vérifie le profil, l’installation et le contexte GLPI. Elle attend ce clic jusqu’à quinze minutes sans extraire de relevé. « Afficher le navigateur » restaure la fenêtre privée. La réduction maintient la session en mémoire jusqu’à sa fermeture ou son expiration.
+
+« Actualiser les onglets » annule le choix précédent. « Inspecter » expose le libellé, les en-têtes et les dimensions des tableaux visibles du document principal. L’adresse affichée exclut la recherche. Un changement de fenêtre, d’adresse, de révision, de tableau ou de colonnes invalide le choix. Les clés des tableaux restent dans le contrôleur privé. La surbrillance est temporaire.
+
+« Extraire cette page seulement » compare deux lectures de la page, sans téléchargement. Si le nombre de lignes est inférieur au total annoncé, le logiciel indique un relevé incomplet. Pour étendre la lecture, il faut une page complète ou un seul tableau avec un export CSV direct toutes pages vérifié. Le remplacement de la grille intervient après les contrôles. L’archivage suit le réglage de l’historique.
+
+La sonde 6.4 `--browserchoices` lance 31 appels aux gestionnaires sur une surface Playwright fictive. Elle couvre les révisions, les deux tableaux, la recherche modifiée, les profils, la visibilité et trois refus de lecture manuelle. Le test Chromium vérifie la projection, la surbrillance et le refus après modification d’en-tête. Le parcours Windows `--check-live` exerce séparément la connexion sur des pages interceptées, la sélection, la lecture, le masquage et le refus après actualisation. Ces essais ne couvrent ni un serveur réel ni le SSO. La référence ne mesure pas la réussite de la lecture manuelle.
+
+Le contrôleur gère une seule page Tickets. Les onglets multiples, les cadres internes, les repères persistants, la préparation des colonnes et la pagination sans export direct restent à couvrir. Le choix ne survit pas à la fermeture de la connexion.
