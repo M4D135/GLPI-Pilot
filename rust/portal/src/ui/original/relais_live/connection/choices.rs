@@ -166,6 +166,7 @@ impl Host {
             self.feedback = None;
             self.proposed = None;
             self.memory_review = None;
+            self.remember_grid(web)?;
             let mut session = self.current();
             if self.archive_after_collection(web, &session).is_err() {
                 self.records_cache.cache_error =

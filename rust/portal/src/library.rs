@@ -89,6 +89,27 @@ impl Library {
             tx.open_table(TABLE).map_err(|_| IO)?;
         }
         tx.commit().map_err(|_| IO)?;
+        Self::checked_local(dir, db, site)
+    }
+    // Opening the last observation must never initialize a library or
+    // recreate a missing table, and must not run capture recovery.
+    pub(crate) fn for_saved_source(base: &Path, site: &str, role: Role) -> Result<Option<Self>> {
+        require(role, false)?;
+        let dir = sharing::Settings::load(base, site, role)?.directory(base, site)?;
+        let path = dir.join("tickets.redb");
+        let meta = match path.symlink_metadata() {
+            Ok(meta) => meta,
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+            Err(_) => return Err(IO),
+        };
+        team::directory(&dir)?;
+        if !meta.is_file() || meta.file_attributes() & 0x400 != 0 {
+            return Err(IO);
+        }
+        let db = Database::open(&path).map_err(|_| IO)?;
+        Self::checked_local(dir, db, site).map(Some)
+    }
+    fn checked_local(dir: std::path::PathBuf, db: Database, site: &str) -> Result<Self> {
         let state: State = get(&db, "state")?.unwrap_or_else(|| State {
             site: site.into(),
             ..State::default()

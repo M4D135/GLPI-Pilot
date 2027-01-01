@@ -38,7 +38,7 @@ internal static class CollectionDesk
     const string Session="aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", Alias="bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb";
     const string Missing="ffffffffffffffffffffffffffffffff";
     const BindingFlags Hidden=BindingFlags.Instance|BindingFlags.NonPublic;
-    public static async Task Run(string path)
+    public static async Task Run(string path, bool saved=false)
     {
         if(File.Exists(path))throw new IOException("Expected a new output file");
         CultureInfo.CurrentCulture=CultureInfo.GetCultureInfo("fr-FR");
@@ -188,6 +188,58 @@ internal static class CollectionDesk
             stage="completed";
             await Step("reception",revision);await Step("reception",revision,"admin");await Step("events");
             await Step("reception",revision,"user");await Step("events",new{runId=Alias},"user");
+            if(saved)
+            {
+                settings.TicketDetails.AutoReadTreatment=false;
+                new LastSourceCacheStore().Save(source,settings);
+                settings.PortalUrl="https://other.invalid/new/front/ticket.php";
+                settings.ActiveSourceId=SessionFixture.ProfileB;
+                await f.Call("cache.restore");
+                if(!f.App.IsCachedSource)throw new IOException("Cache expected");
+                var items=new List<object>();
+                JsonObject Project(JsonNode node,params string[] keys)
+                {
+                    var projection=new JsonObject();
+                    foreach(var key in keys) projection[key]=node[key]?.DeepClone();
+                    return projection;
+                }
+                async Task Offline(string op,object? args=null)
+                {
+                    var input=JsonSerializer.SerializeToNode(args??new{},Json)!.AsObject();
+                    var sent=input.DeepClone().AsObject();
+                    if(sent["runId"]?.ToString()==Alias)sent["runId"]=run;
+                    JsonNode? result=null;var error="";
+                    try{
+                        var v=JsonNode.Parse((await f.Call(op,sent)).GetRawText())!;
+                        Stable(v);
+                        if(op is "library.collection.get" or "library.collection.scope")
+                        {
+                            var snapshot=Project(v,"installation","available","offlineSavedRun","automaticBlocked","automaticBlockReason","catalog","coverage","inventory","message");
+                            snapshot["state"]=Project(v["state"]!,"state","runId");
+                            snapshot["report"]=Project(v["report"]!,"status","runId","targeted","isSuccessful");
+                            snapshot["availability"]=Project(v["availability"]!,"runId","observed","stored","missing","confirmed","unconfirmed");
+                            snapshot["readiness"]=Project(v["readiness"]!,"isReady","missingContent","incomplete","unconfirmed");
+                            result=snapshot;
+                        }
+                        else if(op=="library.capture.latest")result=Project(v,"status","runId","targeted","isSuccessful");
+                        else result=v;
+                    }catch(Exception e)when(e is InvalidOperationException or InvalidDataException or ArgumentException){error=e.Message;}
+                    items.Add(new{op,input,result,error});
+                }
+                await Offline("library.collection.get");
+                await Offline("library.collection.scope",new{column="Statut"});
+                await Offline("library.capture.latest");
+                await Offline("library.capture.entries",new{runId=Alias});
+                await Offline("library.capture.entries",new{runId=Alias,retryOnly=true});
+                await Offline("library.capture.entries",new{runId=Missing});
+                await Offline("library.collection.events");
+                await Offline("library.collection.events",new{runId=Alias,offset=1,limit=1});
+                await Offline("library.collection.events",new{runId=Missing});
+                await Offline("library.collection.events",new{limit=0});
+                await File.WriteAllBytesAsync(path,JsonSerializer.SerializeToUtf8Bytes(
+                    new{site=Site,runId=Alias,entries,items},Json));
+                return;
+            }
             // Actual failure path for a preparation cancelled before any journal could bind.
             stage="interrupted";
             var failure=typeof(PilotApplication).GetMethod("RecordCollectionPreparationFailureAsync",Hidden)!;

@@ -40,6 +40,7 @@ if (args.Length==2 && args[0]=="--recurrence") {await Recurrence.Run(args[1]);re
 if (args.Length==2 && args[0]=="--archivebook") {await ArchiveBook.Run(args[1]);return;}
 if (args.Length==2 && args[0]=="--terrainbook") {await TerrainBook.Run(args[1]);return;}
 if (args.Length==2 && args[0]=="--comparereceipts") {await CompareReceipts.Run(args[1]);return;}
+if (args.Length==2 && args[0]=="--browsercache") {await BrowserCache.Run(args[1]);return;}
 if (args.Length==2 && args[0]=="--browserchoices") {await BrowserChoices.Run(args[1]);return;}
 if (args.Length==2 && args[0]=="--collectionplanner") {await ScopePlanner.Run(args[1], withJournal:true);return;}
 if (args.Length==2 && args[0]=="--scopeplanner") {await ScopePlanner.Run(args[1]);return;}
@@ -80,6 +81,7 @@ if (args.Length==2 && args[0]=="--updatedesk") {await UpdateDesk.Run(args[1]);re
 if (args.Length==2 && args[0]=="--fieldprint") {await FieldPrint.Run(args[1]);return;}
 if (args.Length==2 && args[0]=="--fieldvisits") {await FieldVisits.Run(args[1]);return;}
 if (args.Length==2 && args[0]=="--mapdesk") {await MapDesk.Run(args[1]);return;}
+if (args.Length==2 && args[0]=="--savedcollection") {await CollectionDesk.Run(args[1],true);return;}
 if (args.Length==2 && args[0]=="--collectiondesk") {await CollectionDesk.Run(args[1]);return;}
 if (args.Length==2 && args[0]=="--collectionrecovery") {await CollectionRecovery.Run(args[1]);return;}
 if (args.Length==2 && args[0]=="--launchdesk") {await LaunchDesk.Run(args[1]);return;}

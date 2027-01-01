@@ -69,6 +69,7 @@ pub(super) struct LocalFileState {
     // Only the private reader can install an online table. It must not be
     // serialized, suspended or presented as a local workbook.
     browser: Option<String>,
+    cached_browser: Option<crate::ui::lists::retained::BrowserSource>,
     shelf: Option<Value>,
     displayed: Option<diagnostic::Capture>,
     workbook_profile: bool,
@@ -116,6 +117,7 @@ impl LocalFileState {
             simulated_technicians: None,
             queries: None,
             browser: None,
+            cached_browser: None,
             shelf: None,
             displayed: None,
             workbook_profile: false,
@@ -282,6 +284,29 @@ impl LocalFileState {
                 "capabilities":{"ticketDetails":false,"ticketDetailsReason":OFFLINE,"automaticCollection":false}
             });
             if let (Some(target), Value::Object(fields)) = (session.as_object_mut(), meta) {
+                target.extend(fields)
+            }
+            return session;
+        }
+        if let Some(saved) = self.cached_browser.as_ref().filter(|_| self.cached) {
+            let address = saved.address();
+            let complete = rows == saved.expected;
+            let source = json!({
+                "loaded":true,"title":self.name,"historical":true,"cachedSource":true,"cachedSavedAt":self.saved,
+                "cachedRecovered":self.recovered,"recovered":self.recovered,"fileSource":false,"fileName":"",
+                "testMode":false,"simulation":false,"demo":false,"demoSimulation":false,"sourceKind":"browser",
+                "rows":rows,"columns":columns,"date":self.loaded_at,"loadedAt":self.loaded_at,
+                "source":address,"installation":&crate::hash(&saved.installation)[..24],
+                "complete":complete,"expectedTotal":saved.expected,
+                "quality":{"sourceRows":rows,"expectedRows":saved.expected,"rowCountVerified":complete,
+                    "allPagesRequested":saved.method!="displayed-page"},
+                "provenance":{"method":saved.method,"sourceKind":"browser","runId":saved.run,
+                    "requestedUrl":address,"scopeFingerprint":self.fingerprint,"finishedAt":self.loaded_at,
+                    "searchVerified":false,"scopeVerified":false},
+                "status":format!("Cache GLPI · {rows} tickets sur {} · lecture hors connexion",saved.expected),
+                "capabilities":{"ticketDetails":false,"ticketDetailsReason":OFFLINE,"automaticCollection":false}
+            });
+            if let (Some(target), Value::Object(fields)) = (session.as_object_mut(), source) {
                 target.extend(fields)
             }
             return session;

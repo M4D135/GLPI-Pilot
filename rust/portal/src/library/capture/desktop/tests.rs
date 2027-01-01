@@ -655,3 +655,118 @@ fn saved_summary_reopens_exact_run_with_changed_date_and_no_online_selection() {
     assert_eq!(result["inventory"]["selected"], 1);
     assert_eq!(j.report(later.id()).unwrap()["status"], "running");
 }
+
+#[test]
+fn savedcollection_640_uses_only_the_sealed_installation_and_never_resumes() {
+    fn project(actual: &Value, keys: &[&str]) -> Value {
+        Value::Object(
+            keys.iter()
+                .map(|k| ((*k).into(), actual[*k].clone()))
+                .collect(),
+        )
+    }
+    let evidence: Value = serde_json::from_str(include_str!(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../parity/savedcollection-session.json"
+    )))
+    .unwrap();
+    let data = ledger();
+    let ctx: Context = serde_json::from_value(data["context"].clone()).unwrap();
+    assert_eq!(ctx.installation, evidence["site"]);
+    let tmp = Temp::new();
+    let role = Role::Tech;
+    assert!(
+        Library::for_saved_source(&tmp.0, &ctx.installation, role)
+            .unwrap()
+            .is_none()
+    );
+    let id;
+    {
+        let db = tmp.open(&ctx);
+        let j = db.journal(role, &|| Ok(())).unwrap();
+        let lease = j.begin(&ctx, "all", "", None, false).unwrap();
+        id = lease.id().to_owned();
+        for entry in evidence["entries"].as_array().unwrap() {
+            j.append(&lease, &serde_json::from_value(entry.clone()).unwrap())
+                .unwrap();
+        }
+        j.index(&lease, index(&ctx, &[row(&data, "seeds", "1")], ""))
+            .unwrap();
+        save(&j, &lease, &data, "1").unwrap();
+        j.confirm(&lease, &row(&data, "seeds", "1"), true).unwrap();
+        j.verified(&lease, true, true).unwrap();
+        j.finish(&lease, "completed", &[]).unwrap();
+    }
+    let db = Library::for_saved_source(&tmp.0, &ctx.installation, role)
+        .unwrap()
+        .unwrap();
+    let j = db.journal(role, &|| Ok(())).unwrap();
+    assert!(
+        Library::for_saved_source(&tmp.0, "https://other.invalid/new", role)
+            .unwrap()
+            .is_none()
+    );
+    let calls = evidence["items"].as_array().unwrap();
+    assert_eq!(calls.len(), 10);
+    for step in calls {
+        let op = step["op"].as_str().unwrap();
+        assert!(offline::READ.contains(&op));
+        let mut input = step["input"].clone();
+        if input["runId"] == evidence["runId"] {
+            input["runId"] = json!(id);
+        }
+        let result = offline::stored(&j, role, 2, op, &input);
+        assert_eq!(
+            result.as_ref().err().copied().unwrap_or(""),
+            step["error"],
+            "{op}"
+        );
+        let mut v = result.unwrap_or(Value::Null);
+        normalize(&mut v, &id, &evidence["runId"]);
+        let report = |r: &Value| project(r, &["status", "runId", "targeted", "isSuccessful"]);
+        let actual = match op {
+            "library.collection.get" | "library.collection.scope" => {
+                let mut model = project(
+                    &v,
+                    &[
+                        "installation",
+                        "available",
+                        "offlineSavedRun",
+                        "automaticBlocked",
+                        "automaticBlockReason",
+                        "catalog",
+                        "coverage",
+                        "inventory",
+                        "message",
+                    ],
+                );
+                model["state"] = project(&v["state"], &["state", "runId"]);
+                model["report"] = report(&v["report"]);
+                model["availability"] = project(
+                    &v["availability"],
+                    &[
+                        "runId",
+                        "observed",
+                        "stored",
+                        "missing",
+                        "confirmed",
+                        "unconfirmed",
+                    ],
+                );
+                model["readiness"] = project(
+                    &v["readiness"],
+                    &["isReady", "missingContent", "incomplete", "unconfirmed"],
+                );
+                model
+            }
+            "library.capture.latest" => report(&v),
+            _ => v,
+        };
+        assert_eq!(actual, step["result"], "{op}");
+        assert_eq!(offline::stored(&j, Role::User, 2, op, &input), Err(DENIED));
+    }
+    let active = j.begin(&ctx, "all", "", None, false).unwrap();
+    let model = offline::stored(&j, role, 2, "library.collection.get", &json!({})).unwrap();
+    assert_eq!(model["report"]["runId"], id);
+    assert_eq!(j.report(active.id()).unwrap()["status"], "running");
+}

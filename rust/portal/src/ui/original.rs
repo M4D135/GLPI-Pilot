@@ -641,6 +641,12 @@ impl Host {
         if op.starts_with("admin.") && role != Role::Admin {
             return Err("Cette action nécessite le profil Administrateur.");
         }
+        if self.demo.is_none()
+            && self.records_cache.restored_file()
+            && crate::library::capture::desktop::offline::READ.contains(&op)
+        {
+            return self.cached_collection(web, op, args);
+        }
         if NATIVE.contains(&op) {
             if role == Role::User || self.demo.is_some() || self.records_cache.testing() {
                 return Err(PROFILE);
@@ -653,19 +659,6 @@ impl Host {
         }
         if !matches!(op, "operations.cancel" | "app.closeReady") {
             self.check_live_grid(web)?;
-        }
-        if self.demo.is_none()
-            && self.records_cache.restored_file()
-            && crate::library::capture::desktop::offline::READ.contains(&op)
-        {
-            // Never use the active online profile or an installation supplied by the page.
-            return crate::library::capture::desktop::offline::without_journal(
-                role,
-                self.revision,
-                op,
-                args,
-                "",
-            );
         }
         if self.demo.is_none() && records_cache::population_book::OPS.contains(&op) {
             return self.population_request(win, web, id, op, args);

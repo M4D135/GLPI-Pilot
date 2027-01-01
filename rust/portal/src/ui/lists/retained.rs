@@ -40,7 +40,39 @@ struct Data {
 }
 #[derive(Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
+pub(in crate::ui) struct BrowserSource {
+    // Only the canonical installation and bounded, non-navigable evidence.
+    pub installation: String,
+    pub expected: usize,
+    pub method: String,
+    pub run: Option<String>,
+}
+impl BrowserSource {
+    pub(in crate::ui) fn address(&self) -> String {
+        format!("{}/front/ticket.php", self.installation)
+    }
+    fn valid(&self, rows: usize) -> bool {
+        !self.installation.is_empty()
+            && self.installation.len() <= 2048
+            && crate::site::Site::parse(&self.installation)
+                .is_some_and(|s| s.home() == format!("{}/", self.installation))
+            && self.expected >= rows
+            && self.expected <= i32::MAX as usize
+            && (self.expected == rows || self.method == "displayed-page")
+            && match self.method.as_str() {
+                "ticket-history-index" => self.run.is_none(),
+                "displayed-page" | "displayed-list" | "native-csv" => {
+                    self.run.as_ref().is_some_and(|r| team::identifier(r))
+                }
+                _ => false,
+            }
+    }
+}
+#[derive(Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub(in crate::ui) struct Observation {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub browser: Option<BrowserSource>,
     pub extracted: String,
     pub scope: String,
     pub missing: usize,
@@ -54,15 +86,23 @@ pub(in crate::ui) struct Snapshot {
     pub observation: Observation,
     pub recovered: bool,
 }
+fn digest(s: &str) -> bool {
+    s.len() == 64 && s.bytes().all(|b| b.is_ascii_hexdigit())
+}
 impl Data {
     fn validate(&self) -> Local<()> {
         if self.version != 1
             || self.observation.as_ref().is_some_and(|o| {
                 chrono::DateTime::parse_from_rfc3339(&o.extracted).is_err()
-                    || !o
-                        .scope
-                        .strip_prefix("file:")
-                        .is_some_and(|s| s.len() == 64 && s.bytes().all(|b| b.is_ascii_hexdigit()))
+                    || match &o.browser {
+                        Some(source) => {
+                            !source.valid(self.rows.len())
+                                || o.missing != 0
+                                || o.hidden
+                                || !digest(&o.scope)
+                        }
+                        None => !o.scope.strip_prefix("file:").is_some_and(digest),
+                    }
                     || !o.interpretation.is_object()
                     || !self.map.is_empty()
             })
@@ -96,6 +136,21 @@ impl Data {
             return None;
         }
         if let Some(obs) = &self.observation {
+            if let Some(b) = &obs.browser {
+                return Some(hash(
+                    serde_json::to_vec(&(
+                        &self.owner,
+                        &b.installation,
+                        &b.method,
+                        b.expected,
+                        &obs.scope,
+                        &self.headers,
+                        &obs.interpretation,
+                        ids,
+                    ))
+                    .ok()?,
+                ));
+            }
             return Some(hash(
                 serde_json::to_vec(&(
                     &self.owner,

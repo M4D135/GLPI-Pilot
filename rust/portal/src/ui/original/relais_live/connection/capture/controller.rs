@@ -52,13 +52,16 @@ impl Host {
         if !available || self.relais_live.connection.is_none() {
             // Events stay readable from the local journal of the installation
             // named by the settings, without a live session.
-            let owned = if op == "library.collection.events" {
-                archives::site(&self.settings.value).ok().and_then(|home| {
-                    work::local(false)
-                        .ok()
-                        .and_then(|base| Library::existing_local(&base, &home, role).ok())
-                        .flatten()
-                })
+            let owned = if op == "library.collection.events"
+                && !self.check
+                && self.archives.source.is_some()
+            {
+                let base = work::local(false)?;
+                if archives::read(&base)? != self.archives.source {
+                    return Err(PROFILE);
+                }
+                let home = archives::site(&self.settings.value)?;
+                Library::for_saved_source(&base, &home, role)?
             } else {
                 None
             };
@@ -74,7 +77,10 @@ impl Host {
                 }
                 Ok(())
             };
-            let journal = owned.as_ref().and_then(|db| db.journal(role, &check).ok());
+            let journal = owned
+                .as_ref()
+                .map(|db| db.journal(role, &check))
+                .transpose()?;
             return Desk::default().request(
                 &Access {
                     role,

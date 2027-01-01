@@ -7,6 +7,7 @@ use glpi_pilot::collection::{
 
 pub(crate) const READ: &[&str] = &[
     "library.collection.get",
+    "library.collection.scope",
     "library.collection.events",
     "library.collection.status",
     "library.collection.reception",
@@ -48,7 +49,7 @@ pub(crate) fn without_journal(
             }
             Ok(json!({"revision":revision,"unavailable":true}))
         }
-        "library.collection.get" => {
+        "library.collection.get" | "library.collection.scope" => {
             let state = State {
                 options: Options::new(&crate::library::original::local_id()),
                 ..State::default()
@@ -69,6 +70,73 @@ pub(crate) fn without_journal(
         }
         _ => Err(BAD),
     }
+}
+
+const FOREIGN_CACHE: &str = "Ce journal n’appartient pas à l’installation du relevé conservé ou n’est plus présent sur ce poste.";
+
+pub(crate) fn stored(
+    j: &Journal<'_>,
+    role: Role,
+    revision: u64,
+    op: &str,
+    a: &Value,
+) -> Result<Value> {
+    if role == Role::User || j.role != role {
+        return Err(DENIED);
+    }
+    j.guard()?;
+    let installation = &j.db.state.site;
+    let result = match op {
+        "library.collection.get" | "library.collection.scope" => {
+            let mut model = without_journal(role, revision, op, a, installation)?;
+            j.saved_summary(&mut model)?;
+            if model["report"].is_object() {
+                model["message"] = json!(format!(
+                    "Dernier passage conservé pour l’installation {installation}. Son périmètre peut différer de la liste affichée ; les dates et preuves d’origine restent inchangées."
+                ));
+                // A former run is not an inventory of today's displayed rows.
+                model["inventory"] = Value::Null;
+                model["coverage"] = Value::Null;
+            }
+            model
+        }
+        "library.capture.latest" => {
+            match j.catalog()?.into_iter().find(|r| r.status != "running") {
+                Some(run) => j.report(&run.id)?,
+                None => Value::Null,
+            }
+        }
+        "library.capture.entries" => {
+            let id = text(a, "runId", 32)?;
+            let offset = bound(a, "offset", 0, 0, MAX)?;
+            let limit = bound(a, "limit", 50, 1, 100)?;
+            let retry = a.get("retryOnly").map_or(Ok(false), |v| {
+                v.as_bool().ok_or("Choix invalide : retryOnly")
+            })?;
+            run_id(id)?;
+            if !j
+                .catalog()?
+                .iter()
+                .any(|r| r.id == id && r.status != "running")
+            {
+                return Err(FOREIGN_CACHE);
+            }
+            j.entries(id, offset, limit, retry)?
+        }
+        "library.collection.events" => {
+            let id = text(a, "runId", 32)?;
+            let offset = bound(a, "offset", 0, 0, MAX)?;
+            let limit = bound(a, "limit", 50, 1, 100)?;
+            match j.saved_offline(id, offset, limit)? {
+                Some(page) => page,
+                None if id.is_empty() => without_journal(role, revision, op, a, installation)?,
+                None => return Err(FOREIGN_CACHE),
+            }
+        }
+        _ => without_journal(role, revision, op, a, installation)?,
+    };
+    j.guard()?;
+    Ok(result)
 }
 
 #[cfg(test)]

@@ -604,6 +604,11 @@ impl Host {
                             self.feedback = None;
                             self.proposed = None;
                             self.memory_review = None;
+                            if let Err(reason) = self.remember_grid(web) {
+                                let saved = self.jobs.finish(&id, JobState::error(reason), None);
+                                reply(web, &id, self.startup.settle(&id, saved.and(Err(reason))))?;
+                                return Ok(());
+                            }
                             let mut session = self.current();
                             if self.jobs.current(&site).is_some()
                                 && self.archive_after_collection(web, &session).is_err()
