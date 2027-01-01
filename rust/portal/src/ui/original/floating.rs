@@ -130,6 +130,9 @@ pub(super) struct Floating {
     pub(super) child: Child,
     frame: Frame,
     last: Option<RECT>,
+    displays: i32,
+    minimized: bool,
+    refit: Option<(Instant, bool)>,
     revision: u64,
     context: String,
     generation: i64,
@@ -148,6 +151,9 @@ impl Floating {
             child: request.start(Parent(frame.0)).ok()?,
             frame,
             last: None,
+            displays: unsafe { GetSystemMetrics(SM_CMONITORS) },
+            minimized: false,
+            refit: None,
             revision,
             context: detached::context(settings),
             generation: policy::generation(),
@@ -209,7 +215,30 @@ impl Floating {
                 web.recall_tab(id);
                 return Ok(true);
             }
-            if IsIconic(hwnd) != 0 {
+            // On unplug Windows may minimize the other frames on the removed
+            // monitor, then deliver a second move for the new DPI. Remember
+            // whether the operator already had this tab minimized beforehand.
+            let displays = GetSystemMetrics(SM_CMONITORS);
+            if displays > 0 && displays != self.displays {
+                self.refit = (displays < self.displays && self.last.is_some())
+                    .then(|| (Instant::now(), !self.minimized));
+                self.displays = displays;
+            }
+            if let Some((since, was_open)) = self.refit
+                && since.elapsed() >= Duration::from_millis(650)
+            {
+                self.refit = None;
+                if was_open
+                    && IsIconic(hwnd) != 0
+                    && IsIconic(GetWindow(hwnd, GW_OWNER)) == 0
+                    && !policy::blocked()
+                {
+                    ShowWindow(hwnd, SW_SHOWNOACTIVATE);
+                }
+                let _ = Window::recover_frame(hwnd);
+            }
+            self.minimized = IsIconic(hwnd) != 0;
+            if self.minimized {
                 return Ok(true);
             }
             let mut r = RECT::default();

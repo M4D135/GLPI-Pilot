@@ -29,8 +29,12 @@ impl Area {
             && other.1 < self.1.saturating_add(self.3)
     }
     fn fit(self, area: Self) -> Self {
-        let w = self.2.max(800).min(area.2);
-        let h = self.3.max(560).min(area.3);
+        Self(self.0, self.1, self.2.max(800), self.3.max(560)).confined_to(area)
+    }
+    // A detached quarter can legitimately be smaller than the main window.
+    fn confined_to(self, area: Self) -> Self {
+        let w = self.2.min(area.2);
+        let h = self.3.min(area.3);
         Self(
             self.0.clamp(area.0, area.0 + (area.2 - w)),
             self.1.clamp(area.1, area.1 + (area.3 - h)),
@@ -310,6 +314,13 @@ impl Window {
         }
         let current = Placement::capture(hwnd)?;
         let list = screens()?;
+        if let [only] = list.as_slice() {
+            let fitted = current.area.confined_to(only.work);
+            if !current.maximized && current.area != fitted {
+                apply(hwnd, fitted)?;
+            }
+            return Ok(());
+        }
         let Area(x, y, w, h) = current.area;
         let title = Area(x, y, w, h.min(32));
         if !list.iter().any(|screen| screen.work.intersects(title)) {
@@ -375,18 +386,19 @@ impl Window {
         }
         Ok(actual)
     }
-    pub(super) fn check_on_remaining_display(hwnd: HWND) -> Outcome<bool> {
+    pub(super) fn check_on_remaining_display(hwnd: HWND) -> Outcome<Option<[i32; 4]>> {
         let list = screens()?;
         if list.len() != 1 {
-            return Ok(false);
+            return Ok(None);
         }
         let rect = Placement::capture(hwnd)?.area;
         let work = list[0].work;
-        Ok(unsafe { IsWindowVisible(hwnd) != 0 && IsIconic(hwnd) == 0 }
+        let inside = unsafe { IsWindowVisible(hwnd) != 0 && IsIconic(hwnd) == 0 }
             && rect.0 >= work.0
             && rect.1 >= work.1
             && rect.0 + rect.2 <= work.0 + work.2
-            && rect.1 + rect.3 <= work.1 + work.3)
+            && rect.1 + rect.3 <= work.1 + work.3;
+        Ok(inside.then_some([rect.0, rect.1, rect.2, rect.3]))
     }
     pub(super) fn pick_frame(hwnd: HWND) -> Outcome<bool> {
         if policy::blocked() {
@@ -532,6 +544,20 @@ mod tests {
         p.area = Area(-200, 0, 960, 810);
         assert_eq!(p.restored(&list), Ok(Area(0, 0, 960, 810)));
         assert_eq!(p.restored(&[]), Err(UNAVAILABLE));
+    }
+
+    #[test]
+    fn unplug_after_dpi_change_keeps_the_whole_frame_in_the_work_area() {
+        let work = Area(0, 0, 1920, 1128);
+        for (frame, expected) in [
+            (Area(489, 363, 1440, 774), Area(480, 354, 1440, 774)),
+            (Area(1920, 0, 1440, 1548), Area(480, 0, 1440, 1128)),
+            (Area(-9, -9, 960, 516), Area(0, 0, 960, 516)),
+            (Area(960, 564, 960, 564), Area(960, 564, 960, 564)),
+        ] {
+            assert_eq!(frame.confined_to(work), expected);
+            assert_eq!(expected.confined_to(work), expected);
+        }
     }
 
     #[test]

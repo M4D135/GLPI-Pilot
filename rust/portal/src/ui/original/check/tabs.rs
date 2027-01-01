@@ -10,6 +10,7 @@ const SECTIONS: [&str; 6] = [
     "settings",
 ];
 pub(super) struct Test {
+    recovered: Option<([[i32; 4]; 6], Instant)>,
     section: usize,
     stable: u8,
     monitors: usize,
@@ -21,6 +22,7 @@ pub(super) struct Test {
 impl Default for Test {
     fn default() -> Self {
         Self {
+            recovered: None,
             section: 0,
             stable: 0,
             monitors: 0,
@@ -313,15 +315,32 @@ impl Test {
             18 => {
                 // Only observe. The test binary never changes the desktop or
                 // touches display drivers, even when this opt-in flag is set.
-                for id in SECTIONS {
+                let mut rects = [[0; 4]; 6];
+                for (id, rect) in SECTIONS.into_iter().zip(&mut rects) {
                     let h = host
                         .floating
                         .get(id)
                         .and_then(floating::Floating::handle)
                         .ok_or("Fenêtre perdue au retrait.")?;
-                    if !Window::check_on_remaining_display(h)? {
+                    let Some(area) = Window::check_on_remaining_display(h)? else {
+                        self.recovered = None;
+                        return Ok(());
+                    };
+                    *rect = area;
+                }
+                match self.recovered {
+                    Some((previous, since)) if previous == rects => {
+                        if since.elapsed() < Duration::from_secs(1) {
+                            return Ok(());
+                        }
+                    }
+                    _ => {
+                        self.recovered = Some((rects, Instant::now()));
                         return Ok(());
                     }
+                }
+                for (id, [x, y, w, h]) in SECTIONS.into_iter().zip(rects) {
+                    writeln!(f, "native returned {id} rect {x} {y} {w} {h}")?;
                 }
                 if !yes("tabFixture.intact()") {
                     return Err("Formulaire perdu au retrait.".into());
