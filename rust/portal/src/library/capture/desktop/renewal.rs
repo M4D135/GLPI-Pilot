@@ -7,15 +7,41 @@ const MISMATCH: &str =
 const OTHER: &str = "Le périmètre GLPI a changé. La reprise conserve les contenus mais ne mélange pas les profils ou entités.";
 const NO_PLAN: &str =
     "Le périmètre initial de cet essai n’est pas disponible. Prévisualisez un nouveau passage.";
+// The private browser proves the live session. The loaded table may have
+// been read earlier, before an entity change. Compare its own provenance.
+pub(crate) struct InventoryView {
+    pub scope: Option<String>,
+    pub entities: Vec<String>,
+}
+impl InventoryView {
+    fn project(view: Option<&Self>, frozen: Option<&str>, inventory: &mut Value) {
+        if inventory.is_null() {
+            return;
+        }
+        let current = view.and_then(|v| v.scope.as_deref());
+        inventory["currentEntities"] = json!(view.map_or(&[][..], |v| v.entities.as_slice()));
+        inventory["contextMatches"] = json!(frozen.zip(current).map(|(old, now)| old == now));
+    }
+}
+
 #[derive(Default, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct Plan {
     pub ids: Option<BTreeSet<String>>,
     pub scope: Value,
     pub inventory: Value,
+    // Older plans contain only the historical UI flag. It proves nothing
+    // about the list displayed after reopening.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub list_scope: Option<String>,
 }
 impl Plan {
     pub(super) fn validate(&self, ctx: &Context) -> Result<()> {
+        if self.list_scope.as_deref().is_some_and(|s| {
+            self.scope.is_null() || s.len() != 64 || !s.bytes().all(|b| b.is_ascii_hexdigit())
+        }) {
+            return Err(SELECTION);
+        }
         if let Some(ids) = &self.ids
             && (ids.is_empty()
                 || ids.len() > MAX
@@ -52,8 +78,16 @@ pub(crate) struct SavedPlan {
     pub scope: Value,
     pub inventory: Value,
     pub coverage: Value,
+    list_scope: Option<String>,
     pub checked: usize,
     pub reliable: usize,
+}
+impl SavedPlan {
+    pub(crate) fn for_list(&self, list: &InventoryView) -> Value {
+        let mut inventory = self.inventory.clone();
+        InventoryView::project(Some(list), self.list_scope.as_deref(), &mut inventory);
+        inventory
+    }
 }
 impl Journal<'_> {
     // Latest run of this context that froze a plan, with coverage over its
@@ -65,7 +99,8 @@ impl Journal<'_> {
         self.plan_for_run(&run)
     }
     pub(super) fn plan_for_run(&self, run: &Run) -> Result<Option<SavedPlan>> {
-        let Some(plan) = get::<Plan>(&self.db.db, &format!("capture-v1/{}/plan", run.id))? else {
+        let Some(mut plan) = get::<Plan>(&self.db.db, &format!("capture-v1/{}/plan", run.id))?
+        else {
             return Ok(None);
         };
         plan.validate(&run.context)?;
@@ -123,7 +158,9 @@ impl Journal<'_> {
                 json!(score as f64 / 10.0)
             }
         };
+        InventoryView::project(None, None, &mut plan.inventory);
         Ok(Some(SavedPlan {
+            list_scope: plan.list_scope,
             run_id: run.id.clone(),
             checked: total,
             reliable,
@@ -162,19 +199,14 @@ impl Journal<'_> {
         &self,
         run: &Run,
         scope: Option<&str>,
-        entities: &[String],
+        list: Option<&InventoryView>,
     ) -> Result<Value> {
         let current = scope.filter(|s| !s.is_empty()).ok_or(NO_SESSION)?;
         let p = self.plan(run)?;
         let mut inventory = p.inventory;
         let known = !run.scope_hash.is_empty();
         let same = run.scope_hash == current;
-        if !inventory.is_null() {
-            inventory["currentEntities"] = json!(entities);
-            if !inventory["contextMatches"].is_null() {
-                inventory["contextMatches"] = json!(known.then_some(same));
-            }
-        }
+        InventoryView::project(list, p.list_scope.as_deref(), &mut inventory);
         let last_success = get::<String>(
             &self.db.db,
             &format!("capture-v1/success/{}", run.context.fingerprint),

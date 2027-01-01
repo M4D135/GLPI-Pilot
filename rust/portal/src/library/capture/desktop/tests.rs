@@ -166,7 +166,7 @@ fn collectiondesk_handlers_events_rights_and_receipt_match_64() {
             context: Some(&current),
             journal: j.as_ref(),
             scope: Some("scope-a"),
-            entities: &[],
+            list: None,
         };
         let mut input = c["input"].clone();
         if input["runId"] == evidence["runId"] {
@@ -301,6 +301,7 @@ fn collectiondesk_queue_cannot_widen_and_failed_guards_roll_back() {
     let owner = j.begin(&ctx, "all", "", None, false).unwrap();
     let id = owner.id().to_owned();
     let mut plan = Plan {
+        list_scope: None,
         ids: Some(BTreeSet::from(["1".into()])),
         scope: json!({"enabled":true}),
         inventory: json!({"installation":ctx.installation,"sourceUrl":format!("{}/front/ticket.php",ctx.installation),"selected":1,"contextMatches":true}),
@@ -336,7 +337,7 @@ fn collectiondesk_queue_cannot_widen_and_failed_guards_roll_back() {
         context: Some(&ctx),
         journal: Some(&j),
         scope: Some("scope-a"),
-        entities: &[],
+        list: None,
     };
     let cmd = "library.collection.resumePreview";
     let a = json!({"runId":id});
@@ -420,7 +421,7 @@ fn events_offline_reads_stored_pages_without_live_context() {
         context: None,
         journal: Some(&j),
         scope: None,
-        entities: &[],
+        list: None,
     };
     let mut desk = Desk::default();
     let page = desk
@@ -511,6 +512,7 @@ fn saved_plan_restores_frozen_scope_and_recomputes_coverage() {
     assert!(j.saved_plan(&ctx).unwrap().is_none());
     let owner = j.begin(&ctx, "all", "", None, false).unwrap();
     let plan = Plan {
+        list_scope: None,
         ids: Some(["1".to_string()].into_iter().collect()),
         scope: json!({"enabled":true,"text":"imprimante"}),
         inventory: json!({"selected":1,"installation":ctx.installation.clone(),"sourceUrl":format!("{}/front/ticket.php", ctx.installation)}),
@@ -612,7 +614,7 @@ fn saved_summary_reopens_exact_run_with_changed_date_and_no_online_selection() {
         let owner = j.begin(&ctx, "all", "", None, false).unwrap();
         id = owner.id().to_owned();
         j.freeze(&owner, &Plan{
-            ids:Some(["1".to_string()].into_iter().collect()),
+            list_scope:None,ids:Some(["1".to_string()].into_iter().collect()),
             scope:json!({"enabled":true,"text":"date"}),
             inventory:json!({"selected":1,"installation":ctx.installation,"sourceUrl":format!("{}/front/ticket.php",ctx.installation)})
         }).unwrap();
@@ -818,4 +820,48 @@ fn replay_saved(source: &str, phase: &str) {
     assert_eq!(recent["runId"], active.id());
     assert_eq!(recent["total"], 0);
     assert_eq!(j.report(active.id()).unwrap()["status"], "running");
+}
+
+impl Journal<'_> {
+    pub(crate) fn previous_success_fixture(&self, ctx: &Context, at: &str) {
+        chrono::DateTime::parse_from_rfc3339(at).unwrap();
+        self.edit(|table, _| {
+            put(
+                table,
+                &format!("capture-v1/success/{}", ctx.fingerprint),
+                &at,
+            )
+        })
+        .unwrap();
+    }
+}
+
+#[test]
+fn old_frozen_plans_never_infer_a_list_match_from_a_live_session() {
+    let source = ledger();
+    let ctx: Context = serde_json::from_value(source["context"].clone()).unwrap();
+    let tmp = Temp::new();
+    let db = tmp.open(&ctx);
+    let j = db.journal(Role::Tech, &|| Ok(())).unwrap();
+    let owner = j.begin(&ctx, "all", "", None, false).unwrap();
+    let legacy:Plan=serde_json::from_value(json!({"ids":["1"],"scope":{"enabled":true},
+        "inventory":{"selected":1,"installation":ctx.installation,"sourceUrl":format!("{}/front/ticket.php",ctx.installation),
+        "contextMatches":true,"currentEntities":["Ancienne"]}})).unwrap();
+    j.freeze(&owner, &legacy).unwrap();
+    j.index(&owner, index(&ctx, &[row(&source, "seeds", "1")], ""))
+        .unwrap();
+    j.finish(&owner, "stopped", &[]).unwrap();
+    let run = j.find(owner.id()).unwrap();
+    let view = InventoryView {
+        entities: vec!["Actuelle".into()],
+        scope: Some(crate::hash("scope-a")),
+    };
+    let answer = j.preview(&run, Some("scope-a"), Some(&view)).unwrap();
+    assert_eq!(answer["matches"], true);
+    assert_eq!(answer["inventory"]["currentEntities"], json!(["Actuelle"]));
+    assert_eq!(answer["inventory"]["contextMatches"], Value::Null);
+    let cached = j.saved_plan(&ctx).unwrap().unwrap();
+    assert_eq!(cached.inventory["currentEntities"], json!([]));
+    assert_eq!(cached.inventory["contextMatches"], Value::Null);
+    assert_eq!(j.preview(&run, None, Some(&view)), Err(NO_SESSION));
 }

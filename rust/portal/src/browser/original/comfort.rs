@@ -231,6 +231,35 @@ fn extension(key: &str) -> Option<&'static Extension> {
         ],
         include_str!("comfort/changes.js"),
     );
+    static RESUME: Extension = Extension::new(
+        &[
+            (
+                "const runId = collectionView().resumeId;",
+                r#"const runId = collectionView().resumeId;
+        const identity = resumeIdentity(ctx), stamp = generation;
+        const currentResume = () => !disposed && stamp === generation && identity === resumeIdentity(ctx)
+          && !collectionView().running && collectionView().resumeId === runId;
+        if (!runId || !identity) throw new Error('La reprise exige un relevé GLPI actif et un profil autorisé.');"#,
+                1,
+            ),
+            (
+                "if (disposed || collectionView().resumeId !== runId) return;",
+                "if (!currentResume()) return;",
+                1,
+            ),
+            (
+                "(model?.inventory?.contextMatches === false ? ' Le contexte du relevé a changé.' : '')",
+                "resumeListNotice(check, model)",
+                1,
+            ),
+            (
+                "'Reprendre') || disposed || collectionView().resumeId !== runId) return;",
+                "'Reprendre') || !currentResume()) return;",
+                1,
+            ),
+        ],
+        include_str!("comfort/resume.js"),
+    );
     static HOME: Extension = Extension::new(
         &[(
             "root.append(identityChoice);",
@@ -470,6 +499,7 @@ fn extension(key: &str) -> Option<&'static Extension> {
     );
     Some(match key {
         "js/pages/workplace-actions.js" => &ANSWERS,
+        "js/pages/library-collection.js" => &RESUME,
         "js/pages/home-workspace.js" => &HOME,
         "js/pages/tickets-workspace.js" => &PATH,
         LIST => &RECORDS,

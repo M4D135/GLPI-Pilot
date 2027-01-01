@@ -762,7 +762,7 @@ impl Host {
                             let db=Library::existing_local(&base,&root,role)?;
                             let journal=db.as_ref().map(|db|db.journal(role,&checked)).transpose()?;
                             let result=Desk::default().request(&Access{role,revision,available:true,
-                                journal:journal.as_ref(),context:Some(&ctx),scope:None,entities:&[]},&name,&args)?;
+                                journal:journal.as_ref(),context:Some(&ctx),scope:None,list:None},&name,&args)?;
                             publish()?;
                             return Ok((result,None))
                         }

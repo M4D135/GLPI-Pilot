@@ -424,3 +424,5 @@ fn collectionplanner_640_replays_two_passes_across_reopen_and_source_change() {
     assert_eq!(deferred["7"].passes, 2);
     assert_eq!(replay(&reference, Some((&db, &ctx))), (24, 5));
 }
+
+mod resume;

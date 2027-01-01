@@ -10,7 +10,7 @@ mod summary;
 #[cfg(test)]
 mod tests;
 pub(crate) use events::Notice;
-pub(crate) use renewal::{Plan, SavedPlan};
+pub(crate) use renewal::{InventoryView, Plan, SavedPlan};
 
 const WINDOW: usize = 25;
 const FOREIGN: &str =
@@ -41,7 +41,7 @@ pub(crate) struct Access<'a> {
     pub journal: Option<&'a Journal<'a>>,
     // Obtained from the isolated native view, never from request parameters.
     pub scope: Option<&'a str>,
-    pub entities: &'a [String],
+    pub list: Option<&'a InventoryView>,
 }
 fn idle() -> Value {
     json!({"sessionId":"","runId":"","state":"idle","phase":"","phaseCode":"","message":"","errorCode":"",
@@ -226,7 +226,7 @@ impl Desk {
                 let j = access.journal.ok_or(ABSENT)?;
                 let ctx = access.context.ok_or(ABSENT)?;
                 let run = j.matching(ctx, id)?.ok_or(ABSENT)?;
-                j.preview(&run, access.scope, access.entities)
+                j.preview(&run, access.scope, access.list)
             }
             _ => Err(BAD),
         }?;

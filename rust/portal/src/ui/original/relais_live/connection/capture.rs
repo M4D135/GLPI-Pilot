@@ -73,6 +73,7 @@ impl Queue {
                 ids: selection.ids.clone(),
                 scope: selection.selected_scope.take(),
                 inventory: selection.inventory.take(),
+                list_scope: selection.list_scope.take(),
             },
         )?;
         Ok(Self {

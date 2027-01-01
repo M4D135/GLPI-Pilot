@@ -9,6 +9,7 @@ pub(in crate::ui::original) struct Selection {
     pub mode: String,
     pub parent: String,
     pub selected_scope: Value,
+    pub list_scope: Option<String>,
     pub inventory: Value,
     pub ids: Option<BTreeSet<String>>,
     zone: String,
@@ -69,6 +70,11 @@ impl Session {
             }
         };
         Ok(Selection {
+            list_scope: if selected_scope.is_null() {
+                None
+            } else {
+                input.list_scope()
+            },
             home: input.home,
             selected_scope,
             inventory,
@@ -95,9 +101,10 @@ impl Selection {
     ) -> String {
         crate::hash(json!([scope, Self::capture_settings(settings), zone, order]).to_string())
     }
-    pub(in super::super) fn current_entities(ctx: &Context<'_>) -> Local<Vec<String>> {
-        let input = inventory::Input::new(ctx)?;
-        Ok(input.entities(0..input.file.table.rows().len()))
+    pub(in super::super) fn current_list(
+        ctx: &Context<'_>,
+    ) -> Local<crate::library::capture::desktop::InventoryView> {
+        Ok(inventory::Input::new(ctx)?.view())
     }
     pub(in crate::ui::original) fn signature(&self, scope: &str) -> String {
         crate::hash(json!([scope, self.settings, self.zone, self.order]).to_string())
@@ -162,6 +169,7 @@ impl Selection {
             mode: "all".into(),
             parent: String::new(),
             selected_scope: Value::Null,
+            list_scope: None,
             inventory: Value::Null,
             ids: Some(BTreeSet::from(["75".into()])),
             zone: "Romance Standard Time".into(),

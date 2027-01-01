@@ -107,7 +107,7 @@ internal static class ScopePlanner
         object evidence=withJournal ? new{passes=CollectionPlanner.Passes,classifications=CaptureLedger.Classifications(),cases} : new{cases};
         await File.WriteAllTextAsync(path,JsonSerializer.Serialize(evidence,Json));
     }
-    private static ExtractionResult Data() => new()
+    internal static ExtractionResult Data() => new()
     {
         Headers = new() { "ID", "Titre", "Statut", "Assigné", "Groupe", "Demandeur", "Catégorie", "Entité", "Priorité", "Création", "Modification", "Résolution", "Clôture", "Échéance", "Description" },
         Rows = new()

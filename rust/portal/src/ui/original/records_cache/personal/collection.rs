@@ -264,7 +264,7 @@ impl Session {
                     response["scope"] = saved.scope.clone();
                     response["coverage"] = saved.coverage.clone();
                     response["preflight"] = ctx.preflight(saved.checked, saved.reliable);
-                    response["inventory"] = saved.inventory.clone();
+                    response["inventory"] = saved.for_list(&input.view());
                 } else {
                     response["inventory"] = input.inventory()
                 }

@@ -1,7 +1,7 @@
 //! The browser owns the collection binding. All command arguments received
 //! from the local UI are untrusted, including run IDs and installation URLs.
 use super::*;
-use crate::library::capture::desktop::Access;
+use crate::library::capture::desktop::{Access, InventoryView};
 use crate::library::sharing::Settings;
 
 fn binding(
@@ -45,7 +45,7 @@ impl Host {
         op: &str,
         a: &Value,
         available: bool,
-        entities: &[String],
+        list: Option<&InventoryView>,
     ) -> Local<Value> {
         let role = self.profile.active();
         let revision = self.revision;
@@ -89,7 +89,7 @@ impl Host {
                     context: None,
                     journal: journal.as_ref(),
                     scope: None,
-                    entities,
+                    list,
                 },
                 op,
                 a,
@@ -136,7 +136,7 @@ impl Host {
                 context: Some(&ctx),
                 journal: journal.as_ref(),
                 scope: Some(&scope),
-                entities,
+                list,
             },
             op,
             a,

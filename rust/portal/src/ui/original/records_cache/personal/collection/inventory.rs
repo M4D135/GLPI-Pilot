@@ -97,6 +97,18 @@ impl<'a> Input<'a> {
             .and_then(|col| self.file.table.rows().get(i)?.get(*col))
             .map_or("", String::as_str)
     }
+    pub(super) fn list_scope(&self) -> Option<String> {
+        self.ctx.source["provenance"]["scopeFingerprint"]
+            .as_str()
+            .filter(|s| !s.is_empty())
+            .map(crate::hash)
+    }
+    pub(super) fn view(&self) -> crate::library::capture::desktop::InventoryView {
+        crate::library::capture::desktop::InventoryView {
+            scope: self.list_scope(),
+            entities: self.entities(0..self.file.table.rows().len()),
+        }
+    }
     pub(super) fn inventory(&self) -> Value {
         json!({"sourceUrl":self.source,"observedAt":self.at.to_rfc3339(),"complete":self.complete,"count":self.file.table.rows().len(),
         "selected":null,"sourceFingerprint":self.fingerprint})

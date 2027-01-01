@@ -238,11 +238,11 @@ impl Host {
                     }
                     return self.archive_action(win, web, id, op, a);
                 }
-                let entities = if available
+                let list = if available
                     && op == "library.collection.resumePreview"
                     && !self.relais_live.busy()
                 {
-                    Selection::current_entities(&collection::Context {
+                    Some(Selection::current_list(&collection::Context {
                         work: &work,
                         source: &source,
                         zone: "",
@@ -250,11 +250,11 @@ impl Host {
                         lookup: &|_| Ok(None),
                         deferred: None,
                         saved: None,
-                    })?
+                    })?)
                 } else {
-                    vec![]
+                    None
                 };
-                return self.monitor_collection(web, op, a, available, &entities);
+                return self.monitor_collection(web, op, a, available, list.as_ref());
             }
             let mut prefs = crate::library::sharing::Settings::default();
             let preview = op == "library.collection.preview" && a["scope"]["enabled"] == true;

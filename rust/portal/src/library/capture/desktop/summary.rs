@@ -142,7 +142,17 @@ impl Journal<'_> {
                 model["scope"] = plan.scope.clone();
                 model["state"]["scope"] = plan.scope;
                 model["state"]["scopeRunId"] = json!(r.id);
-                model["inventory"] = plan.inventory;
+                // The scope projection already compared this plan to the
+                // loaded rows. Never put the original, stale flags back.
+                if model["available"] != true {
+                    model["inventory"] = Value::Null;
+                } else if model["inventory"]["scopeFingerprint"]
+                    != plan.inventory["scopeFingerprint"]
+                    || model["inventory"]["sourceFingerprint"]
+                        != plan.inventory["sourceFingerprint"]
+                {
+                    return Err(REVISION);
+                }
             }
         }
         self.guard()

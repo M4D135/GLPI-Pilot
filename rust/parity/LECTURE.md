@@ -116,3 +116,7 @@ Sur Windows, construire et lancer le contrôle interactif du paquet selon `rust/
 - Contrôler les grandes chronologies paginées, les onglets personnalisés et le changement de profil sur une installation de recette autorisée.
 - Qualifier les indicateurs de délais et d’affectation, la persistance du journal, la signature Authenticode, l’installation et le retour arrière dans un environnement jetable.
 - Comparer la fenêtre d’origine état par état, puis les parcours d’apprentissage manuel et OpenCode, avant de remplacer les traitements historiques.
+
+### 1er janvier 2027 · Reprise sur une sélection gelée
+
+Les treize appels de `collectionresume` complètent les neuf appels de `collectiondesk` pour `library.collection.resumePreview`. La comparaison porte sur la session, le dernier succès, l’installation, la fenêtre, la sélection et son inventaire. Le contrôle du journal avant et après lecture et le scénario de confirmation dans la fenêtre sont décrits dans [Sources et filtres](SOURCES-GUI.md). L’opération reste partielle.

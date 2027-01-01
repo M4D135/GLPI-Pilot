@@ -530,6 +530,56 @@
                           'workplace.actions.invalidate','pilot.draft'].includes(op)))fail();
       }finally{await close();controller.abort();root.remove();}
     }
+    window.pilotDeskCheck='reprise de collecte';
+    {
+      const {renderLibraryCollection}=await import('/js/pages/library-collection.js');
+      const root=document.createElement('main'), controller=new AbortController();
+      document.body.append(root);
+      const runId='b'.repeat(32), installation='https://collecte.invalid/glpi';
+      const state={session:{...session,source:installation,profile:{active:'tech'},revision:7,loaded:true,sourceKind:'browser'}};
+      const inventory={selected:2,installation,contextMatches:true,scopeFingerprint:'choix',
+        currentEntities:['A'],selectedEntities:['A']};
+      const scope={enabled:true,fields:[],ticketIds:['42','7']};
+      const model={installation,available:true,windowSize:25,scope,inventory,
+        state:{state:'stopped',runId,scope,options:{},revision:3},activity:{state:'idle'}};
+      let reads=0, writes=0, unexpected=0, release;
+      const bridge={on:()=>()=>{},call:async(op,a)=>{
+        if(op==='library.index.get')return {state:{},available:false};
+        if(op==='library.collection.status')return {state:'idle'};
+        if(op==='library.collection.get')return structuredClone(model);
+        if(op==='library.collection.events'&&a.runId===runId)return {items:[],total:0,runId};
+        if(op==='library.collection.resumePreview'&&a.runId===runId){
+          reads++;
+          return new Promise(resolve=>{release=(match,context)=>resolve({known:true,matches:match,installation,
+            scope,inventory:{...inventory,currentEntities:['C'],contextMatches:context}});});
+        }
+        if(op==='library.capture'&&a.runId===runId&&a.mode==='resume'){writes++;return {status:'stopped'};}
+        unexpected++;fail();
+      }};
+      try {
+        const dispose=await renderLibraryCollection({root,api:bridge,state,signal:controller.signal,notify:()=>{},navigate:fail});
+        const resume=[...root.querySelectorAll('button')].find(b=>b.textContent.trim()==='Reprendre');
+        if(!resume||resume.disabled||reads||writes||!root.textContent.includes('Contexte du relevé inchangé'))fail();
+        resume.click();resume.click();
+        if(reads!==1)fail();
+        release(true,false);await tick();
+        if(!top()?.textContent.includes('Le contexte du relevé a changé')||!top().textContent.includes('actuel · C'))fail();
+        await click('Annuler');
+        if(writes||top())fail();
+        resume.click();release(false,true);await tick();
+        if(top()||writes||!root.textContent.includes('Profil ou entités différents'))fail();
+        resume.click();release(true,null);await tick();
+        if(!top()?.textContent.includes('Comparaison du relevé indisponible'))fail();
+        state.session.revision++;
+        await click('Reprendre');
+        if(writes)fail();
+        resume.click();release(true,true);await tick();
+        await click('Reprendre');
+        if(writes!==1)fail();
+        resume.click();dispose();release(true,true);await tick();
+        if(top()||reads!==5||writes!==1||unexpected)fail();
+      } finally {controller.abort();root.remove();}
+    }
     window.pilotDeskCheck='ok';
   })().catch(()=>{window.pilotDeskCheck='failed '+window.pilotDeskCheck;});
   return true;

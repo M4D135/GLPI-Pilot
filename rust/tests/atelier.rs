@@ -60,6 +60,10 @@ fn embedded_list_card_and_comparison_use_the_adapted_modules() {
             "export function collectionInstant",
         ),
         ("js/pages/analytics-history.js", "if (!verifiedPair(pair))"),
+        (
+            "js/pages/library-collection.js",
+            "resumeListNotice(check, model)",
+        ),
         ("js/command-palette.js", "text.selectionDirection"),
         (
             "js/pages/workplace-actions.js",
