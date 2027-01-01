@@ -315,7 +315,7 @@ impl Journal<'_> {
             None => Ok(None),
         }
     }
-    fn saved(&self, run: &Run, offset: usize, limit: usize) -> Result<Value> {
+    pub(super) fn saved(&self, run: &Run, offset: usize, limit: usize) -> Result<Value> {
         let key = format!("capture-v1/{}/events", run.id);
         let total = get::<usize>(&self.db.db, &key)?.unwrap_or(0);
         let mut items = Vec::new();

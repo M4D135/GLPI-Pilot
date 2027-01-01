@@ -74,6 +74,31 @@ pub(crate) fn without_journal(
 
 const FOREIGN_CACHE: &str = "Ce journal n’appartient pas à l’installation du relevé conservé ou n’est plus présent sur ce poste.";
 
+// The installation was sealed with the source. Like ReadSavedCollectionIdentity,
+// select by start time and run id, even if the writer never saved an end time.
+// Do not use latest() here. It would repair an abandoned run during a read.
+fn cache_run(j: &Journal<'_>, id: &str) -> Result<Option<Run>> {
+    if !id.is_empty() {
+        run_id(id)?;
+    }
+    let mut newest = None;
+    for run in j
+        .catalog()?
+        .into_iter()
+        .filter(|r| id.is_empty() || r.id == id)
+    {
+        let start = chrono::DateTime::parse_from_rfc3339(&run.started).map_err(|_| IO)?;
+        let key = (start, run.id.clone());
+        if newest.as_ref().is_none_or(|(previous, _)| key > *previous) {
+            newest = Some((key, run));
+        }
+    }
+    match newest {
+        None if !id.is_empty() => Err(FOREIGN_CACHE),
+        _ => Ok(newest.map(|(_, run)| run)),
+    }
+}
+
 pub(crate) fn stored(
     j: &Journal<'_>,
     role: Role,
@@ -89,8 +114,8 @@ pub(crate) fn stored(
     let result = match op {
         "library.collection.get" | "library.collection.scope" => {
             let mut model = without_journal(role, revision, op, a, installation)?;
-            j.saved_summary(&mut model)?;
-            if model["report"].is_object() {
+            if let Some(run) = cache_run(j, "")? {
+                j.describe_saved_run(&run, &mut model)?;
                 model["message"] = json!(format!(
                     "Dernier passage conservé pour l’installation {installation}. Son périmètre peut différer de la liste affichée ; les dates et preuves d’origine restent inchangées."
                 ));
@@ -100,12 +125,10 @@ pub(crate) fn stored(
             }
             model
         }
-        "library.capture.latest" => {
-            match j.catalog()?.into_iter().find(|r| r.status != "running") {
-                Some(run) => j.report(&run.id)?,
-                None => Value::Null,
-            }
-        }
+        "library.capture.latest" => match cache_run(j, "")? {
+            Some(run) => j.report(&run.id)?,
+            None => Value::Null,
+        },
         "library.capture.entries" => {
             let id = text(a, "runId", 32)?;
             let offset = bound(a, "offset", 0, 0, MAX)?;
@@ -114,23 +137,16 @@ pub(crate) fn stored(
                 v.as_bool().ok_or("Choix invalide : retryOnly")
             })?;
             run_id(id)?;
-            if !j
-                .catalog()?
-                .iter()
-                .any(|r| r.id == id && r.status != "running")
-            {
-                return Err(FOREIGN_CACHE);
-            }
+            cache_run(j, id)?.ok_or(FOREIGN_CACHE)?;
             j.entries(id, offset, limit, retry)?
         }
         "library.collection.events" => {
             let id = text(a, "runId", 32)?;
             let offset = bound(a, "offset", 0, 0, MAX)?;
             let limit = bound(a, "limit", 50, 1, 100)?;
-            match j.saved_offline(id, offset, limit)? {
-                Some(page) => page,
-                None if id.is_empty() => without_journal(role, revision, op, a, installation)?,
-                None => return Err(FOREIGN_CACHE),
+            match cache_run(j, id)? {
+                Some(run) => j.saved(&run, offset, limit)?,
+                None => without_journal(role, revision, op, a, installation)?,
             }
         }
         _ => without_journal(role, revision, op, a, installation)?,

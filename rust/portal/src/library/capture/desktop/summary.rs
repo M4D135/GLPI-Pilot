@@ -64,8 +64,11 @@ impl Journal<'_> {
         let Some(r) = self.catalog()?.into_iter().find(|r| r.status != "running") else {
             return Ok(());
         };
-        self.summary_for_run(&r, model)?;
-        if let Some(plan) = self.plan_for_run(&r)? {
+        self.describe_saved_run(&r, model)
+    }
+    pub(super) fn describe_saved_run(&self, r: &Run, model: &mut Value) -> Result<()> {
+        self.summary_for_run(r, model)?;
+        if let Some(plan) = self.plan_for_run(r)? {
             model["scope"] = plan.scope.clone();
             model["state"]["scope"] = plan.scope;
             model["state"]["scopeRunId"] = json!(plan.run_id);

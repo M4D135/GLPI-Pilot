@@ -491,3 +491,9 @@ La copie chiffrée reste limitée à 16 Mio. La restitution des preuves géograp
 ### Revue du lot 77
 
 Le rejeu Windows de `browsercache` et de `savedcollection` a réussi. Le client d’origine expose les métadonnées des listes GLPI conservées et des fichiers sans exiger une connexion. La matrice classe désormais `cache.state` comme portée. La restitution des populations et des localisations reste à contrôler pour `cache.restore`. Les cas de journaux interrompus restent à vérifier séparément.
+
+### Lecture après interruption, lot 78
+
+La référence 6.4 relit le dernier passage de l’installation par heure de début puis identifiant. Le cache GLPI applique cet ordre même si le journal n’a pas d’heure de fin. Un ancien passage explicitement demandé reste accessible. Une installation étrangère, un changement de profil ou un identifiant incorrect ne donnent accès à aucune entrée. Cette lecture n’appelle ni la récupération des journaux abandonnés ni la reprise du collecteur.
+
+Les sondes `savedrunning`, `savedpaused`, `savedstopped` et `savedinterrupted` ajoutent chacune dix appels au scénario `savedcollection`. Elles quittent le passage après la lecture d’une fiche, avant sa confirmation. Le contrôle vérifie le dernier rapport, l’état, la disponibilité, la préparation, les entrées à reprendre et la pagination des événements après changement de source. Il relit aussi le statut après chaque appel, y compris après un refus. Le passage reste indisponible pour les actions en ligne. L’état affiché provient du journal et ne signifie pas que le processus correspondant tourne encore.

@@ -658,6 +658,37 @@ fn saved_summary_reopens_exact_run_with_changed_date_and_no_online_selection() {
 
 #[test]
 fn savedcollection_640_uses_only_the_sealed_installation_and_never_resumes() {
+    replay_saved(
+        include_str!("../../../../../parity/savedcollection-session.json"),
+        "completed",
+    );
+}
+
+#[test]
+fn savedcollection_640_reads_running_paused_stopped_and_interrupted_without_mutation() {
+    for (source, phase) in [
+        (
+            include_str!("../../../../../parity/savedrunning-session.json"),
+            "running",
+        ),
+        (
+            include_str!("../../../../../parity/savedpaused-session.json"),
+            "paused",
+        ),
+        (
+            include_str!("../../../../../parity/savedstopped-session.json"),
+            "stopped",
+        ),
+        (
+            include_str!("../../../../../parity/savedinterrupted-session.json"),
+            "interrupted",
+        ),
+    ] {
+        replay_saved(source, phase);
+    }
+}
+
+fn replay_saved(source: &str, phase: &str) {
     fn project(actual: &Value, keys: &[&str]) -> Value {
         Value::Object(
             keys.iter()
@@ -665,11 +696,7 @@ fn savedcollection_640_uses_only_the_sealed_installation_and_never_resumes() {
                 .collect(),
         )
     }
-    let evidence: Value = serde_json::from_str(include_str!(concat!(
-        env!("CARGO_MANIFEST_DIR"),
-        "/../parity/savedcollection-session.json"
-    )))
-    .unwrap();
+    let evidence: Value = serde_json::from_str(source).unwrap();
     let data = ledger();
     let ctx: Context = serde_json::from_value(data["context"].clone()).unwrap();
     assert_eq!(ctx.installation, evidence["site"]);
@@ -693,9 +720,13 @@ fn savedcollection_640_uses_only_the_sealed_installation_and_never_resumes() {
         j.index(&lease, index(&ctx, &[row(&data, "seeds", "1")], ""))
             .unwrap();
         save(&j, &lease, &data, "1").unwrap();
-        j.confirm(&lease, &row(&data, "seeds", "1"), true).unwrap();
-        j.verified(&lease, true, true).unwrap();
-        j.finish(&lease, "completed", &[]).unwrap();
+        if phase == "completed" {
+            j.confirm(&lease, &row(&data, "seeds", "1"), true).unwrap();
+            j.verified(&lease, true, true).unwrap();
+        }
+        if phase != "running" {
+            j.finish(&lease, phase, &[]).unwrap();
+        }
     }
     let db = Library::for_saved_source(&tmp.0, &ctx.installation, role)
         .unwrap()
@@ -762,11 +793,29 @@ fn savedcollection_640_uses_only_the_sealed_installation_and_never_resumes() {
             "library.capture.latest" => report(&v),
             _ => v,
         };
-        assert_eq!(actual, step["result"], "{op}");
+        assert_eq!(actual, step["result"], "{op} / {phase}");
         assert_eq!(offline::stored(&j, Role::User, 2, op, &input), Err(DENIED));
+        assert_eq!(j.report(&id).unwrap()["status"], phase);
+    }
+    if phase != "completed" {
+        return;
     }
     let active = j.begin(&ctx, "all", "", None, false).unwrap();
     let model = offline::stored(&j, role, 2, "library.collection.get", &json!({})).unwrap();
-    assert_eq!(model["report"]["runId"], id);
+    assert_eq!(model["report"]["runId"], active.id());
+    assert_eq!(model["automaticBlocked"], true);
+    let earlier = offline::stored(
+        &j,
+        role,
+        2,
+        "library.collection.events",
+        &json!({"runId":id}),
+    )
+    .unwrap();
+    assert_eq!(earlier["runId"], id);
+    assert_eq!(earlier["total"], 3);
+    let recent = offline::stored(&j, role, 2, "library.collection.events", &json!({})).unwrap();
+    assert_eq!(recent["runId"], active.id());
+    assert_eq!(recent["total"], 0);
     assert_eq!(j.report(active.id()).unwrap()["status"], "running");
 }

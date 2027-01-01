@@ -38,7 +38,7 @@ internal static class CollectionDesk
     const string Session="aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", Alias="bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb";
     const string Missing="ffffffffffffffffffffffffffffffff";
     const BindingFlags Hidden=BindingFlags.Instance|BindingFlags.NonPublic;
-    public static async Task Run(string path, bool saved=false)
+    public static async Task Run(string path, bool saved=false, string phase="completed")
     {
         if(File.Exists(path))throw new IOException("Expected a new output file");
         CultureInfo.CurrentCulture=CultureInfo.GetCultureInfo("fr-FR");
@@ -181,13 +181,30 @@ internal static class CollectionDesk
             await journal.SaveCaptureDetailAsync(run,seed,Body("1"),observed.Document.LocalRevision);
             stage="unconfirmed";
             await Step("events",new{runId=Alias,offset=2,limit=1});await Step("reception",revision);
-            await journal.ConfirmCaptureTicketAsync(run,seed,true);
-            await journal.FinishCaptureVerificationAsync(run,true,true);
-            await journal.FinishCaptureAsync(run,"completed",Array.Empty<string>());TicketLibraryStore.ReleaseCapture(run);
-            state.State="completed";await journal.SaveCollectionStateAsync(ctx.Fingerprint,state,state.Revision);
-            stage="completed";
-            await Step("reception",revision);await Step("reception",revision,"admin");await Step("events");
-            await Step("reception",revision,"user");await Step("events",new{runId=Alias},"user");
+            if(saved && phase!="completed")
+            {
+                if(phase is not ("running" or "paused" or "stopped" or "interrupted"))
+                    throw new ArgumentException("Invalid offline scenario");
+                if(phase!="running")
+                {
+                    await journal.FinishCaptureAsync(run,phase,Array.Empty<string>());
+                    state.State=phase;
+                    await journal.SaveCollectionStateAsync(ctx.Fingerprint,state,state.Revision);
+                }
+                // Drop only the in-process lease, as when a window disappears before
+                // the worker closes its journal. The cache must not resume this run.
+                TicketLibraryStore.ReleaseCapture(run);
+            }
+            else
+            {
+                await journal.ConfirmCaptureTicketAsync(run,seed,true);
+                await journal.FinishCaptureVerificationAsync(run,true,true);
+                await journal.FinishCaptureAsync(run,"completed",Array.Empty<string>());TicketLibraryStore.ReleaseCapture(run);
+                state.State="completed";await journal.SaveCollectionStateAsync(ctx.Fingerprint,state,state.Revision);
+                stage="completed";
+                await Step("reception",revision);await Step("reception",revision,"admin");await Step("events");
+                await Step("reception",revision,"user");await Step("events",new{runId=Alias},"user");
+            }
             if(saved)
             {
                 settings.TicketDetails.AutoReadTreatment=false;

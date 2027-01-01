@@ -81,6 +81,11 @@ if (args.Length==2 && args[0]=="--updatedesk") {await UpdateDesk.Run(args[1]);re
 if (args.Length==2 && args[0]=="--fieldprint") {await FieldPrint.Run(args[1]);return;}
 if (args.Length==2 && args[0]=="--fieldvisits") {await FieldVisits.Run(args[1]);return;}
 if (args.Length==2 && args[0]=="--mapdesk") {await MapDesk.Run(args[1]);return;}
+if (args.Length==2 && args[0] is "--savedrunning" or "--savedpaused" or "--savedstopped" or "--savedinterrupted")
+{
+    await CollectionDesk.Run(args[1],true,args[0]["--saved".Length..]);
+    return;
+}
 if (args.Length==2 && args[0]=="--savedcollection") {await CollectionDesk.Run(args[1],true);return;}
 if (args.Length==2 && args[0]=="--collectiondesk") {await CollectionDesk.Run(args[1]);return;}
 if (args.Length==2 && args[0]=="--collectionrecovery") {await CollectionRecovery.Run(args[1]);return;}
