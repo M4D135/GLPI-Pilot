@@ -46,30 +46,50 @@ fn digest(v: &Value) -> String {
 
 #[test]
 fn scopeplanner_640_replays_52_calls_and_checks_consistent_distinct_fingerprints() {
+    assert_eq!(replay(&cases(), None), (52, 26));
+}
+
+fn replay(
+    reference: &Value,
+    journal: Option<(&crate::library::Library, &crate::library::capture::Context)>,
+) -> (usize, usize) {
     let (mut calls, mut refusals) = (0, 0);
     // Each implementation serializes its own rules before hashing them.
     // Check the correspondence in both directions, including reused sources.
     let mut forward = HashMap::new();
     let mut reverse = HashMap::new();
-    for case in cases()["cases"].as_array().unwrap() {
+    for case in reference["cases"].as_array().unwrap() {
         let (file, settings, source) = setup(case);
+        let mut other = settings.clone();
+        other["activeSourceId"] = json!("second-source");
         let mut work = input(case, &file, &settings);
         let mut session = Session::default();
         let mut serial = 0;
         for (i, c) in case["calls"].as_array().unwrap().iter().enumerate() {
             calls += 1;
+            work.settings = if c["otherSource"] == true {
+                &other
+            } else {
+                &settings
+            };
             work.role = match c["role"].as_str().unwrap() {
                 "admin" => Role::Admin,
                 "tech" => Role::Tech,
                 _ => Role::User,
             };
+            let deferred = journal.filter(|_| c["name"] == "preview").map(|(db, ctx)| {
+                db.journal(work.role, &|| Ok(()))
+                    .unwrap()
+                    .deferrals(ctx)
+                    .unwrap()
+            });
             let ctx = Context {
                 work: &work,
                 source: &source,
                 zone: "",
                 order: "",
-                lookup: &|_| Ok(None),
-                deferred: None,
+                lookup: &|id| journal.map_or(Ok(None), |(db, _)| db.inventory_copy(id)),
+                deferred: deferred.as_ref(),
                 saved: None,
             };
             let op = format!("library.collection.{}", c["name"].as_str().unwrap());
@@ -109,7 +129,7 @@ fn scopeplanner_640_replays_52_calls_and_checks_consistent_distinct_fingerprints
             assert_eq!(found, c["result"], "{tag}");
         }
     }
-    assert_eq!((calls, refusals), (52, 26));
+    (calls, refusals)
 }
 
 #[test]
@@ -320,4 +340,87 @@ fn queues_apply_deferrals_exclusions_reasons_and_pass_weight() {
     assert!(candidates.contains(&"7".to_string()));
     assert!(candidates.contains(&"12".to_string()));
     assert!(!candidates.contains(&"42".to_string()));
+}
+
+#[test]
+fn collectionplanner_640_replays_two_passes_across_reopen_and_source_change() {
+    use crate::document::{Doc, IndexRow};
+    use crate::library::{Library, capture};
+    struct Temp(std::path::PathBuf);
+    impl Drop for Temp {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_dir_all(&self.0);
+        }
+    }
+    let reference: Value = serde_json::from_str(include_str!(
+        "../../../../../../../parity/collectionplanner-session.json"
+    ))
+    .unwrap();
+    let tmp = Temp(std::env::temp_dir().join(format!("glpi-planner-{}", team::guid().unwrap())));
+    std::fs::create_dir(&tmp.0).unwrap();
+    let ctx = capture::Context {
+        installation: "https://scopes.invalid/glpi".into(),
+        fingerprint: "a".repeat(64),
+        reader_signature: "glpi-browser-library-v4-confirmed".into(),
+    };
+    let open = || Library::open(&tmp.0, &ctx.installation, Role::Tech).unwrap();
+    let passes = reference["passes"].as_array().unwrap();
+    assert_eq!(passes.len(), 2);
+    for pass in passes {
+        let db = open();
+        let j = db.journal(Role::Tech, &|| Ok(())).unwrap();
+        let owner = j.begin(&ctx, "all", "", None, false).unwrap();
+        let issues = pass.as_array().unwrap();
+        let docs: Vec<_> = issues
+            .iter()
+            .map(|issue| {
+                let id = issue["id"].as_str().unwrap();
+                let title = format!("Fiche {id}");
+                Doc::from_index(
+                    &ctx.installation,
+                    &ctx.reader_signature,
+                    IndexRow {
+                        id: id.parse().unwrap(),
+                        headers: &["ID".into(), "Titre".into()],
+                        cells: &[id.into(), title.clone()],
+                        title: &title,
+                        status: "Nouveau",
+                        category: "",
+                        modified: "",
+                        reliable: None,
+                    },
+                )
+                .unwrap()
+            })
+            .collect();
+        j.index(
+            &owner,
+            capture::update::Index {
+                installation: &ctx.installation,
+                scope: "entity-synthetic",
+                label: "Équipe locale fictive",
+                all_statuses: true,
+                seeds: &docs,
+                limitations: &[],
+                selection: None,
+            },
+        )
+        .unwrap();
+        for (doc, issue) in docs.iter().zip(issues) {
+            j.failure(&owner, &doc.key, issue["reason"].as_str().unwrap())
+                .unwrap();
+        }
+        j.verified(&owner, true, true).unwrap();
+        j.finish(&owner, "completed", &[]).unwrap();
+    }
+    let db = open();
+    let deferred = db
+        .journal(Role::Tech, &|| Ok(()))
+        .unwrap()
+        .deferrals(&ctx)
+        .unwrap();
+    assert!(deferred["42"].excluded);
+    assert_eq!(deferred["42"].reason, "access-denied");
+    assert_eq!(deferred["7"].passes, 2);
+    assert_eq!(replay(&reference, Some((&db, &ctx))), (24, 5));
 }

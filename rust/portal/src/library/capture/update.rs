@@ -175,6 +175,7 @@ impl Journal<'_> {
                 if let Some(s)=by_key.get(&e.target.ticket_key){
                     if e.target.ticket_id!=s.seed.ticket.id{return Err(BAD)}
                     e.seed.clone_from(&s.content_hash);
+                    e.modified=s.capture_modification();
                 }else{
                     e.set("unavailable","no-longer-visible");e.processed=true;
                 }

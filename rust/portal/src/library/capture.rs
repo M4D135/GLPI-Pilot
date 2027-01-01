@@ -129,6 +129,9 @@ struct Pending {
 struct Entry {
     target: Target,
     seed: String,
+    // Older pages have no trustworthy date for this run.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    modified: Option<crate::document::Modification>,
     state: String,
     category: String,
     processed: bool,
@@ -146,6 +149,7 @@ impl Entry {
         Self {
             target,
             seed: String::new(),
+            modified: None,
             state: "pending".into(),
             category: "pending".into(),
             processed: false,

@@ -806,13 +806,8 @@ impl Host {
                             publish()
                         };
                         let mut result = db.original_read(&name, &args, role, &checked)?;
-                        if name == "library.collection.get"
-                            && let Ok(journal) = db.journal(role, &checked)
-                        {
-                            // Offline read of the newest finished run; a
-                            // missing or unreadable journal keeps the
-                            // stored-options-only model.
-                            let _ = journal.saved_summary(&mut result);
+                        if name == "library.collection.get" {
+                            db.journal(role, &checked)?.saved_summary(&mut result)?;
                         }
                         if name == "library.get" {
                             let prefs =

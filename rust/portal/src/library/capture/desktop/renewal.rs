@@ -48,11 +48,12 @@ impl Plan {
     }
 }
 pub(crate) struct SavedPlan {
-    #[allow(dead_code)]
     pub run_id: String,
     pub scope: Value,
     pub inventory: Value,
     pub coverage: Value,
+    pub checked: usize,
+    pub reliable: usize,
 }
 impl Journal<'_> {
     // Latest run of this context that froze a plan, with coverage over its
@@ -61,27 +62,57 @@ impl Journal<'_> {
         let Some(run) = self.matching(ctx, "")? else {
             return Ok(None);
         };
+        self.plan_for_run(&run)
+    }
+    pub(super) fn plan_for_run(&self, run: &Run) -> Result<Option<SavedPlan>> {
         let Some(plan) = get::<Plan>(&self.db.db, &format!("capture-v1/{}/plan", run.id))? else {
             return Ok(None);
         };
-        if plan.scope.is_null() || plan.ids.is_none() {
+        plan.validate(&run.context)?;
+        if plan.scope.is_null() {
             return Ok(None);
         }
-        plan.validate(ctx)?;
-        let (mut complete, mut missing, mut partial, mut unconfirmed) =
-            (0usize, 0usize, 0usize, 0usize);
-        for id in plan.ids.as_ref().ok_or(SELECTION)? {
-            self.guard()?;
-            let doc = self.db.inventory_copy(id)?;
-            match doc.as_ref() {
-                None => missing += 1,
-                Some(d) if d.read_at.is_none() => missing += 1,
-                Some(d) if !d.complete() => partial += 1,
-                Some(d) if !d.confirmed() => unconfirmed += 1,
-                Some(_) => complete += 1,
+        let mut remaining = plan.ids.ok_or(SELECTION)?;
+        let total = remaining.len();
+        let now = chrono::DateTime::<Utc>::from(std::time::SystemTime::now()).fixed_offset();
+        let (mut complete, mut missing, mut partial, mut changed, mut unconfirmed, mut reliable) =
+            (0usize, 0usize, 0usize, 0usize, 0usize, 0usize);
+        let mut observe = |doc: Option<Doc>,
+                           stamp: Option<&crate::document::Modification>,
+                           absent: bool|
+         -> Result<()> {
+            reliable += usize::from(stamp.is_some());
+            match crate::document::Modification::classify(
+                stamp,
+                doc.as_ref(),
+                &run.context.reader_signature,
+                now,
+            )? {
+                "complete" if !absent => complete += 1,
+                "missing" => missing += 1,
+                "partial" => partial += 1,
+                "changed" => changed += 1,
+                _ => unconfirmed += 1,
             }
+            Ok(())
+        };
+        // Iterate the journal once. Do not copy ticket bodies into the plan.
+        self.for_each(run, |entry| {
+            if remaining.remove(&entry.target.ticket_id) {
+                self.guard()?;
+                observe(
+                    self.ticket(&entry.target)?,
+                    entry.modified.as_ref(),
+                    entry.category == "no-longer-visible",
+                )?;
+            }
+            Ok(())
+        })?;
+        for id in remaining {
+            self.guard()?;
+            observe(self.db.inventory_copy(&id)?, None, true)?;
         }
-        let total = plan.ids.as_ref().map_or(0, BTreeSet::len);
+        self.guard()?;
         let percent = if total == 0 {
             Value::Null
         } else {
@@ -93,11 +124,13 @@ impl Journal<'_> {
             }
         };
         Ok(Some(SavedPlan {
-            run_id: run.id,
+            run_id: run.id.clone(),
+            checked: total,
+            reliable,
             scope: plan.scope,
             inventory: plan.inventory,
             coverage: json!({"selected":total,"complete":complete,"missing":missing,"partial":partial,
-                "changed":0,"unconfirmed":unconfirmed,"toRead":total-complete,"percent":percent}),
+                "changed":changed,"unconfirmed":unconfirmed,"toRead":total-complete,"percent":percent}),
         }))
     }
     pub(crate) fn freeze(&self, owner: &Lease, plan: &Plan) -> Result<()> {
@@ -215,6 +248,7 @@ impl Journal<'_> {
                 };
                 e.final_seen=false;
                 e.seed.clone_from(&seed.content_hash);
+                e.modified=seed.capture_modification();
                 entries.push(e);keys.push(seed.key.clone());
             }
             if entries.len().saturating_add(existing.len())>MAX{return Err("Le journal de reprise atteint sa limite. Les contenus sont conservés ; utilisez un nouveau cycle différentiel.")}
@@ -273,6 +307,7 @@ impl Journal<'_> {
             // have confirmed it. The next read must acquire its own receipt.
             let mut next = Entry::pending(e.target.clone());
             next.seed.clone_from(&e.seed);
+            next.modified = seed.capture_modification();
             next.disputed = e.disputed;
             *e = next;
             Ok(())

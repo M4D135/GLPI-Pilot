@@ -538,3 +538,120 @@ fn saved_plan_restores_frozen_scope_and_recomputes_coverage() {
     };
     assert!(j.saved_plan(&foreign).unwrap().is_none());
 }
+
+#[test]
+fn collectionplanner_640_rerates_frozen_dates_and_reader_compatibility() {
+    let source: Value = serde_json::from_str(include_str!(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../parity/collectionplanner-session.json"
+    )))
+    .unwrap();
+    let data = ledger();
+    let checks = source["classifications"].as_array().unwrap();
+    assert_eq!(checks.len(), 10);
+    for case in checks {
+        let id = case["id"].as_str().unwrap();
+        let mode = case["mode"].as_str().unwrap();
+        let run = "b".repeat(32);
+        let mut stored = row(&data, "reads", id).capture_provisional(&run).unwrap();
+        if mode != "pending" {
+            assert!(stored.capture_confirm(&run).unwrap())
+        }
+        if mode == "conflict" {
+            stored = stored.with_disputes(1).unwrap()
+        }
+        let modified = case["lastModifiedRaw"].as_str().unwrap();
+        let reliable = case["lastModifiedReliable"].as_bool().unwrap().then(|| {
+            (
+                chrono::DateTime::parse_from_rfc3339(case["lastModifiedAt"].as_str().unwrap())
+                    .unwrap(),
+                if case["lastModifiedPrecision"] == "minutes" {
+                    60
+                } else {
+                    1
+                },
+            )
+        });
+        let reader = case["reader"].as_str().unwrap();
+        let seed = Doc::from_index(
+            &stored.installation,
+            reader,
+            crate::document::IndexRow {
+                id: id.parse().unwrap(),
+                headers: &["ID".into()],
+                cells: &[id.into()],
+                title: "Fiche",
+                status: "Résolu",
+                category: "",
+                modified,
+                reliable,
+            },
+        )
+        .unwrap();
+        let now = chrono::DateTime::parse_from_rfc3339("2026-01-17T00:00:00+00:00").unwrap();
+        let state = crate::document::Modification::classify(
+            seed.capture_modification().as_ref(),
+            (mode != "absent").then_some(&stored),
+            reader,
+            now,
+        )
+        .unwrap();
+        assert_eq!(state, case["state"], "{mode}");
+    }
+}
+
+#[test]
+fn saved_summary_reopens_exact_run_with_changed_date_and_no_online_selection() {
+    let data = ledger();
+    let ctx: Context = serde_json::from_value(data["context"].clone()).unwrap();
+    let tmp = Temp::new();
+    let id;
+    {
+        let db = tmp.open(&ctx);
+        let j = db.journal(Role::Tech, &|| Ok(())).unwrap();
+        let owner = j.begin(&ctx, "all", "", None, false).unwrap();
+        id = owner.id().to_owned();
+        j.freeze(&owner, &Plan{
+            ids:Some(["1".to_string()].into_iter().collect()),
+            scope:json!({"enabled":true,"text":"date"}),
+            inventory:json!({"selected":1,"installation":ctx.installation,"sourceUrl":format!("{}/front/ticket.php",ctx.installation)})
+        }).unwrap();
+        j.index(&owner, index(&ctx, &[row(&data, "seeds", "1")], ""))
+            .unwrap();
+        save(&j, &owner, &data, "1").unwrap();
+        let changed = Doc::from_index(
+            &ctx.installation,
+            &ctx.reader_signature,
+            crate::document::IndexRow {
+                id: 1,
+                headers: &["ID".into()],
+                cells: &["1".into()],
+                title: "Fiche synthétique 1",
+                status: "Résolu",
+                category: "Matériel",
+                modified: "2026-01-17 09:00:00",
+                reliable: Some((
+                    chrono::DateTime::parse_from_rfc3339("2026-01-17T09:00:00Z").unwrap(),
+                    1,
+                )),
+            },
+        )
+        .unwrap();
+        j.confirm(&owner, &changed, true).unwrap();
+        j.verified(&owner, true, true).unwrap();
+        j.finish(&owner, "completed", &[]).unwrap();
+    }
+    let db = tmp.open(&ctx);
+    let j = db.journal(Role::Tech, &|| Ok(())).unwrap();
+    let later = j.begin(&ctx, "all", "", None, false).unwrap();
+    let mut result = json!({"state":{},"available":false});
+    j.saved_summary(&mut result).unwrap();
+    assert_eq!(result["available"], false);
+    assert_eq!(result["state"]["scopeRunId"], id);
+    assert_eq!(result["scope"]["text"], "date");
+    assert_eq!(result["coverage"]["changed"], 1);
+    assert_eq!(result["coverage"]["complete"], 0);
+    assert_eq!(result["coverage"]["toRead"], 1);
+    assert_eq!(result["inventory"]["selected"], 1);
+    assert_eq!(j.report(later.id()).unwrap()["status"], "running");
+}

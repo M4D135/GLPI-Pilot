@@ -64,9 +64,20 @@ impl Journal<'_> {
         let Some(r) = self.catalog()?.into_iter().find(|r| r.status != "running") else {
             return Ok(());
         };
+        self.summary_for_run(&r, model)?;
+        if let Some(plan) = self.plan_for_run(&r)? {
+            model["scope"] = plan.scope.clone();
+            model["state"]["scope"] = plan.scope;
+            model["state"]["scopeRunId"] = json!(plan.run_id);
+            model["inventory"] = plan.inventory;
+            model["coverage"] = plan.coverage;
+        }
+        self.guard()
+    }
+    fn summary_for_run(&self, r: &Run, model: &mut Value) -> Result<()> {
         let report = self.report(&r.id)?;
         let mut quality = self.ready_now(&r.id)?;
-        let receipt = self.reception(&r, 0)?;
+        let receipt = self.reception(r, 0)?;
         for k in ["withIndexedSolution", "indexedSolutions"] {
             quality[k] = receipt[k].clone();
         }
@@ -117,31 +128,7 @@ impl Journal<'_> {
         let Some(r) = self.matching(ctx, "")? else {
             return Ok(());
         };
-        let report = self.report(&r.id)?;
-        let mut quality = self.ready_now(&r.id)?;
-        let receipt = self.reception(&r, 0)?;
-        for k in ["withIndexedSolution", "indexedSolutions"] {
-            quality[k] = receipt[k].clone();
-        }
-        let n = r.targeted;
-        let missing = quality["missingContent"].as_u64().ok_or(IO)? as usize;
-        let complete = n.saturating_sub(quality["incomplete"].as_u64().ok_or(IO)? as usize);
-        let fresh = n.saturating_sub(quality["unconfirmed"].as_u64().ok_or(IO)? as usize);
-        let saved = n.saturating_sub(missing);
-        model["availability"] = json!({"runId":r.id,"checkedAt":time(),"observed":n,"stored":saved,"complete":complete,
-            "partial":saved.saturating_sub(complete),"missing":missing,"confirmed":fresh,"unconfirmed":saved.saturating_sub(fresh),"invalid":0,"archived":0});
-        model["state"]["runId"] = json!(r.id);
-        model["state"]["state"] = json!(match r.status.as_str() {
-            "completed" if report["isSuccessful"] == true && quality["isReady"] == true =>
-                "completed",
-            "completed" | "failed" => "attention",
-            "cancelled" => "interrupted",
-            s => s,
-        });
-        model["state"]["held"] = json!(matches!(
-            model["state"]["state"].as_str(),
-            Some("interrupted" | "attention" | "paused" | "stopped")
-        ));
+        self.summary_for_run(&r, model)?;
         model["state"]["lastSuccess"] = json!(get::<String>(
             &self.db.db,
             &format!("capture-v1/success/{}", ctx.fingerprint)
@@ -155,8 +142,6 @@ impl Journal<'_> {
                 model["inventory"] = plan.inventory;
             }
         }
-        model["report"] = report;
-        model["readiness"] = quality;
         self.guard()
     }
 }

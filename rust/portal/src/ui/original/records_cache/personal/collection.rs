@@ -263,6 +263,7 @@ impl Session {
                 if let Some(saved) = ctx.saved {
                     response["scope"] = saved.scope.clone();
                     response["coverage"] = saved.coverage.clone();
+                    response["preflight"] = ctx.preflight(saved.checked, saved.reliable);
                     response["inventory"] = saved.inventory.clone();
                 } else {
                     response["inventory"] = input.inventory()

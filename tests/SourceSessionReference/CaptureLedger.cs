@@ -41,6 +41,29 @@ internal static class CaptureLedger
     static TicketLibraryCaptureContext Context(string name)=>new(Site,new string(name=="other"?'b':'a',64),
         name=="wide"?TicketLibraryAcquisition.AllTabsReader:TicketLibraryAcquisition.ReaderSignature);
 
+    // Keep clock, reader and stored body identical to captureledger-session.json.
+    internal static IEnumerable<object> Classifications()
+    {
+        foreach(var mode in new[]{"same","raw","stamp","precision","uncertain","conflict","pending","partial","absent","reader"}){
+            var id=mode=="partial"?"2":"1";
+            var b=Body(id);
+            var original=Seed(id);
+            var doc=(TicketLibraryDocument)typeof(TicketLibraryRules)
+                .GetMethod("FromDetail",BindingFlags.Static|BindingFlags.NonPublic)!
+                .Invoke(null,[original,b.Detail,b.Coverage,b.ReaderSignature])!;
+            var seed=Seed(id);
+            if(mode=="raw")seed.LastModifiedRaw="15/01/2026 09:00:00";
+            if(mode=="stamp")seed.LastModifiedAt=seed.LastModifiedAt!.Value.AddSeconds(1);
+            if(mode=="precision")seed.LastModifiedPrecision="minutes";
+            if(mode=="uncertain")seed.LastModifiedReliable=false;
+            if(mode=="conflict")doc.Conflicts=1;
+            if(mode=="pending")doc.ConfirmationPending=true;
+            var reader=mode=="reader"?TicketLibraryAcquisition.AllTabsReader:TicketLibraryAcquisition.ReaderSignature;
+            var state=LibraryCollectionScopePlanner.Classify(seed,mode=="absent"?null:doc,reader);
+            yield return new{mode,id,reader,seed.LastModifiedRaw,seed.LastModifiedAt,seed.LastModifiedPrecision,seed.LastModifiedReliable,state};
+        }
+    }
+
     public static async Task Run(string path)
     {
         if(File.Exists(path))throw new IOException("Expected a new output file");

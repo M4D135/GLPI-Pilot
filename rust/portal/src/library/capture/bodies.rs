@@ -133,6 +133,7 @@ impl Journal<'_> {
         }
         self.record(owner, &seed.key, |table, _run, e| {
             e.final_seen = true;
+            e.modified = seed.capture_modification();
             if !e.read && !e.reused {
                 return Ok(());
             }

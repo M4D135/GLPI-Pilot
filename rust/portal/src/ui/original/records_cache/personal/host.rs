@@ -257,6 +257,9 @@ impl Host {
                 return self.monitor_collection(web, op, a, available, &entities);
             }
             let mut prefs = crate::library::sharing::Settings::default();
+            let preview = op == "library.collection.preview" && a["scope"]["enabled"] == true;
+            let read_plan = op == "library.collection.scope"
+                && a.get("column").is_none_or(|v| v.is_null() || v == "");
             let mut library = None;
             let mut home: Option<String> = None;
             let mut _lock = None;
@@ -268,9 +271,7 @@ impl Host {
                 }
                 let site_home = archives::site(settings)?;
                 prefs = crate::library::sharing::Settings::load(&base, &site_home, role)?;
-                if (op == "library.collection.preview" && a["scope"]["enabled"] == true)
-                    || op == "library.collection.scope" && a["column"].is_null()
-                {
+                if preview || read_plan {
                     library = crate::library::Library::existing_local(&base, &site_home, role)?;
                 }
                 home = Some(site_home);
@@ -278,16 +279,16 @@ impl Host {
             let (zone, order) = prefs.collection_clock();
             let mut deferred = std::collections::BTreeMap::new();
             let mut saved = None;
-            if (op == "library.collection.preview" && a["scope"]["enabled"] == true
-                || op == "library.collection.scope" && a["column"].is_null())
-                && let (Some(db), Some(home)) = (&library, &home)
-                && let Ok((capture_ctx, _, _)) = self.collection_proof(home)
-                && let Ok(journal) = db.journal(role, &guard)
+            // A failed journal read must not silently clear exclusions.
+            if let (Some(db), Some(home)) = (&library, &home)
+                && self.relais_live.connection_active()
             {
-                if op == "library.collection.preview" {
-                    deferred = journal.deferrals(&capture_ctx).unwrap_or_default();
+                let (capture_ctx, _, _) = self.collection_proof(home)?;
+                let journal = db.journal(role, &guard)?;
+                if preview {
+                    deferred = journal.deferrals(&capture_ctx)?;
                 } else {
-                    saved = journal.saved_plan(&capture_ctx).ok().flatten();
+                    saved = journal.saved_plan(&capture_ctx)?;
                 }
             }
             let lookup = |number: &str| {

@@ -1,6 +1,61 @@
 //! Body confirmation is possible only for the run which observed the exact
 //! provisional revision. Last-modified is a GLPI timestamp, not a local clock.
 use super::*;
+
+/// A compact observation from the GLPI index. A missing or ambiguous date
+/// cannot be reconstructed from today's copy of a ticket.
+#[derive(Clone, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct Modification {
+    raw: String,
+    instant: String,
+    seconds: i64,
+}
+impl Modification {
+    pub(crate) fn classify(
+        observed: Option<&Self>,
+        stored: Option<&Doc>,
+        reader: &str,
+        now: DateTime<FixedOffset>,
+    ) -> Result<&'static str> {
+        let Some(doc) = stored else {
+            return Ok("missing");
+        };
+        let stamp = match observed {
+            Some(m) if matches!(m.seconds, 1 | 60) && !m.raw.is_empty() && valid(&m.raw, 1000) => {
+                Some((at(&m.instant)?, m.seconds))
+            }
+            Some(_) => return Err(BAD),
+            None => None,
+        };
+        let raw = observed.map_or("", |m| m.raw.as_str());
+        let state = doc.collection_status(raw, stamp, now).0;
+        if state == "complete"
+            && reader != "glpi-browser-library-v4-confirmed"
+            && reader != doc.reader_signature
+        {
+            return Ok("unconfirmed");
+        }
+        Ok(state)
+    }
+}
+impl Doc {
+    pub(crate) fn capture_modification(&self) -> Option<Modification> {
+        if !self.capture_dated() {
+            return None;
+        }
+        Some(Modification {
+            raw: self.seed.last_modified_raw.clone(),
+            instant: self.seed.last_modified_at.clone()?,
+            seconds: match self.seed.last_modified_precision.as_str() {
+                "seconds" => 1,
+                "minutes" => 60,
+                _ => return None,
+            },
+        })
+    }
+}
+
 impl Doc {
     #[cfg(test)]
     pub(crate) fn capture_example(&self, id: usize) -> Self {

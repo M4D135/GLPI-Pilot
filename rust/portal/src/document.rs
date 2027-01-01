@@ -1,5 +1,6 @@
 //! Public v1 GLPI-Pilot ticket contract. Private desk data is never a source.
 mod capture;
+pub(crate) use capture::Modification;
 mod native_capture;
 pub(crate) use native_capture::IndexRow;
 pub(crate) mod corpus;

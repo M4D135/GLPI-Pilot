@@ -15,9 +15,12 @@ pub(super) fn identity(ctx: &Context<'_>) -> Local<String> {
             file.table.headers,
             file.table.rows().len(),
             file.mapping.interpretation(),
-            ctx.work.settings["ticketDetails"],
-            ctx.zone,
-            ctx.order
+            Selection::binding(
+                ctx.work.settings,
+                ctx.zone,
+                ctx.order,
+                proof["scopeFingerprint"].as_str().unwrap_or_default()
+            )
         ])
         .to_string(),
     ))

@@ -8,12 +8,13 @@ internal static class ScopePlanner
 {
     const string Url="https://scopes.invalid/glpi/front/ticket.php";
     static JsonSerializerOptions Json=>PilotApplication.Json;
-    public static async Task Run(string path)
+    public static async Task Run(string path, bool withJournal=false)
     {
         if(File.Exists(path))throw new IOException("Expected a fresh output file");
         CultureInfo.CurrentCulture=CultureInfo.GetCultureInfo("fr-FR");
         var cases=new List<object>();
-        foreach(var mode in new[]{"verified","unconfirmed","missing","partial","local","empty"}){
+        var modes=withJournal ? new[]{"deferred"} : new[]{"verified","unconfirmed","missing","partial","local","empty"};
+        foreach(var mode in modes){
             await using var f=new SessionFixture(loadResult:false);
             var root=Path.GetFullPath(f.Root);
             if(AppPaths.TestDataRoot!=root||Path.GetFullPath(AppPaths.DataRoot)!=root||
@@ -33,31 +34,55 @@ internal static class ScopePlanner
                 settings.Dashboard.ColumnMappings[key]=name;
             settings.Sources.Single(s=>s.Id==SessionFixture.ProfileA).Capture(settings);
             if(mode!="missing")f.App.LoadSessionFixture(v);
+            if(withJournal)await CollectionPlanner.Prepare(f, root);
             var revision=f.App.Revision;
             var calls=new List<object>();
-            string preview="",alias="";
+            string preview="";
+            var aliases=new Dictionary<string,string>();
             var serial=0;
             async Task Step(string name,object input,string role="tech")
             {
                 f.App.UseOperatorFixture(role);f.Events.Clear();
                 var args=JsonSerializer.SerializeToNode(input,Json)!.AsObject();
-                if(preview!=""&&args["previewToken"]?.ToString()==preview)args["previewToken"]=alias;
+                if(args["previewToken"] is JsonValue supplied && aliases.TryGetValue(supplied.ToString(),out var old))args["previewToken"]=old;
                 JsonNode? result=null;string error="";
                 try{result=JsonSerializer.SerializeToNode(await f.Call("library.collection."+name,input),Json);}
                 catch(Exception e)when(e is InvalidDataException or InvalidOperationException or ArgumentException or IOException){error=e.Message;}
                 if(result?["previewToken"] is JsonValue token&&token.ToString().Length>0){
                     preview=token.ToString();
                     if(!Guid.TryParseExact(preview,"N",out _))throw new InvalidDataException("Invalid selection key");
-                    alias=(++serial).ToString("x32");
+                    var alias=(++serial).ToString("x32");
+                    aliases.Add(preview,alias);
                     result["previewToken"]=alias;
                 }
                 if(f.App.Revision!=revision)throw new InvalidDataException("Scope changed the source");
-                calls.Add(new{role,name,input=args,result,error});
+                if(withJournal)calls.Add(new{role,name,input=args,result,error,otherSource=settings.ActiveSourceId!=SessionFixture.ProfileA});
+                else calls.Add(new{role,name,input=args,result,error});
             }
             await Step("scope",new{column="Statut"});
             await Step("scope",new{});
             await Step("queues",new{previewToken="unknown"});
             await Step("preview",new{scope=new{enabled=true}});
+            if(withJournal){
+                if(preview=="")throw new InvalidDataException("The synthetic preview did not open");
+                await Step("queues",new{previewToken=preview});
+                await Step("queues",new{previewToken=preview,offset=1});
+                await Step("queues",new{previewToken=preview,offset=25});
+                for(int index=0;index<8;index++)await Step("queues",new{previewToken=preview,index});
+                await Step("queues",new{previewToken=preview,index=6,offset=1});
+                await Step("queues",new{previewToken=preview,index=8});
+                await Step("queues",new{previewToken=preview},"user");
+                var first=preview;
+                await Step("preview",new{scope=new{enabled=true,ticketIds=new[]{"7","42"}}});
+                await Step("queues",new{previewToken=first});
+                await Step("queues",new{previewToken=preview});
+                await Step("queues",new{previewToken=preview,index=0});
+                var prior=settings.ActiveSourceId;
+                settings.ActiveSourceId=SessionFixture.ProfileB;
+                await Step("queues",new{previewToken=preview});
+                settings.ActiveSourceId=prior;
+                await Step("queues",new{previewToken=preview});
+            }
             if(mode=="verified"){
                 await Step("scope",new{},"user");
                 await Step("scope",new{column="Assigné",search="ALI",limit=1});
@@ -79,7 +104,8 @@ internal static class ScopePlanner
             cases.Add(new{mode,revision,v.Headers,v.Rows,v.ExtractedAt,v.Complete,v.ExpectedTotal,v.SourceUrl,v.Provenance.RunId,v.Provenance.ScopeFingerprint,
                 v.Provenance.SourceKind,v.Provenance.ScopeVerified,settings.Dashboard.ColumnMappings,calls});
         }
-        await File.WriteAllTextAsync(path,JsonSerializer.Serialize(new{cases},Json));
+        object evidence=withJournal ? new{passes=CollectionPlanner.Passes,classifications=CaptureLedger.Classifications(),cases} : new{cases};
+        await File.WriteAllTextAsync(path,JsonSerializer.Serialize(evidence,Json));
     }
     private static ExtractionResult Data() => new()
     {

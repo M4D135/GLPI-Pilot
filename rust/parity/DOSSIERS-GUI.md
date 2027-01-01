@@ -49,3 +49,12 @@ Les événements de collecte (`library.collection.events`) restent lisibles sans
 `library.collection.get` sans fenêtre connectée restitue désormais le dernier passage terminé : `Journal::saved_summary` remplit, en lecture seule et sans écrire dans le journal, le rapport, la disponibilité et la préparation du modèle de `original_read`, et le plafond de fenêtre passe de 10000 à 25 comme la 6.4. Le plan gelé du passage et la liaison d’installation des relevés restaurés restent à raccorder ; l’opération reste partielle dans la matrice.
 
 `library.collection.scope` sans colonne restitue le dernier plan figé : `Journal::saved_plan` sert le périmètre et l’inventaire du passage le plus récent du contexte et recalcule la couverture sur ses identifiants depuis la bibliothèque actuelle, quand la session connectée fournit la preuve de contexte. Sans session, le relevé vérifié reste la réponse ; la couverture par dates et la reprise des relevés restaurés restent à raccorder, l’opération reste partielle dans la matrice.
+
+
+## Lot 74 — Planificateur de collecte
+
+Le cas `--collectionplanner` prépare deux passages dans un profil temporaire puis interroge la version 6.4. Les 24 appels couvrent deux lectures du périmètre, deux aperçus et vingt demandes de files. Un refus d’accès suivi d’un dépassement de délai maintient l’exclusion. Le test vérifie les motifs, les candidats, la pagination, les droits et le rejet d’un jeton provenant d’une sélection antérieure ou d’une autre source. Le rejeu Rust rouvre la bibliothèque entre les passages et avant la consultation.
+
+La date de modification observée, sa représentation d’origine et sa précision accompagnent maintenant chaque entrée datée. Les anciennes pages restent lisibles. Quand cette preuve manque, une fiche complète ne peut pas être déclarée à jour. La référence contient dix décisions de classement de la version 6.4, dont les changements de date et de précision, les conflits et le changement de lecteur.
+
+Hors session, le bilan utilise le plan du passage terminé qu’il présente, même si un autre passage vient de commencer. Une erreur de lecture du journal remonte à la fenêtre au lieu de produire des files sans exclusions. Le rétablissement du lien entre un relevé GLPI conservé et son installation reste à vérifier. Les opérations restent partielles.
