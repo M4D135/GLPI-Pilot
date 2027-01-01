@@ -1,5 +1,7 @@
 //! Adapt the embedded ticket list, command palette and density styles. Never serve
 //! these additions to a remote page or overwrite the shared 6.4 bundle.
+#[path = "comfort/icons.rs"]
+mod glyphs;
 use std::sync::OnceLock;
 
 const MENU: &str = "action('Choisir les colonnes',";
@@ -8,7 +10,8 @@ const JS: &str = include_str!("comfort/compact.js");
 const CSS: &str = concat!(
     include_str!("comfort/compact.css"),
     include_str!("comfort/desktop.css"),
-    include_str!("comfort/trio.css")
+    include_str!("comfort/trio.css"),
+    include_str!("comfort/surfaces.css")
 );
 const PALETTE: &str = "js/command-palette.js";
 const DESK: &str = include_str!("comfort/desk.js");
@@ -64,18 +67,31 @@ fn anchor<'a>(raw: &str, from: &'a str) -> std::borrow::Cow<'a, str> {
 }
 
 fn extension(key: &str) -> Option<&'static Extension> {
+    static ICONS: Extension = Extension::new(
+        &[(
+            "'stroke-width':'1.7'",
+            "'stroke-width':name==='funnel'?'2':'1.75','data-glyph':name",
+            1,
+        )],
+        glyphs::DESKTOP,
+    );
     static TOOLS: Extension = Extension::new(&[(COMMANDS, AUGMENT, 1)], DESK);
     static SHEET: Extension = Extension::new(&[], CSS);
     static SHORTCUTS: Extension = Extension::new(
         &[(
             "const delta=direction(event);",
-            "if(event.target?.closest?.('.gp-tabs,.gp-caption,.gp-divider,.gp-popup'))return;const delta=direction(event);",
+            "if(event.target?.closest?.('.gp-tabs,.gp-caption,.gp-divider,.gp-popup,.gp-side-handle'))return;const delta=direction(event);",
             1,
         )],
         "",
     );
     static RECORDS: Extension = Extension::new(
         &[
+            (
+                "editFilters(ctx,data,view,load),{icon:'search'}",
+                "editFilters(ctx,data,view,load),{icon:'funnel'}",
+                1,
+            ),
             (
                 r###"return column.sourceIndex===f.id?el('div',{class:'tickets-cache-cell'}"###,
                 r###"if(state.tabbedDesk&&column.sourceIndex===f.status){
@@ -326,6 +342,11 @@ fn extension(key: &str) -> Option<&'static Extension> {
             ),
             ("GLPI-AIPilot", "GLPI Pilot", 7),
             (
+                "icon(page.icon||'layers')",
+                "icon(state.tabbedDesk&&page.id==='records'?'ticket':(page.icon||'layers'))",
+                1,
+            ),
+            (
                 "const items=navigationModel(pages,state.settings.interface||{});",
                 "const items=navigationModel(pages,state.settings.interface||{}).filter(p=>!state.externalAssistant||!['assistant','relais'].includes(p.id));",
                 1,
@@ -461,6 +482,16 @@ fn extension(key: &str) -> Option<&'static Extension> {
     );
     static PATH: Extension = Extension::new(
         &[
+            (
+                "importLocalTestFile(ctx), { icon: 'folder' }",
+                "importLocalTestFile(ctx), { icon: 'upload' }",
+                1,
+            ),
+            (
+                "prepareCurrentTicket,{icon:'layers'",
+                "prepareCurrentTicket,{icon:'tools'",
+                1,
+            ),
             (
                 r###"button('Assistant', () => ctx.navigate('assistant')"###,
                 r###"button(ctx.state.externalAssistant?'Ouvrir Relais':'Assistant', () => ctx.navigate('assistant')"###,
@@ -769,6 +800,7 @@ fn extension(key: &str) -> Option<&'static Extension> {
         "js/pages/relais.js" => &REQUEST,
         "js/pages/relais-pilot.js" => &PILOT,
         "js/app.js" => &EXTERNAL,
+        "js/ui.js" => &ICONS,
         "js/pages/workplace-actions.js" => &ANSWERS,
         "js/pages/library-collection.js" => &RESUME,
         "js/pages/home-workspace.js" => &HOME,

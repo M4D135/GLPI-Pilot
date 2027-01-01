@@ -15,10 +15,7 @@ html.gp-standard #app .shell {
  & .workspace .page-heading {margin:3px 0}
  & .statusbar {height:72px;min-height:72px;padding-top:40px;background:var(--surface);font-size:12px}
  & .gp-message {height:40px}
- & .sidebar {background:var(--surface)}
- & .sidebar .nav-item {min-height:32px;padding:4px 10px;gap:9px;font-size:13px;border-radius:7px;box-shadow:none;background:none;color:var(--muted)}
- & .sidebar .nav-item .icon {padding:0;width:17px;height:17px;background:none;color:inherit;box-shadow:none}
- & .sidebar .nav-item[aria-current],& .sidebar .nav-item:hover {color:var(--accent);background:var(--bg);border-color:var(--border)}
+ & .sidebar .nav-item {min-height:36px;padding:4px 7px;gap:9px;font-size:13px;border-radius:9px}
  & .top-actions .search-command {margin-right:0;min-width:212px;border-color:transparent}
  & .gp-mark {margin-right:auto;border:1px solid var(--border);background:var(--surface-2)}
  & .topbar {padding-inline:24px;gap:8px;background:var(--surface);border-color:var(--border)}
@@ -27,6 +24,7 @@ html.gp-standard #app .shell {
  & .gp-scope {max-height:34vh}
  & .gp-scope button {min-height:28px}
  & .gp-arrange .icon {width:15px;height:15px;color:var(--muted)}
+ & .sidebar .nav-item>.icon {width:27px;height:27px;padding:5px}
  & .gp-desk {border-radius:5px}
 }
 @media(max-width:1450px){
@@ -53,7 +51,9 @@ html.gp-standard #app .workspace .tickets-workspace.gp-trio {
  & .gp-caption {position:absolute;height:33px;cursor:grab;user-select:none;touch-action:none;display:flex;align-items:center;gap:7px;min-width:0;background:var(--bg);padding-inline:11px 6px;font-size:12px;
    border:var(--edge);border-bottom:0;border-radius:6px 6px 0 0;z-index:2}
  & .gp-caption .icon {width:15px;height:15px;color:var(--muted)}
- & .gp-caption button {margin-left:auto;background:none;border:0;padding:4px;box-shadow:none;min-height:25px}
+ & .gp-caption button {flex:none;justify-content:center;min-height:26px;height:26px;width:26px;padding:3px;background:none;border:0;box-shadow:none}
+ & .gp-caption button:first-of-type {margin-left:auto}
+ & .gp-caption button+button {margin-left:-5px}
  & .gp-caption button:hover {background:var(--accent-soft)}
  & .gp-caption button span {position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
  & [data-part=list] {inset:var(--list-bar)}
@@ -66,6 +66,17 @@ html.gp-standard #app .workspace .tickets-workspace.gp-trio {
  }
  & .tickets-list-pane {position:absolute;inset:var(--list-body);display:flex;flex-direction:column;gap:4px;padding-top:54px}
  & .tickets-list-pane>* {flex-shrink:0}
+ @media(max-height:754px) {
+  & .tickets-list-pane {
+    & .ticket-tools-context .ticket-tools-nav {padding-block:0}
+    & .tickets-source-list {gap:3px;padding-block:2px}
+    & .tickets-source-list .button,& .ticket-tools-context .ticket-tool {min-height:26px;padding-block:2px}
+    & .tickets-source-list [data-selected-count="0"] {min-height:24px}
+    & .tickets-search-rail :is(input,select) {height:28px;min-height:26px}
+    & .tickets-record-grid .table-scroll {max-height:256px}
+    & .tickets-record-grid table.data-table th {padding-block:3px}
+  }
+ }
  & .tickets-source-list>:empty {display:none}
  & .tickets-source-list>.tickets-work-scope,& .tickets-source-list>.tickets-search-rail,& .tickets-source-list>[data-selected-count] {margin:0}
  & .tickets-record-grid table.data-table .tickets-cache-cell .button {min-height:22px;padding:1px 5px}
@@ -99,14 +110,14 @@ html.gp-standard #app .workspace .tickets-workspace.gp-trio {
  & .tickets-search-rail {display:flex;gap:5px;flex-wrap:nowrap}
  & .tickets-source-list .button,& .button {border-radius:6px;padding:4px 8px;gap:6px;min-height:30px;font-size:12px;box-shadow:none}
  & .tickets-work-scope {gap:6px}
- & .tickets-record-grid .table-scroll {max-height:max(210px,calc(100dvh - 514px));border:var(--edge);border-radius:6px}
+ & .tickets-record-grid .table-scroll {max-height:max(258px,calc(100dvh - 514px));border:var(--edge);border-radius:6px}
  & .tickets-record-grid table.data-table tr.tickets-current-row td {background:var(--accent-soft)}
  & .tickets-record-grid table.data-table tr.tickets-current-row td:first-child {box-shadow:inset 3px 0 var(--accent)}
  & .tickets-record-grid table.data-table th {color:var(--accent)}
  & .tickets-record-grid .record-column-heading {display:flex;flex-direction:row;align-items:center}
  & .record-column-heading button {flex:1;min-width:0;font-size:12px;text-align:left;color:var(--accent);white-space:nowrap;overflow:hidden}
  & .record-column-heading input:placeholder-shown:not(:focus) {width:22px;min-width:22px;border:none;border-radius:3px;
-  color:var(--muted);background:center/14px 14px no-repeat url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M1 2H15L9.5 8v5L6.5 14V8Z' stroke='%23576e8f' fill='none'/%3E%3C/svg%3E")}
+  color:var(--muted);background:center/14px 14px no-repeat url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M4 5H20L14 12.5V19L10 17V12.5Z' stroke='%23576e8f' stroke-width='2' stroke-linejoin='round' fill='none'/%3E%3C/svg%3E")}
  & .record-column-heading input::placeholder {color:transparent}
  & .record-column-heading input:is(:focus,:not(:placeholder-shown)) {width:65%;min-width:44px}
  & .gp-case,& .gp-events,& .tickets-opening {position:absolute;inset:var(--case-body)}
@@ -127,7 +138,7 @@ html.gp-standard #app .workspace .tickets-workspace.gp-trio {
  & .tickets-source-facts>div strong {font-size:13px}
  & .tickets-actionbar {grid-area:2/1;flex-direction:row;flex-wrap:wrap;gap:6px}
  & .tickets-actionbar:before {content:'Actions';font-size:16px;font-weight:700;width:100%;border-bottom:var(--edge);padding-bottom:8px;margin-bottom:3px}
- & .tickets-path {position:absolute;inset:var(--case-bar);margin:2px 39px 0 140px;padding:0;z-index:3;display:flex;flex-wrap:nowrap;gap:5px;align-items:center;height:29px;overflow:auto;scrollbar-width:thin;background:var(--bg);border:none;box-shadow:none}
+ & .tickets-path {position:absolute;inset:var(--case-bar);margin:2px 70px 0 140px;padding:0;z-index:3;display:flex;flex-wrap:nowrap;gap:5px;align-items:center;height:29px;overflow:auto;scrollbar-width:thin;background:var(--bg);border:none;box-shadow:none}
  & .tickets-path .tickets-path-title {display:none}
  & .tickets-path .toolbar {display:flex;align-items:center;flex-wrap:nowrap;gap:4px}
  & .tickets-path .button {white-space:nowrap;min-height:25px;height:25px;padding:2px 5px;background:none;border:0;color:var(--accent)}
@@ -209,10 +220,16 @@ html.gp-standard #app .workspace .tickets-workspace.gp-trio {
  & .ticket-tools-context {overflow-x:auto;scrollbar-width:thin}
  & .tickets-workspace-heading .tickets-receipt {min-width:0}
  @container (max-width:710px) {
-   & .tickets-work-scope {flex-wrap:wrap}
+   & .tickets-work-scope {flex-wrap:wrap;gap:4px}
+   & .tickets-work-scope .button {gap:4px;padding-inline:5px}
+   & .ticket-context-summary:has(>strong:only-child) {display:none}
+   & [data-selected-count="0"]>.toolbar>button:disabled {display:none}
+   & .tickets-source-list .tickets-search-rail button[title]:has(.icon) span {
+     position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)
+   }
+   & .tickets-source-list .tickets-search-rail :is(input,select) {min-width:100px;flex:1 1 100px;width:0}
    & .tickets-search-rail {flex-wrap:wrap}
    & .tickets-search-rail button {max-width:100%}
-   & .tickets-search-rail :is(input,select) {flex:1 1 124px;width:0;min-width:120px}
    & .ticket-tools-context {flex-wrap:nowrap}
    & .ticket-tools-context .ticket-tools-nav {flex-wrap:nowrap;flex-shrink:0}
    & .ticket-tools-context .ticket-tool {font-size:11px;padding:4px 6px}

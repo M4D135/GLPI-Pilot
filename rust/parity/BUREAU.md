@@ -11,16 +11,23 @@ Ouvrir **Tickets**, puis choisir le numéro d’un ticket du relevé. À partir 
 | Glisser le titre d’un volet sur un autre | Échanger leurs places. Le premier clic sur un volet inactif lui donne la main. |
 | Alt avec une flèche sur le titre du volet | Déplacer le volet sans changer de ticket. |
 | Glisser un séparateur ou le sélectionner au clavier | Régler sa position entre 35 et 65 %. Les flèches déplacent de deux points. Entrée ou un double clic recentre. |
-| Bouton dans un titre de volet | Agrandir ce volet ou rétablir les trois. |
+| Flèche sortante dans le titre d’un volet | Détacher une copie du texte de ce volet en lecture seule. La liste, la fiche et le suivi ont chacun leur commande. |
+| Deux rectangles dans un titre de volet | Agrandir ce volet ou rétablir les trois. La même icône sur un aperçu de section réunit les sections. |
 | Répartir → Personnaliser le bureau | Choisir les trois positions, les proportions, le côté et la largeur du menu, le contenu des onglets et la hauteur des lignes. Rétablir le bureau standard recentre les volets, réordonne les onglets ouverts et remet les épingles par défaut. |
 | Glisser un onglet ou employer Alt avec gauche, droite, Début ou Fin | Modifier l’ordre des onglets. Échap ou la perte de focus annule le glissement. |
-| Menu d’onglet ou clic droit | Épingler, désépingler, déplacer ou fermer. Le bouton + rouvre les sections autorisées. |
+| Menu d’onglet ou clic droit | Épingler, désépingler, déplacer, détacher la section active si elle le permet ou fermer. Le bouton + rouvre les sections autorisées. |
 | Alt + M, Alt + R, Alt + Z | Ouvrir Répartir, réunir ou annuler un placement. |
 | Alt + P, Alt + D | Personnaliser le bureau, détacher un aperçu de la section active si elle le permet. |
 | Bord du menu latéral | Glisser pour régler la largeur ou le sélectionner et utiliser les flèches. Entrée ou un double clic revient à 214 px. |
 | Alt + Espace dans la fenêtre Windows | Choisir un placement sur l’écran courant. La fenêtre principale possède aussi une commande de changement d’écran. |
 
 Le menu peut occuper de 160 à 440 px à gauche ou à droite. La place réellement disponible peut en limiter la largeur. La hauteur des lignes se règle de 24 à 56 px par pas de 1 px. Les onglets affichent les titres, les icônes ou les deux. En mode icônes, le nom reste disponible au survol et pour le lecteur d’écran. Le bouton **Sélection** ouvre la vérification des tickets cochés avant [partage avec Relais](CONSOLE.md).
+
+### Reconnaître les commandes
+
+Les titres, le relief des cartes, le dégradé des actions principales et les couleurs des espaces reprennent la palette de GLPI Pilot. La grille conserve les libellés des statuts. En contraste renforcé, les effets de surface laissent place aux couleurs du thème. Sur un volet étroit, le survol des boutons de filtrage indique leur nom. Le texte des boutons reste dans le document pour les technologies d’assistance.
+
+Les pictogrammes communs suivent les [tracés publics de WAPTEXT](https://github.com/M4D135/WAPTEXT/tree/codex/console-wapt-27/Rust/interface). **Détacher** utilise la flèche vers le haut et la droite, **Réunir** deux rectangles, **Répartir** un volet latéral. Les dessins occupent 15 px, avec un trait de 1,75 sur 24 unités. Le filtre en entonnoir garde son trait de 2 unités. Les chevrons et les étoiles des onglets occupent 12 px. Le nom accessible est porté par le bouton. Les icônes métier et le logo restent ceux de GLPI Pilot.
 
 ### Retrouver trois dispositions
 

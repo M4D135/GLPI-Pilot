@@ -621,6 +621,14 @@
         if(shell.dataset.listPosition!=='top'||shell.dataset.casePosition!=='left'||!detail.contains(edit))fail();
         const key=(target,name,altKey=false)=>target.dispatchEvent(new KeyboardEvent('keydown',{key:name,altKey,bubbles:true,cancelable:true}));
         const bar=shell.querySelector('[data-part=list]');
+        let detached=null;
+        shell.addEventListener('pilot:detach',e=>detached=e.detail);
+        for(const glyph of ['external','copy']){
+          const svg=bar.querySelector('button svg[data-glyph="'+glyph+'"]');
+          if(!svg||svg.getAttribute('aria-hidden')!=='true'||!svg.parentElement.getAttribute('aria-label'))fail();
+          if(glyph==='external')svg.parentElement.click()
+        }
+        if(detached!=='list'||edit.value!=='Note de test')fail();
         key(bar,'ArrowRight',true);
         key(shell.querySelector('[role=separator]'),'ArrowRight');
         await tick();

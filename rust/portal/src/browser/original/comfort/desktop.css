@@ -4,7 +4,7 @@
 .gp-standard .brand{min-height:60px;padding:8px 4px;gap:8px}
 .gp-standard .brand-name{font-size:15px}
 .gp-standard .brand-subtitle{font-size:11px}
-.gp-standard .workspace{padding:6px 12px 12px;background:var(--bg);scrollbar-gutter:auto}
+.gp-standard .workspace{padding:6px 12px 12px;scrollbar-gutter:auto}
 .gp-standard .page-heading{margin:4px 0;min-height:34px}
 .gp-standard .page-heading h1{font-size:18px}
 .gp-standard .page-heading .button,.gp-standard .topbar .button{min-height:31px;font-size:12px}
@@ -69,13 +69,10 @@
 @media(max-width:1000px){.gp-standard .shell{--sidebar:180px}.gp-menu button{padding-inline:7px}.gp-standard .workspace{padding-inline:6px}.gp-standard .breadcrumb-home,.gp-standard .breadcrumb-separator{display:none}}
 html.gp-standard #app .shell .topbar .breadcrumb-home,html.gp-standard #app .shell .topbar .breadcrumb-separator{display:none}
 html.gp-standard #app .shell .topbar .breadcrumb{flex:0 1 auto;min-width:0}
-html.gp-standard #app .shell .workspace .page-heading h1{font-size:18px;line-height:1.35;color:var(--text);background:none;-webkit-text-fill-color:currentColor;letter-spacing:-.3px}
+html.gp-standard #app .shell .workspace .page-heading h1{font-size:21px;line-height:1.28;letter-spacing:-.55px}
 html.gp-standard #app .workspace .page-heading{min-height:34px;margin:4px 0}
-html.gp-standard #app .workspace .page-content .card{border-radius:8px;box-shadow:none}
 html.gp-standard #app .workspace .page-content .button{font-size:12px;min-height:30px}
-html.gp-standard #app .workspace .page-content .button.primary{background:var(--accent-solid)}
 html.gp-standard #app .workspace .page-content td,html.gp-standard #app .workspace .page-content th{font-size:12px;line-height:1.35}
-html.gp-standard #app .sidebar{background:var(--surface-2)}
 html.gp-standard #app .workspace .gp-menu,html.gp-standard #app .workspace .gp-head{font-size:12px}
 .gp-desk .gp-tab:has([aria-current]) button:first-child{color:var(--accent)}
 html.gp-standard #app .shell{grid-template-rows:60px minmax(0,1fr) 68px}
@@ -96,7 +93,6 @@ html.gp-standard #app .shell .statusbar{position:relative;padding-top:34px;heigh
 html.gp-standard #app .shell .top-actions{flex:1;justify-content:flex-end;gap:8px}
 html.gp-standard #app .shell .top-actions .search-command{margin-right:auto;min-width:132px;background:var(--surface-2)}
 html.gp-standard #app .shell .topbar .breadcrumb{display:none}
-html.gp-standard #app .workspace{background:var(--bg)}
 html.gp-standard #app .workspace .tickets-workspace{gap:6px}
 html.gp-standard #app .workspace .tickets-workspace-heading{min-height:0;margin:0;gap:6px;font-size:12px}
 html.gp-standard #app .workspace .tickets-workspace-heading .toolbar{gap:4px}

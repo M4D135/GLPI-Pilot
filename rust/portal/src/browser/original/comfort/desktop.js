@@ -31,16 +31,24 @@ function mountPilotDesk(){
           b.prepend(icon('ticket'));if(item.selected)b.append(el('span',{text:total||'0'}));views.append(b)
        }
     }else{
-       views.append(btn('Tickets',()=>go('records')),btn('Planning',()=>go('interventions')),btn('Supervision',()=>go('pilot')))
+       for(const [id,glyph,label] of [['records','ticket','Tickets'],['interventions','calendar','Planning'],['pilot','chart','Supervision']]){
+          if(title(id))views.append(action(glyph,label,()=>go(id)))
+       }
     }
  };
  window.addEventListener('pilot:table-count',e=>{if(e.detail.revision===state.session.revision)queueMicrotask(updateCounts)});
 
  let model,serial=0,drag,previousFocus,suppress=false;
- const choices=()=>navigationModel(pages,state.settings.interface||{}).filter(p=>!['assistant','relais'].includes(p.id));
+ const choices=()=>navigationModel(pages,state.settings.interface||{}).filter(p=>!['assistant','relais'].includes(p.id)).map(p=>p.id==='records'?{...p,icon:'ticket'}:p);
  const title=id=>{const label=choices().find(p=>p.id===id)?.label;return id==='records'&&label==='Rechercher'?'Tickets':label};
  const blocked=()=>changingContext||profileReloading||document.querySelector('dialog[open]')||content.hasAttribute('aria-busy');
  const btn=(text,action,attrs={})=>el('button',{type:'button',text,onClick:e=>{if(!suppress&&!blocked())action(e.currentTarget)},...attrs});
+ function action(name,label,run,attrs={}){
+   const b=btn(label,run,attrs);b.prepend(icon(name));return b
+ }
+ function tool(name,label,run,attrs={}){
+   const b=action(name,'',run,{title:label,'aria-label':label,...attrs});b.classList.add('gp-tool');return b
+ }
  function close(){popup.hidden=true;popup.replaceChildren();}
  function cancel(){
    if(drag?.moved){suppress=true;setTimeout(()=>suppress=false,0)}
@@ -52,17 +60,18 @@ function mountPilotDesk(){
    content.querySelectorAll(':scope>.gp-cell').forEach(n=>n.remove());
    delete content.dataset.split;delete content.dataset.index;
  }
- function snapshot(){
+ function snapshot(part){
    if(model?.revision!==state.session.revision||!['home','records','interventions','pilot'].includes(current))return;
-   const page=content.querySelector(':scope>.page-content');
+   const page=part?content.querySelector('.gp-trio '+({list:'.tickets-list-pane',case:'.gp-case',events:'.gp-events'})[part]):content.querySelector(':scope>.page-content');
    if(!page)return;
    const texts=[];
-   for(const node of page.querySelectorAll('h2,h3,h4,thead tr,tbody tr,.metric-label,.metric-value,.empty strong,.empty p,.badge,.caption,.card-heading strong,.notice,.calendar-heading,[role=status]')){
+   for(const node of page.querySelectorAll('h2,h3,h4,thead tr,tbody tr,.metric-label,.metric-value,.empty strong,.empty p,.badge,.caption,.card-heading strong,.notice,.calendar-heading,.tickets-journal-event,.tickets-source-facts>div,[role=status]')){
      if(texts.length>=14)break;
      if(node.closest('[hidden],[aria-hidden=true],dialog,form,[contenteditable=true]')||!node.getClientRects().length)continue;
      const text=node.innerText?.trim().replace(/\s+/g,' ').slice(0,128);
      if(text&&!texts.includes(text))texts.push(text)
    }
+   if(part)return texts;
    if(!texts.length){
      const intro=choices().find(p=>p.id===current)?.description;
      if(intro)texts.push(intro)
@@ -96,10 +105,15 @@ function mountPilotDesk(){
    popup.style.top=Math.max(6,Math.min(innerHeight-popup.offsetHeight-6,r.bottom+4))+'px';
    popup.querySelector('button:not(:disabled)')?.focus({preventScroll:true})
  }
- async function project(op){
+ content.addEventListener('pilot:detach',e=>{
+   if(!blocked()&&model?.available&&current==='records'&&e.target.matches('.gp-trio')&&['list','case','events'].includes(e.detail))project('detach',e.detail)
+ });
+ async function project(op,part){
    close();
-   if(op==='detach')snapshot();
-   const request=op==='detach'?{op,tab:current,lines:readouts.get(current)}:{op};
+   if(op==='detach'&&!part)snapshot();
+   const lines=part?snapshot(part):readouts.get(current);
+   if(op==='detach'&&!lines?.length){notify('Aucun aperçu disponible dans ce volet.');return}
+   const request=op==='detach'?{op,tab:current,lines}:{op};
    try{
      const answer=await sessionApi.call('pilot.desktop',{revision:state.session.revision,request});
      if(answer.detached)notify('Aperçu ouvert dans une fenêtre en lecture seule.');
@@ -163,29 +177,28 @@ function mountPilotDesk(){
    const layout=detail=>{close();trio.dispatchEvent(new CustomEvent('pilot:ticket-layout',{detail}))};
    const list=model.modes.map(([mode,label,count])=>btn(label,()=>split(mode),{disabled:count>1&&count>model.available,dataset:{place:mode}}));
    show(anchor,[...(trio?[btn('Trio · tickets, fiche et suivi',()=>layout('trio')),btn('Agrandir le volet actif',()=>layout('zoom'))]:[]),el('strong',{text:'Répartir la section active'}),el('div',{class:'gp-choices'},...list),
-     btn('Personnaliser le bureau…',customize),
+     action('settings','Personnaliser le bureau…',customize),
      ...(selection()?[btn('Ouvrir la sélection dans Relais',()=>{close();return share()})]:[]),
-     btn('Détacher en lecture seule',()=>project('detach'),{disabled:!model.available}),
-     btn('Fermer la fenêtre de lecture',()=>project('attach')),
+     action('external','Détacher en lecture seule',()=>project('detach'),{disabled:!model.available}),
+     action('copy','Fermer la fenêtre de lecture',()=>project('attach')),
      btn('Annuler le placement',()=>send({op:'undo'}),{disabled:!model.undo}),
      el('small',{text:model.available<2?'Visitez au moins deux espaces de travail. Données et Réglages restent seuls.':'Premier clic pour activer un volet. Les aperçus restent en lecture seule.'})])
  }
  function options(anchor,tab){
    const pinned=model.pins.includes(tab);
-   show(anchor,[el('strong',{text:title(tab)}),btn(pinned?'Désépingler':'Épingler',()=>send({op:'pin',tab},tab)),
+   show(anchor,[el('strong',{text:title(tab)}),action('star',pinned?'Désépingler':'Épingler',()=>send({op:'pin',tab},tab)),
     ...(['home','records','pilot','interventions'].includes(tab)&&model.available>1?[
      btn('Placer à gauche',()=>split('left',tab)),btn('Placer à droite',()=>split('right',tab))]:[]),
     btn('Déplacer au début',()=>send({op:'move',tab,to:0},tab),{disabled:model.tabs[0]===tab}),
     btn('Déplacer à la fin',()=>send({op:'move',tab,to:model.tabs.length-1},tab),{disabled:model.tabs.at(-1)===tab}),
-    ...(tab===current&&model.available?[btn('Détacher en lecture seule',()=>project('detach'))]:[]),
-    btn('Fermer cet onglet',async()=>{
+    ...(tab===current&&model.available?[action('external','Détacher en lecture seule',()=>project('detach'))]:[]),
+    action('close','Fermer cet onglet',async()=>{
       if(tab===current){const next=model.tabs.find(t=>t!==tab&&title(t));if(!next)return;await go(next)}
       if(current!==tab){readouts.delete(tab);await send({op:'close',tab})}
     },{disabled:pinned||model.tabs.length===1})])
  }
  function render(){
    const {layout,pins,frame}=model, open=model.tabs.filter(title);updateCounts();
-   const shell=area.closest('.shell');
    sidebarWidth(frame.sidebar);
    shell.style.setProperty('--gp-rows',frame.rows+'px');
    shell.dataset.sidebar=frame.right?'right':'left';
@@ -198,7 +211,7 @@ function mountPilotDesk(){
    const records=navigation.querySelector('[data-page="records"] .nav-label');
    if(records?.textContent==='Rechercher')records.textContent='Tickets';
    menu.replaceChildren(...choices().map(p=>btn(title(p.id),()=>go(p.id))),btn('Répartir',arrange,{class:'gp-arrange'}));
-   menu.querySelector('.gp-arrange').prepend(icon('table'));
+   menu.querySelector('.gp-arrange').prepend(icon('panel'));
    tabs.replaceChildren(...open.map(tab=>{
      const select=btn(title(tab),()=>go(tab),{title:'Glisser pour déplacer ou maintenir Alt et utiliser les flèches',dataset:{tab},'aria-current':current===tab?'page':undefined});
      const meta=choices().find(p=>p.id===tab);
@@ -212,16 +225,16 @@ function mountPilotDesk(){
        if(e.altKey)send({op:'move',tab,to:model.tabs.indexOf(open[j])},tab);
        else tabs.querySelector('[data-tab="'+open[j]+'"]').focus()
      });
-     const more=btn(pins.includes(tab)?'★':'⌄',b=>options(b,tab),{'aria-label':'Options de '+title(tab)});
+     const more=tool(pins.includes(tab)?'star':'down','Options de l’onglet '+title(tab),b=>options(b,tab),{'aria-haspopup':'true'});
      return el('span',{class:'gp-tab',onContextmenu:e=>{e.preventDefault();if(!blocked())options(more,tab)}},select,more);
-   }),btn('+',a=>show(a,choices().map(p=>btn(title(p.id),()=>go(p.id)))),{'aria-label':'Ouvrir une section'}));
+   }),tool('plus','Ouvrir une section',a=>show(a,choices().map(p=>action(p.icon||'panel',title(p.id),()=>go(p.id))))));
    content.querySelectorAll(':scope>.gp-cell').forEach(n=>n.remove());
    delete content.dataset.split;delete content.dataset.index;
    if(!layout.mode||!layout.panes.every(title)||!layout.panes.includes(current))return;
    content.dataset.split=layout.mode;content.dataset.index=String(layout.panes.indexOf(current));
    for(const [i,tab] of layout.panes.entries()){
-     const label=btn(title(tab),()=>go(tab),{dataset:{tab}});
-     const head=el('div',{class:'gp-head'},label,btn('Réunir',()=>split('full'),{'aria-label':'Réunir les sections'}));
+     const label=action(choices().find(p=>p.id===tab)?.icon||'panel',title(tab),()=>go(tab),{dataset:{tab}});
+     const head=el('div',{class:'gp-head'},label,tool('copy','Réunir les sections',()=>split('full')));
      const cell=el('section',{class:'gp-cell',dataset:{index:String(i)}},head);
      if(tab===current)cell.classList.add('gp-live');
      else{
@@ -315,7 +328,7 @@ function mountPilotDesk(){
  }else if(e.altKey&&model&&!blocked()){
    const key=e.key.toLowerCase();
    if(key==='p'){e.preventDefault();customize(menu.querySelector('.gp-arrange'))}
-   if(key==='d'&&model.available){e.preventDefault();project('detach')}
+   if(key==='d'&&model.available&&!e.target.closest?.('input,textarea,select,[contenteditable=true]')){e.preventDefault();project('detach')}
    if(key==='m'){e.preventDefault();arrange(menu.querySelector('.gp-arrange'))}
    if(key==='r'&&model.layout.mode){e.preventDefault();split('full')}
    if(key==='z'&&model.undo&&!content.querySelector('.gp-trio')){e.preventDefault();send({op:'undo'})}

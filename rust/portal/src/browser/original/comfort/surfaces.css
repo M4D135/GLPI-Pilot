@@ -1,0 +1,80 @@
+/* Desktop geometry follows the three-pane view. Colours and surfaces use the
+   original GLPI palette, including its distinct night and contrast themes. */
+.gp-popup .icon,.gp-head .icon,.gp-desk .icon {width:15px;height:15px;color:var(--muted);flex:none}
+.gp-desk .gp-tab [aria-current] .icon {color:var(--accent)}
+.gp-desk button.gp-tool,.gp-head button.gp-tool {justify-content:center;min-height:26px;height:26px;width:26px;padding:3px;flex:none}
+.gp-tab .gp-tool .icon,.gp-tabs>.gp-tool .icon {width:12px;height:12px}
+.gp-desk .gp-tab button[data-tab] {padding-right:3px}
+.gp-tabs[data-titles=icons] .gp-tab button[data-tab] {padding-inline:7px}
+.gp-popup>button:has(.icon) {gap:9px}
+.gp-popup button:enabled:hover .icon {color:currentColor}
+.gp-caption button:focus-visible {outline:2px solid currentColor;outline-offset:-2px}
+.gp-caption>span {overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+@media(min-height:900px) and (min-width:1001px) {
+ html.gp-standard #app .shell:not(.nav-collapsed) .nav-primary .nav-item {min-height:57px;padding-block:8px}
+ html.gp-standard #app .shell:not(.nav-collapsed) .nav-primary .nav-space-description {display:block;font-size:11px;line-height:1.35}
+}
+@media (forced-colors:none) {
+ html.gp-standard:not([data-theme=contrast]) #app .shell {
+  --gp-key:linear-gradient(112deg,#0963bd,#5649cf);
+  --gp-lift:0 3px 12px color-mix(in srgb,var(--brand-1) 11%,transparent),inset 0 1px var(--d-highlight);
+  --gp-sheen:linear-gradient(108deg,color-mix(in srgb,var(--brand-1) 6%,var(--surface)),var(--surface) 44%,color-mix(in srgb,var(--brand-2) 6%,var(--surface)));
+  & .brand-name {font-size:16px}
+  & .nav-item[data-page=pilot] {--d-nav-tone:var(--d-violet)}
+  & .nav-item[data-page=interventions] {--d-nav-tone:var(--d-teal)}
+  & .nav-item[aria-current] {color:var(--text);border-color:color-mix(in srgb,var(--brand-2) 34%,var(--border));box-shadow:var(--gp-lift)}
+  & .nav-item[aria-current]>.icon {background:var(--gp-key);color:white}
+  & .gp-views button[aria-pressed=true] {border-radius:7px;background:color-mix(in srgb,var(--brand-1) 10%,var(--surface));box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--brand-1) 17%,transparent)}
+  & .gp-views button span {font-weight:650}
+  & .top-actions:has(.gp-mark[hidden]) .search-command {margin-right:auto}
+  & .gp-context {background:var(--gp-sheen);box-shadow:inset 0 0 0 1px var(--border);border-radius:9px}
+  & .gp-desk {border-radius:8px;box-shadow:var(--d-shadow)}
+  & .gp-tabs {background:color-mix(in srgb,var(--brand-1) 5%,var(--surface))}
+  & .gp-tab:has([aria-current]) {background:var(--surface);box-shadow:inset 0 2px var(--accent)}
+  & .gp-tab.gp-insert {box-shadow:inset 3px 0 var(--accent)}
+  & .workspace .page-heading h1 {
+    background:linear-gradient(110deg,var(--d-violet),var(--d-blue) 56%,var(--text));color:transparent;background-clip:text
+  }
+  & .workspace .page-content :is(.button.primary,.tickets-workspace-heading .button:last-child,.tickets-work-scope [aria-pressed=true]):enabled {
+    background:var(--gp-key);color:white;border-color:#ffffff21;box-shadow:0 3px 9px var(--d-glow),inset 0 1px #ffffff38
+  }
+  & .workspace .tickets-workspace.gp-trio {
+   & .tickets-path {background:transparent}
+   & .gp-caption {background:var(--gp-sheen);font-weight:600}
+   & .gp-caption>.icon {color:var(--d-blue)}
+   & .gp-caption[data-part=events]>.icon {color:var(--d-teal)}
+   & .gp-caption[data-part=case]>.icon {color:var(--d-violet)}
+   & .gp-caption button:hover .icon {color:var(--accent)}
+   & .gp-case,& .gp-events {background:color-mix(in srgb,var(--surface) 48%,var(--bg))}
+   & .tickets-panel-heading,& .tickets-source-facts,& .tickets-actionbar,& .gp-history {
+     box-shadow:var(--d-shadow),inset 0 1px var(--d-highlight);border-color:var(--border)
+   }
+   & .gp-case>.tickets-panel-heading {
+    background:
+     radial-gradient(ellipse 42% 70% at 96% 2%,color-mix(in srgb,var(--brand-2) 16%,transparent),transparent),
+     radial-gradient(ellipse 40% 55% at 76% 108%,color-mix(in srgb,var(--brand-3) 12%,transparent),transparent),
+     var(--surface);
+    border-color:color-mix(in srgb,var(--brand-2) 20%,var(--border))
+   }
+   & .gp-case>.tickets-panel-heading h2 {font-size:17px;letter-spacing:-.35px}
+   & .tickets-source-facts>div span {font-size:10.5px;letter-spacing:.55px}
+   & .tickets-source-facts:before,& .tickets-actionbar:before,& .tickets-panel-section-title h3 {
+     letter-spacing:-.32px;color:var(--text)
+   }
+   & .tickets-record-grid table.data-table th {background:color-mix(in srgb,var(--brand-1) 4%,var(--surface))}
+   & .tickets-record-grid table.data-table tr.tickets-current-row td:first-child {box-shadow:inset 3px 0 var(--d-violet)}
+   & .tickets-record-grid .table-scroll {border-radius:8px}
+  }
+ }
+}
+/* A shortcut must never overlap the selection button when the source name grows. */
+html.gp-standard #app .shell .top-actions .search-command {flex:none}
+@media (max-height:680px) {
+ html.gp-standard #app .shell .sidebar {
+  & .nav-primary:before {display:none}
+  & .nav {gap:5px;padding-bottom:5px}
+  & .nav-utilities {padding-top:5px}
+  & .gp-scope {padding-block:3px;max-height:clamp(36px,calc(100dvh - 475px),150px)}
+  & .nav-item {min-height:32px;padding-block:2px}
+ }
+}

@@ -102,3 +102,41 @@ fn desktop_uses_the_product_name_without_changing_the_frozen_bundle() {
         comfort::check_original(name, raw, body);
     }
 }
+
+#[test]
+fn desktop_pictograms_keep_distinct_window_commands_and_original_resources() {
+    for (name, markers) in [
+        (
+            "js/ui.js",
+            [
+                "copy:'M9 9H21V21H9ZM15 5V3H3V15H5'",
+                "external:'M14 3H21V10M21 3L11 13M10 5H4V20H19V14'",
+                "panel:'M3 4H21V20H3ZM9 4V20M16 9L13 12 16 15'",
+            ],
+        ),
+        (
+            "js/app.js",
+            [
+                "action('external','Détacher en lecture seule'",
+                "tool('copy','Réunir les sections'",
+                "prepend(icon('panel'))",
+            ],
+        ),
+        (
+            "js/pages/tickets-workspace.js",
+            [
+                "icon:'external'",
+                "icon:'copy'",
+                "new CustomEvent('pilot:detach'",
+            ],
+        ),
+    ] {
+        let original = bundle::asset(name).unwrap();
+        let body = comfort::adapt(name, original);
+        let text = std::str::from_utf8(body).unwrap();
+        for marker in markers {
+            assert!(text.contains(marker), "{name}: {marker}");
+        }
+        comfort::check_original(name, original, body);
+    }
+}

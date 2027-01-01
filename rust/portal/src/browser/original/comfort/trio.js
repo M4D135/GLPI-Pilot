@@ -10,12 +10,15 @@ export function ticketPanes(ctx,shell,list,detail,heading,refresh){
   };
   const sections=['list','case','events'];
   const caption=(part,name,glyph)=>{
-    const toggle=button('Agrandir',()=>zoom(single===part?'':part),{icon:'layers',title:'Agrandir '+name,
+    const toggle=button('Agrandir',()=>zoom(single===part?'':part),{icon:'copy',title:'Agrandir '+name,
       attributes:{'aria-label':'Agrandir '+name}});
-    const node=el('div',{class:'gp-caption',dataset:{part}},paneIcon(glyph),el('span',{text:name}),toggle);
+    const title='Détacher en lecture seule · '+name;
+    const detach=button('Détacher',()=>shell.dispatchEvent(new CustomEvent('pilot:detach',{detail:part,bubbles:true})),
+      {icon:'external',title,attributes:{'aria-label':title}});
+    const node=el('div',{class:'gp-caption',dataset:{part}},paneIcon(glyph),el('span',{text:name}),detach,toggle);
     shell.append(node);return node
   };
-  const labels=[caption('list','Tickets','ticket'),caption('case','Fiche du ticket','table'),caption('events','Suivi du ticket','log')];
+  const labels=[caption('list','Tickets','ticket'),caption('case','Fiche du ticket','clipboard'),caption('events','Suivi du ticket','log')];
   let wide=false, focus='list',single='',last='',drag;
   const target=e=>e.target.closest('.gp-caption')?.dataset.part||
     (list.contains(e.target)||heading.contains(e.target)?'list':e.target.closest('.gp-events')?'events':detail.contains(e.target)?'case':'');
@@ -28,7 +31,7 @@ export function ticketPanes(ctx,shell,list,detail,heading,refresh){
     shell.dataset.zoom=single;
     if(single)activate(single);
     for(const node of labels){
-      const item=node.querySelector('button'), expanded=node.dataset.part===single;
+      const item=node.lastElementChild, expanded=node.dataset.part===single;
       item.title=expanded?'Rétablir le trio':'Agrandir '+node.firstElementChild.nextElementSibling.textContent;
       item.setAttribute('aria-label',item.title)
     }
