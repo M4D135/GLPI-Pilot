@@ -5,6 +5,9 @@ import {icon as paneIcon} from '../ui.js';
 export function ticketPanes(ctx,shell,list,detail,heading,refresh){
   const area=ctx.root.closest('#content'),media=matchMedia('(min-width:1200px) and (min-height:720px)');
   for(const item of heading.querySelectorAll('button'))if(!item.title)item.title=item.textContent;
+  const namesForButtons=()=>{
+    for(const item of shell.querySelectorAll('.tickets-path button,.tickets-search-rail button'))if(!item.title)item.title=item.textContent
+  };
   const sections=['list','case','events'];
   const caption=(part,name,glyph)=>{
     const toggle=button('Agrandir',()=>zoom(single===part?'':part),{icon:'layers',title:'Agrandir '+name,
@@ -43,7 +46,7 @@ export function ticketPanes(ctx,shell,list,detail,heading,refresh){
     node.addEventListener('keydown',e=>{
       const delta=(horizontal?{ArrowUp:-2,ArrowDown:2}:{ArrowLeft:-2,ArrowRight:2})[e.key];
       if(!delta&&!['Home','End','Enter'].includes(e.key))return;
-      e.preventDefault();set(delta?Number(node.getAttribute('aria-valuenow'))+delta:e.key==='Home'?35:e.key==='End'?65:50);store()
+      e.preventDefault();e.stopPropagation();set(delta?Number(node.getAttribute('aria-valuenow'))+delta:e.key==='Home'?35:e.key==='End'?65:50);store()
     });
     node.addEventListener('pointerdown',e=>{
       if(drag||e.button!==0)return;
@@ -80,9 +83,12 @@ export function ticketPanes(ctx,shell,list,detail,heading,refresh){
     label.tabIndex=0;
     label.title='Glisser le titre ou utiliser Alt et les flèches pour déplacer ce volet';
     label.addEventListener('keydown',e=>{
-      if(!e.altKey||!wide||single)return;
-      const delta=({ArrowLeft:-1,ArrowRight:1,ArrowUp:-1,ArrowDown:1})[e.key];if(!delta)return;
-      e.preventDefault();swap(part,order[(order.indexOf(part)+delta+3)%3])
+      if(!wide||single||e.target!==label)return;
+      const idx=order.indexOf(part);
+      const next=({ArrowLeft:(idx+2)%3,ArrowRight:(idx+1)%3,ArrowUp:(idx+2)%3,ArrowDown:(idx+1)%3,Home:0,End:2})[e.key];
+      if(next===undefined)return;
+      e.preventDefault();e.stopPropagation();
+      if(e.altKey)swap(part,order[next]);else labels.find(n=>n.dataset.part===order[next]).focus()
     });
     label.addEventListener('pointerdown',e=>{
       if(!wide||single||e.button!==0||e.target.closest('button'))return;
@@ -144,6 +150,7 @@ export function ticketPanes(ctx,shell,list,detail,heading,refresh){
       return wide
     },
     opened(text,changed=false){
+      namesForButtons();
       if(context){context.textContent=text;context.hidden=false}
       if(wide&&!changed){if(single==='list')zoom('');activate('list')}
     },

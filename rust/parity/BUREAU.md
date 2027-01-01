@@ -12,11 +12,19 @@ Ouvrir **Tickets**, puis choisir le numéro d’un ticket du relevé. À partir 
 | Alt avec une flèche sur le titre du volet | Déplacer le volet sans changer de ticket. |
 | Glisser un séparateur ou le sélectionner au clavier | Régler sa position entre 35 et 65 %. Les flèches déplacent de deux points. Entrée ou un double clic recentre. |
 | Bouton dans un titre de volet | Agrandir ce volet ou rétablir les trois. |
-| Répartir → Personnaliser le bureau | Choisir les trois positions, les proportions, la largeur du menu et la hauteur des lignes. Rétablir le bureau standard recentre les volets, réordonne les onglets ouverts et remet les épingles par défaut. |
+| Répartir → Personnaliser le bureau | Choisir les trois positions, les proportions, le côté et la largeur du menu, le contenu des onglets et la hauteur des lignes. Rétablir le bureau standard recentre les volets, réordonne les onglets ouverts et remet les épingles par défaut. |
 | Glisser un onglet ou employer Alt avec gauche, droite, Début ou Fin | Modifier l’ordre des onglets. Échap ou la perte de focus annule le glissement. |
 | Menu d’onglet ou clic droit | Épingler, désépingler, déplacer ou fermer. Le bouton + rouvre les sections autorisées. |
 | Alt + M, Alt + R, Alt + Z | Ouvrir Répartir, réunir ou annuler un placement. |
+| Alt + P, Alt + D | Personnaliser le bureau, détacher un aperçu de la section active si elle le permet. |
+| Bord du menu latéral | Glisser pour régler la largeur ou le sélectionner et utiliser les flèches. Entrée ou un double clic revient à 214 px. |
 | Alt + Espace dans la fenêtre Windows | Choisir un placement sur l’écran courant. La fenêtre principale possède aussi une commande de changement d’écran. |
+
+Le menu peut occuper de 160 à 440 px à gauche ou à droite. La place réellement disponible peut en limiter la largeur. La hauteur des lignes se règle de 24 à 56 px par pas de 1 px. Les onglets affichent les titres, les icônes ou les deux. En mode icônes, le nom reste disponible au survol et pour le lecteur d’écran. Le bouton **Sélection** ouvre la vérification des tickets cochés avant [partage avec Relais](CONSOLE.md).
+
+### Retrouver trois dispositions
+
+Dans **Personnaliser le bureau**, choisir **Sauver 1**, **Sauver 2** ou **Sauver 3**. Le bouton applique les réglages du formulaire et garde aussi l’ordre et les épingles des onglets. **Remplacer** écrase uniquement l’emplacement indiqué. **Charger** remet ces réglages en conservant le travail actif, même si son onglet manquait dans la sauvegarde. **Rétablir le bureau standard** conserve les trois emplacements. Les filtres, les données, le thème et le choix des colonnes sont indépendants de ces emplacements.
 
 ## Ce qui reste local
 
@@ -36,9 +44,11 @@ printf '%s\n' \
   '{"op":"visit","tab":"records"}' \
   '{"op":"visit","tab":"interventions"}' \
   '{"op":"move","tab":"records","to":0}' \
-  '{"op":"configure","frame":{"x":50,"y":50,"sidebar":214,"rows":31,"panes":["list","case","events"]}}' \
+  '{"op":"configure","frame":{"right":true,"titles":"icons","x":50,"y":50,"sidebar":214,"rows":31,"panes":["list","case","events"]}}' \
   '{"op":"split","mode":"three","tab":"records"}' \
   '{"op":"undo"}' | glpi-pilot desk
 ```
+
+Dans le JSON, `right` vaut `false` par défaut. Les valeurs de `titles` sont `both` par défaut, `icons` et `text`. Les préférences précédentes restent lisibles. Remplacer `configure` par `store` et ajouter `"slot":1` au même niveau que `"frame"` pour mémoriser une disposition. Utiliser `{"op":"load","slot":1}` pour la rappeler.
 
 Le test Rust couvre la rotation des placements, les données interdites, la restauration après redémarrage du moteur et le changement de révision. L’exercice du bureau dans WebView2 vérifie la séparation des raccourcis et conserve le même champ de saisie. Restent à valider sur matériel les écrans multiples, les variations de DPI entre écrans et le lecteur d’écran.

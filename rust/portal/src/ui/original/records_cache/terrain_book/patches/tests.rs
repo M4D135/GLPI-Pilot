@@ -491,3 +491,15 @@ fn sitedesk_reordering_roundtrip_reserved_text_and_invalid_base64() {
         assert!(files64::field(value).starts_with("~glpi-text-v1:"));
     }
 }
+
+#[test]
+fn export_refusal_retains_the_original_contract_and_current_brand() {
+    let reason = access(Role::Tech, "admin.sites.export").unwrap_err();
+    assert_eq!(reason, ADMIN);
+    assert_eq!(
+        displayed_error(reason).as_deref(),
+        Some("Cette commande nécessite le profil Administrateur de GLPI Pilot.")
+    );
+    assert_eq!(displayed_error(DENIED), None);
+    assert!(access(Role::Admin, "admin.sites.export").is_ok());
+}

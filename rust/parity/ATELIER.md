@@ -10,7 +10,7 @@ Le registre [ATELIER.tsv](ATELIER.tsv) suit les 160 propositions indépendamment
 
 ## Bureau personnalisable
 
-VU07 reste partielle. Le [bureau](BUREAU.md) conserve les dispositions et les onglets. Le rattachement automatique des colonnes à chaque écran et le débranchement physique restent à démontrer.
+VU07 reste partielle. Le [bureau](BUREAU.md) conserve trois dispositions, les onglets et les épingles. Le menu change de côté, sa largeur se règle au pointeur ou au clavier et les lignes de 24 à 56 px sont réglables par pixel. Le rattachement automatique des colonnes à chaque écran et le débranchement physique restent à démontrer.
 
 ## Écran compact
 

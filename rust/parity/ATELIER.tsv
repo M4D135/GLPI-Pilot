@@ -5,7 +5,7 @@ VU03	Lecture à 200 %	à examiner	—	—	—
 VU04	Des statuts qui se lisent	à examiner	—	—	—
 VU05	Retour au ticket exact	à examiner	—	—	—
 VU06	L’aperçu au clavier	à examiner	—	—	—
-VU07	Ma disposition selon l’écran	partielle	browser/original/comfort/trio.js	ui/original/check/desk.js	Les volets permutent sans remplacer le champ actif. Les jeux de colonnes par écran et le débranchement restent à vérifier.
+VU07	Ma disposition selon l’écran	partielle	browser/original/comfort/trio.js	ui/original/check/desk.js	Les volets permutent sans remplacer le champ actif. Trois dispositions locales conservent les positions et les onglets. Les jeux de colonnes par écran et le débranchement restent à vérifier.
 VU08	Palette de commandes contextuelle	à examiner	—	—	—
 VU09	Présentation discrète	à examiner	—	—	—
 VU10	Fenêtres qui rendent la main	à examiner	—	—	—

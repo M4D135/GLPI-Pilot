@@ -2,6 +2,7 @@
 //! to the external process. Closing stdin revokes the link without killing
 //! other conversations in the independent application.
 use super::*;
+use glpi_pilot::console::{MAX_SELECTION, Ticket};
 use glpi_pilot::relais::{Link, View};
 use sha2::{Digest, Sha256};
 use std::fs::File;
@@ -18,6 +19,8 @@ const FAILED: &str = "Ouverture de Relais Assistant impossible.";
 // Release-independent allow list. A digest covers one exact reviewed binary.
 // 9cef73a5 supports snapshots, before the login and catalog extension.
 // e4741ca6 implements login, paged catalogs and correlated calls.
+// db8cc0fb, verified Windows desktop artifact of the shared trio.
+const DESKTOP: &str = "4ec9299e4da05bec5b07ae42cbd404f85f50ca01014e2589fda344cc953972a4";
 const CATALOG: &str = "6a6ccfabc767ee3fb40f410f910c601321cfa82149ec807860c319f71cad65b9";
 const SNAPSHOT: &str = "73bbf61831bd8b537684fb17b510d059ef5134483b897b499041107865c41487";
 fn clock() -> u64 {
@@ -58,7 +61,7 @@ impl Binary {
         let mut hash = Sha256::new();
         std::io::copy(&mut &file, &mut hash).map_err(|_| BAD_APP)?;
         let extended = match format!("{:x}", hash.finalize()).as_str() {
-            CATALOG => true,
+            CATALOG | DESKTOP => true,
             SNAPSHOT => false,
             _ => return Err(BAD_APP),
         };
@@ -234,6 +237,11 @@ pub(super) fn console(work: &Work<'_>, session: &Value, args: &Value) -> Local<V
     let mut request = json!({"revision":args["revision"]});
     if let Command::Ticket(Some(id)) = command {
         request["ticket"] = json!(id)
+    } else if matches!(command, Command::Search(_)) {
+        request["selection"] = args
+            .get("selection")
+            .ok_or("Sélectionnez de 1 à 10 tickets actuels dans la grille.")?
+            .clone();
     }
     projection(work, session, &request, clock())?
         .execute(command, clock())
@@ -257,15 +265,26 @@ fn projection(work: &Work<'_>, session: &Value, args: &Value, now: u64) -> Local
     {
         return Err(PROFILE);
     }
-    let ticket = match args.get("ticket") {
-        None => None,
-        Some(number) => {
+    let mut tickets = Vec::new();
+    let single = args.get("ticket");
+    let selection = args.get("selection");
+    if single.is_some() && selection.is_some() {
+        return Err(PROFILE);
+    }
+    let ids = if let Some(batch) = selection {
+        let ids = batch
+            .as_array()
+            .filter(|v| !v.is_empty() && v.len() <= MAX_SELECTION)
+            .ok_or("La sélection doit contenir de 1 à 10 tickets distincts.")?;
+        ids.as_slice()
+    } else {
+        single.map_or(&[] as &[Value], std::slice::from_ref)
+    };
+    if !ids.is_empty() {
+        let positions = continuity::ticket_indices(file, work.settings)?;
+        for number in ids {
             let id = number.as_u64().filter(|n| *n != 0).ok_or(PROFILE)?;
-            let index = continuity::ticket_indices(file, work.settings)?
-                .get(&id)
-                .copied()
-                .flatten()
-                .ok_or(PROFILE)?;
+            let index = positions.get(&id).copied().flatten().ok_or(PROFILE)?;
             let row = queue::resolve(file, work.settings, index)?;
             if row["id"].as_str().and_then(|s| s.parse::<u64>().ok()) != Some(id) {
                 return Err(PROFILE);
@@ -274,10 +293,18 @@ fn projection(work: &Work<'_>, session: &Value, args: &Value, now: u64) -> Local
                 .as_str()
                 .filter(|s| !s.trim().is_empty())
                 .ok_or(PROFILE)?;
-            Some((id, title.chars().take(90).collect()))
+            tickets.push(Ticket {
+                id,
+                title: title.chars().take(90).collect(),
+            });
         }
+    }
+    let ticket = if single.is_some() {
+        tickets.pop().map(|t| (t.id, t.title))
+    } else {
+        None
     };
-    Link::new(
+    let link = Link::new(
         View {
             revision: work.revision,
             role: work.role,
@@ -288,7 +315,12 @@ fn projection(work: &Work<'_>, session: &Value, args: &Value, now: u64) -> Local
         },
         now,
     )
-    .ok_or(PROFILE)
+    .ok_or(PROFILE)?;
+    if selection.is_some() {
+        link.with_selection(tickets).ok_or(PROFILE)
+    } else {
+        Ok(link)
+    }
 }
 impl Session {
     pub(super) fn open_assistant(
@@ -303,9 +335,13 @@ impl Session {
         let epoch = policy::generation();
         let link = projection(work, session, args, clock())?;
         let app = Binary::open()?;
+        if args.get("selection").is_some() && !app.extended {
+            return Err(BAD_APP);
+        }
         if !agree(&format!(
-            "Ouvrir Relais Assistant en lecture seule pendant 15 minutes ?\n\n{}\n\nSeuls ces éléments seront partagés. Une liaison GLPI précédente sera fermée.",
-            link.excerpt()
+            "Ouvrir Relais Assistant en lecture seule pendant 15 minutes ?\n\n{}{}\n\nSeuls ces éléments seront partagés. Une liaison GLPI précédente sera fermée.",
+            link.excerpt(),
+            link.selection_preview()
         )) {
             return Ok(json!({"cancelled":true}));
         }
@@ -373,7 +409,27 @@ mod tests {
         for id in [0, 7, 999] {
             assert!(projection(&work, &session, &json!({"revision":7,"ticket":id}), 10).is_err())
         }
+        let batch = json!({"revision":7,"selection":[42]});
+        let link = projection(&work, &session, &batch, 10).unwrap();
+        assert!(!link.excerpt().contains("Imprimante"));
+        assert_eq!(link.selection_preview(), "\n#42 · Imprimante");
+        for bad in [
+            json!({"revision":7,"selection":[]}),
+            json!({"revision":8,"selection":[42]}),
+            json!({"revision":7,"selection":[42,7]}),
+            json!({"revision":7,"selection":[42,42]}),
+            json!({"revision":7,"selection":[42],"ticket":42}),
+            json!({"revision":7,"selection":["42"]}),
+        ] {
+            assert!(projection(&work, &session, &bad, 10).is_err());
+        }
+        let query = json!({"revision":7,"line":"tickets search imprimante","selection":[42]});
+        assert_eq!(
+            console(&work, &session, &query).unwrap(),
+            json!([{"id":42,"title":"Imprimante"}])
+        );
         work.role = Role::User;
+        assert!(projection(&work, &session, &batch, 10).is_err());
         assert!(projection(&work, &session, &args, 10).is_err());
     }
 }

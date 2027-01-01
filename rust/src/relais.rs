@@ -43,6 +43,7 @@ impl Link {
             revision,
             rows,
             read_at: date,
+            selection: Vec::new(),
             ticket: ticket.map(|(id, title)| Ticket { id, title }),
         };
         if role == Role::User || expires <= now || expires - now > 900 || !view.valid() {
@@ -54,6 +55,20 @@ impl Link {
             expires,
             last: 0,
         })
+    }
+    pub fn with_selection(mut self, selection: Vec<Ticket>) -> Option<Self> {
+        if selection.is_empty() {
+            return None;
+        }
+        self.view.selection = selection;
+        self.view.valid().then_some(self)
+    }
+    pub fn selection_preview(&self) -> String {
+        let mut text = String::new();
+        for row in &self.view.selection {
+            text.push_str(&format!("\n#{} · {}", row.id, row.title));
+        }
+        text
     }
     pub fn execute(&self, command: Command, now: u64) -> Option<Value> {
         if now >= self.expires {
@@ -69,6 +84,12 @@ impl Link {
         let mut text = format!("Relevé de {} ligne(s) du {}.", v.rows, v.read_at);
         if let Some(Ticket { id, title }) = &v.ticket {
             text.push_str(&format!(" Ticket #{id} · {title}"))
+        }
+        if !v.selection.is_empty() {
+            text.push_str(&format!(
+                " Recherche limitée à {} ticket(s) sélectionné(s).",
+                v.selection.len()
+            ))
         }
         text
     }
@@ -89,8 +110,11 @@ impl Link {
         );
         // Describe the legacy inventory for coverage. A listed operation does
         // not become callable until its own role and output policy exist.
-        let mut commands=COMMANDS.iter().filter(|(name,_)|*name!="ticket.summary"||v.ticket.is_some())
-            .map(|(name,description)|json!({"name":name,"description":description,"effect":"read","params":{}})).collect::<Vec<_>>();
+        let mut commands=COMMANDS.iter().filter(|(name,_)|match *name{
+            "ticket.summary"=>v.ticket.is_some(),
+            "tickets.search"=>!v.selection.is_empty(),
+            _=>true,
+        }).map(|(name,description)|json!({"name":name,"description":description,"effect":"read","params":Command::params(name)})).collect::<Vec<_>>();
         commands.extend(include_str!("../parity/operations.txt").lines().map(|name|json!({
             "name":name,"description":"Fonction interne de GLPI Pilot","effect":"unavailable","params":{}
         })));
@@ -119,17 +143,15 @@ impl Link {
             return None;
         }
         self.last = call.id;
-        let cmd = Command::named(&call.name);
+        let cmd = Command::from_call(&call.name, &call.args);
         let trace = Trace::new(
             v.revision,
             call.id,
-            cmd.map_or("unknown", Command::name),
+            cmd.as_ref().map_or("unknown", Command::name),
             Origin::Relais,
         );
         log(trace);
-        let value = cmd
-            .filter(|_| call.args == json!({}))
-            .and_then(|c| self.execute(c, now));
+        let value = cmd.and_then(|c| self.execute(c, now));
         log(trace.finish(if value.is_some() {
             Status::Ok
         } else {
@@ -178,6 +200,60 @@ mod tests {
             }
         }
         assert_eq!(names.len(), 541);
+    }
+    #[test]
+    fn search_reveals_only_matched_approved_titles() {
+        let base = || {
+            Link::new(
+                View {
+                    ticket: None,
+                    ..view()
+                },
+                100,
+            )
+            .unwrap()
+        };
+        let row = |id| Ticket {
+            id,
+            title: format!("Imprimante étage {id}"),
+        };
+        assert!(base().with_selection(vec![row(2), row(2)]).is_none());
+        assert!(base().with_selection((1..=11).map(row).collect()).is_none());
+        assert!(base().with_selection(vec![]).is_none());
+        let mut link = base().with_selection(vec![row(23), row(37)]).unwrap();
+        let handoff = link.opening(true);
+        assert!(link.selection_preview().contains("Imprimante étage 37"));
+        assert!(!handoff[0].to_string().contains("Imprimante"));
+        let command = handoff[2]["commands"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|c| c["name"] == "tickets.search")
+            .unwrap();
+        assert_eq!(command["params"], json!({"query":"text"}));
+        let mut trace = String::new();
+        for (id, args, ok) in [
+            (1, json!({"query":"ÉTAGE 23"}), true),
+            (2, json!({"query":" "}), false),
+            (3, json!({"query":"37","other":true}), false),
+            (4, json!({"query":7}), false),
+            (5, json!({"query":"inconnu"}), true),
+        ] {
+            let bytes=serde_json::to_vec(&json!({"v":1,"id":id,"revision":8,"op":"call","name":"tickets.search","args":args})).unwrap();
+            let reply = link
+                .respond(&bytes, 101, |event| trace.push_str(&event.line()))
+                .unwrap();
+            assert_eq!(reply["ok"], ok);
+            assert!(!reply.to_string().contains("étage 37"));
+            if id == 1 {
+                assert_eq!(reply["value"], json!([row(23)]))
+            }
+            if id == 5 {
+                assert_eq!(reply["value"], json!([]))
+            }
+        }
+        assert!(!trace.contains("ÉTAGE") && !trace.contains("Imprimante"));
+        assert!(link.execute(Command::Search("étage".into()), 200).is_none());
     }
     #[test]
     fn stale_personal_or_forged_queries_fail_closed() {

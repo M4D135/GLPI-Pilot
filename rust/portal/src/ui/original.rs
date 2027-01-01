@@ -735,10 +735,22 @@ impl Host {
             if persistent
                 && matches!(
                     request["op"].as_str(),
-                    Some("visit" | "pin" | "move" | "close" | "configure" | "defaults")
+                    Some(
+                        "visit"
+                            | "pin"
+                            | "move"
+                            | "close"
+                            | "configure"
+                            | "defaults"
+                            | "store"
+                            | "load"
+                    )
                 )
             {
                 self.settings.save_desktop(next.preferences(), role)?;
+            }
+            if matches!(request["op"].as_str(), Some("load" | "defaults")) {
+                self.preview = None
             }
             self.tabs = next;
             return Ok(state);
@@ -2246,7 +2258,10 @@ impl Host {
                         web.begin_audit(&id, self.revision, name);
                     }
                     let recording = self.journal.active();
-                    let turn = if op == "pilot.desktop" {
+                    let turn = if matches!(
+                        op.as_str(),
+                        "pilot.desktop" | "pilot.console.run" | "pilot.assistant.open"
+                    ) {
                         self.journal.capture(&op, &Value::Null)
                     } else {
                         self.journal.capture(&op, &args)
@@ -2551,6 +2566,9 @@ impl Host {
                         }
                     }
                     let operation_message = match (&*op, &answer) {
+                        ("admin.sites.export", Err(reason)) => {
+                            records_cache::terrain_book::patches::displayed_error(reason)
+                        }
                         (
                             "queries.save" | "queries.preview" | "queries.import.preview",
                             Err(reason),

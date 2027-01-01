@@ -18,6 +18,7 @@ pub fn accepts(args: &[std::ffi::OsString]) -> bool {
                     | "--log"
                     | "session"
                     | "ticket"
+                    | "tickets"
                     | "inventory"
                     | "workspace"
             ) || s.contains('.')
@@ -88,7 +89,7 @@ fn run(argv: Vec<std::ffi::OsString>) -> Result<(), u8> {
     let session = command == "session";
     match command.as_str(){
         "help"|"--help"|"-h"|""=>return emit(&format!("{USAGE}\n{HELP}")),
-        "commands"=>return emit(&json!(COMMANDS.iter().map(|(name,description)|json!({"name":name,"description":description,"effect":"read"})).collect::<Vec<_>>()).to_string()),
+        "commands"=>return emit(&json!(COMMANDS.iter().map(|(name,description)|json!({"name":name,"description":description,"effect":"read","params":Command::params(name)})).collect::<Vec<_>>()).to_string()),
         _ if !session&&Command::parse(&command).is_none()=>{
             if logging{eprintln!("{}",Trace::new(0,0,"unknown",Origin::Cli).finish(Status::Denied).line());}
             return Err(2)
@@ -124,7 +125,7 @@ fn run(argv: Vec<std::ffi::OsString>) -> Result<(), u8> {
         let trace = Trace::new(
             snapshot.revision,
             id,
-            cmd.map_or("unknown", Command::name),
+            cmd.as_ref().map_or("unknown", Command::name),
             Origin::Cli,
         );
         if logging {

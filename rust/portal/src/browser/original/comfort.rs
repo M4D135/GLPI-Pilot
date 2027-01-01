@@ -135,7 +135,14 @@ fn extension(key: &str) -> Option<&'static Extension> {
             (
                 "summary.dataset.selectedCount=String(view.selected.size);",
                 r#"summary.dataset.selectedCount=String(view.selected.size);
-  if(state.tabbedDesk)window.dispatchEvent(new CustomEvent('pilot:table-count',{detail:{count:view.selected.size,total:data.total,revision}}));"#,
+  if(state.tabbedDesk){
+    summary.readSelection=()=>{
+      if(revision!==state.session.revision||!summary.isConnected||!view.selected.size||view.selected.size>10)return null;
+      const ids=[...view.selected].map(i=>Number(view.numbers.get(i)));
+      return ids.every(n=>Number.isSafeInteger(n)&&n>0)&&new Set(ids).size===ids.length?ids:null
+    };
+    window.dispatchEvent(new CustomEvent('pilot:table-count',{detail:{count:view.selected.size,total:data.total,revision}}));
+  }"#,
                 1,
             ),
             (
@@ -355,9 +362,10 @@ fn extension(key: &str) -> Option<&'static Extension> {
    if(changingContext||externalOpening)return;
    externalOpening=true;
    try{
-     const ticket=nextParams?.ticket?.id;
+     const ticket=nextParams?.ticket?.id,selection=nextParams?.useSelection===true?pilotDesk?.selection():null;
+     if(nextParams?.useSelection===true&&!selection)throw new Error('Choisissez de 1 à 10 tickets identifiables dans la grille actuelle.');
      const answer=await sessionApi.call('pilot.assistant.open',{revision:state.session.revision,
-       ...(ticket==null?{}:{ticket:Number(ticket)})});
+       ...(selection?{selection}:ticket==null?{}:{ticket:Number(ticket)})});
      if(answer?.opened)notify('Relais Assistant ouvert dans sa propre fenêtre.');
    }catch(error){notify(error.message,'danger');}
    finally{externalOpening=false;}
@@ -380,7 +388,8 @@ fn extension(key: &str) -> Option<&'static Extension> {
     const revision=state.session.revision,line=input.value.trim();
     input.disabled=true;input.value='';result.textContent='';
     try{
-      const data=await sessionApi.call('pilot.console.run',{revision,line});
+      const selection=/^tickets[ .]search /.test(line)?pilotDesk?.selection():null;
+      const data=await sessionApi.call('pilot.console.run',{revision,line,...(selection?{selection}:{})});
       if(panel.isConnected&&revision===state.session.revision&&!changingContext)result.textContent=typeof data==='string'?data:JSON.stringify(data);
     }catch(error){if(panel.isConnected)result.textContent=error.message;}
     finally{input.disabled=false;if(panel.isConnected)input.focus();}

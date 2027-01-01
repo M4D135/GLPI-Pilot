@@ -176,6 +176,10 @@ Concerne `terrain.reference.simulate`, `terrain.reference.upsert`.
 Recommandation : **accepter**, avec un refus clair à la saisie.
 
 **D16 — Trajets routiers et météo** (4)
+
+**Vérification du 1er janvier 2027.** La [source des requêtes 6.4](SERVICES.md#origine-des-données-de-tournée-en-64) est identifiée. Les adresses OSRM et Open-Meteo dépendent des réglages. La comparaison emploie des réponses fictives. Les deux opérations de consultation restent distinctes du calcul du planning et des essais chez un fournisseur réel.
+
+État de la question au 31 décembre 2026
 Les tournées sont calculées sans données routières ni météo actualisée.
 Concerne `terrain.tours.*`.
 Recommandation : à préciser avant de trancher. Je n'ai pas vérifié d'où la 6.4

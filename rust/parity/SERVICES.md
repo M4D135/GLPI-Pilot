@@ -4,6 +4,12 @@ Dans **Carte et tournées**, lire les réglages pour afficher les trois champs J
 
 Préparer une tournée locale ordonnée. Le calcul routier prend le premier lieu pour départ et cumule les distances et les durées. Pour la météo, indiquer un jour au format AAAA-MM-JJ. Une confirmation indique le fournisseur et les données envoyées pour cette seule demande. Préférer HTTPS. Une adresse HTTP déclenche un avertissement explicite. Le transport WinHTTP refuse les redirections, les cookies, l’authentification, les formats autres que JSON et les réponses dépassant 2 Mio. Il ne passe ni par la session GLPI ni par le modèle. Le bouton d’arrêt interrompt les lots entre deux requêtes. Le résultat ne modifie pas les tournées enregistrées.
 
+## Origine des données de tournée en 6.4
+
+Le [service C# de référence](../../src/GlpiPilot/Core/TourExternalServices.cs) initialise les deux adresses à vide. Le profil de routage par défaut est `driving`. La requête routière utilise le protocole OSRM v5 par journée et technicien. Les prévisions quotidiennes suivent le format Open-Meteo. Deux visites au même point le même jour réutilisent la même réponse météo.
+
+Le [gestionnaire de la fenêtre](../../src/GlpiPilot/Runtime/PilotApplication.TerrainTours.cs) exige dans `TerrainProviderAsync` l’accord pour cette demande et la même adresse que celle présentée. Le [gestionnaire Rust](../portal/src/ui/original/records_cache/terrain_book/tours/requests.rs) vérifie aussi que le contexte est toujours valable au retour. Le [test des fournisseurs](../portal/src/ui/original/records_cache/terrain_book/tours/providers/tests.rs) reprend le [contexte de la tournée](tourproviders-session.json) et compare en mémoire les requêtes, résultats et refus de [huit cas de référence](tourresponses-session.json). Ce test laisse ouverts le fournisseur effectivement déployé, les essais réseau et la parité du planning complet.
+
 ## Contrôle hors réseau
 
 ```powershell

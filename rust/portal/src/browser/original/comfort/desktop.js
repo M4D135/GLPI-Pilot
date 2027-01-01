@@ -5,7 +5,10 @@ function mountPilotDesk(){
  const popup=el('section',{class:'gp-popup',hidden:true,'aria-label':'Options du bureau'});
  const hint=el('div',{class:'gp-hint',hidden:true});
  const readouts=new Map();
- const lead=el('span',{class:'gp-summary'}), selected=el('span',{class:'gp-mark',text:'Sélection · 0'});
+ const lead=el('span',{class:'gp-summary'}), selected=el('button',{type:'button',class:'gp-mark',text:'Sélection · 0'});
+ const selection=()=>current==='records'&&model?.revision===state.session.revision?content.querySelector('[data-selected-count]')?.readSelection?.():null;
+ const share=()=>{if(!blocked())return navigate('assistant',{useSelection:true})};
+ selected.addEventListener('click',share);
  const scope=el('details',{class:'gp-scope',open:true},el('summary',{text:'Périmètre du relevé'}));
  const views=el('div',{class:'gp-views'});scope.append(views);navigation.before(scope);
  const safety=el('dialog',{class:'gp-lock','aria-label':'Affichage masqué'});
@@ -15,6 +18,9 @@ function mountPilotDesk(){
     const visible=current==='records', total=content.querySelector('.tickets-record-grid')?.dataset.total;
     const count=visible?Number(content.querySelector('[data-selected-count]')?.dataset.selectedCount||0):0;
     selected.hidden=!visible;selected.textContent='Sélection · '+count;
+    selected.disabled=!selection();
+    selected.title=selected.disabled?'Pour ouvrir une sélection dans Relais, cochez de 1 à 10 tickets identifiables.':'Vérifier cette sélection avant de la partager avec Relais';
+    selected.setAttribute('aria-label',selected.textContent+' · '+selected.title);
     lead.textContent=visible&&total!==undefined?total+' tickets · '+count+' sélectionnés':sourceLabel.textContent;
     const select=content.querySelector('select[aria-label="Périmètre des tickets"]');
     views.replaceChildren();
@@ -42,7 +48,7 @@ function mountPilotDesk(){
  }
  function clear(){
    context.hidden=true;context.textContent='';selected.hidden=true;lead.textContent='';views.replaceChildren();
-   close();cancel();readouts.clear();serial++;model=null;tabs.replaceChildren();
+   close();cancel();stopWidth();readouts.clear();serial++;model=null;tabs.replaceChildren();
    content.querySelectorAll(':scope>.gp-cell').forEach(n=>n.remove());
    delete content.dataset.split;delete content.dataset.index;
  }
@@ -71,8 +77,13 @@ function mountPilotDesk(){
      const next=await sessionApi.call('pilot.desktop',{revision:rev,request});
      if(turn!==serial||rev!==state.session.revision||next.active!==current)return;
      model=next;render();
+     if(['load','defaults'].includes(request.op)){
+       for(const tab of readouts.keys())if(!next.tabs.includes(tab))readouts.delete(tab);
+       content.querySelector('.gp-trio')?.dispatchEvent(new CustomEvent('pilot:ticket-layout',{detail:'trio'}))
+     }
+     if(['store','load'].includes(request.op))notify('Disposition '+request.slot+(request.op==='store'?' enregistrée.':' restaurée.'));
      if(focus)tabs.querySelector('[data-tab="'+focus+'"]')?.focus()
-   }catch(e){if(turn===serial)notify(e.message,'danger')}
+   }catch(e){if(turn===serial){if(model)sidebarWidth(model.frame.sidebar);notify(e.message,'danger')}}
  }
  const go=id=>{close();if(title(id)&&current!==id&&!blocked())return navigate(id)};
  const split=(mode,tab=current)=>send({op:'split',mode,tab});
@@ -103,7 +114,10 @@ function mountPilotDesk(){
      const n=el('input',{type:'number',name:key,min,max,step,value:f[key],required:true});
      return el('label',{},label,n)
    };
-   const rows=el('select',{name:'rows'},...[27,31,37].map(n=>el('option',{value:n,text:n+' px',selected:n===f.rows})));
+   const rows=el('select',{name:'rows'},...Array.from({length:33},(_,i)=>24+i).map(n=>el('option',{value:n,text:n+' px',selected:n===f.rows})));
+   const choice=(name,entries,value)=>el('select',{name},...entries.map(([key,text])=>el('option',{value:key,text,selected:key===value})));
+   const side=choice('side',[['left','Gauche'],['right','Droite']],f.right?'right':'left');
+   const style=choice('titles',[['both','Icône et titre'],['icons','Icônes'],['text','Titres']],f.titles);
    const names={list:'Tickets',case:'Fiche',events:'Suivi'};
    const layout=el('select',{name:'panes'});
    for(const a of Object.keys(names))for(const b of Object.keys(names)){
@@ -111,21 +125,33 @@ function mountPilotDesk(){
      const order=[a,b,...Object.keys(names).filter(k=>k!==a&&k!==b)];
      layout.append(el('option',{value:order.join(','),text:order.map(k=>names[k]).join(' · '),selected:order.join(',')===f.panes.join(',')}))
    }
+   const slots=el('div',{class:'gp-slots'});
+   for(const slot of [1,2,3]){
+     const used=model.slots[slot-1];
+     slots.append(el('div',{},
+       el('button',{type:'submit',text:(used?'Remplacer ':'Sauver ')+slot,dataset:{slot}}),
+       btn('Charger '+slot,()=>send({op:'load',slot}),{disabled:!used,dataset:{load:slot}})))
+   }
    const form=el('form',{class:'gp-form'},
      el('strong',{text:'Personnaliser le bureau'}),
      el('label',{},'Gauche · haut droit · bas droit',layout),
      field('Largeur à gauche (%)','x',35,65),
      field('Hauteur en haut à droite (%)','y',35,65),
-     field('Menu latéral (px)','sidebar',176,340),
+     el('label',{},'Côté du menu',side),
+     field('Menu latéral (px)','sidebar',160,440),
+     el('label',{},'Onglets',style),
      el('label',{},'Hauteur des lignes',rows),
      el('button',{type:'submit',text:'Enregistrer',class:'gp-save'}),
+     el('strong',{text:'Dispositions locales'}),slots,
      btn('Rétablir le bureau standard',()=>send({op:'defaults'})),
      btn('Annuler',close)
    );
    form.addEventListener('submit',e=>{
      e.preventDefault();if(blocked())return;
      const val=k=>Number(form.elements.namedItem(k).value);
-     configure({x:val('x'),y:val('y'),sidebar:val('sidebar'),rows:val('rows'),panes:layout.value.split(',')})
+     const slot=Number(e.submitter?.dataset.slot);
+     const frame={right:side.value==='right',titles:style.value,x:val('x'),y:val('y'),sidebar:val('sidebar'),rows:val('rows'),panes:layout.value.split(',')};
+     if(slot)send({op:'store',slot,frame});else configure(frame)
    });
    show(anchor,[form]);layout.focus()
  }
@@ -138,6 +164,7 @@ function mountPilotDesk(){
    const list=model.modes.map(([mode,label,count])=>btn(label,()=>split(mode),{disabled:count>1&&count>model.available,dataset:{place:mode}}));
    show(anchor,[...(trio?[btn('Trio · tickets, fiche et suivi',()=>layout('trio')),btn('Agrandir le volet actif',()=>layout('zoom'))]:[]),el('strong',{text:'Répartir la section active'}),el('div',{class:'gp-choices'},...list),
      btn('Personnaliser le bureau…',customize),
+     ...(selection()?[btn('Ouvrir la sélection dans Relais',()=>{close();return share()})]:[]),
      btn('Détacher en lecture seule',()=>project('detach'),{disabled:!model.available}),
      btn('Fermer la fenêtre de lecture',()=>project('attach')),
      btn('Annuler le placement',()=>send({op:'undo'}),{disabled:!model.undo}),
@@ -159,8 +186,10 @@ function mountPilotDesk(){
  function render(){
    const {layout,pins,frame}=model, open=model.tabs.filter(title);updateCounts();
    const shell=area.closest('.shell');
-   shell.style.setProperty('--gp-sidebar',frame.sidebar+'px');
+   sidebarWidth(frame.sidebar);
    shell.style.setProperty('--gp-rows',frame.rows+'px');
+   shell.dataset.sidebar=frame.right?'right':'left';
+   tabs.dataset.titles=frame.titles;
    content.pilotFrame=frame;
    content.dispatchEvent(new CustomEvent('pilot:frame',{detail:frame}));
    if(current==='records'&&pageTitle.textContent==='Rechercher')pageTitle.textContent='Tickets';
@@ -173,7 +202,9 @@ function mountPilotDesk(){
    tabs.replaceChildren(...open.map(tab=>{
      const select=btn(title(tab),()=>go(tab),{title:'Glisser pour déplacer ou maintenir Alt et utiliser les flèches',dataset:{tab},'aria-current':current===tab?'page':undefined});
      const meta=choices().find(p=>p.id===tab);
-     select.prepend(icon(meta?.icon||'layers'));
+     select.setAttribute('aria-label',title(tab));
+     select.title=title(tab)+' · '+select.title;
+     select.replaceChildren(icon(meta?.icon||'layers'),el('span',{text:title(tab)}));
      select.addEventListener('keydown',e=>{
        const i=open.indexOf(tab),j=({ArrowLeft:i-1,ArrowRight:i+1,Home:0,End:open.length-1})[e.key];
        if(j===undefined||blocked())return;
@@ -223,6 +254,44 @@ function mountPilotDesk(){
    const {tab,to,mode,moved}=drag;cancel();if(!moved||blocked())return;
    if(to>=0)send({op:'move',tab,to},tab);else if(mode)split(mode,tab)
  }
+ const shell=area.closest('.shell'), sidebar=shell.querySelector('.sidebar');
+ const handle=el('div',{class:'gp-side-handle',role:'separator',tabIndex:0,'aria-label':'Largeur du menu',
+     'aria-orientation':'vertical','aria-valuemin':'160','aria-valuemax':'440'});
+ sidebar.append(handle);
+ let sliding;
+ function sidebarWidth(px){
+    const value=Math.round(Math.max(160,Math.min(440,px)));
+    shell.style.setProperty('--gp-sidebar',value+'px');
+    handle.setAttribute('aria-valuenow',value);
+    return value
+ }
+ function finishWidth(value){
+    sliding=null;
+    if(model&&!blocked())configure({...model.frame,sidebar:sidebarWidth(value)})
+ }
+ handle.addEventListener('keydown',e=>{
+    if(!model||blocked())return;
+    const sign=model.frame.right?-1:1, px=Number(handle.getAttribute('aria-valuenow'));
+    const next=({ArrowLeft:px-sign*8,ArrowRight:px+sign*8,Home:160,End:440,Enter:214})[e.key];
+    if(next===undefined)return;
+    e.preventDefault();e.stopPropagation();finishWidth(next)
+ });
+ handle.addEventListener('pointerdown',e=>{
+    if(!model||e.button!==0||blocked())return;
+    handle.setPointerCapture(e.pointerId);
+    sliding={id:e.pointerId,x:e.clientX,frame:model.frame}
+ });
+ handle.addEventListener('pointermove',e=>{
+    if(sliding?.id!==e.pointerId)return;
+    const {x,frame}=sliding;
+    sidebarWidth(frame.sidebar+(e.clientX-x)*(frame.right?-1:1))
+ });
+ handle.addEventListener('pointerup',e=>{
+    if(sliding?.id===e.pointerId)finishWidth(Number(handle.getAttribute('aria-valuenow')))
+ });
+ function stopWidth(){if(sliding){sidebarWidth(sliding.frame.sidebar);sliding=null}}
+ handle.addEventListener('lostpointercapture',stopWidth);
+ handle.addEventListener('dblclick',()=>finishWidth(214));
  bar.append(menu,tabs);heading.before(bar);document.body.append(popup,hint);
  const actions=root.querySelector('.top-actions'),searchButton=actions.querySelector('.search-command');
  const context=el('span',{class:'gp-context',hidden:true});
@@ -239,15 +308,17 @@ function mountPilotDesk(){
  document.documentElement.classList.add('gp-standard');
  bar.addEventListener('pointerdown',startDrag);content.addEventListener('pointerdown',startDrag);
  window.addEventListener('pointermove',move);window.addEventListener('pointerup',end);
- window.addEventListener('pointercancel',cancel);window.addEventListener('blur',()=>{cancel();close()});
+ window.addEventListener('pointercancel',cancel);window.addEventListener('blur',()=>{cancel();stopWidth();close()});
  document.addEventListener('pointerdown',e=>{if(!popup.contains(e.target))close()},true);
- document.addEventListener('keydown',e=>{if(e.key==='Escape'&&(drag||!popup.hidden)){
+ document.addEventListener('keydown',e=>{if(e.key==='Escape'&&sliding){e.preventDefault();stopWidth()}else if(e.key==='Escape'&&(drag||!popup.hidden)){
    e.preventDefault();e.stopImmediatePropagation();cancel();close();previousFocus?.focus()
  }else if(e.altKey&&model&&!blocked()){
    const key=e.key.toLowerCase();
+   if(key==='p'){e.preventDefault();customize(menu.querySelector('.gp-arrange'))}
+   if(key==='d'&&model.available){e.preventDefault();project('detach')}
    if(key==='m'){e.preventDefault();arrange(menu.querySelector('.gp-arrange'))}
    if(key==='r'&&model.layout.mode){e.preventDefault();split('full')}
    if(key==='z'&&model.undo&&!content.querySelector('.gp-trio')){e.preventDefault();send({op:'undo'})}
  }},true);
- return {snapshot,clear,visit:()=>send({op:'visit',tab:current})}
+ return {selection,snapshot,clear,visit:()=>send({op:'visit',tab:current})}
 }

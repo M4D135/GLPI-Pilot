@@ -69,7 +69,7 @@ fn refused_commands_and_forged_profiles_never_return_ticket_data() {
     }
     let r = run(&["commands"], "");
     let list: Value = serde_json::from_slice(&r.stdout).unwrap();
-    assert_eq!(list.as_array().unwrap().len(), 4);
+    assert_eq!(list.as_array().unwrap().len(), 5);
 }
 
 #[test]
@@ -95,4 +95,22 @@ fn desktop_pipes_drive_the_same_tabs_and_layout() {
         serde_json::json!(["records", "home"])
     );
     assert_eq!(states[3]["layout"]["panes"], serde_json::json!([]));
+}
+
+#[test]
+fn the_shell_search_can_only_see_the_explicit_selection() {
+    let data = r#"{"revision":7,"readAt":"2027-01-01","rows":20,"selection":[{"id":7,"title":"Bureau A"},{"id":8,"title":"Bureau B"}]}"#;
+    let r = run(&["--log", "tickets", "search", "Bureau A"], data);
+    assert!(r.status.success());
+    assert_eq!(
+        serde_json::from_slice::<Value>(&r.stdout).unwrap(),
+        serde_json::json!([{"id":7,"title":"Bureau A"}])
+    );
+    let log = String::from_utf8(r.stderr).unwrap();
+    assert!(log.contains("tickets.search") && !log.contains("Bureau"));
+    assert_eq!(
+        run(&["tickets", "search", "Bureau"], INPUT).status.code(),
+        Some(3)
+    );
+    assert_eq!(run(&["ticket", "show", "7"], data).status.code(), Some(3));
 }

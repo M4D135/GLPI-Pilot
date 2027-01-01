@@ -29,15 +29,29 @@ struct Layout {
 #[derive(Debug, Clone, Serialize, Deserialize, Eq, PartialEq)]
 #[serde(deny_unknown_fields)]
 struct Frame {
+    #[serde(default)]
+    right: bool,
+    #[serde(default)]
+    titles: TabTitles,
     x: u8,
     y: u8,
     sidebar: u16,
     rows: u8,
     panes: [String; 3],
 }
+#[derive(Debug, Default, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "lowercase")]
+enum TabTitles {
+    #[default]
+    Both,
+    Icons,
+    Text,
+}
 impl Default for Frame {
     fn default() -> Self {
         Self {
+            right: false,
+            titles: TabTitles::Both,
             x: 50,
             y: 50,
             sidebar: 214,
@@ -50,8 +64,8 @@ impl Frame {
     fn valid(&self) -> bool {
         (35..=65).contains(&self.x)
             && (35..=65).contains(&self.y)
-            && (176..=340).contains(&self.sidebar)
-            && matches!(self.rows, 27 | 31 | 37)
+            && (160..=440).contains(&self.sidebar)
+            && (24..=56).contains(&self.rows)
             && ["list", "case", "events"]
                 .iter()
                 .all(|id| self.panes.iter().any(|pane| pane == id))
@@ -59,15 +73,34 @@ impl Frame {
 }
 // The persisted projection never contains opened records, page text, active
 // commands, history, a session revision or external credentials.
-#[derive(Deserialize, Serialize)]
+#[derive(Deserialize, Serialize, Clone, Debug)]
 #[serde(deny_unknown_fields)]
 struct Saved {
     frame: Frame,
     tabs: Vec<String>,
     pins: BTreeSet<String>,
 }
+impl Saved {
+    fn valid(&self) -> bool {
+        let unique: BTreeSet<_> = self.tabs.iter().cloned().collect();
+        self.frame.valid()
+            && !unique.is_empty()
+            && unique.len() == self.tabs.len()
+            && unique.iter().all(|name| TABS.contains(&name.as_str()))
+            && self.pins.is_subset(&unique)
+    }
+}
+type Slots = [Option<Saved>; 3];
+#[derive(Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+struct Book {
+    current: Saved,
+    slots: Slots,
+}
 #[derive(Default, Serialize, Debug, Clone)]
 pub struct Desk {
+    #[serde(skip)]
+    slots: Slots,
     frame: Frame,
     revision: u64,
     tabs: Vec<String>,
@@ -87,6 +120,8 @@ enum Request {
     Split { tab: String, mode: String },
     Undo,
     Configure { frame: Frame },
+    Store { slot: usize, frame: Frame },
+    Load { slot: usize },
     Defaults,
     Reset,
 }
@@ -94,12 +129,33 @@ fn safe(s: &str) -> bool {
     matches!(s, "home" | "records" | "interventions" | "pilot")
 }
 impl Desk {
-    pub fn preferences(&self) -> serde_json::Value {
-        serde_json::json!(Saved {
+    fn snapshot(&self) -> Saved {
+        Saved {
             frame: self.frame.clone(),
             tabs: self.tabs.clone(),
-            pins: self.pins.clone()
+            pins: self.pins.clone(),
+        }
+    }
+    pub fn preferences(&self) -> serde_json::Value {
+        let current = self.snapshot();
+        if self.slots.iter().all(Option::is_none) {
+            return serde_json::json!(current);
+        }
+        serde_json::json!(Book {
+            current,
+            slots: self.slots.clone()
         })
+    }
+    fn apply(&mut self, saved: Saved) {
+        self.tabs = saved.tabs;
+        self.frame = saved.frame;
+        self.pins = saved.pins;
+        // A layout never navigates, closes the working form or revives an old projection.
+        if !self.active.is_empty() && !self.tabs.contains(&self.active) {
+            self.tabs.push(self.active.clone());
+        }
+        self.recent.retain(|tab| self.tabs.contains(tab));
+        self.clear_layout()
     }
     pub fn restore(&mut self, revision: u64, value: &serde_json::Value) {
         if revision == 0 || self.revision == revision {
@@ -109,19 +165,15 @@ impl Desk {
             revision,
             ..Default::default()
         };
-        let Ok(saved) = serde_json::from_value::<Saved>(value.clone()) else {
-            return;
-        };
-        let unique: BTreeSet<_> = saved.tabs.iter().cloned().collect();
-        if saved.frame.valid()
-            && !unique.is_empty()
-            && unique.len() == saved.tabs.len()
-            && unique.iter().all(|name| TABS.contains(&name.as_str()))
-            && saved.pins.is_subset(&unique)
+        if let Ok(book) = serde_json::from_value::<Book>(value.clone()) {
+            if book.current.valid() && book.slots.iter().flatten().all(Saved::valid) {
+                self.slots = book.slots;
+                self.apply(book.current)
+            }
+        } else if let Ok(saved) = serde_json::from_value::<Saved>(value.clone())
+            && saved.valid()
         {
-            self.frame = saved.frame;
-            self.tabs = saved.tabs;
-            self.pins = saved.pins;
+            self.apply(saved)
         }
     }
 
@@ -255,6 +307,17 @@ impl Desk {
                 self.layout = last;
             }
             Configure { frame } if !self.active.is_empty() && frame.valid() => self.frame = frame,
+            Store {
+                slot: slot @ 1..=3,
+                frame,
+            } if !self.active.is_empty() && frame.valid() => {
+                self.frame = frame;
+                self.slots[slot - 1] = Some(self.snapshot())
+            }
+            Load { slot: slot @ 1..=3 } if !self.active.is_empty() => {
+                let saved = self.slots[slot - 1].clone().ok_or(BAD)?;
+                self.apply(saved)
+            }
             Defaults if !self.active.is_empty() => {
                 self.frame = Frame::default();
                 self.tabs = TABS
@@ -269,6 +332,7 @@ impl Desk {
             _ => return Err(BAD),
         }
         let mut state = serde_json::json!(self);
+        state["slots"] = serde_json::json!(self.slots.each_ref().map(Option::is_some));
         state["modes"] = serde_json::json!(MODES);
         state["available"] = serde_json::json!(if safe(&self.active) {
             self.candidates(&self.active).len()
@@ -395,7 +459,7 @@ mod tests {
         desk.execute(7, json!({"op":"pin","tab":"pilot"})).unwrap();
         desk.execute(7, json!({"op":"move","tab":"home","to":1}))
             .unwrap();
-        let frame = json!({"x":42,"y":63,"rows":27,"sidebar":250,"panes":["events","list","case"]});
+        let frame = json!({"right":true,"titles":"icons","x":42,"y":63,"rows":27,"sidebar":250,"panes":["events","list","case"]});
         desk.execute(7, json!({"op":"configure","frame":frame}))
             .unwrap();
         let saved = desk.preferences();
@@ -415,9 +479,13 @@ mod tests {
                 .is_err()
         );
         for (field, val) in [
+            ("right", json!(1)),
+            ("titles", json!("unknown")),
             ("x", json!(0)),
             ("y", json!(66)),
-            ("sidebar", json!(341)),
+            ("sidebar", json!(441)),
+            ("sidebar", json!(159)),
+            ("rows", json!(57)),
             ("rows", json!(12)),
             ("panes", json!(["case", "case", "list"])),
             ("role", json!("admin")),
@@ -436,6 +504,50 @@ mod tests {
         forged["tabs"][0] = json!("assistant");
         next.restore(17, &forged);
         assert!(next.tabs.is_empty());
+    }
+    #[test]
+    fn three_slots_survive_defaults_without_reviving_old_views() {
+        let mut d = Desk::default();
+        for tab in ["home", "records"] {
+            d.execute(1, json!({"op":"visit","tab":tab})).unwrap();
+        }
+        d.execute(1, json!({"op":"move","tab":"records","to":0}))
+            .unwrap();
+        d.execute(1, json!({"op":"pin","tab":"records"})).unwrap();
+        let mut frame = serde_json::json!(Frame::default());
+        for (i, (rows, sidebar)) in [(24, 160), (33, 260), (56, 440)].into_iter().enumerate() {
+            frame["rows"] = json!(rows);
+            frame["sidebar"] = json!(sidebar);
+            d.execute(1, json!({"op":"store","slot":i+1,"frame":frame}))
+                .unwrap();
+        }
+        let stored = d.execute(1, json!({"op":"defaults"})).unwrap();
+        assert_eq!(stored["slots"], json!([true, true, true]));
+        let mut saved = d.preferences();
+        let mut next = Desk::default();
+        next.restore(2, &saved);
+        next.execute(2, json!({"op":"visit","tab":"pilot"}))
+            .unwrap();
+        for (slot, height) in [(1, 24), (2, 33), (3, 56)] {
+            let state = next.execute(2, json!({"op":"load","slot":slot})).unwrap();
+            assert_eq!(state["frame"]["rows"], height);
+            assert_eq!(state["active"], "pilot");
+            assert_eq!(state["available"], 1);
+            assert_eq!(state["tabs"], json!(["records", "home", "pilot"]));
+            assert!(next.pins.contains("records"));
+        }
+        for req in [
+            json!({"op":"load","slot":0}),
+            json!({"op":"store","slot":4,"frame":frame}),
+            json!({"op":"load","slot":1,"title":"X"}),
+        ] {
+            assert!(next.execute(2, req).is_err());
+        }
+        saved["slots"][2]["frame"]["ticket"] = json!(42);
+        next.restore(3, &saved);
+        assert!(next.tabs.is_empty());
+        next.execute(3, json!({"op":"visit","tab":"home"})).unwrap();
+        assert!(next.execute(3, json!({"op":"load","slot":3})).is_err());
     }
     #[test]
     fn detached_projection_requires_a_current_allowed_page_and_plain_text() {

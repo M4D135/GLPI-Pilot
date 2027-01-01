@@ -14,7 +14,12 @@ const HISTORY: &str = "Fermez l’archive avant d’appliquer un patch au réfé
 const DIRTY: &str =
     "Enregistrez ou abandonnez le brouillon du référentiel avant de préparer le patch des sites.";
 const CONFIRM: &str = "Confirmez les valeurs du comparatif avant d’appliquer le patch.";
-const ADMIN: &str = "Cette commande nécessite le profil Administrateur de GLPI Pilot.";
+// This exact refusal belongs to the frozen 6.4 protocol. Translate at the UI boundary.
+const ADMIN: &str = "Cette commande nécessite le profil Administrateur de GLPI-AIPilot.";
+pub(in crate::ui::original) fn displayed_error(reason: &str) -> Option<String> {
+    (reason == ADMIN)
+        .then(|| "Cette commande nécessite le profil Administrateur de GLPI Pilot.".into())
+}
 const DENIED: &str = "Cette opération nécessite le profil Technicien ou Administrateur.";
 const SHARE: &str = "La consultation et le contrôle des mises à jour de ce poste nécessitent le profil Administrateur.";
 const TTL: Duration = Duration::from_secs(30 * 60);

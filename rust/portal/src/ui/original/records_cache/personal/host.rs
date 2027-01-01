@@ -179,6 +179,7 @@ impl Host {
             && !self.change
             && a["revision"] == self.revision
             && a.get("ticket").is_none()
+            && a.get("selection").is_none()
             && self.records_cache.file.is_none()
         {
             return assistant::standalone(win, web, id, guard);
