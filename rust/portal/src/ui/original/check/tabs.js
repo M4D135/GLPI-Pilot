@@ -2,7 +2,7 @@
 // identity, focusable controls and the return path across document adoption.
 (()=>{
  const ids=['home','records','interventions','pilot','data','settings'];
- const views=new Map();let visited=0;
+ const views=new Map();let visited=0,activated=0;
  const one=s=>document.querySelector(s);
  const active=()=>one('.gp-tabs [data-tab][aria-current]')?.dataset.tab;
  const key=(doc,k,shiftKey=false)=>doc.dispatchEvent(new KeyboardEvent('keydown',{key:k,altKey:true,shiftKey,bubbles:true,cancelable:true}));
@@ -70,6 +70,15 @@
       }
     }
     return true
+  },
+  activate(){
+    const tab=one('.gp-tabs [data-tab="'+ids[activated]+'"]');
+    if(!tab?.querySelector('.gp-out'))return false;
+    tab.click();activated++;return true
+  },
+  intact(){
+    return views.size===6&&[...views.entries()].every(([id,v])=>v.root.isConnected&&
+      v.root.ownerDocument===v.doc&&v.input.value===id+'-six'&&!v.doc.defaultView.closed)
   },
   five(){
     for(const [id,v] of views){

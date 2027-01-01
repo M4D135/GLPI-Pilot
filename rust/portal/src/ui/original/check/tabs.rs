@@ -1,7 +1,19 @@
 //! Windows-only fixture for the actual desktop, with its normal popup gate.
 use super::*;
 
+const SECTIONS: [&str; 6] = [
+    "home",
+    "records",
+    "interventions",
+    "pilot",
+    "data",
+    "settings",
+];
 pub(super) struct Test {
+    section: usize,
+    stable: u8,
+    monitors: usize,
+    observed: u8,
     cycle: u8,
     phase: u8,
     last: Instant,
@@ -9,6 +21,10 @@ pub(super) struct Test {
 impl Default for Test {
     fn default() -> Self {
         Self {
+            section: 0,
+            stable: 0,
+            monitors: 0,
+            observed: 0,
             cycle: 0,
             phase: 0,
             last: Instant::now(),
@@ -22,7 +38,7 @@ impl Test {
         host: &mut Host,
         f: &mut std::fs::File,
     ) -> Result<()> {
-        if self.last.elapsed() > Duration::from_secs(16) {
+        if self.last.elapsed() > Duration::from_secs(if self.phase == 18 { 60 } else { 16 }) {
             let state = web.probe("window.tabFixture?.state()");
             writeln!(
                 f,
@@ -156,7 +172,8 @@ impl Test {
                     return Err("Perte de la fenêtre d’un autre onglet.".into());
                 }
                 let mut handles = std::collections::BTreeSet::new();
-                for (id, frame) in &host.floating {
+                for (i, id) in SECTIONS.into_iter().enumerate() {
+                    let frame = host.floating.get(id).ok_or("Onglet absent.")?;
                     let h = frame.handle().ok_or("Fenêtre absente.")?;
                     if !handles.insert(h as usize)
                         || unsafe { IsWindowVisible(h) } == 0
@@ -168,25 +185,21 @@ impl Test {
                     }
                     if self.cycle == 36 {
                         frame.child.capture_fixture(&format!("ensemble-{id}.png"))?;
-                        let monitors = Window::check_frame_screens(h)?;
-                        if !frame.focus() || unsafe { GetActiveWindow() } != h {
-                            return Err("Activation de l’onglet refusée.".into());
+                        let monitors = Window::check_frame_screens(h, i, floating::MINIMUM)?;
+                        if i != 0 && self.monitors != monitors {
+                            return Err("La liste des écrans a changé pendant le test.".into());
                         }
-                        writeln!(f, "native {id} active foreground {}", unsafe {
-                            GetForegroundWindow() == h
-                        })?;
+                        self.monitors = monitors;
                         writeln!(f, "native {id} monitors {monitors}")?;
                     }
                 }
                 if self.cycle == 36 {
-                    let data = host
-                        .floating
-                        .get("data")
-                        .and_then(floating::Floating::handle)
-                        .ok_or("Données absentes.")?;
-                    unsafe {
-                        SendMessageW(data, WM_CLOSE, 0, 0);
-                    }
+                    writeln!(
+                        f,
+                        "native slot checks {}",
+                        self.monitors * 6 * glpi_pilot::desk::PLACEMENTS.len()
+                    )?;
+                    self.phase = 15;
                 } else {
                     web.probe("document.querySelector('.gp-message button').click()");
                     self.phase = 13;
@@ -229,6 +242,102 @@ impl Test {
                     return Ok(());
                 }
                 host.close(web)?;
+                self.phase = 19; // Do not re-enter the focus sequence while the host flushes.
+            }
+            16 => {
+                if self.section == 0 {
+                    let handles = SECTIONS
+                        .iter()
+                        .map(|id| host.floating.get(id).and_then(floating::Floating::handle))
+                        .collect::<Option<Vec<_>>>()
+                        .ok_or("Fenêtres absentes.")?;
+                    let actual = Window::check_distribution(&handles)?;
+                    if self.monitors >= 2 && actual.len() != 6 {
+                        return Err("Répartition sur deux écrans incomplète.".into());
+                    }
+                    for (id, [screen, x, y, w, h]) in SECTIONS.into_iter().zip(actual) {
+                        writeln!(f, "native tile {id} screen {screen} rect {x} {y} {w} {h}")?;
+                    }
+                }
+                if !yes("tabFixture.intact() && tabFixture.activate()") {
+                    return Err("Onglet non activable depuis le bureau.".into());
+                }
+                self.stable = 0;
+            }
+            17 => {
+                let id = SECTIONS[self.section];
+                let frame = host
+                    .floating
+                    .get(id)
+                    .ok_or("Fenêtre perdue après le déplacement.")?;
+                let h = frame.handle().ok_or("Onglet absent.")?;
+                // Activation messages have to run through the WebView2 bridge
+                // and the Win32 queue before we can measure the real foreground.
+                if unsafe { GetActiveWindow() } != h {
+                    self.stable = 0;
+                    return Ok(());
+                }
+                if frame.foreground() {
+                    self.stable += 1
+                } else {
+                    self.stable = 0
+                }
+                if self.stable < 3 && self.last.elapsed() < Duration::from_secs(2) {
+                    return Ok(());
+                }
+                if self.monitors >= 2 {
+                    frame.child.capture_fixture(&format!("tile-{id}.png"))?;
+                }
+                let seen = self.stable >= 3;
+                self.observed += u8::from(seen);
+                writeln!(f, "native {id} active foreground {seen}")?;
+                self.section += 1;
+                if self.section < SECTIONS.len() {
+                    self.phase = 15;
+                } else {
+                    writeln!(f, "native foreground stable {}/6", self.observed)?;
+                    if !yes("tabFixture.intact()") {
+                        return Err("Perte de saisie pendant le changement de fenêtre.".into());
+                    }
+                    if std::path::Path::new("check-unplug.flag").is_file() {
+                        if self.monitors != 2 {
+                            return Err("Le retrait exige deux écrans.".into());
+                        }
+                        writeln!(f, "native waiting for display removal")?;
+                        f.flush()?;
+                    } else {
+                        self.phase = 18;
+                    }
+                }
+            }
+            18 => {
+                // Only observe. The test binary never changes the desktop or
+                // touches display drivers, even when this opt-in flag is set.
+                for id in SECTIONS {
+                    let h = host
+                        .floating
+                        .get(id)
+                        .and_then(floating::Floating::handle)
+                        .ok_or("Fenêtre perdue au retrait.")?;
+                    if !Window::check_on_remaining_display(h)? {
+                        return Ok(());
+                    }
+                }
+                if !yes("tabFixture.intact()") {
+                    return Err("Formulaire perdu au retrait.".into());
+                }
+                writeln!(f, "native recovered six on one monitor")?;
+            }
+            19 => {
+                let data = host
+                    .floating
+                    .get("data")
+                    .and_then(floating::Floating::handle)
+                    .ok_or("Données absentes.")?;
+                unsafe {
+                    SendMessageW(data, WM_CLOSE, 0, 0);
+                }
+                self.phase = 9;
             }
             _ => return Ok(()),
         }

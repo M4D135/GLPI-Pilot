@@ -699,7 +699,7 @@ impl Host {
                 web.popups.suspend();
                 self.preview = None;
             }
-            if request["op"] == "focus" {
+            if matches!(request["op"].as_str(), Some("focus" | "foreground")) {
                 let tab = request["tab"].as_str().ok_or(PROFILE)?;
                 let frame = self.floating.get(tab).ok_or(PROFILE)?;
                 if self.change
@@ -709,7 +709,10 @@ impl Host {
                 {
                     return Err(PROFILE);
                 }
-                return Ok(json!({"focused":frame.focus()}));
+                if request["op"] == "focus" {
+                    frame.focus();
+                }
+                return Ok(json!({"focused":frame.foreground()}));
             }
             if request["op"] == "attach" {
                 self.preview = None;

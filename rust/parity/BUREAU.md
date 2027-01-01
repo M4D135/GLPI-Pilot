@@ -53,6 +53,14 @@ Le document principal reste seul responsable des commandes. Chaque fenêtre part
 
 Sur un paquet isolé sans données personnelles, lancer `Check.ps1` avec `-Tabs -InteractiveDesktop` et les paramètres `-Client` et `-Reports` habituels. Le scénario `--check-tabs` compare les rectangles Windows aux placements demandés, effectue 30 allers-retours puis ouvre les six fenêtres ensemble deux fois. Il dénombre les écrans de la session, vérifie chaque fenêtre, ferme Données seule, contrôle la récupération des saisies et vérifie le masquage collectif. Il utilise des gestes générés dans WebView2 et des messages Windows. Un seul moniteur détecté ne permet pas de valider le déplacement physique entre écrans. La recette ne change pas la configuration du poste.
 
+### Contrôler le premier plan et plusieurs moniteurs
+
+Au clic sur un onglet détaché, GLPI Pilot demande une seule activation. La fenêtre doit être visible, restaurée, active et au premier plan de Windows. Si le système garde une autre application au premier plan, le bureau suggère **Alt + Tab**. Il ne recommence pas la demande.
+
+Pour une recette stricte, ouvrir une session Windows déverrouillée et étendre le bureau sur deux écrans. Lancer `Check.ps1` avec `-InteractiveDesktop -Tabs -RequireForeground -RequireTwoScreens`. Donner le focus initial au bureau de test et le laisser dérouler le scénario. La recette passe par les six boutons d’onglet et exige trois mesures consécutives du premier plan par fenêtre. Elle mesure les treize placements de chaque fenêtre sur chaque écran, puis vérifie la présence de trois fenêtres distinctes sans recouvrement par écran. Si le bureau est verrouillé ou si une autre application conserve le premier plan, le contrôle strict échoue.
+
+Avec exactement deux écrans de test, ajouter `-WaitForUnplug` pour contrôler aussi le retour sur un écran. Retirer le second écran à l’apparition de `native waiting for display removal` dans le journal. Le banc attend jusqu’à une minute que les six fenêtres, avec leurs champs, reviennent dans la zone de travail restante. Le client ne pilote aucun périphérique et n’installe aucun pilote.
+
 La couche de présentation utilise les ressources WebView2 de la version 6.4 et les adaptations locales de leur DOM et de leurs styles. Les tests les retirent en sens inverse pour vérifier les octets de la référence. Le client Rust applique le nom **GLPI Pilot** au démarrage et dans la fenêtre. La clé de stratégie existante et les formats d’échange historiques sont conservés.
 
 ## Essayer la disposition hors connexion

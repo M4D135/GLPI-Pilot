@@ -1,6 +1,7 @@
 // Each native frame gets the original page. Only the owner holds the bridge.
 function tabWindow({shell,area,tabs,allowed,caption,move,index,close,bindContent,visit}){
  const held=new Map(),last=new WeakMap();
+ let focusTurn=0;
  const editors=tabEditors({area,bind,back,backAll,held,offsets,focus,visit});
  function bind(node){
    bindContent(node);
@@ -41,16 +42,28 @@ function tabWindow({shell,area,tabs,allowed,caption,move,index,close,bindContent
      item.box.querySelector('small').textContent=held.size+' fenêtre'+(held.size>1?'s détachées':' détachée')+' · Alt + R ici pour tout rattacher. Dans une fenêtre, Alt + Espace permet de choisir son écran.'
    }
  }
+ async function activate(item){
+   const turn=++focusTurn,{id,rev}=item;
+   const pending=()=>focusTurn===turn&&held.get(id)===item&&state.session.revision===rev;
+   try{
+     // Never repeat the activation. Read the OS result after the GUI has
+     // processed its activation messages. A later gesture wins.
+     for(const wait of [0,60,120,240]){
+       if(wait)await new Promise(resolve=>setTimeout(resolve,wait));
+       if(!pending())return;
+       const answer=await sessionApi.call('pilot.desktop',{revision:rev,request:{op:wait?'foreground':'focus',tab:id}});
+       if(!pending()||answer?.focused)return
+     }
+     notify('Windows a conservé le premier plan. Sélectionnez la fenêtre '+caption(id)+' avec Alt + Tab.','info')
+   }catch{if(pending())back(id,null,true)}
+ }
  function focus(id){
    const item=held.get(id);
    if(!item)return false;
    if(item.rev!==state.session.revision||item.child.closed){back(id,null,true);return false}
    close();
-   if(window.chrome?.webview){
-     sessionApi.call('pilot.desktop',{revision:item.rev,request:{op:'focus',tab:id}})
-       .then(r=>{if(!r?.focused&&held.get(id)===item)item.child.focus()})
-       .catch(()=>{if(held.get(id)===item)back(id,null,true)})
-   }else item.child.focus();
+   if(window.chrome?.webview)activate(item);
+   else item.child.focus();
    return true
  }
  function backAll(quiet=false){

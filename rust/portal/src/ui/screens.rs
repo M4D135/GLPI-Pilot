@@ -11,6 +11,11 @@ const FAILED_MOVE: &str = "Windows n’a pas confirmé le déplacement.";
 const BAD: &str = "Placement de la fenêtre invalide.";
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Serialize, Deserialize)]
 struct Area(i32, i32, i32, i32);
+impl From<[i32; 4]> for Area {
+    fn from([x, y, w, h]: [i32; 4]) -> Self {
+        Self(x, y, w, h)
+    }
+}
 impl Area {
     fn new(r: RECT) -> Option<Self> {
         let width = r.right.checked_sub(r.left)?;
@@ -312,11 +317,30 @@ impl Window {
         }
         Ok(())
     }
-    pub(super) fn check_frame_screens(hwnd: HWND) -> Outcome<usize> {
+    // Exercise the production relocation and placement paths. Read back the
+    // Win32 rectangles, including the origin of each monitor's work area.
+    pub(super) fn check_frame_screens(
+        hwnd: HWND,
+        slot: usize,
+        minimum: [i32; 2],
+    ) -> Outcome<usize> {
         let list = screens()?;
         let before = Placement::capture(hwnd)?;
         for screen in &list {
             relocate(hwnd, screen)?;
+            for index in 0..glpi_pilot::desk::PLACEMENTS.len() {
+                let expected = Area::from(Self::place_slot(hwnd, minimum, index)?);
+                let actual = Placement::capture(hwnd)?;
+                if actual.screen != screen.name
+                    || actual.area != expected
+                    || expected.0 < screen.work.0
+                    || expected.1 < screen.work.1
+                    || expected.0 + expected.2 > screen.work.0 + screen.work.2
+                    || expected.1 + expected.3 > screen.work.1 + screen.work.3
+                {
+                    return Err(FAILED_MOVE);
+                }
+            }
         }
         let original = list
             .iter()
@@ -324,7 +348,45 @@ impl Window {
             .ok_or(UNAVAILABLE)?;
         relocate(hwnd, original)?;
         apply(hwnd, before.area)?;
+        if list.len() >= 2 {
+            let screen = &list[slot % 2];
+            relocate(hwnd, screen)?;
+            Self::place_slot(hwnd, minimum, [0, 5, 7][slot / 2])?;
+        }
         Ok(list.len())
+    }
+    pub(super) fn check_distribution(handles: &[HWND]) -> Outcome<Vec<[i32; 5]>> {
+        let list = screens()?;
+        if list.len() < 2 {
+            return Ok(Vec::new());
+        }
+        let mut occupied: Vec<Area> = Vec::new();
+        let mut actual = Vec::new();
+        for (i, &hwnd) in handles.iter().enumerate() {
+            let place = Placement::capture(hwnd)?;
+            if place.screen != list[i % 2].name
+                || occupied.iter().any(|area| area.intersects(place.area))
+            {
+                return Err(FAILED_MOVE);
+            }
+            occupied.push(place.area);
+            let Area(x, y, w, h) = place.area;
+            actual.push([(i % 2) as i32 + 1, x, y, w, h])
+        }
+        Ok(actual)
+    }
+    pub(super) fn check_on_remaining_display(hwnd: HWND) -> Outcome<bool> {
+        let list = screens()?;
+        if list.len() != 1 {
+            return Ok(false);
+        }
+        let rect = Placement::capture(hwnd)?.area;
+        let work = list[0].work;
+        Ok(unsafe { IsWindowVisible(hwnd) != 0 && IsIconic(hwnd) == 0 }
+            && rect.0 >= work.0
+            && rect.1 >= work.1
+            && rect.0 + rect.2 <= work.0 + work.2
+            && rect.1 + rect.3 <= work.1 + work.3)
     }
     pub(super) fn pick_frame(hwnd: HWND) -> Outcome<bool> {
         if policy::blocked() {

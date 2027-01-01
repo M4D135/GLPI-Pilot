@@ -307,7 +307,11 @@ impl Window {
                 }
                 ShowWindow(
                     hwnd,
-                    if check {
+                    if check
+                        && std::env::args_os()
+                            .nth(1)
+                            .is_none_or(|s| s != "--check-tabs")
+                    {
                         SW_SHOWNOACTIVATE
                     } else if zoom {
                         SW_SHOWMAXIMIZED

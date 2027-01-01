@@ -164,29 +164,36 @@ impl Floating {
             && self.revision == revision
             && self.context == detached::context(settings)
     }
-    pub(super) fn focus(&self) -> bool {
-        let Some(hwnd) = self.handle() else {
-            return false;
-        };
-        if !self.child.alive() {
-            return false;
-        }
+    /// One request per gesture. Local activation cannot prove that the user
+    /// sees this window on the current input desktop.
+    pub(super) fn focus(&self) {
+        let Some(hwnd) = self.handle() else { return };
         unsafe {
-            if IsWindowVisible(hwnd) == 0 {
-                return false;
+            if !self.child.alive() || IsWindowVisible(hwnd) == 0 {
+                return;
             }
             if IsIconic(hwnd) != 0 {
                 ShowWindow(hwnd, SW_RESTORE);
             }
-            // Windows can reserve the foreground for a different application.
-            // Activate our own frame on this UI thread without taking another
-            // process's input queue or forcing focus across desktops.
-            SetForegroundWindow(hwnd);
+            if GetForegroundWindow() != hwnd {
+                SetForegroundWindow(hwnd);
+            }
             if GetActiveWindow() != hwnd {
                 SetActiveWindow(hwnd);
             }
-            GetActiveWindow() == hwnd
+            if self.foreground() && GetFocus() != hwnd && IsChild(hwnd, GetFocus()) == 0 {
+                SetFocus(hwnd);
+            }
         }
+    }
+    pub(super) fn foreground(&self) -> bool {
+        self.handle().is_some_and(|hwnd| unsafe {
+            self.child.alive()
+                && IsWindowVisible(hwnd) != 0
+                && IsIconic(hwnd) == 0
+                && GetActiveWindow() == hwnd
+                && GetForegroundWindow() == hwnd
+        })
     }
     fn refresh(&mut self, web: &Original, id: &str) -> Result<bool> {
         let hwnd = self.frame.0;

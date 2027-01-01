@@ -1,7 +1,9 @@
 # Run against a standalone native client, without launching a .NET test host.
 param([Parameter(Mandatory=$true)][string]$Client,
       [Parameter(Mandatory=$true)][string]$Reports,
-      [switch]$InteractiveDesktop,[switch]$WithAssistant,[switch]$Original,[switch]$Live,[switch]$Tabs)
+      [switch]$InteractiveDesktop,[switch]$WithAssistant,[switch]$Original,[switch]$Live,[switch]$Tabs,[switch]$RequireForeground,[switch]$RequireTwoScreens,[switch]$WaitForUnplug)
+if($WaitForUnplug -and !$RequireTwoScreens){throw "Use -RequireTwoScreens with -WaitForUnplug"}
+if(($RequireForeground -or $RequireTwoScreens) -and !$Tabs){throw "Use -Tabs for foreground and display checks"}
 if($Tabs -and ($Original -or $WithAssistant -or $Live)){throw "Use -Tabs alone for detached tabs"}
 if($Live -and ($Original -or $WithAssistant)){throw "Use -Live alone for the synthetic GLPI connection"}
 $flag=if($Tabs){"--check-tabs"}elseif($Live){"--check-live"}elseif($Original -and $WithAssistant){"--check-gui-ai"}elseif($Original){"--check-gui"}elseif($WithAssistant){"--check-ai"}else{"--check"}
@@ -10,6 +12,7 @@ $exe=(Resolve-Path -LiteralPath $Client).Path
 $dir=Split-Path -Parent $exe
 if (Test-Path -LiteralPath $Reports) {throw 'Choose a new reports directory.'}
 $reportsDir=(New-Item -ItemType Directory -Path $Reports).FullName
+if($WaitForUnplug){New-Item -ItemType File -Path "$reportsDir\check-unplug.flag"|Out-Null}
 if($WithAssistant -and !$Original){
     Add-Type -AssemblyName System.Drawing
     $bmp=New-Object System.Drawing.Bitmap 880,150
@@ -69,3 +72,24 @@ if ($InteractiveDesktop -and (Get-Process -Id $PID).SessionId -eq 0) {
 if (!(Test-Path $log)) {throw "No result. Exit $result"}
 Get-Content $log -Encoding UTF8
 if ($result -ne 0 -or (Get-Content $log -Tail 1) -ne 'PASS'){throw "Check failed. Exit $result"}
+
+if($Tabs){
+    $trace=Get-Content -LiteralPath $log -Encoding UTF8
+    if($RequireForeground -and ($trace -notcontains 'native foreground stable 6/6' -or
+      @($trace | Where-Object {$_ -match '^native [a-z]+ active foreground true$'}).Count -ne 6)){
+        throw 'Foreground not confirmed for all six tabs. Use an unlocked, interactive desktop.'
+    }
+    if($WaitForUnplug -and $trace -notcontains 'native recovered six on one monitor'){
+        throw 'Six windows did not return to the remaining monitor.'
+    }
+    if($RequireTwoScreens){
+        foreach($display in 1,2){
+            if(@($trace | Where-Object {$_ -match "^native tile [a-z]+ screen $display rect "}).Count -ne 3){
+                throw 'Expected three separate windows on each of two extended displays.'
+            }
+        }
+        if(@($trace | Where-Object {$_ -match '^native [a-z]+ monitors ([2-9]|[1-9][0-9]+)$'}).Count -ne 6){
+            throw 'Not all tabs moved between displays.'
+        }
+    }
+}
