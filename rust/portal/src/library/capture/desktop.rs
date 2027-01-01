@@ -10,7 +10,7 @@ mod summary;
 #[cfg(test)]
 mod tests;
 pub(crate) use events::Notice;
-pub(crate) use renewal::Plan;
+pub(crate) use renewal::{Plan, SavedPlan};
 
 const WINDOW: usize = 25;
 const FOREIGN: &str =

@@ -1,7 +1,7 @@
 //! Journal state belongs to the attempt. Content availability is recalculated
 //! from the current shelf so a later repair never rewrites an earlier failure.
 use super::*;
-fn message(category: &str) -> &'static str {
+pub(crate) fn report_message(category: &str) -> &'static str {
     match category {
         "pending" => "La fiche n’a pas encore été lue pendant cet essai.",
         "reading" => "La lecture de cette fiche est en cours.",
@@ -164,7 +164,63 @@ impl Totals {
             "finalScopeVerified":run.verified,"limitations":run.limitations,"message":summary})
     }
 }
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct Deferral {
+    pub reason: String,
+    pub excluded: bool,
+    pub passes: usize,
+}
 impl Journal<'_> {
+    // Port of TicketLibraryStore.CollectionDeferralsAsync: previous failures
+    // of this context, newest run first. A denied ticket is never proposed
+    // again; a clean read settles an older failure.
+    pub(crate) fn deferrals(&self, ctx: &Context) -> Result<BTreeMap<String, Deferral>> {
+        ctx.valid(&self.db.state.site)?;
+        self.recover()?;
+        let mut result: BTreeMap<String, Deferral> = BTreeMap::new();
+        let mut settled = BTreeSet::new();
+        for run in self.catalog()? {
+            if run.status == "running"
+                || run.context.installation != ctx.installation
+                || run.context.fingerprint != ctx.fingerprint
+            {
+                continue;
+            }
+            self.for_each(&run, |entry| {
+                let id = &entry.target.ticket_id;
+                if settled.contains(id) {
+                    return Ok(());
+                }
+                let denied =
+                    entry.category == "no-longer-visible" || entry.category == "access-denied";
+                if !denied && !entry.read && entry.confirmed {
+                    return Ok(());
+                }
+                if !denied && entry.read && !entry.failed {
+                    settled.insert(id.clone());
+                    return Ok(());
+                }
+                let newer = result.get(id).cloned();
+                result.insert(
+                    id.clone(),
+                    Deferral {
+                        reason: if denied {
+                            entry.category.clone()
+                        } else {
+                            newer
+                                .as_ref()
+                                .map(|d| d.reason.clone())
+                                .unwrap_or_else(|| entry.category.clone())
+                        },
+                        excluded: denied || newer.as_ref().is_some_and(|d| d.excluded),
+                        passes: newer.as_ref().map_or(1, |d| d.passes + 1),
+                    },
+                );
+                Ok(())
+            })?;
+        }
+        Ok(result)
+    }
     pub(crate) fn report(&self, id: &str) -> Result<Value> {
         let run = self.find(id)?;
         let mut totals = Totals::default();
@@ -204,8 +260,8 @@ impl Journal<'_> {
             let current=available&&doc.as_ref().is_some_and(Doc::confirmed);
             let limitations=doc.as_ref().map_or_else(Vec::new,|d|limits(d.capture_limitations()));
             let text=if entry.state=="partial"&&entry.category!="incomplete-content"{
-                format!("{} {}",message("incomplete-content"),message(&entry.category))
-            }else{message(&entry.category).to_string()};
+                format!("{} {}",report_message("incomplete-content"),report_message(&entry.category))
+            }else{report_message(&entry.category).to_string()};
             items.push(json!({"ticketKey":entry.target.ticket_key,"ticketId":entry.target.ticket_id,
                 "state":entry.state,"stateLabel":state_label(&entry.state),"category":entry.category,"message":text,
                 "retryable":entry.retry(),"hasContent":available,"hasArchivedContent":false,

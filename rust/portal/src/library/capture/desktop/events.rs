@@ -254,6 +254,12 @@ impl Desk {
                 Err(e) => return Err(e),
             }
         }
+        if access.context.is_none()
+            && let Some(j) = access.journal
+            && let Some(v) = j.saved_offline(id, offset, limit)?
+        {
+            return Ok(v);
+        }
         if !id.is_empty() {
             return Err(FOREIGN);
         }
@@ -286,6 +292,28 @@ impl Journal<'_> {
             put(table, &format!("{key}/{total}"), &item)?;
             put(table, &key, &total.checked_add(1).ok_or(IO)?)
         })
+    }
+    // Read-only stored page without a live context: the run named by id, or
+    // the newest finished run when id is empty. None when there is no such
+    // run, so the caller keeps its refusal for a foreign run.
+    pub(super) fn saved_offline(
+        &self,
+        id: &str,
+        offset: usize,
+        limit: usize,
+    ) -> Result<Option<Value>> {
+        if !id.is_empty() {
+            run_id(id)?;
+        }
+        let run = self
+            .catalog()?
+            .into_iter()
+            .filter(|r| r.status != "running" && (id.is_empty() || r.id == id))
+            .max_by(|a, b| a.started.cmp(&b.started).then(a.id.cmp(&b.id)));
+        match run {
+            Some(run) => Ok(Some(self.saved(&run, offset, limit)?)),
+            None => Ok(None),
+        }
     }
     fn saved(&self, run: &Run, offset: usize, limit: usize) -> Result<Value> {
         let key = format!("capture-v1/{}/events", run.id);

@@ -47,7 +47,59 @@ impl Plan {
         Ok(())
     }
 }
+pub(crate) struct SavedPlan {
+    #[allow(dead_code)]
+    pub run_id: String,
+    pub scope: Value,
+    pub inventory: Value,
+    pub coverage: Value,
+}
 impl Journal<'_> {
+    // Latest run of this context that froze a plan, with coverage over its
+    // ids recomputed from the current shelf. Read-only; no live scope read.
+    pub(crate) fn saved_plan(&self, ctx: &Context) -> Result<Option<SavedPlan>> {
+        let Some(run) = self.matching(ctx, "")? else {
+            return Ok(None);
+        };
+        let Some(plan) = get::<Plan>(&self.db.db, &format!("capture-v1/{}/plan", run.id))? else {
+            return Ok(None);
+        };
+        if plan.scope.is_null() || plan.ids.is_none() {
+            return Ok(None);
+        }
+        plan.validate(ctx)?;
+        let (mut complete, mut missing, mut partial, mut unconfirmed) =
+            (0usize, 0usize, 0usize, 0usize);
+        for id in plan.ids.as_ref().ok_or(SELECTION)? {
+            self.guard()?;
+            let doc = self.db.inventory_copy(id)?;
+            match doc.as_ref() {
+                None => missing += 1,
+                Some(d) if d.read_at.is_none() => missing += 1,
+                Some(d) if !d.complete() => partial += 1,
+                Some(d) if !d.confirmed() => unconfirmed += 1,
+                Some(_) => complete += 1,
+            }
+        }
+        let total = plan.ids.as_ref().map_or(0, BTreeSet::len);
+        let percent = if total == 0 {
+            Value::Null
+        } else {
+            let score = (1000.0 * complete as f64 / total as f64).round_ties_even() as usize;
+            if score.is_multiple_of(10) {
+                json!(score / 10)
+            } else {
+                json!(score as f64 / 10.0)
+            }
+        };
+        Ok(Some(SavedPlan {
+            run_id: run.id,
+            scope: plan.scope,
+            inventory: plan.inventory,
+            coverage: json!({"selected":total,"complete":complete,"missing":missing,"partial":partial,
+                "changed":0,"unconfirmed":unconfirmed,"toRead":total-complete,"percent":percent}),
+        }))
+    }
     pub(crate) fn freeze(&self, owner: &Lease, plan: &Plan) -> Result<()> {
         self.active(owner, |table, r| {
             let k = format!("capture-v1/{}/plan", r.id);

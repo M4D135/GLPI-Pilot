@@ -145,6 +145,8 @@ pub(super) struct Context<'a> {
     pub zone: &'a str,
     pub order: &'a str,
     pub lookup: &'a dyn Fn(&str) -> Local<Option<crate::document::Doc>>,
+    pub deferred: Option<&'a std::collections::BTreeMap<String, crate::library::capture::Deferral>>,
+    pub saved: Option<&'a crate::library::capture::desktop::SavedPlan>,
 }
 impl Context<'_> {
     fn message(&self) -> &'static str {
@@ -258,7 +260,13 @@ impl Session {
                 number(a, "limit", 200, 1, 500)?,
             )?;
             if col.is_empty() {
-                response["inventory"] = input.inventory()
+                if let Some(saved) = ctx.saved {
+                    response["scope"] = saved.scope.clone();
+                    response["coverage"] = saved.coverage.clone();
+                    response["inventory"] = saved.inventory.clone();
+                } else {
+                    response["inventory"] = input.inventory()
+                }
             } else {
                 response["scope"]["enabled"] = json!(true);
                 response["preflight"] = Value::Null;

@@ -121,6 +121,13 @@ impl Runs {
                 return Ok(json!(name));
             }
             "get" => return ledger.report(&run_id),
+            "deferrals" => {
+                return Ok(json!(ledger
+                    .deferrals(&ctx)?
+                    .into_iter()
+                    .map(|(ticket_id, d)| json!({"ticketId":ticket_id,"reason":d.reason,"excluded":d.excluded,"passes":d.passes}))
+                    .collect::<Vec<_>>()));
+            }
             "wide" => return Ok(json!(ledger.all_tabs(&run_id, &ctx)?)),
             "targets" => return Ok(json!(ledger.targets(&run_id, &ctx, option == "missing")?)),
             "abandon" => {
@@ -222,7 +229,7 @@ fn captureledger_640_reopen_paginate_freeze_recover_and_recheck() {
             }
         }
     }
-    assert_eq!((calls.len(), refused, runs.ids.len()), (106, 27, 7));
+    assert_eq!((calls.len(), refused, runs.ids.len()), (110, 27, 7));
     assert_eq!(db.local_ids().unwrap().len(), 4);
     assert!(db.keys("pending/").unwrap().is_empty());
     assert_eq!(

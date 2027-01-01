@@ -95,11 +95,13 @@ pub(super) struct Group {
     label: String,
     coverage: Coverage,
     pub ids: Vec<String>,
+    excluded: usize,
+    reasons: std::collections::BTreeMap<String, usize>,
 }
 impl Group {
     pub fn view(&self) -> Value {
-        json!({"dimension":self.dimension,"label":self.label,"coverage":self.coverage.view(),"excluded":0,
-            "reasons":{},"count":self.ids.len()})
+        json!({"dimension":self.dimension,"label":self.label,"coverage":self.coverage.view(),"excluded":self.excluded,
+            "reasons":self.reasons,"count":self.ids.len()})
     }
 }
 fn priority(value: &str) -> i32 {
@@ -144,13 +146,15 @@ pub(super) fn prepare(
             "partial" | "missing" => 3,
             _ => 1,
         };
+        let previous = input.ctx.deferred.and_then(|deferred| deferred.get(id));
         let weight = base
             + priority(text("priority"))
             + match (recent, status) {
                 (false, _) => 0,
                 (true, 5 | 6) => 6,
                 _ => 2,
-            };
+            }
+            + previous.map_or(0, |d| d.passes.min(12) as i32);
         ranking.insert(id.clone(), (Reverse(weight), read, Reverse(date)));
         let mut group = |dimension: &'static str, label: &str, always: bool| {
             let index = *indexes
@@ -162,11 +166,24 @@ pub(super) fn prepare(
                         label: label.chars().take(240).collect(),
                         coverage: Coverage::default(),
                         ids: vec![],
+                        excluded: 0,
+                        reasons: std::collections::BTreeMap::new(),
                     });
                     index
                 });
             groups[index].coverage.add(state);
-            if always || state != "complete" {
+            if !always && state == "complete" {
+                return;
+            }
+            if let Some(previous) = previous {
+                *groups[index]
+                    .reasons
+                    .entry(crate::library::capture::report_message(&previous.reason).to_owned())
+                    .or_insert(0) += 1;
+            }
+            if previous.is_some_and(|d| d.excluded) {
+                groups[index].excluded += 1
+            } else {
                 groups[index].ids.push(id.clone())
             }
         };

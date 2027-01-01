@@ -115,6 +115,25 @@ internal static class CaptureLedger
                     case "get":res=await journal.GetCaptureAsync(id);break;
                     case "wide":res=await journal.CaptureReadsAllTabsAsync(id,Context(ctx),default);break;
                     case "targets":res=await journal.CaptureRetryTargetsAsync(id,Context(ctx),missingOnly:option=="missing");break;
+                    case "deferrals":{
+                        var method=typeof(TicketLibraryStore).GetMethod("CollectionDeferralsAsync",BindingFlags.Instance|BindingFlags.NonPublic)!;
+                        var task=(Task)method.Invoke(journal,[Context(ctx),System.Threading.CancellationToken.None])!;
+                        await task;
+                        var delays=(System.Collections.IDictionary)task.GetType().GetProperty("Result")!.GetValue(task)!;
+                        var pairs=new List<(string,object)>();
+                        var enumerator=delays.GetEnumerator();
+                        while(enumerator.MoveNext()){
+                            var pair=enumerator.Current!;
+                            pairs.Add(((string)pair.GetType().GetProperty("Key")!.GetValue(pair)!,pair.GetType().GetProperty("Value")!.GetValue(pair)!));
+                        }
+                        var rows=pairs.OrderBy(p=>p.Item1,StringComparer.Ordinal).Select(p=>{
+                            var delay=p.Item2;
+                            return new{ticketId=p.Item1,reason=delay.GetType().GetProperty("Reason")!.GetValue(delay),
+                                excluded=(bool)delay.GetType().GetProperty("Excluded")!.GetValue(delay)!,
+                                passes=(int)delay.GetType().GetProperty("Passes")!.GetValue(delay)!};
+                        }).ToList();
+                        res=rows;break;
+                    }
                     case "latest":res=await f.Call("library.capture.latest",new{});break;
                     case "entries":{
                         var parameters=new{runId=id,offset=option=="page"?1:option=="invalid"?-1:0,
@@ -155,6 +174,7 @@ internal static class CaptureLedger
             await Step("confirm","first","1");await Step("confirm","first","2");
             await Step("verify","first",option:"ok");await Step("finish","first",option:"unknown");
             await Step("finish","first",option:"completed");await Step("finish","first",option:"failed");
+            await Step("deferrals");
             await Step("reading","first","1");await Step("reopen");await Step("latest");
             await Step("entries","first",role:"admin");await Step("entries","first",option:"retry");
             await Step("entries","first",option:"page");await Step("targets","first");
@@ -169,6 +189,7 @@ internal static class CaptureLedger
             await Step("save","second","3");await Step("confirm","second","3");
             await Step("verify","second",option:"ok");await Step("finish","second",option:"completed");
             await Step("latest");await Step("entries","second");await Step("entries","first");
+            await Step("deferrals");await Step("deferrals",ctx:"other");
             await Step("targets","first",option:"missing");await Step("targets","second");
             await Step("begin","aborted","4","retry","first");await Step("abandon","aborted");await Step("reopen");
             await Step("latest");await Step("targets","aborted");await Step("entries","aborted");
@@ -182,6 +203,7 @@ internal static class CaptureLedger
             await Step("reuse","fourth","1");await Step("confirm","fourth","1");
             await Step("verify","fourth",option:"ok");await Step("finish","fourth",option:"completed");
             await Step("latest");await Step("entries","fourth",option:"retry");await Step("entries","fourth");
+            await Step("deferrals");
             await Step("begin","nothing",option:"all");await Step("index","nothing");
             await Step("verify","nothing",option:"ok");await Step("finish","nothing",option:"completed");await Step("latest");
             await Step("begin","stopped",option:"all");await Step("index","stopped","5");

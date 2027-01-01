@@ -385,3 +385,151 @@ fn collectiondesk_queue_cannot_widen_and_failed_guards_roll_back() {
     plan.inventory["sourceUrl"] = json!("https://other.invalid/private");
     assert_eq!(plan.validate(&ctx), Err(SELECTION));
 }
+
+#[test]
+fn events_offline_reads_stored_pages_without_live_context() {
+    let evidence: Value = serde_json::from_str(include_str!(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../parity/collectiondesk-session.json"
+    )))
+    .unwrap();
+    let data = ledger();
+    let ctx: Context = serde_json::from_value(data["context"].clone()).unwrap();
+    let tmp = Temp::new();
+    let db = tmp.open(&ctx);
+    let id = {
+        let j = db.journal(Role::Tech, &|| Ok(())).unwrap();
+        let owner = j.begin(&ctx, "all", "", None, false).unwrap();
+        j.freeze(&owner, &Plan::default()).unwrap();
+        for entry in evidence["entries"].as_array().unwrap() {
+            j.append(&owner, &serde_json::from_value(entry.clone()).unwrap())
+                .unwrap();
+        }
+        j.finish(&owner, "stopped", &[SUSPENDED.into()]).unwrap();
+        let id = owner.id().to_string();
+        drop(owner);
+        id
+    };
+    drop(db);
+    let db = tmp.open(&ctx);
+    let j = db.journal(Role::Tech, &|| Ok(())).unwrap();
+    let access = |role: Role| Access {
+        role,
+        revision: 1,
+        available: false,
+        context: None,
+        journal: Some(&j),
+        scope: None,
+        entities: &[],
+    };
+    let mut desk = Desk::default();
+    let page = desk
+        .request(
+            &access(Role::Tech),
+            "library.collection.events",
+            &json!({"runId": id}),
+        )
+        .unwrap();
+    assert_eq!(page["runId"], id);
+    assert_eq!(page["total"], 3);
+    assert_eq!(page["persisted"], true);
+    assert_eq!(
+        page["items"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|i| i["code"].as_str().unwrap())
+            .collect::<Vec<_>>(),
+        ["collection-stopped", "read-timeout", "index-start"]
+    );
+    let latest = desk
+        .request(
+            &access(Role::Tech),
+            "library.collection.events",
+            &json!({"offset": 1, "limit": 1}),
+        )
+        .unwrap();
+    assert_eq!(latest["runId"], id);
+    assert_eq!(latest["items"][0]["code"], "read-timeout");
+    assert_eq!(
+        desk.request(
+            &access(Role::Tech),
+            "library.collection.events",
+            &json!({"runId": "f".repeat(32)}),
+        ),
+        Err(FOREIGN)
+    );
+    assert_eq!(
+        desk.request(
+            &access(Role::User),
+            "library.collection.events",
+            &json!({"runId": id}),
+        ),
+        Err(DENIED)
+    );
+}
+
+#[test]
+fn saved_summary_fills_get_model_from_newest_finished_run() {
+    let data = ledger();
+    let ctx: Context = serde_json::from_value(data["context"].clone()).unwrap();
+    let tmp = Temp::new();
+    let db = tmp.open(&ctx);
+    let j = db.journal(Role::Tech, &|| Ok(())).unwrap();
+    let mut model =
+        json!({"state":{"options":{}},"installation":ctx.installation,"available":false});
+    j.saved_summary(&mut model).unwrap();
+    assert_eq!(model.get("report"), None);
+    let owner = j.begin(&ctx, "all", "", None, false).unwrap();
+    j.freeze(&owner, &Plan::default()).unwrap();
+    j.index(&owner, index(&ctx, &[row(&data, "seeds", "1")], ""))
+        .unwrap();
+    save(&j, &owner, &data, "1").unwrap();
+    j.confirm(&owner, &row(&data, "seeds", "1"), true).unwrap();
+    j.verified(&owner, true, true).unwrap();
+    j.finish(&owner, "completed", &[]).unwrap();
+    let id = owner.id().to_string();
+    drop(owner);
+    let mut model = json!({"state":{},"installation":ctx.installation,"available":false});
+    j.saved_summary(&mut model).unwrap();
+    assert_eq!(model["report"]["runId"], id);
+    assert_eq!(model["state"]["runId"], id);
+    assert_eq!(model["state"]["state"], "completed");
+    assert_eq!(model["state"]["held"], false);
+    assert_eq!(model["availability"]["observed"], 1);
+    assert_eq!(model["readiness"]["isReady"], true);
+    assert_eq!(model["available"], false);
+}
+
+#[test]
+fn saved_plan_restores_frozen_scope_and_recomputes_coverage() {
+    let data = ledger();
+    let ctx: Context = serde_json::from_value(data["context"].clone()).unwrap();
+    let tmp = Temp::new();
+    let db = tmp.open(&ctx);
+    let j = db.journal(Role::Tech, &|| Ok(())).unwrap();
+    assert!(j.saved_plan(&ctx).unwrap().is_none());
+    let owner = j.begin(&ctx, "all", "", None, false).unwrap();
+    let plan = Plan {
+        ids: Some(["1".to_string()].into_iter().collect()),
+        scope: json!({"enabled":true,"text":"imprimante"}),
+        inventory: json!({"selected":1,"installation":ctx.installation.clone(),"sourceUrl":format!("{}/front/ticket.php", ctx.installation)}),
+    };
+    j.freeze(&owner, &plan).unwrap();
+    j.index(&owner, index(&ctx, &[row(&data, "seeds", "1")], ""))
+        .unwrap();
+    let saved = j.saved_plan(&ctx).unwrap().expect("frozen plan");
+    assert_eq!(saved.run_id, owner.id());
+    assert_eq!(saved.scope["enabled"], true);
+    assert_eq!(saved.coverage["selected"], 1);
+    assert_eq!(saved.coverage["missing"], 1);
+    save(&j, &owner, &data, "1").unwrap();
+    let saved = j.saved_plan(&ctx).unwrap().expect("frozen plan");
+    assert_eq!(saved.coverage["complete"], 1);
+    assert_eq!(saved.coverage["missing"], 0);
+    let foreign = Context {
+        fingerprint: "b".repeat(64),
+        ..ctx.clone()
+    };
+    assert!(j.saved_plan(&foreign).unwrap().is_none());
+}

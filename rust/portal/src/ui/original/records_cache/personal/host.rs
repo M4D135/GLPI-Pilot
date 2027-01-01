@@ -248,6 +248,8 @@ impl Host {
                         zone: "",
                         order: "",
                         lookup: &|_| Ok(None),
+                        deferred: None,
+                        saved: None,
                     })?
                 } else {
                     vec![]
@@ -256,6 +258,7 @@ impl Host {
             }
             let mut prefs = crate::library::sharing::Settings::default();
             let mut library = None;
+            let mut home: Option<String> = None;
             let mut _lock = None;
             if !testing && adapters::reference::can_write(&work, &source) {
                 let base = work::local(self.check)?;
@@ -263,13 +266,30 @@ impl Host {
                 if archives::read(&base)? != self.archives.source {
                     return Err(PROFILE);
                 }
-                let home = archives::site(settings)?;
-                prefs = crate::library::sharing::Settings::load(&base, &home, role)?;
-                if op == "library.collection.preview" && a["scope"]["enabled"] == true {
-                    library = crate::library::Library::existing_local(&base, &home, role)?;
+                let site_home = archives::site(settings)?;
+                prefs = crate::library::sharing::Settings::load(&base, &site_home, role)?;
+                if (op == "library.collection.preview" && a["scope"]["enabled"] == true)
+                    || op == "library.collection.scope" && a["column"].is_null()
+                {
+                    library = crate::library::Library::existing_local(&base, &site_home, role)?;
                 }
+                home = Some(site_home);
             }
             let (zone, order) = prefs.collection_clock();
+            let mut deferred = std::collections::BTreeMap::new();
+            let mut saved = None;
+            if (op == "library.collection.preview" && a["scope"]["enabled"] == true
+                || op == "library.collection.scope" && a["column"].is_null())
+                && let (Some(db), Some(home)) = (&library, &home)
+                && let Ok((capture_ctx, _, _)) = self.collection_proof(home)
+                && let Ok(journal) = db.journal(role, &guard)
+            {
+                if op == "library.collection.preview" {
+                    deferred = journal.deferrals(&capture_ctx).unwrap_or_default();
+                } else {
+                    saved = journal.saved_plan(&capture_ctx).ok().flatten();
+                }
+            }
             let lookup = |number: &str| {
                 guard()?;
                 library
@@ -282,6 +302,8 @@ impl Host {
                 zone,
                 order,
                 lookup: &lookup,
+                deferred: Some(&deferred),
+                saved: saved.as_ref(),
             };
             if op == "library.capture" {
                 if testing

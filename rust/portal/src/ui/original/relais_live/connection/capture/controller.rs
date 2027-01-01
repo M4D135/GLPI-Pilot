@@ -50,13 +50,38 @@ impl Host {
         let role = self.profile.active();
         let revision = self.revision;
         if !available || self.relais_live.connection.is_none() {
+            // Events stay readable from the local journal of the installation
+            // named by the settings, without a live session.
+            let owned = if op == "library.collection.events" {
+                archives::site(&self.settings.value).ok().and_then(|home| {
+                    work::local(false)
+                        .ok()
+                        .and_then(|base| Library::existing_local(&base, &home, role).ok())
+                        .flatten()
+                })
+            } else {
+                None
+            };
+            let epoch = policy::generation();
+            let profile = self.profile;
+            let check = || {
+                if policy::blocked()
+                    || policy::generation() != epoch
+                    || policy::profile() != profile
+                    || web.local_source().is_none()
+                {
+                    return Err(PROFILE);
+                }
+                Ok(())
+            };
+            let journal = owned.as_ref().and_then(|db| db.journal(role, &check).ok());
             return Desk::default().request(
                 &Access {
                     role,
                     revision,
                     available: false,
                     context: None,
-                    journal: None,
+                    journal: journal.as_ref(),
                     scope: None,
                     entities,
                 },

@@ -9,6 +9,7 @@ use std::sync::{LazyLock, Mutex};
 mod bodies;
 pub(crate) mod desktop;
 mod report;
+pub(crate) use report::{Deferral, report_message};
 #[cfg(test)]
 mod tests;
 pub(crate) mod update;

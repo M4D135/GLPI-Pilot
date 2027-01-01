@@ -69,6 +69,8 @@ fn scopeplanner_640_replays_52_calls_and_checks_consistent_distinct_fingerprints
                 zone: "",
                 order: "",
                 lookup: &|_| Ok(None),
+                deferred: None,
+                saved: None,
             };
             let op = format!("library.collection.{}", c["name"].as_str().unwrap());
             let tag = format!("{} {i} {op}", case["mode"]);
@@ -131,6 +133,8 @@ fn collection_queues_invalidate_on_source_or_revision_change_and_exclude_dispute
             zone: "",
             order: "",
             lookup: &lookup,
+            deferred: None,
+            saved: None,
         };
         s.request(&ctx, "library.collection.preview", &args, || {
             Ok(token.clone())
@@ -144,6 +148,8 @@ fn collection_queues_invalidate_on_source_or_revision_change_and_exclude_dispute
             zone: "",
             order: "",
             lookup: &|_| panic!(),
+            deferred: None,
+            saved: None,
         };
         s.queues(&ctx, &page)
     };
@@ -179,6 +185,8 @@ fn scope_team_choices_are_derived_only_from_configured_group_rules() {
         zone: "",
         order: "",
         lookup: &|_| panic!(),
+        deferred: None,
+        saved: None,
     };
     let result = Session::default()
         .request(&ctx, "library.collection.scope", &json!({}), || panic!())
@@ -201,6 +209,8 @@ fn captureledger_selection_is_bound_to_original_identity_revision_and_scope() {
         zone: "Romance Standard Time",
         order: "DMY",
         lookup: &|_| Ok(None),
+        deferred: None,
+        saved: None,
     };
     let args = json!({"mode":"all","scope":{"enabled":true},"previewToken":"p"});
     assert!(session.take_selection(&ctx, &args).is_err());
@@ -226,4 +236,88 @@ fn captureledger_selection_is_bound_to_original_identity_revision_and_scope() {
             .collect()
     );
     assert!(session.take_selection(&ctx, &args).is_err());
+}
+
+#[test]
+fn queues_apply_deferrals_exclusions_reasons_and_pass_weight() {
+    use crate::library::capture::Deferral;
+    let case = &cases()["cases"][0];
+    let (file, settings, source) = setup(case);
+    let work = input(case, &file, &settings);
+    let mut deferred = std::collections::BTreeMap::new();
+    deferred.insert(
+        "42".to_string(),
+        Deferral {
+            reason: "access-denied".into(),
+            excluded: true,
+            passes: 1,
+        },
+    );
+    deferred.insert(
+        "7".to_string(),
+        Deferral {
+            reason: "read-timeout".into(),
+            excluded: false,
+            passes: 1,
+        },
+    );
+    deferred.insert(
+        "9".to_string(),
+        Deferral {
+            reason: "no-longer-visible".into(),
+            excluded: true,
+            passes: 2,
+        },
+    );
+    let ctx = Context {
+        work: &work,
+        source: &source,
+        zone: "",
+        order: "",
+        lookup: &|_| Ok(None),
+        deferred: Some(&deferred),
+        saved: None,
+    };
+    let mut session = Session::default();
+    session
+        .request(
+            &ctx,
+            "library.collection.preview",
+            &json!({"scope":{"enabled":true}}),
+            || Ok("d".repeat(32)),
+        )
+        .unwrap();
+    let queues = session
+        .queues(&ctx, &json!({"previewToken":"d".repeat(32)}))
+        .unwrap();
+    let rows = queues["rows"].as_array().unwrap();
+    let support = rows
+        .iter()
+        .find(|r| r["dimension"] == "Équipe" && r["label"] == "Support")
+        .expect("Support queue");
+    assert_eq!(support["excluded"], 1);
+    assert_eq!(
+        support["reasons"],
+        json!({"Lecture refusée par le serveur. Seule une nouvelle lecture explicite peut lever cette exclusion.":1})
+    );
+    assert_eq!(support["count"], 2);
+    // Candidates of the Support queue: 42 excluded, 7 and 12 present.
+    let support_index = rows
+        .iter()
+        .position(|r| r["dimension"] == "Équipe" && r["label"] == "Support")
+        .unwrap();
+    let candidates = session
+        .queues(
+            &ctx,
+            &json!({"previewToken":"d".repeat(32),"index":support_index}),
+        )
+        .unwrap()["candidates"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|v| v.as_str().unwrap().to_owned())
+        .collect::<Vec<_>>();
+    assert!(candidates.contains(&"7".to_string()));
+    assert!(candidates.contains(&"12".to_string()));
+    assert!(!candidates.contains(&"42".to_string()));
 }

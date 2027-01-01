@@ -226,7 +226,7 @@ impl Library {
                 return Ok(json!(state));
             }
             return Ok(
-                json!({"state":state,"installation":site,"activity":{"state":"idle"},"applicationMustRemainOpen":true,"scope":state.scope,"teams":[],"warnings":[],"available":false,"catalog":[],"message":"Bibliothèque locale, sans collecte en arrière-plan.","maxRows":10000,"windowSize":10000}),
+                json!({"state":state,"installation":site,"activity":{"state":"idle"},"applicationMustRemainOpen":true,"scope":state.scope,"teams":[],"warnings":[],"available":false,"catalog":[],"message":"Bibliothèque locale, sans collecte en arrière-plan.","maxRows":10000,"windowSize":25}),
             );
         }
         let result = self.shelf(op, args, role, check)?;
