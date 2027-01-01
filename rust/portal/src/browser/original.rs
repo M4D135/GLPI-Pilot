@@ -11,6 +11,8 @@ mod comfort;
 mod tiles;
 type Modal = std::rc::Rc<std::cell::RefCell<Option<String>>>;
 pub(crate) struct Original {
+    sequence: Cell<u64>,
+    pending_audit: RefCell<std::collections::BTreeMap<String, glpi_pilot::console::Trace>>,
     modal: Modal,
     tiles: Rc<RefCell<tiles::Tiles>>,
     controller: ICoreWebView2Controller,
@@ -189,6 +191,8 @@ if data.len()<=bridge::MAX_MESSAGE_CHARACTERS*3
             web.Navigate(&HSTRING::from(PAGE))?;
         }
         Ok(Self {
+            sequence: Cell::new(0),
+            pending_audit: Default::default(),
             controller,
             web,
             engine,
@@ -230,6 +234,31 @@ if data.len()<=bridge::MAX_MESSAGE_CHARACTERS*3
     }
     pub(crate) fn receive(&self) -> Option<String> {
         self.inbox.try_recv().ok()
+    }
+    pub(crate) fn audit(&self, trace: glpi_pilot::console::Trace) {
+        if let Ok(msg) = bridge::event("operation.log", serde_json::json!({"message":trace.line()}))
+        {
+            let _ = self.send(&msg);
+        }
+    }
+    pub(crate) fn begin_audit(&self, id: &str, revision: u64, name: &'static str) {
+        use glpi_pilot::console::{Origin, Trace};
+        let n = self.sequence.get().saturating_add(1);
+        self.sequence.set(n);
+        let trace = Trace::new(revision, n, name, Origin::Gui);
+        let mut pending = self.pending_audit.borrow_mut();
+        if pending.len() >= bridge::MAX_PENDING {
+            return;
+        }
+        pending.insert(id.into(), trace);
+        drop(pending);
+        self.audit(trace);
+    }
+    pub(crate) fn end_audit(&self, id: &str, status: glpi_pilot::console::Status) {
+        let trace = self.pending_audit.borrow_mut().remove(id);
+        if let Some(trace) = trace {
+            self.audit(trace.finish(status))
+        }
     }
     pub(crate) fn send(&self, msg: &str) -> Result<()> {
         if source(&self.web)? != PAGE {

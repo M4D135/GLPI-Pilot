@@ -9,7 +9,10 @@ use std::path::Path;
 const REMOVED: &str = "Ce ticket est absent, ambigu ou hors du relevé courant. Rouvrez la liste.";
 const WHO: &str =
     "Choisissez votre identité de technicien dans les réglages pour conserver des brouillons.";
-fn ticket_indices(file: &LocalFileState, settings: &Value) -> Local<BTreeMap<u64, Option<usize>>> {
+pub(super) fn ticket_indices(
+    file: &LocalFileState,
+    settings: &Value,
+) -> Local<BTreeMap<u64, Option<usize>>> {
     let col = queue::identity_column(&file.table.headers, settings)?;
     let mut ids = BTreeMap::new();
     for (index, row) in file.table.rows().iter().enumerate() {

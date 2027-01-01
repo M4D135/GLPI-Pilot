@@ -1,12 +1,14 @@
 use super::*;
 use crate::workspace::Store;
 use workload::day;
+mod assistant;
 mod briefing;
 mod reading;
 pub(in crate::ui::original) use reading::ReadTarget;
 
 #[derive(Default)]
 pub(in crate::ui::original) struct Session {
+    external: Option<assistant::Active>,
     analysis: ledger::analysis::Session,
     piles: continuity::piles::Desk,
     comparison: ledger::comparison::Session,
@@ -167,6 +169,17 @@ impl Host {
             Ok(())
         };
         guard()?;
+        if op == "pilot.assistant.open"
+            && !self.check
+            && self.demo.is_none()
+            && !self.records_cache.testing()
+            && !self.change
+            && a["revision"] == self.revision
+            && a.get("ticket").is_none()
+            && self.records_cache.file.is_none()
+        {
+            return assistant::standalone(win, web, id, guard);
+        }
         let controls = matches!(
             op,
             "library.collection.status"
@@ -217,7 +230,8 @@ impl Host {
                 && settings["ticketDetails"]["autoLoadOnSelection"] != false
                 && source["provenance"]["method"] != "ticket-library",
         };
-        if op.starts_with("history.")
+        if matches!(op, "pilot.assistant.open" | "pilot.console.run")
+            || op.starts_with("history.")
             || op == "library.capture"
             || op.starts_with("library.collection.")
             || op == "workplace.ticket.recurrence"
@@ -334,6 +348,26 @@ impl Host {
                 return Err(PROFILE);
             }
             guard()?;
+            if op == "pilot.console.run" {
+                let result = assistant::console(&work, &source, a)?;
+                guard()?;
+                return Ok(result);
+            }
+            if op == "pilot.assistant.open" {
+                return self.personal.open_assistant(
+                    &work,
+                    &source,
+                    a,
+                    |text| web.confirming(id, || win.confirm(text)),
+                    || {
+                        guard()?;
+                        if archives::read(&base)? != self.archives.source {
+                            return Err(PROFILE);
+                        }
+                        Ok(())
+                    },
+                );
+            }
             let result = if op == "pilot.calls" && a["action"] == "piles" {
                 self.personal.piles.request(&work, a, epoch)?
             } else {
@@ -946,6 +980,20 @@ impl Host {
             || self.profile.active() == Role::User
         {
             self.personal = Session::default();
+        }
+        if let Some(link) = &mut self.personal.external
+            && (!enabled
+                || self.change
+                || self.records_cache.file.as_ref().is_none_or(|f| {
+                    !link.tick(
+                        self.revision,
+                        self.profile.active(),
+                        &assistant::owner(f, &self.settings.value),
+                        web,
+                    )
+                }))
+        {
+            self.personal.external = None;
         }
         self.personal.notifications.tick(enabled);
     }

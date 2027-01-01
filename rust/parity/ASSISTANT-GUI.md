@@ -1,5 +1,11 @@
 # Assistant dans l’interface d’origine
 
+## Ouverture de Relais Assistant depuis le 1er janvier 2027
+
+Dans la fenêtre principale Rust en utilisation normale, les entrées Assistant et Relais ouvrent [Relais Assistant](https://github.com/M4D135/Relais-Assistant) sur demande. Le bouton laisse la page active en place. Voir [Commandes et liaison](CONSOLE.md) pour les versions admises, le consentement et les limites. La fenêtre de comparaison `--check` conserve le parcours intégré ci-dessous. Ses essais ne constituent pas une recette de la nouvelle application.
+
+## Référence historique
+
 Le client de départ est `06d3832`. Le code de production C# et le répertoire `web/` ne changent pas. Les essais utilisent un profil isolé et des tickets fictifs. L’interface WebView2 reste celle du produit.
 
 ## Étendue des vérifications

@@ -2,6 +2,8 @@
 
 La matrice `operations.tsv` reprend dans l’ordre les 537 entrées de `operations.txt`. Ouvrir le fichier UTF-8 avec le séparateur tabulation. La deuxième colonne indique le fichier C# et la ligne de déclaration de chaque opération. Les chemins de la quatrième colonne partent de `rust/portal/src`.
 
+Depuis le 1er janvier 2027, [la séparation de Relais Assistant](CONSOLE.md) est suivie indépendamment. Cette matrice décrit les fonctions de référence et ne mesure ni les droits de la console ni la disponibilité des fonctions dans la nouvelle application.
+
 ## Interpréter le relevé
 
 | État du portage | Nombre | Critère |

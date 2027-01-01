@@ -162,7 +162,14 @@ static KNOWN: LazyLock<Vec<&str>> = LazyLock::new(|| {
 });
 // The original 537 names are pinned. Additions are separately enumerated
 // and admitted only by the authenticated local Windows renderer.
-pub(super) const NATIVE: &[&str] = &["pilot.draft", "pilot.calls", "pilot.review", "pilot.notes"];
+pub(super) const NATIVE: &[&str] = &[
+    "pilot.draft",
+    "pilot.calls",
+    "pilot.review",
+    "pilot.notes",
+    "pilot.assistant.open",
+    "pilot.console.run",
+];
 static ACCEPTED: LazyLock<Vec<&str>> = LazyLock::new(|| {
     KNOWN
         .iter()
@@ -245,6 +252,17 @@ fn bootstrap(profile: Profile, revision: u64, settings: &Value) -> Value {
     root
 }
 fn reply(web: &Original, id: &str, value: Local<Value>) -> Result<()> {
+    use glpi_pilot::console::Status;
+    let status = match &value {
+        Ok(v) if v.get("cancelled") == Some(&Value::Bool(true)) => Status::Cancelled,
+        Ok(_) => Status::Ok,
+        Err(e) if *e == glpi_pilot::models::local::CANCELLED => Status::Cancelled,
+        Err(e) if *e == PROFILE || *e == UNAVAILABLE || *e == glpi_pilot::console::HELP => {
+            Status::Denied
+        }
+        Err(_) => Status::Error,
+    };
+    web.end_audit(id, status);
     let answer = value.map_err(|e| {
         if e == glpi_pilot::models::local::CANCELLED {
             bridge::OperationError::Cancelled
@@ -1936,6 +1954,7 @@ impl Host {
                 {
                     let mut data = bootstrap(self.profile, self.revision, &self.settings.value);
                     data["session"] = self.current();
+                    data["externalAssistant"] = json!(!self.check);
                     let offer = self.startup_open(web)?;
                     if role != Role::User {
                         data["startupCollection"] = offer;
@@ -2117,6 +2136,23 @@ impl Host {
                     {
                         self.assistant.cancel();
                         reply(web, &previous, Err(glpi_pilot::models::local::CANCELLED))?;
+                    }
+                    if !self.check {
+                        let name = if op == "pilot.console.run" {
+                            match args["line"].as_str() {
+                                Some("help") => "help",
+                                Some(s) => glpi_pilot::console::Command::parse(s)
+                                    .map_or("unknown", |cmd| cmd.name()),
+                                None => "unknown",
+                            }
+                        } else {
+                            ACCEPTED
+                                .iter()
+                                .copied()
+                                .find(|&n| n == op)
+                                .unwrap_or("unknown")
+                        };
+                        web.begin_audit(&id, self.revision, name);
                     }
                     let recording = self.journal.active();
                     let turn = self.journal.capture(&op, &args);

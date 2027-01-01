@@ -66,6 +66,8 @@ Concerne `assistant.*`, `study.*`, `trial.*`, `relais.ticket.create.*`,
 Recommandation : **aligner**, en branchant la fenêtre d'origine sur le vrai
 moteur. C'est le plus gros gisement de promotions sans choix délicat.
 
+Décision du 1er janvier 2027 pour D4. L’assistant est une application autonome. GLPI conserve le contrôle de son contexte, de ses droits et de ses opérations. Une même commande Rust doit être invocable depuis l’interface, la CLI et une API typée. Le registre historique reste une référence de comparaison. Le retrait des composants embarqués et la parité des commandes restent à vérifier séparément. Voir [l’état des premières lectures](CONSOLE.md).
+
 Reste sans décision à prendre, seulement du travail : PDF et OCR des documents,
 traces du journal, reprise des téléchargements, banc d'essai des 144 exercices.
 

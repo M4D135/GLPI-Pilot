@@ -64,6 +64,7 @@ fn embedded_list_card_and_comparison_use_the_adapted_modules() {
             "js/pages/library-collection.js",
             "resumeListNotice(check, model)",
         ),
+        ("js/app.js", "pilot.assistant.open"),
         ("js/command-palette.js", "text.selectionDirection"),
         (
             "js/pages/workplace-actions.js",

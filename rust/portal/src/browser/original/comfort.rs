@@ -231,6 +231,75 @@ fn extension(key: &str) -> Option<&'static Extension> {
         ],
         include_str!("comfort/changes.js"),
     );
+    // Existing 6.4 controls keep their page ids and shortcuts. Route both
+    // entry points to the same native command, preserving the current page.
+    static EXTERNAL: Extension = Extension::new(
+        &[
+            (
+                "const target=navigationTarget(id,nextParams);id=target.id;nextParams=target.params;",
+                r#"const target=navigationTarget(id,nextParams);id=target.id;nextParams=target.params;
+ if(state.externalAssistant && (id==='assistant'||id==='relais')){
+   if(changingContext||externalOpening)return;
+   externalOpening=true;
+   try{
+     const ticket=nextParams?.ticket?.id;
+     const answer=await sessionApi.call('pilot.assistant.open',{revision:state.session.revision,
+       ...(ticket==null?{}:{ticket:Number(ticket)})});
+     if(answer?.opened)notify('Relais Assistant ouvert dans sa propre fenêtre.');
+   }catch(error){notify(error.message,'danger');}
+   finally{externalOpening=false;}
+   return;
+ }"#,
+                1,
+            ),
+            (
+                "const state={settings:null,session:{loaded:false},version:'',capabilities:[]};",
+                "let externalOpening=false;const state={settings:null,session:{loaded:false},version:'',capabilities:[]};",
+                1,
+            ),
+            (
+                "document.body.append(logPanel);",
+                r#"if(state.externalAssistant){
+  const panel=logPanel, input=el('input',{type:'text',maxLength:128,autocomplete:'off',spellcheck:false,'aria-label':'Commande GLPI',placeholder:'help · inventory count · ticket show 42'});
+  const result=el('output',{'aria-live':'polite'});
+  const run=async()=>{
+    if(input.disabled||!input.value.trim())return;
+    const revision=state.session.revision,line=input.value.trim();
+    input.disabled=true;input.value='';result.textContent='';
+    try{
+      const data=await sessionApi.call('pilot.console.run',{revision,line});
+      if(panel.isConnected&&revision===state.session.revision&&!changingContext)result.textContent=typeof data==='string'?data:JSON.stringify(data);
+    }catch(error){if(panel.isConnected)result.textContent=error.message;}
+    finally{input.disabled=false;if(panel.isConnected)input.focus();}
+  };
+  input.addEventListener('keydown',e=>{if(e.key==='Enter'){e.preventDefault();void run();}});
+  panel.append(el('div',{class:'card-heading'},input,button('Exécuter',run,{icon:'play'})),result);
+ }document.body.append(logPanel);"#,
+                1,
+            ),
+            (
+                " state.session=session;",
+                " if(state.externalAssistant&&logOpen)openLog(); state.session=session;",
+                1,
+            ),
+            (
+                "await show('assistant');",
+                r#"if(state.externalAssistant)host.replaceChildren(empty('Accès à Relais suspendu','Une identité GLPI vérifiée est requise pour le profil demandeur. Aucun contexte partagé.'));else await show('assistant');"#,
+                1,
+            ),
+            (
+                "'data-hint':'Ouvrir l’assistant',onClick:",
+                "'data-hint':state.externalAssistant?'Ouvrir Relais Assistant':'Ouvrir l’assistant',onClick:",
+                1,
+            ),
+            (
+                "class:'assistant-trigger-name',text:'Assistant'",
+                "class:'assistant-trigger-name',text:state.externalAssistant?'Ouvrir Relais':'Assistant'",
+                1,
+            ),
+        ],
+        "",
+    );
     static RESUME: Extension = Extension::new(
         &[
             (
@@ -500,6 +569,7 @@ fn extension(key: &str) -> Option<&'static Extension> {
         include_str!("comfort/answers.js"),
     );
     Some(match key {
+        "js/app.js" => &EXTERNAL,
         "js/pages/workplace-actions.js" => &ANSWERS,
         "js/pages/library-collection.js" => &RESUME,
         "js/pages/home-workspace.js" => &HOME,

@@ -1,5 +1,6 @@
 //! Offline tools for the migration. No login, live ticket or GLPI write is needed.
 #![forbid(unsafe_code)]
+mod commands;
 use glpi_pilot::{models, sheets, web};
 use serde_json::json;
 use std::error::Error;
@@ -62,7 +63,7 @@ fn model_report(args: &[OsString]) -> Result<(), Box<dyn Error>> {
     Ok(())
 }
 
-fn main() -> Result<(), Box<dyn Error>> {
+fn main() -> Result<std::process::ExitCode, Box<dyn Error>> {
     let args: Vec<_> = std::env::args_os().skip(1).collect();
     match args.as_slice() {
         [cmd, model, dir, flags @ ..] if cmd == "weights" => {
@@ -141,7 +142,8 @@ fn main() -> Result<(), Box<dyn Error>> {
                 return Err("Vecteurs incomplets".into());
             }
         }
+        _ if commands::accepts(&args) => return Ok(commands::entry(args)),
         _ => return Err("glpi-pilot inventory | models TOTAL LIBRE [MODÈLE_CHARGÉ] [--relais DOSSIER] | weights MODÈLE DOSSIER [--sha256] | profile MODÈLE MODE PROFONDEUR [TEMPÉRATURE] | engine-plan | engine-measure DURÉE_MS | mcp | config (opencode, opencode-v1, noca) | search (question sur l’entrée standard) | export-web NOUVEAU_DOSSIER".into()),
     }
-    Ok(())
+    Ok(std::process::ExitCode::SUCCESS)
 }

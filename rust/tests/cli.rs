@@ -1,0 +1,73 @@
+mod common;
+use serde_json::Value;
+use std::io::Write;
+use std::process::{Command, Output, Stdio};
+
+const INPUT: &str =
+    r#"{"revision":7,"readAt":"2027-01-01","rows":18,"ticket":{"id":42,"title":"Dossier fictif"}}"#;
+fn run(args: &[&str], data: &str) -> Output {
+    let mut child = Command::new(common::pilot())
+        .args(args)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    if !data.is_empty() {
+        child
+            .stdin
+            .take()
+            .unwrap()
+            .write_all(data.as_bytes())
+            .unwrap()
+    }
+    child.wait_with_output().unwrap()
+}
+#[test]
+fn shell_filter_matches_the_typed_session_without_exposing_values_in_logs() {
+    let single = run(&["ticket", "show", "42"], INPUT);
+    assert!(single.status.success());
+    assert!(single.stderr.is_empty());
+    let session = run(
+        &["--log", "session"],
+        &format!("{INPUT}\ninventory count\nticket.summary\nexit\n"),
+    );
+    assert!(session.status.success());
+    let text = String::from_utf8(session.stdout).unwrap();
+    assert_eq!(
+        text,
+        format!("18\n{}", String::from_utf8(single.stdout).unwrap())
+    );
+    let log = String::from_utf8(session.stderr).unwrap();
+    assert!(!log.contains("Dossier fictif"));
+    let events = log
+        .lines()
+        .map(|s| serde_json::from_str::<Value>(s).unwrap())
+        .collect::<Vec<_>>();
+    assert_eq!(events.len(), 4);
+    assert_eq!(events[3]["id"], 2);
+    assert_eq!(events[3]["name"], "ticket.summary");
+    assert_eq!(events[3]["status"], "ok");
+    assert_eq!(events[3]["origin"], "cli");
+}
+#[test]
+fn refused_commands_and_forged_profiles_never_return_ticket_data() {
+    for (args, data, status) in [
+        (vec!["ticket", "show", "41"], INPUT, 3),
+        (vec!["ticket", "show", "42;echo"], "", 2),
+        (
+            vec!["inventory", "count"],
+            r#"{"revision":1,"rows":17,"readAt":"test","role":"admin"}"#,
+            2,
+        ),
+        (vec!["inventory", "count"], "", 2),
+        (vec!["workplace.actions.confirm"], "", 2),
+    ] {
+        let result = run(&args, data);
+        assert_eq!(result.status.code(), Some(status));
+        assert!(result.stdout.is_empty());
+    }
+    let r = run(&["commands"], "");
+    let list: Value = serde_json::from_slice(&r.stdout).unwrap();
+    assert_eq!(list.as_array().unwrap().len(), 4);
+}

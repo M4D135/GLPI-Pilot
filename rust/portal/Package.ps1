@@ -15,13 +15,16 @@ try{
         $env:CARGO_TARGET_X86_64_PC_WINDOWS_GNU_LINKER=(Get-Command x86_64-w64-mingw32-clang.exe).Source
         if($env:RUSTFLAGS -notmatch 'link-self-contained=yes'){$env:RUSTFLAGS=("$oldFlags -Clink-self-contained=yes").Trim()}
     }
-    $messages=cargo build --locked --release --manifest-path $manifest --message-format=json-render-diagnostics
+    $messages=cargo build --locked --release -p pilot-portal -p glpi-pilot --bin pilot-portal --bin glpi-pilot --manifest-path $manifest --message-format=json-render-diagnostics
     if($LASTEXITCODE){throw 'Build failed'}
     $items=$messages|ForEach-Object {$_|ConvertFrom-Json}
     $exe=@($items|Where-Object {$_.reason -eq 'compiler-artifact' -and $_.target.name -eq 'pilot-portal' -and $_.executable}|ForEach-Object {$_.executable})
     if($exe.Count -ne 1){throw 'No unique executable'}
     $out=(New-Item -ItemType Directory -Path $Destination).FullName
     Copy-Item -LiteralPath $exe[0] -Destination $out
+    $cli=@($items|Where-Object {$_.reason -eq 'compiler-artifact' -and $_.target.name -eq 'glpi-pilot' -and $_.executable}|ForEach-Object {$_.executable})
+    if($cli.Count -ne 1){throw 'No unique command line executable'}
+    Copy-Item -LiteralPath $cli[0] -Destination $out
     if($gnu){
         $loader=@($items|Where-Object {$_.reason -eq 'build-script-executed' -and $_.package_id -match 'webview2-com-sys'}|ForEach-Object {Join-Path $_.out_dir 'x64\WebView2Loader.dll'})
         if($loader.Count -ne 1){throw 'Missing WebView2 loader'}
@@ -32,6 +35,7 @@ try{
     $notice=Join-Path $out 'NOTICE.txt'
     $notices = [System.Collections.Generic.List[string]]::new()
     $notices.AddRange([string[]]@('GLPI-Pilot 6.4 - Windows x64 / WebView2','Native host: pilot-portal. Requires Microsoft Edge WebView2 Runtime.',
+      'glpi-pilot.exe is the command line client. Run glpi-pilot help for instructions.',
       'Optional Relais pack: keep Relais/bin, Relais/models and third-party notices together.',
       'GLPI DOM adapters: bridge.js, ticket-details.js, portal/src/inspect.js, portal/src/submit.js.',''))
     $notices.Add((Get-Content "$repo\licenses\WebView2-SDK-LICENSE.txt" -Raw -Encoding UTF8))
