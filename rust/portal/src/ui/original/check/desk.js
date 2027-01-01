@@ -629,6 +629,12 @@
           if(glyph==='external')svg.parentElement.click()
         }
         if(detached!=='list'||edit.value!=='Note de test')fail();
+        const path=node();
+        for(const label of ['Ticket précédent','Ticket suivant']){
+          const move=document.createElement('button');move.textContent=label;
+          path.replaceChildren(move);panes.nameButtons(path);
+          if(move.title!==label||move.getAttribute('aria-label')!==label)fail()
+        }
         key(bar,'ArrowRight',true);
         key(shell.querySelector('[role=separator]'),'ArrowRight');
         await tick();

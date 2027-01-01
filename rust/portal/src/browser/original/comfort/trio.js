@@ -5,9 +5,14 @@ import {icon as paneIcon} from '../ui.js';
 export function ticketPanes(ctx,shell,list,detail,heading,refresh){
   const area=ctx.root.closest('#content'),media=matchMedia('(min-width:1200px) and (min-height:720px)');
   for(const item of heading.querySelectorAll('button'))if(!item.title)item.title=item.textContent;
-  const namesForButtons=()=>{
-    for(const item of shell.querySelectorAll('.tickets-path button,.tickets-search-rail button'))if(!item.title)item.title=item.textContent
-  };
+  function nameButtons(root){
+    for(const item of root?.querySelectorAll('button')||[]){
+      const label=item.textContent.trim();
+      if(!label)continue;
+      if(!item.title)item.title=label;
+      if(!item.hasAttribute('aria-label'))item.setAttribute('aria-label',label)
+    }
+  }
   const sections=['list','case','events'];
   const caption=(part,name,glyph)=>{
     const toggle=button('Agrandir',()=>zoom(single===part?'':part),{icon:'copy',title:'Agrandir '+name,
@@ -152,8 +157,9 @@ export function ticketPanes(ctx,shell,list,detail,heading,refresh){
       if(wide)apply();else cancel();
       return wide
     },
+    nameButtons,
     opened(text,changed=false){
-      namesForButtons();
+      nameButtons(list.querySelector('.tickets-search-rail'));
       if(context){context.textContent=text;context.hidden=false}
       if(wide&&!changed){if(single==='list')zoom('');activate('list')}
     },

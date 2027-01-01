@@ -488,8 +488,8 @@ fn extension(key: &str) -> Option<&'static Extension> {
                 1,
             ),
             (
-                "prepareCurrentTicket,{icon:'layers'",
-                "prepareCurrentTicket,{icon:'tools'",
+                "prepareCurrentTicket,{icon:'layers',attributes:{'data-field-context':'ticket'}}));",
+                "prepareCurrentTicket,{icon:'tools',attributes:{'data-field-context':'ticket'}}));panes?.nameButtons(path);",
                 1,
             ),
             (

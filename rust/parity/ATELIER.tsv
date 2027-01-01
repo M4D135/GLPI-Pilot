@@ -2,7 +2,7 @@ Repère	Proposition	État	Implémentation	Contrôle	Recette
 VU01	Des tickets dès l’ouverture	vérifiée	browser/original/comfort/compact.js	ui/original/check/density.rs	WebView2 à 1366 × 768 et 100 %, six lignes entières, deux bandes au plus, détails et retour à la présentation initiale.
 VU02	Un seul titre sur la fiche	à examiner	—	—	—
 VU03	Lecture à 200 %	à examiner	—	—	—
-VU04	Des statuts qui se lisent	à examiner	—	—	—
+VU04	Des statuts qui se lisent	partielle	browser/original/comfort/trio.js	ui/original/check/desk.js	Les noms accessibles des boutons de volet et de navigation résistent au remplacement des commandes. Vérifier les symboles de statut et la restitution vocale.
 VU05	Retour au ticket exact	à examiner	—	—	—
 VU06	L’aperçu au clavier	à examiner	—	—	—
 VU07	Ma disposition selon l’écran	partielle	browser/original/comfort/trio.js	ui/original/check/desk.js	Les volets permutent sans remplacer le champ actif. Trois dispositions locales conservent les positions et les onglets. Les jeux de colonnes par écran et le débranchement restent à vérifier.

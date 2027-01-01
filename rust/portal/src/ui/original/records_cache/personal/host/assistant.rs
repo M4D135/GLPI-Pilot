@@ -20,9 +20,18 @@ const FAILED: &str = "Ouverture de Relais Assistant impossible.";
 // 9cef73a5 supports snapshots, before the login and catalog extension.
 // e4741ca6 implements login, paged catalogs and correlated calls.
 // db8cc0fb, verified Windows desktop artifact of the shared trio.
+// 34a1368e uses the same link protocol for scoped multi-product chat.
+const CHAT: &str = "97b5f84d4a0c98cb090086f787a674f6c1d7a796fc23bd0a189b7f8a7af40152";
 const DESKTOP: &str = "4ec9299e4da05bec5b07ae42cbd404f85f50ca01014e2589fda344cc953972a4";
 const CATALOG: &str = "6a6ccfabc767ee3fb40f410f910c601321cfa82149ec807860c319f71cad65b9";
 const SNAPSHOT: &str = "73bbf61831bd8b537684fb17b510d059ef5134483b897b499041107865c41487";
+fn extended_link(digest: &str) -> Local<bool> {
+    match digest {
+        CHAT | DESKTOP | CATALOG => Ok(true),
+        SNAPSHOT => Ok(false),
+        _ => Err(BAD_APP),
+    }
+}
 fn clock() -> u64 {
     SystemTime::now()
         .duration_since(UNIX_EPOCH)
@@ -60,11 +69,7 @@ impl Binary {
         }
         let mut hash = Sha256::new();
         std::io::copy(&mut &file, &mut hash).map_err(|_| BAD_APP)?;
-        let extended = match format!("{:x}", hash.finalize()).as_str() {
-            CATALOG | DESKTOP => true,
-            SNAPSHOT => false,
-            _ => return Err(BAD_APP),
-        };
+        let extended = extended_link(&format!("{:x}", hash.finalize()))?;
         pinned.push(file);
         let mut command = Command::new(path);
         command.current_dir(&dir).env_clear().stderr(Stdio::null());
@@ -363,6 +368,25 @@ impl Session {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn only_reviewed_windows_builds_can_open_a_link() {
+        for digest in [CHAT, DESKTOP, CATALOG, SNAPSHOT] {
+            assert_eq!(digest.len(), 64);
+            assert_eq!(extended_link(digest), Ok(digest != SNAPSHOT));
+            let other = if digest.starts_with('0') { "1" } else { "0" };
+            assert_eq!(
+                extended_link(&format!("{other}{}", &digest[1..])),
+                Err(BAD_APP)
+            );
+            assert_eq!(extended_link(&digest[..63]), Err(BAD_APP));
+        }
+        // A package checksum is not an executable checksum.
+        assert_eq!(
+            extended_link("a5ce8453017cfda3376e74c96c4adf28f6c53e6111831c2c63edb046a2b5e630"),
+            Err(BAD_APP)
+        );
+    }
+
     #[test]
     fn only_the_approved_current_row_can_leave_glpi() {
         let mut f = LocalFileState::new(

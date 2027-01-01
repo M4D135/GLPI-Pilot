@@ -5,8 +5,12 @@ Le registre [ATELIER.tsv](ATELIER.tsv) suit les 160 propositions indépendamment
 | État | Nombre |
 | --- | ---: |
 | vérifiée | 7 |
-| partielle | 7 |
-| à examiner | 146 |
+| partielle | 8 |
+| à examiner | 145 |
+
+## Commandes de lecture
+
+VU04 reste partielle. Le Trio conserve le libellé des statuts. Après chaque reconstruction de la barre de fiche, les boutons de navigation retrouvent un nom accessible et une infobulle. Le contrôle du bureau remplace les boutons Précédent et Suivant et vérifie leur nom. La distinction des statuts en niveaux de gris et au lecteur d’écran reste à éprouver.
 
 ## Bureau personnalisable
 

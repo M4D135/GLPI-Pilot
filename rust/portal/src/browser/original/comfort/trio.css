@@ -143,7 +143,6 @@ html.gp-standard #app .workspace .tickets-workspace.gp-trio {
  & .tickets-path .toolbar {display:flex;align-items:center;flex-wrap:nowrap;gap:4px}
  & .tickets-path .button {white-space:nowrap;min-height:25px;height:25px;padding:2px 5px;background:none;border:0;color:var(--accent)}
  & .tickets-path .button[disabled] {opacity:.55}
- & .tickets-path .button.tickets-back:not(:first-child) span {display:none}
  & .gp-events {inset:var(--events-body);display:flex;flex-direction:column;gap:14px}
  & .gp-history,& .tickets-personal {flex:none}
  & .tickets-journal {margin:0;padding:0;border-top:0;display:flex;flex-direction:column;gap:0}
