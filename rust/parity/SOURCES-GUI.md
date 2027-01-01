@@ -497,3 +497,9 @@ Le rejeu Windows de `browsercache` et de `savedcollection` a réussi. Le client 
 La référence 6.4 relit le dernier passage de l’installation par heure de début puis identifiant. Le cache GLPI applique cet ordre même si le journal n’a pas d’heure de fin. Un ancien passage explicitement demandé reste accessible. Une installation étrangère, un changement de profil ou un identifiant incorrect ne donnent accès à aucune entrée. Cette lecture n’appelle ni la récupération des journaux abandonnés ni la reprise du collecteur.
 
 Les sondes `savedrunning`, `savedpaused`, `savedstopped` et `savedinterrupted` ajoutent chacune dix appels au scénario `savedcollection`. Elles quittent le passage après la lecture d’une fiche, avant sa confirmation. Le contrôle vérifie le dernier rapport, l’état, la disponibilité, la préparation, les entrées à reprendre et la pagination des événements après changement de source. Il relit aussi le statut après chaque appel, y compris après un refus. Le passage reste indisponible pour les actions en ligne. L’état affiché provient du journal et ne signifie pas que le processus correspondant tourne encore.
+
+### Revue du planificateur au lot 79
+
+Les contrôles Windows du lot 78 rejouent les deux passages de préparation, le changement de source, les cinq états du journal conservé et les refus sur changement de profil. La fenêtre appelle le planificateur sur le relevé chargé et consulte l’installation conservée pour un cache. Ces essais couvrent les files, le périmètre et les événements. Les trois opérations passent à l’état porté. La collecte réelle sur un serveur de production reste hors de ces essais.
+
+Le bilan `library.collection.get` garde un écart distinct. Le modèle général indique encore une limite fixe et doit tenir compte de la restauration en attente dans les réglages automatiques.

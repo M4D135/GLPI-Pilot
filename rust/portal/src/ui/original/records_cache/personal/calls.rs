@@ -24,6 +24,7 @@ enum Col {
     Site,
     Entity,
     Asset,
+    Kind,
     Closed,
     Resolved,
     Updated,
@@ -137,6 +138,7 @@ fn role(h: &str) -> Option<Col> {
         | "assigneeid" => Col::AssigneeId,
         "site" | "nomdusite" | "location" | "lieu" | "localisation" | "emplacement" | "lieunom"
         | "sitename" | "ville" => Col::Site,
+        "type" | "typeticket" | "typeduticket" | "tickettype" => Col::Kind,
         "entite" | "entites" | "entity" | "departement" | "department" => Col::Entity,
         "actif"
         | "asset"
@@ -513,6 +515,7 @@ impl<'a> Search<'a> {
         }
     }
 }
+mod incidents;
 pub(super) fn lookup(
     headers: &[String],
     rows: &[Vec<String>],
@@ -529,10 +532,12 @@ pub(super) fn lookup(
     let mut closed = Vec::new();
     let mut truncated = search.truncated;
     let mut unknown_dates = false;
+    let mut incidents = None;
     if ambiguous {
         choices.extend(search.found.into_iter().map(Hit::choice));
         choices.sort_unstable();
     } else if let Some(&target) = search.found.first() {
+        incidents = incidents::at_site(&cols, headers, rows, target);
         let mut latest = Vec::with_capacity(MAX_CLOSED + 1);
         for (index, raw) in rows.iter().enumerate() {
             let row = Row { cols: &cols, raw };
@@ -561,10 +566,12 @@ pub(super) fn lookup(
             );
         }
     }
-    Ok(
-        json!({"matches":matches,"closed":closed,"ambiguous":ambiguous,"choices":choices,
-        "truncated":truncated,"unknownDates":unknown_dates}),
-    )
+    let mut page = json!({"matches":matches,"closed":closed,"ambiguous":ambiguous,"choices":choices,
+        "truncated":truncated,"unknownDates":unknown_dates});
+    if let Some(local) = incidents {
+        page["incidents"] = local;
+    }
+    Ok(page)
 }
 
 #[cfg(test)]
@@ -583,6 +590,122 @@ mod tests {
             .iter()
             .map(|r| r["id"].as_str().unwrap())
             .collect()
+    }
+    #[test]
+    fn atelier_ap01_disambiguate_before_revealing_incidents_and_never_copy_other_identities() {
+        let headers = [
+            "ID",
+            "Demandeur",
+            "Site",
+            "Statut",
+            "Type",
+            "Titre",
+            "Poste",
+            "Entité",
+        ];
+        let rows = [
+            [
+                "1", "Test", "Est", "Nouveau", "Incident", "Appel", "A1", "E1",
+            ],
+            [
+                "2",
+                "Test",
+                "Ouest",
+                "Nouveau",
+                "Incident",
+                "Autre site",
+                "A2",
+                "E1",
+            ],
+            [
+                "3",
+                "Tiers",
+                "Est",
+                "Attribué",
+                "Incident",
+                "Texte privé",
+                "Poste tiers",
+                "E1",
+            ],
+            [
+                "4", "Tiers", "Est", "Résolu", "Incident", "Fermé", "B", "E1",
+            ],
+            [
+                "5", "Tiers", "Est", "Nouveau", "Demande", "Commande", "B", "E1",
+            ],
+            [
+                "6",
+                "Tiers",
+                "Est",
+                "Nouveau",
+                "Incident",
+                "Entité différente",
+                "B",
+                "E2",
+            ],
+            [
+                "7",
+                "Tiers",
+                "Est",
+                "Inconnu",
+                "Incident",
+                "Statut inconnu",
+                "B",
+                "E1",
+            ],
+            [
+                "8", "Tiers", "Est", "Nouveau", "Incident", "Doublon", "B", "E1",
+            ],
+            [
+                "8", "Tiers", "Sud", "Nouveau", "Demande", "Doublon", "B", "E2",
+            ],
+            [
+                "999x",
+                "Tiers",
+                "Est",
+                "Nouveau",
+                "Incident",
+                "Numéro incertain",
+                "B",
+                "E1",
+            ],
+        ];
+        let choices = call(headers, &rows, "Test");
+        assert_eq!(choices["ambiguous"], true);
+        assert!(choices.get("incidents").is_none());
+        let chosen = choices["choices"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter_map(Value::as_str)
+            .find(|s| s.ends_with("Site Est"))
+            .unwrap();
+        let reply = call(headers, &rows, chosen);
+        assert_eq!(ids(&reply, "matches"), ["1"]);
+        assert_eq!(
+            reply["incidents"],
+            json!({"site":"Est","truncated":true,"items":[{"id":"3","rowIndex":2,"status":"Attribué"}]})
+        );
+        assert_eq!(call(headers, &rows, "A1")["incidents"], reply["incidents"]);
+        assert!(!reply.to_string().contains("Tiers"));
+        let mut duplicate = headers;
+        duplicate[5] = "Type";
+        assert!(call(duplicate, &rows, "A1").get("incidents").is_none());
+    }
+    #[test]
+    fn atelier_ap01_no_location_inferred_from_organization_or_conflicting_person_history() {
+        let headers = ["ID", "Demandeur", "ID demandeur", "Site", "Statut", "Type"];
+        let rows = [
+            ["1", "Appel", "44", "Est", "Nouveau", "Incident"],
+            ["2", "Appel", "44", "Ouest", "En attente", "Incident"],
+        ];
+        assert!(call(headers, &rows, "44").get("incidents").is_none());
+        let mut no_site = headers;
+        no_site[3] = "Entité";
+        assert!(call(no_site, &rows, "44").get("incidents").is_none());
+        let mut category = headers;
+        category[5] = "Catégorie";
+        assert!(call(category, &rows, "44").get("incidents").is_none());
     }
     #[test]
     fn accents_et_francais() {

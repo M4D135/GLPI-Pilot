@@ -4,8 +4,8 @@ Le registre [ATELIER.tsv](ATELIER.tsv) suit les 160 propositions indépendamment
 
 | État | Nombre |
 | --- | ---: |
-| vérifiée | 1 |
-| partielle | 9 |
+| vérifiée | 4 |
+| partielle | 6 |
 | à examiner | 150 |
 
 ## Écran compact
@@ -18,4 +18,10 @@ Le parcours de la fenêtre d’origine du lot 73 passe avec et sans assistant. I
 - RC05 demande une évaluation au moteur de comparaison avant de montrer les compteurs. Une fiche incomplète, une date indéterminée ou une rupture de périmètre suppriment la possibilité de consulter les anciennes différences. Le contrat de référence sans cette option reste inchangé.
 - RC02 mémorise aussi le déplacement du curseur et le sens de sélection dans le magasin chiffré du profil. Le test de récupération termine le processus rédacteur dès la confirmation de la sauvegarde. Un autre processus rouvre le brouillon et teste les refus sur un autre profil, une autre visibilité et un autre ticket. La frappe avant confirmation de sa sauvegarde reste susceptible d’être perdue.
 
-Le contrôle Windows de la fenêtre doit être rejoué après ces modifications. Les comparaisons utilisent des données fictives et ne lancent aucun envoi à GLPI.
+Le test Windows du lot 77 a exécuté le scénario de la fenêtre dans Edge isolé, sans réseau ni hôte GLPI. Il exerce les modules embarqués de la liste, de la fiche et de la comparaison avec un interlocuteur fictif. Le test Rust a aussi rouvert le brouillon après la sortie du processus et vérifié le masquage des compteurs. Ces preuves portent sur CO01, RC02 et RC05. La recette complète de WebView2 reste distincte.
+
+## Bandeau d’appel
+
+Le lot 79 sépare les incidents du site des dossiers de l’appelant. Une liste d’homonymes ne dévoile aucun incident. Après sélection, chaque ligne de la personne doit indiquer le même site et la même entité si elle existe. Une colonne de type explicite et un statut actif connu sont nécessaires. Le panneau ne reprend ni les noms de tiers, ni leur poste, ni le texte de leurs fiches. Les numéros ambigus, même au-delà de la page, ne sont pas cliquables.
+
+Le compte rendu permet de choisir le ticket de destination. Toute modification invalide l’aperçu. Après confirmation, un brouillon de nouvelle demande conserve la description à part, sous le ticket ayant servi de point de départ. Le bouton n’ouvre aucun formulaire distant et ne soumet aucune donnée. La nouvelle demande reste un brouillon local.

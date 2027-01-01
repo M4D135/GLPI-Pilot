@@ -2,7 +2,8 @@
 // Accessible from the existing Ctrl+K palette. No extra data is fetched while
 // the palette opens. Everything below belongs to this page's lifetime.
 import {confirm as askDesk, toolbar as deskBar} from './ui.js';
-const draftKinds = {call:'Note d’appel',private:'Note privée',public:'Projet de réponse publique'};
+import {stampInfo} from './pages/ticket-cache-ui.js';
+const draftKinds = {call:'Note d’appel',private:'Note privée',public:'Projet de réponse publique',new:'Brouillon de nouveau ticket'};
 
 export function permitsDesk(s) {
   return s?.loaded && s.sourceKind==='browser' && !s.demo && !s.testMode && !s.historical &&
@@ -108,18 +109,18 @@ async function draftDrawer(ctx) {
   modal=ctx.show('Reprendre un brouillon',body);
   number.focus();
 }
-async function draftEditor(ctx,ticket,visibility,append='',parent,versionShown) {
+async function draftEditor(ctx,ticket,visibility,append='',parent,versionShown,current=()=>true) {
   const key={ticket,visibility};
   const op=(action,payload={})=>ctx.op(action,{...key,...payload});
   const existing=await op('load');
-  if(parent && !parent.isConnected)return false;
+  if(!current()||(parent&&!parent.isConnected))return false;
   if(versionShown!==undefined && existing?.version!==versionShown)
     throw new Error('Le brouillon a changé. Rouvrez la liste pour l’actualiser.');
   const text=input('',{multiline:true,maxLength:20000,rows:10,autocomplete:'off',spellcheck:true});
   let expected=existing?.version??0,dirty=false,saving=false,timer,closing=false;
   const state=el('p',{role:'status',class:'help'});
   const output=el('div',{class:'stack','aria-live':'polite'});
-  const label=draftKinds[visibility]+' · #'+ticket;
+  const label=draftKinds[visibility]+(visibility==='new'?' · appel depuis #':' · #')+ticket;
   const version=()=>{state.textContent=(expected?'Conservé localement · version '+expected:'Nouvelle saisie locale')+' · Non envoyé';};
   const position=()=>[text.selectionStart,text.selectionEnd,text.selectionDirection==='backward'&&text.selectionStart!==text.selectionEnd];
   let previous;
@@ -202,7 +203,7 @@ async function draftEditor(ctx,ticket,visibility,append='',parent,versionShown) 
     try{await op('delete',{expected});window.dispatchEvent(new Event('pilot:drafts-changed'));modal.close();}finally{saving=false;text.readOnly=false;}
   };
   const modal=ctx.show(label,el('div',{class:'stack'},deskMessage('Brouillon local chiffré. Aucun envoi vers GLPI.'),
-    field('Texte',text),state,deskBar(button('Conserver',store,{primary:true}),button('Relire',review),
+    field(visibility==='new'?'Description de la nouvelle demande':'Texte',text),state,deskBar(button('Conserver',store,{primary:true}),button('Relire',review),
     button('Versions',history),button('Comparer les trois textes',()=>deskCompare(ctx,ticket,()=>text.isConnected&&!dirty&&!saving,output)),button('Oublier',remove,{danger:true})),output));
   modal.element.dataset.pilotAudience=visibility;
   const leave=async e=>{
@@ -232,10 +233,11 @@ function callerDesk(ctx,session,navigate) {
   const query=input('',{maxLength:512,autocomplete:'off'});
   const results=el('div',{class:'stack','aria-live':'polite'});
   let seq=0,modal;
-  function card(row){
+  function card(row,local=false){
     const target={ticketId:row.id,rowIndex:row.rowIndex,revision};
     const open=()=>{ctx.current();modal.close();return session.capabilities?.ticketDetails===false
       ?navigate('records',{indices:[row.rowIndex],revision}):navigate('tickets',target);};
+    if(local)return deskBar(button('#'+row.id+' · '+row.status,open));
     return el('section',{class:'card'},el('strong',{text:'#'+row.id+' · '+row.title}),
       deskMessage([row.status,row.person,row.site,row.asset].filter(Boolean).join(' · ')),
       deskBar(button(session.capabilities?.ticketDetails===false?'Voir la ligne':'Ouvrir',open),button('Prendre des notes',()=>callNotes(ctx,row))));
@@ -251,19 +253,30 @@ function callerDesk(ctx,session,navigate) {
       for(const choice of page.choices)results.append(button(choice,()=>search(choice)));
     }else{
       for(const [name,items] of [['En cours',page.matches],['Derniers tickets clos',page.closed]]) {
-        if(items.length) results.append(el('h3',{text:name}),...items.map(card));
+        if(items.length) results.append(el('h3',{text:name}),...items.map(row=>card(row)));
       }
       if(!page.matches.length&&!page.closed.length)results.append(deskMessage('Aucun ticket correspondant dans ce relevé.'));
       if(page.unknownDates)results.append(deskMessage('Certaines dates sont inconnues. L’ordre des clôtures est incomplet.'));
+      const local=page.incidents;
+      if(local){
+        results.append(el('h3',{text:'Autres incidents actifs · '+local.site}));
+        if(local.items.length)results.append(...local.items.map(row=>card(row,true)));
+        else if(!local.truncated)results.append(deskMessage('Aucun autre incident actif identifié dans ce relevé.'));
+        if(local.truncated)results.append(deskMessage('Certains résultats sont masqués ou leur numéro est ambigu.'));
+      }else if(page.matches.length||page.closed.length){
+        results.append(deskMessage('Incidents locaux à vérifier. Le site ou le type de ticket n’est pas établi.'));
+      }
     }
     if(page.truncated) results.append(deskMessage('Liste limitée. Précisez votre recherche.'));
   }
   const go=button('Chercher',()=>search(query.value),{primary:true});
   query.addEventListener('keydown',e=>{if(e.key==='Enter'){e.preventDefault();go.click();}});
   query.addEventListener('input',()=>{seq++;results.replaceChildren();});
-  const date=session.loadedAt||session.date;
-  modal=ctx.show('Appel',el('div',{class:'stack'},deskMessage('Relevé actuel · '+session.rows+' lignes · '+
-    (date?formatDate(date):'date inconnue')+' · trois clôtures au maximum'),
+  const scope=session.provenance?.method==='ticket-history-index'?'Tous les statuts accessibles hors corbeille':
+    session.provenance?.method==='displayed-page'?'Page affichée uniquement':'Liste affichée';
+  const info=stampInfo(null,session);
+  modal=ctx.show('Appel',el('div',{class:'stack'},deskMessage(scope+' · '+session.rows+' lignes · trois clôtures au maximum'),
+    el('p',{class:info?.warning?'pilot-age needs-review':'pilot-age',text:info?.full||'Âge du relevé inconnu'}),
     field('Nom, poste ou site',query),go,results));
   query.focus();
 }
@@ -287,31 +300,45 @@ function callNotes(ctx,row) {
   }
   const outcome=input('',{maxLength:500}),owner=input('',{maxLength:500}),next=input('',{maxLength:500});
   const kind=select(Object.entries(draftKinds).map(([value,label])=>({value,label})),'call');
+  const destination=input(String(ticket),{inputMode:'numeric',maxLength:16,autocomplete:'off','aria-label':'Ticket de destination'});
+  kind.setAttribute('aria-label','Destination locale');
   const dialogTitle='Compte rendu · #'+ticket;
   const preview=el('div',{class:'stack','aria-live':'polite'});
   let seq=0;
-  function payload(){return {action:'report',ticket,
+  function payload(target){return {action:'report',ticket:target,
     lines:fields.map(({keep,fieldText})=>({include:keep.checked,text:fieldText.value})),
     checks:tests.map(({text,status})=>({question:text.value,outcome:status.value})),
     outcome:outcome.value,owner:owner.value,next:next.value};}
   async function render(){
     const id=++seq;
     preview.replaceChildren();
-    const result=await ctx.call('pilot.notes',{payload:payload()});
-    if(!preview.isConnected||id!==seq||result.ticket!==ticket)return;
-    preview.append(el('pre',{class:'text-content',text:result.text}));
+    const visibility=kind.value,create=visibility==='new';
+    const target=create?ticket:Number(destination.value.trim());
+    if(!Number.isSafeInteger(target)||target<=0||(!create&&!/^[0-9]+$/.test(destination.value.trim())))
+      throw new Error('Choisissez un numéro de ticket valide.');
+    const current=()=>id===seq&&preview.isConnected&&kind.value===visibility&&(create||Number(destination.value)===target);
+    const result=await ctx.call('pilot.notes',{payload:payload(target)});
+    if(!current()||result.ticket!==target)return;
+    const label=draftKinds[visibility]+(create?' · appel depuis #':' · #')+target;
+    preview.append(el('strong',{text:label}),el('pre',{class:'text-content',text:result.text}));
     if(result.pending.length)preview.append(deskMessage('À préciser · '+result.pending.join(', ')));
-    const visibility=kind.value;
-    preview.append(button('Ajouter au brouillon #'+ticket,async()=>{
-      if(!await askDesk('Confirmer la cible #'+ticket+' ?',draftKinds[visibility]+' · '+row.title+
+    preview.append(button(create?'Préparer un nouveau ticket':'Ajouter au brouillon #'+target,async()=>{
+      if(!current())return;
+      if(!await askDesk(create?'Confirmer le nouveau brouillon ?':'Confirmer la cible #'+target+' ?',label+
+        (target===ticket&&!create?' · '+row.title:'')+
         '. Le texte sera ajouté à la fin de ce brouillon local. Aucun envoi vers GLPI.','Ajouter'))return;
-      if(id===seq&&preview.isConnected&&await draftEditor(ctx,ticket,visibility,result.text,modal.element))modal.close();
+      if(current()&&await draftEditor(ctx,target,visibility,result.text,modal.element,undefined,current))modal.close();
     },{primary:true}));
   }
   const form=el('div',{class:'stack'},el('strong',{text:row.title}),deskMessage('Sélectionnez les observations à garder. Fermer cette note avant transfert efface la saisie.'),
     lines,button('Ajouter une observation',line),checks,button('Ajouter une vérification',test),
     field('Résultat',outcome),field('Relais',owner),field('Prochaine étape',next),
-    field('Destination locale',kind),button('Prévisualiser',render,{primary:true}),preview);
+    field('Destination locale',kind),field('Ticket de destination',destination),
+    button('Prévisualiser',render,{primary:true}),preview);
+  kind.addEventListener('change',()=>{
+    destination.disabled=kind.value==='new';
+    if(destination.disabled)destination.value=String(ticket);
+  });
   const invalidate=()=>{seq++;preview.replaceChildren();};
   for(const name of ['input','change'])form.addEventListener(name,invalidate);
   const modal=ctx.show(dialogTitle,form);
@@ -395,7 +422,8 @@ function deskVersions(ctx,kind) {
 async function deskCompare(ctx,ticket,ready,output) {
   if(!ready())throw new Error('Conservez d’abord votre texte.');
   const rows=[];
-  for(const [kind,label] of Object.entries(draftKinds)) {
+  for(const kind of ['call','private','public']) {
+    const label=draftKinds[kind];
     const value=await ctx.op('load',{ticket,visibility:kind});
     if(!ready())return;
     if(value)rows.push(el('section',{'data-pilot-audience':kind},el('h4',{text:label+' · version '+value.version}),

@@ -10,7 +10,7 @@ export function collectionInstant(value) {
   if(date.getUTCFullYear()!==+m[1] || date.getUTCMonth()+1!==+m[2] || date.getUTCDate()!==+m[3])return NaN;
   return Date.parse(value);
 }
-function stampInfo(cache,session,now=Date.now()) {
+export function stampInfo(cache,session,now=Date.now()) {
   if (!session?.loaded || !['admin','tech'].includes(session.profile?.active) ||
       session.sourceKind!=='browser' || session.demo || session.simulation || session.testMode || session.fileSource) return null;
   const observed=cache?.sourceObservedAt ?? session.provenance?.finishedAt ?? session.loadedAt ?? session.date;

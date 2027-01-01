@@ -21,11 +21,18 @@ const MAX_TEXT_UTF16: usize = 20_000;
 const MAX_VERSIONS: usize = 5;
 const MAX_FILE: usize = 16 * 1024 * 1024;
 const MAX_SAFE: u64 = 9_007_199_254_740_991;
-const VISIBILITIES: [&str; 3] = ["private", "public", "call"];
-// A response row (including ticket, offsets, timestamp and version) fits
-// comfortably within 200 ASCII characters. Leave space for the bridge.
-const MAX_LIVE: usize =
-    (glpi_pilot::bridge::MAX_RESULT_CHARACTERS - 4096) / (200 * VISIBILITIES.len());
+const VISIBILITIES: [&str; 4] = ["private", "public", "call", "new"];
+// Keep the capacity of old stores. The fourth bucket is an independent
+// draft for a new ticket, indexed by the ticket that started the call.
+const MAX_LIVE: usize = (glpi_pilot::bridge::MAX_RESULT_CHARACTERS - 4096) / 600;
+fn active_limit(kind: &str) -> usize {
+    // At most 160 bytes per list item including the index and separator.
+    if kind == "new" {
+        MAX_LIVE * 3 / 4
+    } else {
+        MAX_LIVE
+    }
+}
 
 #[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -178,7 +185,7 @@ impl StoreFile {
                 }
             }
         }
-        if active > MAX_LIVE {
+        if active > active_limit(kind) {
             return Err(TOO_LARGE);
         }
         Ok(())
@@ -657,6 +664,28 @@ mod tests {
         cleanup(&dir);
     }
 
+    #[test]
+    fn atelier_ap02_new_ticket_is_local_and_isolated_from_replies() {
+        let dir = root();
+        let body = "Perte de connexion\nReproduction après redémarrage";
+        let saved = save(&dir, "a", 42, "new", body, 0, 0, 0).unwrap();
+        assert_eq!(load(&dir, "a", 42, "new").unwrap(), saved);
+        for kind in ["private", "public", "call"] {
+            assert!(load(&dir, "a", 42, kind).unwrap().is_null());
+        }
+        assert!(load(&dir, "b", 42, "new").unwrap().is_null());
+        let list = call(&dir, "a", "list", &json!({})).unwrap();
+        assert_eq!(list["items"][0]["visibility"], "new");
+        assert!(!list.to_string().contains("connexion"));
+        // Upper bound of the bridge response, including the row index the
+        // profile filter adds. Data fields are unsigned and labels are ASCII.
+        let row = json!({"version":MAX_SAFE,"start":MAX_TEXT_UTF16,"end":MAX_TEXT_UTF16,"modified":MAX_SAFE,"ticket":MAX_SAFE,"visibility":"private","rowIndex":u32::MAX});
+        let limit = VISIBILITIES.into_iter().map(active_limit).sum::<usize>();
+        assert!(
+            (row.to_string().len() + 1) * limit + 32 < glpi_pilot::bridge::MAX_RESULT_CHARACTERS
+        );
+        cleanup(&dir);
+    }
     #[test]
     fn invalid_inputs_are_rejected_without_persistence() {
         let dir = root();

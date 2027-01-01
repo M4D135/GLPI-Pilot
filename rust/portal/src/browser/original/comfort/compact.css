@@ -84,4 +84,5 @@ html.pilot-dense-tickets .tickets-record-grid .table-scroll { min-height:0; max-
 dialog[data-pilot-audience] .modal-body { border-inline-start:5px solid var(--accent) }
 dialog[data-pilot-audience="private"] .modal-body { border-inline-start-style:double; border-inline-start-width:8px }
 dialog[data-pilot-audience="call"] .modal-body { border-inline-start-style:dashed }
+dialog[data-pilot-audience="new"] .modal-body { border-inline-start-style:dotted }
 dialog[data-pilot-audience] pre { white-space:pre-wrap; overflow-wrap:anywhere }

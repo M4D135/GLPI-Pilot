@@ -37,9 +37,16 @@
           ages:{total:2,dated:2,median:1.5,p90:2,rows:[4],publicKnown:1,noPublic:1,labels:[],oldest:{number:'7',row:4,age:2}},
           distribution:{groups:['A <em>Exemple</em>','B'].map(name=>({name,before:counts,after:counts})),moved:simulated.move?[4]:[]}};
       }
-      if(op==='pilot.calls' && a.q==='Site 1')return {matches:[
+      if(op==='pilot.calls' && a.q==='Absent')return {matches:[],closed:[]};
+      if(op==='pilot.calls' && a.q==='Même nom')return {ambiguous:true,choices:['Site 1','Site 2']};
+      if(op==='pilot.calls' && a.q==='Site 1')return {incidents:{site:'Est',items:[{id:'45',rowIndex:1,status:'Nouveau'}]},matches:[
         {id:'42',rowIndex:0,title:'Exemple <em>texte</em>',person:'Exemple',site:'Site 1'}
       ],closed:[]};
+      if(op==='pilot.draft' && a.payload.visibility==='new' && a.payload.ticket===42){
+        if(a.action==='load')return null;
+        if(a.action==='save'&&a.payload.text==='Exemple'&&a.payload.expected===0)return {...a.payload,version:1};
+      }
+      if(op==='pilot.notes'&&a.payload.action==='report'&&a.payload.ticket===43)return {text:'Exemple',ticket:43,pending:[]};
       if(op==='pilot.notes' && a.payload.action==='report' && a.payload.ticket===42 &&
           a.payload.lines[0].text==='Exemple' && a.payload.lines[0].include) return {text:'Exemple',ticket:42,pending:[]};
       if(op==='pilot.draft' && a.payload.ticket===42 && a.payload.visibility==='call') {
@@ -71,9 +78,16 @@
     if(!palette.open()||options().length!==5)fail();
     options().find(e=>e.textContent.trim()==='Appel').click();
     await tick();
-    top().querySelector('input').value='Site 1';
+    top().querySelector('input').value='Absent';
     await click('Chercher');
-    if(top().querySelector('em')||!top().textContent.includes('<em>texte</em>'))fail();
+    if(!top().textContent.includes('Liste affichée')||!top().textContent.includes('date à vérifier')||
+        !top().textContent.includes('Aucun ticket correspondant'))fail();
+    top().querySelector('input').value='Même nom';
+    await click('Chercher');
+    if(!top().textContent.includes('Choisissez la personne')||top().textContent.includes('#45'))fail();
+    await click('Site 1');
+    if(!top().textContent.includes('Autres incidents actifs · Est')||!top().textContent.includes('#45 · Nouveau')||
+        top().querySelectorAll('button').length<4||top().querySelector('em')||!top().textContent.includes('<em>texte</em>'))fail();
     await click('Prendre des notes');
     top().querySelector('[aria-label="Observation 1"]').value='Exemple';
     await click('Prévisualiser');
@@ -86,9 +100,35 @@
     await click('Relire');
     if(!top().textContent.includes('Exercice'))fail();
     page.abort();
-    if(top()||operations.join(',')!=='pilot.calls,pilot.notes,pilot.draft,pilot.draft,pilot.review')fail();
+    if(top()||operations.join(',')!=='pilot.calls,pilot.calls,pilot.calls,pilot.notes,pilot.draft,pilot.draft,pilot.review')fail();
     page=new AbortController();
     operations.length=0;
+    window.pilotDeskCheck='nouvelle demande';
+    if(!palette.open())fail();
+    options().find(e=>e.textContent.trim()==='Appel').click();
+    await tick();
+    top().querySelector('input').value='Site 1';
+    await click('Chercher');await click('Prendre des notes');
+    top().querySelector('[aria-label="Observation 1"]').value='Exemple';
+    await click('Prévisualiser');
+    const obsolete=[...top().querySelectorAll('button')].find(e=>e.textContent==='Ajouter au brouillon #42');
+    const destination=top().querySelector('[aria-label="Ticket de destination"]');
+    destination.value='43';destination.dispatchEvent(new Event('input',{bubbles:true}));
+    if(!obsolete||obsolete.isConnected)fail();
+    obsolete.click();await tick();
+    if(top().querySelector('[aria-label="Ticket de destination"]')!==destination)fail();
+    await click('Prévisualiser');
+    if(!top().textContent.includes('Ajouter au brouillon #43'))fail();
+    const targetKind=top().querySelector('[aria-label="Destination locale"]');
+    targetKind.value='new';targetKind.dispatchEvent(new Event('change',{bubbles:true}));
+    if(!destination.disabled||top().textContent.includes('Ajouter au brouillon #43'))fail();
+    await click('Prévisualiser');await click('Préparer un nouveau ticket');
+    if(operations.includes('pilot.draft'))fail();
+    await click('Ajouter');
+    if(top().dataset.pilotAudience!=='new'||top().querySelector('textarea').value!=='Exemple')fail();
+    await click('Conserver');page.abort();
+    if(top()||operations.join(',')!=='pilot.calls,pilot.notes,pilot.notes,pilot.notes,pilot.draft,pilot.draft')fail();
+    page=new AbortController();operations.length=0;
     window.pilotDeskCheck='dates';
     const {ticketCacheIndicator:indicator,ticketCacheDates:dates}=await import('/js/pages/ticket-cache-ui.js');
     const old=new Date(Date.now()-86400_000).toISOString();

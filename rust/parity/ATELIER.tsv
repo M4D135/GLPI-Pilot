@@ -9,8 +9,8 @@ VU07	Ma disposition selon l’écran	à examiner	—	—	—
 VU08	Palette de commandes contextuelle	à examiner	—	—	—
 VU09	Présentation discrète	à examiner	—	—	—
 VU10	Fenêtres qui rendent la main	à examiner	—	—	—
-AP01	Bandeau d’appel	partielle	ui/original/records_cache/personal/calls.rs	ui/original/records_cache/personal/calls.rs	Homonymes et derniers tickets clos. Vérifier l’âge du périmètre et les incidents locaux.
-AP02	Bloc-notes d’appel	partielle	browser/original/comfort/desk.js	ui/original/check/desk.js	Transfert confirmé au brouillon du ticket. Vérifier la création et le changement de cible.
+AP01	Bandeau d’appel	partielle	ui/original/records_cache/personal/calls.rs	ui/original/records_cache/personal/calls.rs	Homonymes, site sans équivoque, incidents actifs sans doublon et âge du relevé. Vérifier les scénarios dans Edge.
+AP02	Bloc-notes d’appel	partielle	browser/original/comfort/desk.js	ui/original/check/desk.js	Transfert au brouillon choisi, nouvelle confirmation après changement de cible et description de nouvelle demande séparée. Vérifier les scénarios dans Edge.
 AP03	Ce qui a déjà été conseillé	à examiner	—	—	—
 AP04	Rappel après interruption	à examiner	—	—	—
 AP05	Appels en parallèle	à examiner	—	—	—
@@ -90,10 +90,10 @@ TE08	Bilan par arrêt	à examiner	—	—	—
 TE09	Retour du matériel	à examiner	—	—	—
 TE10	Compte rendu de tournée	à examiner	—	—	—
 RC01	Accueil « À reprendre »	partielle	browser/original/comfort/desk.js	ui/original/check/desk.js	Carte des brouillons disponible. Reste à reprendre une collecte interrompue et une tournée.
-RC02	Brouillon récupérable	partielle	ui/original/drafts.rs	ui/original/drafts.rs	Sortie du processus après conservation, sélection inversée, identité, visibilité et curseur à vérifier sur la fenêtre.
+RC02	Brouillon récupérable	vérifiée	ui/original/drafts.rs	ui/original/drafts.rs	Processus rédacteur interrompu après conservation, réouverture sous le bon profil, sélection inversée et déplacement du curseur dans Edge.
 RC03	Remonter cinq versions	à examiner	—	—	—
 RC04	Indicateur dans la liste	à examiner	—	—	—
-RC05	Changement vérifié ou incertain	partielle	ui/original/records_cache/personal/ledger/comparison/insights.rs	ui/original/check/desk.js	Suspendre le résumé et les détails sur date ambiguë, relevé incomplet ou fiche tronquée.
+RC05	Changement vérifié ou incertain	vérifiée	ui/original/records_cache/personal/ledger/comparison/insights.rs	ui/original/check/desk.js	Suspendre le résumé et les détails sur date ambiguë, relevé incomplet ou fiche tronquée.
 RC06	Trois notes sur le même ticket	à examiner	—	—	—
 RC07	Protection au verrouillage	à examiner	—	—	—
 RC08	Récupération des pièces manquantes	à examiner	—	—	—
@@ -129,7 +129,7 @@ ST07	Réouvertures par famille de panne	à examiner	—	—	—
 ST08	Rejouer une journée	à examiner	—	—	—
 ST09	Effet d’une procédure	à examiner	—	—	—
 ST10	Simuler la semaine suivante	à examiner	—	—	—
-CO01	Âge des données au bon endroit	partielle	browser/original/comfort/age.js	ui/original/check/desk.js	Liste et fiche sur relevé récent incomplet, âge hors ligne, masquage par profil et aucune demande de connexion.
+CO01	Âge des données au bon endroit	vérifiée	browser/original/comfort/age.js	ui/original/check/desk.js	Liste et fiche sur relevé récent incomplet, âge hors ligne, masquage par profil et aucune demande de connexion.
 CO02	Pourquoi ce ticket manque	à examiner	—	—	—
 CO03	Reprendre le strict nécessaire	à examiner	—	—	—
 CO04	Fiche disparue de la liste	à examiner	—	—	—
