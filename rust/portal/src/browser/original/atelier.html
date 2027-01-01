@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="fr"><head><meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline' blob:; style-src 'unsafe-inline'; connect-src 'none'; base-uri 'none'">
+<title>Essai local des commandes de la fenêtre</title></head>
+<body data-result="initialisation">
+<script>
+'use strict';
+// Bare module names keep the complete import graph local, including cycles.
+// Blob URLs have no hierarchical base for relative module resolution.
+const imports = {};
+for (const [file, text] of Object.entries(@MODULES@)) {
+  const resolved = text.replace(/(\b(?:from\s*|import\s*(?:\(\s*)?)['"])(\.{0,2}\/[^'"]+?\.js)(['"])/g,
+    (_, prefix, specifier, quote) => prefix + 'pilot' + new URL(specifier, 'https://fixture.invalid/' + file).pathname + quote);
+  imports['pilot/' + file] = URL.createObjectURL(new Blob([resolved], {type:'text/javascript'}));
+}
+const map = document.createElement('script');
+map.type = 'importmap';
+map.textContent = JSON.stringify({imports});
+document.head.append(map);
+let requests = 0;
+window.fetch = () => { requests++; return Promise.reject(new Error('Connexion interdite')); };
+document.addEventListener('securitypolicyviolation', event => {
+  if (event.effectiveDirective === 'connect-src') requests++;
+});
+const timer = setInterval(() => {
+  const state = window.pilotDeskCheck || 'initialisation';
+  document.body.dataset.result = requests ? 'connexion demandée' : state;
+  if (state === 'ok' || state.startsWith('failed')) clearInterval(timer);
+}, 20);
+document.currentScript.remove();
+</script>
+<script>
+@EXERCISE@
+</script>
+</body></html>

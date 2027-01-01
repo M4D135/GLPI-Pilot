@@ -10,7 +10,7 @@
     const operations=[];
     const fail=()=>{throw Error('unexpected');};
     let stored,copied,deleted=false,simulated,drill,gesture,moveVersion=0;
-    const first={ticket:42,visibility:'call',text:'Exemple',version:1,start:2,end:5,modified:1777000000};
+    const first={ticket:42,visibility:'call',text:'Exemple',version:1,start:2,end:5,backward:true,modified:1777000000};
     const api={call:async (op,a)=>{
       if(a.revision!==4)fail();
       operations.push(op);
@@ -94,6 +94,22 @@
     const old=new Date(Date.now()-86400_000).toISOString();
     const meta={...session,complete:true,expectedTotal:1,loadedAt:old};
     if(indicator(null,{...meta,profile:{active:'user'}}).classList.contains('pilot-stamped'))fail();
+    const privateCache={sourceObservedAt:old,reason:'Information réservée',sourceModifiedRaw:'Information réservée'};
+    for(const profile of [{active:'user'},{}]){
+      const hidden={...meta,profile};
+      if(indicator(privateCache,hidden).outerHTML.includes('réservée')||dates(privateCache,hidden).textContent)fail();
+    }
+    const callsBefore=operations.length;
+    const fresh=new Date().toISOString();
+    for(const incomplete of [{complete:false},{quality:{rowCountVerified:false}},{quality:{allPagesRequested:false}},
+        {quality:{expectedRows:7}},{truncated:true},{provenance:{complete:false}}]){
+      const current={...meta,...incomplete,loadedAt:fresh};
+      const listMarker=indicator(null,current),cardMarker=dates(null,current);
+      if(![listMarker,cardMarker].every(e=>e.querySelector('.needs-review')?.textContent.includes('partiel')))fail();
+    }
+    const saved=dates({sourceObservedAt:old},{...meta,loadedAt:fresh,cachedSource:true,historical:true});
+    if(!saved.textContent.includes('1 j')||!saved.textContent.includes('hors ligne')||
+        saved.textContent.includes('archive')||callsBefore!==operations.length)fail();
     const mark=indicator(null,meta);
     if(!mark.textContent.includes('1 j')||!mark.getAttribute('aria-label').includes('Relevé'))fail();
     for(const observed of ['2026-02-31T12:00:00Z','2026-04-04T12:00:00','2026-04-04T12:00:00-00:00',
@@ -116,7 +132,11 @@
     [...top().querySelectorAll('button')].find(e=>e.textContent.startsWith('#42 · Note d’appel')).click();
     await tick();
     const text=top().querySelector('textarea');
-    if(text.value!=='Exemple'||text.selectionStart!==2||text.selectionEnd!==5)fail();
+    if(text.value!=='Exemple'||text.selectionStart!==2||text.selectionEnd!==5||
+        text.selectionDirection!=='backward'||!top().textContent.includes('Non envoyé'))fail();
+    text.setSelectionRange(3,3);
+    text.dispatchEvent(new Event('selectionchange'));
+    if(!top().textContent.includes('en attente d’enregistrement'))fail();
     text.value='Deuxième version';text.dispatchEvent(new Event('input'));
     await click('Conserver');
     await click('Versions');
@@ -260,13 +280,21 @@
     page.abort();
     window.pilotDeskCheck='marques';
     const {watchDraftMarks,pendingRepliesAction}=await import('/js/pages/records.js');
-    const {inspectObservedTickets,observedTimeline}=await import('/js/pages/analytics-history.js');
+    const {inspectObservedTickets,observedTimeline,verifiedPair}=await import('/js/pages/analytics-history.js');
     window.pilotDeskCheck='timeline';
     {
       const first=Date.parse('2026-03-10T10:00:00+01:00');
       const sample=(minutes,active,events)=>({at:new Date(first+minutes*60000).toISOString(),
         verified:true,total:91,active,unknown:0,events});
       const a=sample(0,37),b=sample(30,21,{moves:3,returns:1,uncertain:0});
+      const before={complete:true,capturedAt:a.at},after={complete:true,capturedAt:b.at};
+      const pair={verified:true,compatible:true,before,after};
+      if(!verifiedPair(pair))fail();
+      for(const invalid of [{truncated:true},{complete:false},{capturedAt:a.at},{capturedAt:'2026-03-10T10:00:00'},
+          {capturedAt:'2026-03-10T10:00:00-00:00'}]){
+        if(verifiedPair({...pair,after:{...after,...invalid}}))fail();
+      }
+      if(observedTimeline({samples:[{...a,at:'2026-03-10T10:00:00'}]}).querySelector('input'))fail();
       const playback=observedTimeline({samples:[a,b]});
       const bar=playback.querySelector('input[type=range]');
       if(!playback.textContent.includes('1 retour')||!playback.textContent.includes('21 ticket'))fail();

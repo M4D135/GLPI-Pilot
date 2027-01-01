@@ -487,3 +487,7 @@ La restauration ferme le contrôleur privé. La fiche de la source indique une l
 - `--savedcollection` exerce dix appels après changement de source. Il compare le bilan, le périmètre, le dernier rapport, les entrées, la pagination des événements et les refus. Le test Rust rouvre la bibliothèque chiffrée. Les vérifications portent sur les champs indiqués dans la sonde, sans comparaison graphique.
 
 La copie chiffrée reste limitée à 16 Mio. La restitution des preuves géographiques et des populations d’analyse depuis cette copie reste à faire.
+
+### Revue du lot 77
+
+Le rejeu Windows de `browsercache` et de `savedcollection` a réussi. Le client d’origine expose les métadonnées des listes GLPI conservées et des fichiers sans exiger une connexion. La matrice classe désormais `cache.state` comme portée. La restitution des populations et des localisations reste à contrôler pour `cache.restore`. Les cas de journaux interrompus restent à vérifier séparément.

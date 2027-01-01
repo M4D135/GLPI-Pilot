@@ -1,4 +1,14 @@
 
+import {collectionInstant} from './ticket-cache-ui.js';
+
+function confirmedWindow(from,to){
+  return collectionInstant(from)<collectionInstant(to);
+}
+export function verifiedPair(pair){
+  return pair?.verified===true && pair.compatible===true && !pair.truncated &&
+    confirmedWindow(pair.before?.capturedAt,pair.after?.capturedAt) &&
+    [pair.before,pair.after].every(m=>m.complete===true&&!m.truncated);
+}
 export function inspectObservedTickets(ctx,source,openArchive) {
   const box=el('div',{class:'stack'});
   let active=0,modal;
@@ -9,8 +19,9 @@ export function inspectObservedTickets(ctx,source,openArchive) {
     const comparisonId=source().comparisonId;
     const data=await call(ctx,'history.changes',{view:'tickets',comparisonId,offset,limit:100,movement});
     if(current!==active||ctx.signal?.aborted||source()?.comparisonId!==comparisonId||!box.isConnected)return;
-    if(data.verified!==true){
-      box.replaceChildren(caption(data.reason||'Relevés à vérifier. Les changements ne peuvent pas être établis.','warning'));
+    if(data.verified!==true || !confirmedWindow(data.from,data.to) || data.truncated ||
+       !Array.isArray(data.rows) || data.rows.some(row=>row.truncated || row.truncatedColumns?.length)){
+      box.replaceChildren(caption(data.reason||'Évolution inconnue. Relevés à relire avant de conclure.','warning'));
       return;
     }
     const show=(phase,index)=>{
@@ -65,7 +76,7 @@ export function inspectObservedTickets(ctx,source,openArchive) {
 // status, a resolution or a transfer between two observed snapshots.
 export function observedTimeline(data){
   if(!Array.isArray(data?.samples)||!data.samples.length)return null;
-  const samples=data.samples.map(row=>({...row,ms:Date.parse(row.at)}));
+  const samples=data.samples.map(row=>({...row,ms:collectionInstant(row.at)}));
   if(samples.some((row,i)=>!Number.isFinite(row.ms)||(i&&row.ms<=samples[i-1].ms))){
     return caption('Les dates ne permettent pas de rejouer cette période.','warning');
   }
@@ -104,7 +115,7 @@ export function observedTimeline(data){
     const gap=ms>row.ms;
     const message=gap?'Dernière observation à '+clock(row.ms)+'. État inconnu entre cette collecte et celle du '+clock(next.ms)+'.':'Relevé observé à '+clock(row.ms)+'.';
     output.replaceChildren(el('strong',{text:'Instant choisi · '+clock(ms)}),caption(message,gap?'warning':''));
-    if(!row.verified){
+    if(row.verified!==true || row.truncated){
       output.append(caption('Relevé incomplet ou périmètre à vérifier. Aucun total déduit.','warning'));
       return;
     }

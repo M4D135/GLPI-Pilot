@@ -1,0 +1,161 @@
+Repère	Proposition	État	Implémentation	Contrôle	Recette
+VU01	Des tickets dès l’ouverture	vérifiée	browser/original/comfort/compact.js	ui/original/check/density.rs	WebView2 à 1366 × 768 et 100 %, six lignes entières, deux bandes au plus, détails et retour à la présentation initiale.
+VU02	Un seul titre sur la fiche	à examiner	—	—	—
+VU03	Lecture à 200 %	à examiner	—	—	—
+VU04	Des statuts qui se lisent	à examiner	—	—	—
+VU05	Retour au ticket exact	à examiner	—	—	—
+VU06	L’aperçu au clavier	à examiner	—	—	—
+VU07	Ma disposition selon l’écran	à examiner	—	—	—
+VU08	Palette de commandes contextuelle	à examiner	—	—	—
+VU09	Présentation discrète	à examiner	—	—	—
+VU10	Fenêtres qui rendent la main	à examiner	—	—	—
+AP01	Bandeau d’appel	partielle	ui/original/records_cache/personal/calls.rs	ui/original/records_cache/personal/calls.rs	Homonymes et derniers tickets clos. Vérifier l’âge du périmètre et les incidents locaux.
+AP02	Bloc-notes d’appel	partielle	browser/original/comfort/desk.js	ui/original/check/desk.js	Transfert confirmé au brouillon du ticket. Vérifier la création et le changement de cible.
+AP03	Ce qui a déjà été conseillé	à examiner	—	—	—
+AP04	Rappel après interruption	à examiner	—	—	—
+AP05	Appels en parallèle	à examiner	—	—	—
+AP06	Épeler un code	à examiner	—	—	—
+AP07	Fil de vie d’un poste	à examiner	—	—	—
+AP08	Questions de diagnostic	à examiner	—	—	—
+AP09	Point de reprise d’appel	à examiner	—	—	—
+AP10	Fin d’appel en trois gestes	à examiner	—	—	—
+FI01	Depuis ma dernière lecture	à examiner	—	—	—
+FI02	Attente levée	à examiner	—	—	—
+FI03	Pourquoi cette ligne est en tête	à examiner	—	—	—
+FI04	Piles de tri privées	à examiner	—	—	—
+FI05	Revenir si quelque chose change	à examiner	—	—	—
+FI06	Sans responsable depuis quand	à examiner	—	—	—
+FI07	La file au retour d’absence	à examiner	—	—	—
+FI08	Alertes regroupées par dossier	à examiner	—	—	—
+FI09	Quota de concentration	à examiner	—	—	—
+FI10	Simulation de redistribution	à examiner	—	—	—
+RE01	Symptôme et période	à examiner	—	—	—
+RE02	Aller au passage exact	à examiner	—	—	—
+RE03	Dictionnaire d’atelier	à examiner	—	—	—
+RE04	Recherche littérale d’erreur	à examiner	—	—	—
+RE05	Chercher depuis une capture	à examiner	—	—	—
+RE06	Comparer deux pannes	à examiner	—	—	—
+RE07	Série d’incidents probable	à examiner	—	—	—
+RE08	Solutions suivies dans le temps	à examiner	—	—	—
+RE09	Pourquoi aucun résultat	à examiner	—	—	—
+RE10	Remonter la chaîne d’une panne	à examiner	—	—	—
+RP01	Dernier contrôle avant envoi	partielle	ui/original/records_cache/personal/review.rs	ui/original/records_cache/personal/review.rs	Contrôle local du texte. Vérifier les destinataires, les droits et la relecture avant confirmation.
+RP02	Séparation public et privé	partielle	browser/original/comfort/desk.js	ui/original/drafts.rs	Séparation des magasins et des aperçus. Contrôler le changement de visibilité et les pièces jointes sur la fiche.
+RP03	Reçu après coupure	partielle	ui/original/records_cache/personal/dispatch/receipt.rs	ui/original/records_cache/personal/dispatch/receipt/recovery.rs	Rapprochement après coupure testé sur trois états. Vérifier la restitution dans la fenêtre.
+RP04	Liste, fiche et brouillon	à examiner	—	—	—
+RP05	Frise des échanges	à examiner	—	—	—
+RP06	Gabarits à compléter	à examiner	—	—	—
+RP07	Tiroir de brouillons	à examiner	—	—	—
+RP08	Relecture en langage clair	à examiner	—	—	—
+RP09	Promesse vers l’agenda	à examiner	—	—	—
+RP10	Pièce jointe oubliée	à examiner	—	—	—
+DE01	Qui doit agir maintenant	à examiner	—	—	—
+DE02	Avant de créer un doublon	à examiner	—	—	—
+DE03	Une demande en quatre questions	à examiner	—	—	—
+DE04	Ce que le support verra	à examiner	—	—	—
+DE05	Masquer sur une capture	à examiner	—	—	—
+DE06	Répondre à une seule consigne	à examiner	—	—	—
+DE07	Mes disponibilités	à examiner	—	—	—
+DE08	Décrire l’impact	à examiner	—	—	—
+DE09	Confirmer le résultat	à examiner	—	—	—
+DE10	Historique simplifié	à examiner	—	—	—
+EQ01	Fiche de passation sourcée	à examiner	—	—	—
+EQ02	Reprise ticket par ticket	à examiner	—	—	—
+EQ03	Avant mon absence	à examiner	—	—	—
+EQ04	Dossier sans suite définie	à examiner	—	—	—
+EQ05	Comparer avant de partager	à examiner	—	—	—
+EQ06	Réunion de dix minutes	à examiner	—	—	—
+EQ07	Repère de coordination	à examiner	—	—	—
+EQ08	Lien de reprise ciblé	à examiner	—	—	—
+EQ09	Exercice de relève	à examiner	—	—	—
+EQ10	Journal de décisions	à examiner	—	—	—
+CA01	Carte lisible sans souris	à examiner	—	—	—
+CA02	Tant que j’y suis	à examiner	—	—	—
+CA03	Pourquoi ce site	à examiner	—	—	—
+CA04	Priorité aux adresses incertaines	à examiner	—	—	—
+CA05	Comparer deux tournées	à examiner	—	—	—
+CA06	Arrivée décalée	à examiner	—	—	—
+CA07	Mémo d’accès au site	à examiner	—	—	—
+CA08	Sites en hausse inhabituelle	à examiner	—	—	—
+CA09	Dossier terrain hors connexion	à examiner	—	—	—
+CA10	Plan de secours sans carte	à examiner	—	—	—
+TE01	Kit manquant par intervention	à examiner	—	—	—
+TE02	Un ticket dans deux tournées	à examiner	—	—	—
+TE03	Horaires indicatifs visibles partout	à examiner	—	—	—
+TE04	Départ à revalider	à examiner	—	—	—
+TE05	Durée d’intervention réaliste	à examiner	—	—	—
+TE06	Créneaux et temps de trajet	à examiner	—	—	—
+TE07	Décaler une série avec aperçu	à examiner	—	—	—
+TE08	Bilan par arrêt	à examiner	—	—	—
+TE09	Retour du matériel	à examiner	—	—	—
+TE10	Compte rendu de tournée	à examiner	—	—	—
+RC01	Accueil « À reprendre »	partielle	browser/original/comfort/desk.js	ui/original/check/desk.js	Carte des brouillons disponible. Reste à reprendre une collecte interrompue et une tournée.
+RC02	Brouillon récupérable	partielle	ui/original/drafts.rs	ui/original/drafts.rs	Sortie du processus après conservation, sélection inversée, identité, visibilité et curseur à vérifier sur la fenêtre.
+RC03	Remonter cinq versions	à examiner	—	—	—
+RC04	Indicateur dans la liste	à examiner	—	—	—
+RC05	Changement vérifié ou incertain	partielle	ui/original/records_cache/personal/ledger/comparison/insights.rs	ui/original/check/desk.js	Suspendre le résumé et les détails sur date ambiguë, relevé incomplet ou fiche tronquée.
+RC06	Trois notes sur le même ticket	à examiner	—	—	—
+RC07	Protection au verrouillage	à examiner	—	—	—
+RC08	Récupération des pièces manquantes	à examiner	—	—	—
+RC09	Conserver ou oublier	à examiner	—	—	—
+RC10	Répéter une coupure en démo	à examiner	—	—	—
+IA01	Fonctionner sans modèle	à examiner	—	—	—
+IA02	Distinguer le fait de la solution	à examiner	—	—	—
+IA03	D’où vient cette phrase	à examiner	—	—	—
+IA04	Ce qui manque au diagnostic	à examiner	—	—	—
+IA05	Brouillon à deux registres	à examiner	—	—	—
+IA06	Périmètre OpenCode visible	à examiner	—	—	—
+IA07	Sources écartées du contexte	à examiner	—	—	—
+IA08	Contradictions dans les dossiers	à examiner	—	—	—
+IA09	Comparer deux moteurs localement	à examiner	—	—	—
+IA10	Contre-exemple avant conseil	à examiner	—	—	—
+GU01	Correction choisie mot à mot	à examiner	—	—	—
+GU02	Fiche avec date de révision	à examiner	—	—	—
+GU03	Repérer les trous de documentation	à examiner	—	—	—
+GU04	OCR côte à côte	à examiner	—	—	—
+GU05	Mises à jour de documents ciblées	à examiner	—	—	—
+GU06	Essayer avant d’adopter	à examiner	—	—	—
+GU07	Oublier avec aperçu	à examiner	—	—	—
+GU08	Guide issu de cas résolus	à examiner	—	—	—
+GU09	Fiche de poche	à examiner	—	—	—
+GU10	Exercice de diagnostic à embranchements	à examiner	—	—	—
+ST01	Ce que mesure chaque chiffre	à examiner	—	—	—
+ST02	Temps dans chaque attente	à examiner	—	—	—
+ST03	Âge de la file	à examiner	—	—	—
+ST04	Entrées, sorties et réouvertures	à examiner	—	—	—
+ST05	Rebonds entre équipes	à examiner	—	—	—
+ST06	Deux périodes comparables	à examiner	—	—	—
+ST07	Réouvertures par famille de panne	à examiner	—	—	—
+ST08	Rejouer une journée	à examiner	—	—	—
+ST09	Effet d’une procédure	à examiner	—	—	—
+ST10	Simuler la semaine suivante	à examiner	—	—	—
+CO01	Âge des données au bon endroit	partielle	browser/original/comfort/age.js	ui/original/check/desk.js	Liste et fiche sur relevé récent incomplet, âge hors ligne, masquage par profil et aucune demande de connexion.
+CO02	Pourquoi ce ticket manque	à examiner	—	—	—
+CO03	Reprendre le strict nécessaire	à examiner	—	—	—
+CO04	Fiche disparue de la liste	à examiner	—	—	—
+CO05	Preuve de couverture des conversations	à examiner	—	—	—
+CO06	Décalages entre deux postes	à examiner	—	—	—
+CO07	Conflit à trois versions	à examiner	—	—	—
+CO08	Aperçu de partage par rôle	à examiner	—	—	—
+CO09	Changement de formulaire GLPI	à examiner	—	—	—
+CO10	Historique des ruptures	à examiner	—	—	—
+AD01	Ressources par fonction	à examiner	—	—	—
+AD02	Mode ordinateur modeste	à examiner	—	—	—
+AD03	Seuil de mémoire disponible	à examiner	—	—	—
+AD04	Entretien sélectif du cache	à examiner	—	—	—
+AD05	Journal de diagnostic partageable	à examiner	—	—	—
+AD06	Restauration à blanc	à examiner	—	—	—
+AD07	Bilan avant mise à jour	à examiner	—	—	—
+AD08	Tester une règle sans l’activer	à examiner	—	—	—
+AD09	Vérification après mise à jour	à examiner	—	—	—
+AD10	Prise en main par métier	à examiner	—	—	—
+EX01	Le ticket en une page	à examiner	—	—	—
+EX02	Carte des dépendances métier	à examiner	—	—	—
+EX03	L’enquête à rebours	à examiner	—	—	—
+EX04	Tester ma demande avant de l’envoyer	à examiner	—	—	—
+EX05	Intervention sans deuxième trajet	à examiner	—	—	—
+EX06	Bilan d’incident collectif	à examiner	—	—	—
+EX07	Qu’est-ce qui a changé depuis la dernière fois	à examiner	—	—	—
+EX08	Laboratoire de règles de tri	à examiner	—	—	—
+EX09	Dossier pour une escalade externe	à examiner	—	—	—
+EX10	Observatoire de prévention	à examiner	—	—	—

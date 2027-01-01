@@ -120,10 +120,13 @@ async function draftEditor(ctx,ticket,visibility,append='',parent,versionShown) 
   const state=el('p',{role:'status',class:'help'});
   const output=el('div',{class:'stack','aria-live':'polite'});
   const label=draftKinds[visibility]+' · #'+ticket;
-  const version=()=>{state.textContent=expected?'Conservé localement · version '+expected:'Nouvelle saisie locale';};
+  const version=()=>{state.textContent=(expected?'Conservé localement · version '+expected:'Nouvelle saisie locale')+' · Non envoyé';};
+  const position=()=>[text.selectionStart,text.selectionEnd,text.selectionDirection==='backward'&&text.selectionStart!==text.selectionEnd];
+  let previous;
   const place=d=>{
     text.value=d?.text??'';
-    text.setSelectionRange(d?.start??0,d?.end??0);
+    text.setSelectionRange(d?.start??0,d?.end??0,d?.backward?'backward':'forward');
+    previous=position();
     output.replaceChildren();
     dirty=false;
     version();
@@ -131,16 +134,17 @@ async function draftEditor(ctx,ticket,visibility,append='',parent,versionShown) 
   const store=async()=>{
     clearTimeout(timer);
     if(!dirty||saving||!text.isConnected)return false;
-    const value=text.value,start=text.selectionStart,end=text.selectionEnd;
+    const value=text.value,[start,end,backward]=position();
     if(!value.trim()){state.textContent='Brouillon vide. Pour effacer les versions sauvegardées, utilisez Oublier.';return false;}
     saving=true;
     state.textContent='Enregistrement en cours…';
     try {
-      const row=await op('save',{expected,text:value,start,end});
+      const row=await op('save',{expected,text:value,start,end,backward});
       if(!text.isConnected)return false;
       expected=row.version;
       window.dispatchEvent(new Event('pilot:drafts-changed'));
-      dirty=text.value!==value;
+      previous=[start,end,backward];
+      dirty=text.value!==value||position().some((v,i)=>v!==previous[i]);
       if(dirty)queueSave();else version();
       return !dirty;
     } catch (e) {
@@ -157,6 +161,11 @@ async function draftEditor(ctx,ticket,visibility,append='',parent,versionShown) 
     timer=setTimeout(store,1200);
   };
   text.addEventListener('input',queueSave);
+  // A move without a keystroke must invalidate the previous acknowledgement.
+  text.addEventListener('selectionchange',()=>{
+    if(text.isConnected && !text.readOnly && !closing && previous && text.value.trim() &&
+        position().some((v,i)=>v!==previous[i]))queueSave();
+  });
   const review=async()=>{
     const value=text.value;
     const r=await ctx.call('pilot.review',{text:value});

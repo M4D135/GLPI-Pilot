@@ -34,6 +34,8 @@ struct Draft {
     text: String,
     start: usize,
     end: usize,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    backward: bool,
     modified: u64,
 }
 
@@ -75,6 +77,8 @@ struct SavePayload {
     text: String,
     start: u64,
     end: u64,
+    #[serde(default)]
+    backward: bool,
     expected: u64,
 }
 #[derive(Deserialize)]
@@ -318,6 +322,9 @@ fn meta(d: &Draft) -> Value {
 fn full(d: &Draft) -> Value {
     let mut value = meta(d);
     value["text"] = json!(d.text);
+    if d.backward {
+        value["backward"] = json!(true);
+    }
     value
 }
 fn decode<T: serde::de::DeserializeOwned>(v: &Value) -> Result<T> {
@@ -402,6 +409,7 @@ pub(super) fn call(root: &Path, scope: &str, action: &str, payload: &Value) -> R
                 text,
                 start,
                 end,
+                backward: p.backward && start < end,
                 modified: now()?,
             });
             if history.versions.len() > MAX_VERSIONS {
@@ -493,6 +501,42 @@ mod tests {
         cleanup(&dir);
     }
 
+    #[test]
+    fn atelier_rc02_reopen_after_writer_exit_preserves_caret_and_owner() {
+        // The helper exits after the acknowledgement without a UI close or cleanup.
+        const CHILD: &str = "GLPI_TEST_DRAFT_WRITER";
+        if let Some(dir) = std::env::var_os(CHILD) {
+            let saved = call(
+                Path::new(&dir),
+                "profile-a",
+                "save",
+                &json!({
+                    "ticket":42,"visibility":"private","expected":0,
+                    "text":"En attente 😀","start":3,"end":13,"backward":true
+                }),
+            )
+            .unwrap();
+            assert_eq!(saved["version"], 1);
+            std::process::exit(42);
+        }
+        let dir = root();
+        let status = std::process::Command::new(std::env::current_exe().unwrap())
+            .args(["--exact", std::thread::current().name().unwrap()])
+            .env(CHILD, &dir)
+            .status()
+            .unwrap();
+        assert_eq!(status.code(), Some(42));
+        let saved = load(&dir, "profile-a", 42, "private").unwrap();
+        assert_eq!(saved["version"], 1);
+        assert_eq!(saved["text"], "En attente 😀");
+        assert_eq!(saved["start"], 3);
+        assert_eq!(saved["end"], 13);
+        assert_eq!(saved["backward"], true);
+        assert!(load(&dir, "profile-b", 42, "private").unwrap().is_null());
+        assert!(load(&dir, "profile-a", 42, "public").unwrap().is_null());
+        assert!(load(&dir, "profile-a", 43, "private").unwrap().is_null());
+        cleanup(&dir);
+    }
     #[test]
     fn stale_expected_is_rejected_and_versions_are_capped_at_five() {
         let dir = root();

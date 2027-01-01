@@ -3,15 +3,45 @@
 use super::*;
 
 const LIMIT: usize = 100;
+fn observed_instant(value: &Value) -> Option<DateTime<FixedOffset>> {
+    let source = value.as_str()?;
+    // RFC 3339 permits -00:00 for an unknown local offset. Do not silently
+    // normalize it to UTC when establishing a sequence of observations.
+    let time = instant(value)?;
+    if source.ends_with("-00:00") || time.offset().local_minus_utc().abs() > 14 * 3600 {
+        return None;
+    }
+    Some(time)
+}
+
+pub(super) fn assessed(c: &Comparison, mut summary: Value) -> Value {
+    if let Err(reason) = validated(c) {
+        return json!({"verified":false,"reason":reason,"columnChanges":summary["columnChanges"]});
+    }
+    summary["verified"] = json!(true);
+    summary
+}
+
 fn validated(c: &Comparison) -> Local<()> {
     let a = &c.before.meta;
     let b = &c.after.meta;
-    match (instant(&a["capturedAt"]), instant(&b["capturedAt"])) {
+    match (
+        observed_instant(&a["capturedAt"]),
+        observed_instant(&b["capturedAt"]),
+    ) {
         (Some(t), Some(u)) if t < u => {}
         _ => return Err("Les deux instants de collecte ne sont pas établis dans l’ordre."),
     }
     for g in [&c.before, &c.after] {
         let v = &g.meta;
+        if v["truncated"] == true
+            || g.data
+                .rows
+                .iter()
+                .any(|row| row.len() != g.data.headers.len())
+        {
+            return Err("Une fiche est tronquée. Relisez le relevé avant de conclure.");
+        }
         if v["complete"] != true
             || v["rows"] != g.data.rows.len()
             || (!v["expectedTotal"].is_null() && v["expectedTotal"] != v["rows"])
@@ -247,6 +277,25 @@ mod tests {
         assert!(explain(&c, &json!({"movement":"closed"})).is_err());
     }
     #[test]
+    fn atelier_rc05_summary_does_not_assert_a_change_or_zero_for_short_rows() {
+        let mut c = pair();
+        assert_eq!(assessed(&c, json!({"changed":3}))["verified"], true);
+        std::sync::Arc::get_mut(&mut c.before.data).unwrap().rows[1].pop();
+        let reply = assessed(&c, json!({"changed":3, "unchanged":7, "summary":"ancien"}));
+        assert_eq!(reply["verified"], false);
+        for key in [
+            "summary",
+            "changed",
+            "unchanged",
+            "comparisonId",
+            "activeStock",
+        ] {
+            assert!(reply.get(key).is_none());
+        }
+        assert!(explain(&c, &json!({})).unwrap()["total"].is_null());
+    }
+
+    #[test]
     fn insights_ambiguous_source_time_partial_or_truncated_never_claims_zero() {
         let mut c = pair();
         let original = c.after.meta.clone();
@@ -255,11 +304,17 @@ mod tests {
             ("rows", json!(9)),
             ("scopeVerified", Value::Null),
             ("identityReliable", json!(false)),
+            ("truncated", json!(true)),
+            ("capturedAt", json!("2026-12-02T10:00:00-00:00")),
+            ("capturedAt", json!("2026-12-02T10:00:00+14:30")),
             ("capturedAt", json!("2026-12-02 10:00:00")),
             ("sourceKey", json!("other")),
         ] {
             c.after.meta[k] = v;
             let info = explain(&c, &json!({})).unwrap();
+            let summary = assessed(&c, json!({"changed":0,"unchanged":10}));
+            assert_eq!(summary["verified"], false);
+            assert!(summary.get("changed").is_none() && summary.get("unchanged").is_none());
             assert_eq!(info["verified"], false);
             assert!(info["total"].is_null());
             assert_eq!(info["rows"], json!([]));

@@ -79,6 +79,7 @@ html.pilot-dense-tickets .tickets-record-grid .table-scroll { min-height:0; max-
 .pilot-age { font-size:11px; line-height:1.28; overflow-wrap:anywhere; color:var(--muted) }
 .pilot-age.needs-review { color:var(--text); font-weight:650; text-decoration:underline dotted; text-underline-offset:2px }
 .pilot-stamped .pilot-age { text-align:left }
+.work-ticket-heading .ticket-cache-indicator .pilot-age { display:none }
 
 dialog[data-pilot-audience] .modal-body { border-inline-start:5px solid var(--accent) }
 dialog[data-pilot-audience="private"] .modal-body { border-inline-start-style:double; border-inline-start-width:8px }

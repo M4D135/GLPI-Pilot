@@ -412,6 +412,10 @@ impl Session {
         }
         let epoch = policy::generation();
         if op == "history.compare" {
+            let assess = a["assess"] == true;
+            if assess {
+                self.stored = None;
+            }
             let first = field(a, "beforeId", 96, "Champ texte invalide : beforeId")?;
             let second = field(a, "afterId", 96, "Champ texte invalide : afterId")?;
             if first == second {
@@ -419,7 +423,8 @@ impl Session {
             }
             let before = Grid::fetch(book, first)?;
             let after = Grid::fetch(book, second)?;
-            if instant(&before.meta["capturedAt"]) >= instant(&after.meta["capturedAt"]) {
+            if !assess && instant(&before.meta["capturedAt"]) >= instant(&after.meta["capturedAt"])
+            {
                 return Err("Le relevé précédent doit être antérieur au relevé suivant.");
             }
             let mut item = Box::new(Comparison {
@@ -430,7 +435,13 @@ impl Session {
                 compatible: false,
                 truncated: false,
             });
-            let result = item.compare();
+            let mut result = item.compare();
+            if assess {
+                result = insights::assessed(&item, result);
+                if result["verified"] != true {
+                    return Ok(result);
+                }
+            }
             self.stored = Some((epoch, item));
             return Ok(result);
         }

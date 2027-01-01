@@ -5,6 +5,8 @@ use std::cell::Cell;
 use windows::{Win32::UI::Shell::SHCreateMemStream, core::w};
 const PAGE: &str = "https://glpi-pilot.local/index.html";
 
+#[cfg(test)]
+mod atelier;
 mod comfort;
 mod tiles;
 type Modal = std::rc::Rc<std::cell::RefCell<Option<String>>>;

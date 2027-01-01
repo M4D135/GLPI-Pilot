@@ -194,6 +194,36 @@ fn extension(key: &str) -> Option<&'static Extension> {
                 1,
             ),
             (
+                "currentComparison = await call(ctx, 'history.compare', { beforeId: before.value, afterId: after.value });",
+                r#"const request = ++compareVersion;
+    currentComparison = null; changeBody.replaceChildren(); compareSummary.replaceChildren();
+    const pair = await call(ctx, 'history.compare', { beforeId: before.value, afterId: after.value, assess: true });
+    if (ctx.signal?.aborted || request !== compareVersion) return;
+    if (!verifiedPair(pair)) {
+      compareSummary.replaceChildren(badge('Évolution inconnue','warning'),
+        caption(pair.reason || 'Relevés à relire. La comparaison ne permet pas de conclure.','warning'),
+        ...(pair.columnChanges || []).map(change => caption(change,'warning')));
+      switchTab('compare'); return;
+    }
+    currentComparison = pair;"#,
+                1,
+            ),
+            (
+                "const compareSummary = el('div');",
+                "let compareVersion = 0; const compareSummary = el('div');",
+                1,
+            ),
+            (
+                "const result = await call(ctx, 'history.changes',",
+                "const request = compareVersion; const result = await call(ctx, 'history.changes',",
+                1,
+            ),
+            (
+                "const selectedKind = kind.value;",
+                "if (request !== compareVersion || ctx.signal?.aborted) return; const selectedKind = kind.value;",
+                1,
+            ),
+            (
                 "await loadChanges(0); switchTab('compare');",
                 "compareSummary.append(command(ctx,'Évolutions par ticket',()=>inspectObservedTickets(ctx,()=>currentComparison,openArchive))); await loadChanges(0); switchTab('compare');",
                 1,
@@ -236,6 +266,16 @@ fn extension(key: &str) -> Option<&'static Extension> {
     );
     static DETAIL: Extension = Extension::new(
         &[
+            (
+                "ticketCacheIndicator(cacheFor(current))",
+                "ticketCacheIndicator(cacheFor(current),ctx.state.session)",
+                1,
+            ),
+            (
+                "ticketCacheIndicator(cacheFor(ticket))",
+                "ticketCacheIndicator(cacheFor(ticket),ctx.state.session)",
+                1,
+            ),
             (
                 "ticketCacheDates(cacheFor(current))",
                 "ticketCacheDates(cacheFor(current),ctx.state.session)",
