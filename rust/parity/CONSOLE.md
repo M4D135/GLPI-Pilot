@@ -39,7 +39,14 @@ Une liaison concerne soit le relevé seul, soit un ticket, soit une sélection. 
 
 La session de GLPI demeure dans le processus du portail. **Ouvrir Relais** demande un accord avant tout partage. Sans relevé, la fenêtre peut être ouverte seule. Avec un relevé, l’aperçu indique les données proposées. Le titre éventuel provient de la ligne unique résolue dans GLPI. Le destinataire ne choisit aucun autre ticket. Durée maximale de 15 minutes. Un changement de révision, de source, de profil ou d’identité retire la liaison.
 
-Le dossier voisin `Relais-Assistant` doit contenir `relais-assistant.exe`. Le portail compare son empreinte aux versions admises dans `host/assistant.rs`. La version Windows [34a1368e](https://github.com/M4D135/Relais-Assistant/actions/runs/53127031094) relie les lectures de GLPI Pilot et de WAPT au chat. Son exécutable a pour empreinte SHA-256 `97b5f84d4a0c98cb090086f787a674f6c1d7a796fc23bd0a189b7f8a7af40152`. La version graphique Windows [db8cc0fb](https://github.com/M4D135/Relais-Assistant/actions/runs/53122747413) prend en charge les recherches dans la sélection. Le binaire Windows [e4741ca6](https://github.com/M4D135/Relais-Assistant/actions/runs/53118472318) accepte le catalogue paginé. Le binaire [9cef73a5](https://github.com/M4D135/Relais-Assistant/actions/runs/53116075950) reçoit seulement l’extrait approuvé. Le modèle local facultatif appartient au dossier de l’application autonome.
+Le dossier voisin `Relais-Assistant` doit contenir `relais-assistant.exe`. Le portail compare son empreinte aux versions admises dans `host/assistant.rs`. Les deux versions Windows ci-dessous acceptent les mêmes lectures dans le chat commun. Le contrôle porte sur l’exécutable extrait. Le portail refuse l’empreinte du ZIP, les empreintes partielles et les versions inconnues.
+
+| Version de Relais | SHA-256 de `relais-assistant.exe` |
+| --- | --- |
+| [5e771c81 · nouveau bureau](https://github.com/M4D135/Relais-Assistant/actions/runs/53128653961) | `60ff0a67d15b8a686e7c3582863d60f4e7b0ade73a9b1a306b962c261ae98134` |
+| [34a1368e · chat commun](https://github.com/M4D135/Relais-Assistant/actions/runs/53127031094) | `97b5f84d4a0c98cb090086f787a674f6c1d7a796fc23bd0a189b7f8a7af40152` |
+
+La version graphique Windows [db8cc0fb](https://github.com/M4D135/Relais-Assistant/actions/runs/53122747413) prend en charge les recherches dans la sélection. Le binaire Windows [e4741ca6](https://github.com/M4D135/Relais-Assistant/actions/runs/53118472318) accepte le catalogue paginé. Le binaire [9cef73a5](https://github.com/M4D135/Relais-Assistant/actions/runs/53116075950) reçoit seulement l’extrait approuvé. Le modèle local facultatif appartient au dossier de l’application autonome.
 
 Seule la commande `tickets.search` accepte un argument externe, par exemple `{"query":"imprimante"}`. Les 537 noms de la matrice figurent dans le catalogue avec l’effet `unavailable`. Ils ne constituent pas des commandes exécutables par Relais. Le lien n’autorise ni écriture, ni procédure de connexion distante, ni script libre. Il ne communique aucun cookie. Le lancement d’une connexion à une session GLPI existante depuis Relais seul reste à réaliser.
 
