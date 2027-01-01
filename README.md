@@ -1,10 +1,14 @@
-# GLPI-AIPilot · Windows x64
+# GLPI Pilot · Windows x64
 
 ![Logo GLPI Pilot](web/brand/glpi-pilot-logo.png)
 
-GLPI-AIPilot est une application Windows x64 pour les équipes qui travaillent dans un portail GLPI accessible par navigateur et SSO. Elle réunit un assistant de dépannage, la recherche dans l’historique des tickets, la collecte des fiches et le pilotage (tableaux de bord, calendrier, cartes, tournées). L’assistant retrouve ce qui a déjà réglé le même problème, cite ses sources et prépare les modifications dans GLPI avec aperçu et confirmation.
+GLPI Pilot est une application Windows x64 pour les équipes qui travaillent dans un portail GLPI accessible par navigateur et SSO. Elle réunit un assistant de dépannage, la recherche dans l’historique des tickets, la collecte des fiches et le pilotage (tableaux de bord, calendrier, cartes, tournées). L’assistant retrouve ce qui a déjà réglé le même problème, cite ses sources et prépare les modifications dans GLPI avec aperçu et confirmation.
 
 Un seul programme, `GLPI-Pilot.exe`, propose trois profils : Utilisateur, Technicien et Administrateur. Aucun accès API ni accès direct à la base de GLPI n’est nécessaire. Le pack inclut un premier modèle de langue. Le calcul du modèle reste sur le poste.
+
+## Client Rust en développement
+
+Le [bureau de GLPI Pilot](rust/parity/BUREAU.md) permet de réorganiser les onglets, la liste, la fiche et le suivi. L’assistant s’ouvre séparément dans Relais avec le contexte autorisé. La [console](rust/parity/CONSOLE.md) décrit les commandes disponibles. Les instructions de téléchargement ci-dessous concernent la version publiée.
 
 ## Télécharger le pack
 

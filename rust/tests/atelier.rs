@@ -65,6 +65,9 @@ fn embedded_list_card_and_comparison_use_the_adapted_modules() {
             "resumeListNotice(check, model)",
         ),
         ("js/app.js", "pilot.assistant.open"),
+        ("js/ticket-navigation.js", ".gp-tabs,.gp-caption"),
+        ("js/pages/tickets-workspace.js", "pilot:configure"),
+        ("css/tickets.css", ".tickets-workspace.gp-trio"),
         ("js/command-palette.js", "text.selectionDirection"),
         (
             "js/pages/workplace-actions.js",
@@ -78,5 +81,24 @@ fn embedded_list_card_and_comparison_use_the_adapted_modules() {
             std::str::from_utf8(actual).unwrap().contains(expected),
             "{name}"
         );
+    }
+}
+
+#[test]
+fn desktop_uses_the_product_name_without_changing_the_frozen_bundle() {
+    for name in [
+        "index.html",
+        "js/app.js",
+        "js/pages/relais.js",
+        "js/pages/relais-pilot.js",
+    ] {
+        let raw = bundle::asset(name).unwrap();
+        let body = comfort::adapt(name, raw);
+        let text = std::str::from_utf8(body).unwrap();
+        assert!(
+            text.contains("GLPI Pilot") && !text.contains("GLPI-AIPilot"),
+            "{name}"
+        );
+        comfort::check_original(name, raw, body);
     }
 }

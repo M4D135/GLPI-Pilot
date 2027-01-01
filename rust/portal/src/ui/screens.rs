@@ -4,6 +4,7 @@ use super::*;
 use crate::{team, workspace};
 use serde::{Deserialize, Serialize};
 type Outcome<T> = team::Result<T>;
+pub(super) const PLACE: usize = 0x1ad0;
 pub(super) const CHOOSE: usize = 0x1af0;
 const UNAVAILABLE: &str = "Écran indisponible. Actualisez la liste des écrans.";
 const FAILED_MOVE: &str = "Windows n’a pas confirmé le déplacement.";
@@ -219,11 +220,70 @@ impl Window {
         // The system owns this menu. Our transient popup is dropped separately.
         let menu = unsafe { GetSystemMenu(self.hwnd, 0) };
         if menu.is_null()
+            || unsafe { AppendMenuW(menu, MF_STRING, PLACE, w!("Placer cette fenêtre…")) } == 0
             || unsafe { AppendMenuW(menu, MF_STRING, CHOOSE, w!("Déplacer vers un écran…")) } == 0
         {
             return Err(UNAVAILABLE);
         }
         Ok(())
+    }
+    pub(super) fn place_window(&self) -> Outcome<()> {
+        Self::place_frame(self.hwnd, [780, 510])
+    }
+    pub(super) fn place_frame(hwnd: HWND, minimum: [i32; 2]) -> Outcome<()> {
+        use glpi_pilot::desk::{PLACEMENTS, placement};
+        if policy::blocked() {
+            return Err(UNAVAILABLE);
+        }
+        let menu = unsafe { CreatePopupMenu() };
+        if menu.is_null() {
+            return Err(UNAVAILABLE);
+        }
+        let menu = Menu(menu);
+        for (index, title) in PLACEMENTS.iter().enumerate() {
+            if unsafe { AppendMenuW(menu.0, MF_STRING, index + 1, wide(title).as_ptr()) } == 0 {
+                return Err(UNAVAILABLE);
+            }
+        }
+        let mut rect = RECT::default();
+        if unsafe { GetWindowRect(hwnd, &mut rect) } == 0 {
+            return Err(UNAVAILABLE);
+        }
+        let result = unsafe {
+            TrackPopupMenu(
+                menu.0,
+                TPM_RETURNCMD | TPM_NONOTIFY,
+                rect.left + 20,
+                rect.top + 34,
+                0,
+                hwnd,
+                null(),
+            )
+        };
+        if result == 0 {
+            return Ok(());
+        }
+        if policy::blocked() || unsafe { GetForegroundWindow() != hwnd } {
+            return Err(UNAVAILABLE);
+        }
+        let screen = info(unsafe { MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST) })
+            .ok_or(UNAVAILABLE)?;
+        let Area(x, y, w, h) = screen.work;
+        let area = Placement::capture(hwnd)?.area;
+        let dpi = unsafe { GetDpiForWindow(hwnd) }.max(96) as i32;
+        let [dx, dy, width, height] = placement(
+            result as usize - 1,
+            [w, h],
+            [area.2, area.3],
+            minimum.map(|n| n * dpi / 96),
+        )
+        .ok_or(BAD)?;
+        if unsafe { IsZoomed(hwnd) != 0 || IsIconic(hwnd) != 0 } {
+            unsafe {
+                ShowWindow(hwnd, SW_RESTORE);
+            }
+        }
+        apply(hwnd, Area(x + dx, y + dy, width, height))
     }
     pub(super) fn pick_screen(&self) -> Outcome<()> {
         let list = screens()?;

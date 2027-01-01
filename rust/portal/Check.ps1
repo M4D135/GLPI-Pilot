@@ -21,7 +21,12 @@ if($WithAssistant -and !$Original){
     }finally{$font.Dispose();$graphics.Dispose();$bmp.Dispose()}
 }
 $log=Join-Path $reportsDir 'portal-check.txt'
-if (Get-ChildItem $dir -Force | Where-Object { $_.Name -notin @('pilot-portal.exe','WebView2Loader.dll','NOTICE.txt') -and !($WithAssistant -and $_.PSIsContainer -and $_.Name -eq 'Relais') }) {
+$allowedFiles=@('pilot-portal.exe','glpi-pilot.exe','WebView2Loader.dll','NOTICE.txt')
+if (Get-ChildItem $dir -Force | Where-Object {
+    if ($_.Attributes -band [IO.FileAttributes]::ReparsePoint) { return $true }
+    if ($_.PSIsContainer) { return !($WithAssistant -and $_.Name -eq 'Relais') }
+    $_.Name -notin $allowedFiles
+}) {
     throw 'Test the isolated package only.'
 }
 if (Test-Path "$dir\WebView2Loader.dll") {

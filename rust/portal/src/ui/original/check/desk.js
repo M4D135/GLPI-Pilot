@@ -602,6 +602,36 @@
         if(top()||reads!==5||writes!==1||unexpected)fail();
       } finally {controller.abort();root.remove();}
     }
+    window.pilotDeskCheck='bureau et volets';
+    {
+      const {ticketPanes}=await import('/js/pages/tickets-workspace.js');
+      const {bindTicketNavigation}=await import('/js/ticket-navigation.js');
+      const node=()=>document.createElement('div'), area=node(),shell=node(),list=node(),detail=node(),heading=node();
+      area.id='content';area.append(shell);shell.append(heading,list,detail);shell.classList.add('has-detail');
+      const edit=document.createElement('textarea');edit.value='Note de test';detail.append(edit);
+      document.body.append(area);
+      const frame={x:44,y:53,panes:['case','list','events']};
+      area.pilotFrame=frame;
+      let changes=[],moves=0;
+      const release=bindTicketNavigation({root:area,enabled:()=>true,move:()=>{moves++}});
+      const panes=ticketPanes({root:shell},shell,list,detail,heading,()=>{});
+      try{
+        shell.addEventListener('pilot:configure',e=>changes.push(e.detail));
+        const active=panes.layout(true);
+        if(shell.dataset.listPosition!=='top'||shell.dataset.casePosition!=='left'||!detail.contains(edit))fail();
+        const key=(target,name,altKey=false)=>target.dispatchEvent(new KeyboardEvent('keydown',{key:name,altKey,bubbles:true,cancelable:true}));
+        const bar=shell.querySelector('[data-part=list]');
+        key(bar,'ArrowRight',true);
+        key(shell.querySelector('[role=separator]'),'ArrowRight');
+        await tick();
+        if(moves||edit.value!=='Note de test'||changes.at(-1)?.x!==46)fail();
+        if(active&&changes[0]?.panes.join(',')!=='case,events,list')fail();
+        area.dispatchEvent(new CustomEvent('pilot:frame',{detail:{...frame,panes:['list','case','events']}}));
+        if(shell.dataset.listPosition!=='left'||shell.dataset.casePosition!=='top')fail();
+        panes.layout(false);
+        if(shell.classList.contains('gp-trio')||detail.querySelector('textarea')!==edit)fail();
+      }finally{panes.dispose();release();area.remove()}
+    }
     window.pilotDeskCheck='ok';
   })().catch(()=>{window.pilotDeskCheck='failed '+window.pilotDeskCheck;});
   return true;

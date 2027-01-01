@@ -1,0 +1,183 @@
+/* Shared frame. The GLPI controls remain in the original document. */
+html.gp-standard[data-theme=light] #app .shell {
+ --bg:#f5f7fb;--surface:#fff;--surface-2:#f0f5fc;--border:#dce4ef;--accent-soft:#e6efff;
+ --text:#17263d;--muted:#50647d;--accent:#125ce0;--accent-solid:#125ce0;--success:#007760;
+}
+html.gp-standard[data-theme=dark] #app .shell {
+ --bg:#0d1626;--surface:#162338;--surface-2:#111d31;--border:#30435e;--accent-soft:#233d63;
+ --text:#edf3ff;--muted:#b1c2dd;--accent:#8ebeff;--accent-solid:#125ce0;--success:#57dfbc;
+}
+html.gp-standard #app .shell {
+ --sidebar:var(--gp-sidebar,214px);
+ grid-template-rows:60px minmax(0,1fr) 72px;
+ color:var(--text);
+ & .workspace {padding-block:5px}
+ & .workspace .page-heading {margin:3px 0}
+ & .statusbar {height:72px;min-height:72px;padding-top:40px;background:var(--surface);font-size:12px}
+ & .gp-message {height:40px}
+ & .sidebar {background:var(--surface)}
+ & .sidebar .nav-item {min-height:32px;padding:4px 10px;gap:9px;font-size:13px;border-radius:7px;box-shadow:none;background:none;color:var(--muted)}
+ & .sidebar .nav-item .icon {padding:0;width:17px;height:17px;background:none;color:inherit;box-shadow:none}
+ & .sidebar .nav-item[aria-current],& .sidebar .nav-item:hover {color:var(--accent);background:var(--bg);border-color:var(--border)}
+ & .top-actions .search-command {margin-right:0;min-width:212px;border-color:transparent}
+ & .gp-mark {margin-right:auto;border:1px solid var(--border);background:var(--surface-2)}
+ & .topbar {padding-inline:24px;gap:8px;background:var(--surface);border-color:var(--border)}
+ & .top-actions {gap:12px}
+ & .gp-context {background:var(--surface-2);font-weight:650;font-size:12px;padding:9px 16px;flex:0 1 490px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;border-radius:10px}
+ & .gp-scope {max-height:34vh}
+ & .gp-scope button {min-height:28px}
+ & .gp-arrange .icon {width:15px;height:15px;color:var(--muted)}
+ & .gp-desk {border-radius:5px}
+}
+@media(max-width:1450px){
+ html.gp-standard #app .shell .top-actions {gap:6px}
+ html.gp-standard #app .shell .top-actions .search-command {min-width:0;margin-right:auto}
+ html.gp-standard #app .gp-context {display:none}
+}
+.gp-case {display:contents}
+.gp-caption,.gp-divider {display:none}
+html.gp-standard #app .workspace .tickets-workspace.gp-trio {
+ --gp-x:50%;--gp-y:50%;--edge:1px solid var(--border);
+ position:relative;display:grid;grid-template-columns:calc(var(--gp-x) - 1px) minmax(0,1fr);
+ grid-template-rows:33px minmax(0,1fr);gap:0 2px;min-height:0;
+ height:calc(100dvh - 243px);margin:0 -7px;padding:0;isolation:isolate;
+ & .tickets-split,& .tickets-detail-pane,& .tickets-reader-host,& .work-ticket-reader {display:contents}
+ & [hidden] {display:none!important}
+ & .tickets-resume:empty {display:none}
+ --left-bar:0 calc(100% - var(--gp-x) + 1px) auto 0;
+ --top-bar:0 0 auto calc(var(--gp-x) + 1px);
+ --bottom-bar:calc(var(--gp-y) + 1px) 0 auto calc(var(--gp-x) + 1px);
+ --left-body:33px calc(100% - var(--gp-x) + 1px) 0 0;
+ --top-body:33px 0 calc(100% - var(--gp-y) + 1px) calc(var(--gp-x) + 1px);
+ --bottom-body:calc(var(--gp-y) + 34px) 0 0 calc(var(--gp-x) + 1px);
+ & .gp-caption {position:absolute;height:33px;cursor:grab;user-select:none;touch-action:none;display:flex;align-items:center;gap:7px;min-width:0;background:var(--bg);padding-inline:11px 6px;font-size:12px;
+   border:var(--edge);border-bottom:0;border-radius:6px 6px 0 0;z-index:2}
+ & .gp-caption .icon {width:15px;height:15px;color:var(--muted)}
+ & .gp-caption button {margin-left:auto;background:none;border:0;padding:4px;box-shadow:none;min-height:25px}
+ & .gp-caption button:hover {background:var(--accent-soft)}
+ & .gp-caption button span {position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
+ & [data-part=list] {inset:var(--list-bar)}
+ & [data-part=case] {inset:var(--case-bar)}
+ & [data-part=events] {inset:var(--events-bar)}
+ &[data-drop=list] [data-part=list],&[data-drop=case] [data-part=case],&[data-drop=events] [data-part=events] {background:var(--accent-soft);outline:2px solid var(--accent)}
+ & .tickets-list-pane,& .gp-case,& .gp-events,& .tickets-opening {
+   background:var(--surface);border:var(--edge);border-radius:0 0 6px 6px;padding:6px;min-width:0;min-height:0;
+   overflow:auto;scrollbar-width:thin;overscroll-behavior:contain;box-shadow:none;align-content:start;margin:0;
+ }
+ & .tickets-list-pane {position:absolute;inset:var(--list-body);display:flex;flex-direction:column;gap:4px;padding-top:54px}
+ & .tickets-list-pane>* {flex-shrink:0}
+ & .tickets-source-list>:empty {display:none}
+ & .tickets-source-list>.tickets-work-scope,& .tickets-source-list>.tickets-search-rail,& .tickets-source-list>[data-selected-count] {margin:0}
+ & .tickets-record-grid table.data-table .tickets-cache-cell .button {min-height:22px;padding:1px 5px}
+ & .tickets-record-grid table.data-table td {height:var(--gp-rows,31px);padding-block:1px}
+ & .tickets-record-grid .table-scroll {scrollbar-width:thin}
+ & .tickets-list-pane .ticket-tools-context {margin:0}
+ & .tickets-list-pane .ticket-tools-context .ticket-tool {font-size:12px;padding:3px 8px}
+ & .tickets-list-pane .ticket-tools-context .ticket-tools-nav {padding-block:2px}
+ & .tickets-source-list .tickets-open-number:not(:has(input)) {margin:0}
+ & .tickets-workspace-heading .button:has(.icon) {font-size:12px}
+ & .tickets-workspace-heading .button:has(.icon) span {position:absolute;clip-path:inset(50%);width:1px;height:1px;overflow:hidden}
+ & .tickets-workspace-heading .button:hover {background:var(--accent-soft)}
+ & .tickets-workspace-heading .toolbar {margin-left:auto}
+ & .tickets-workspace-heading .button:last-child {color:white;background:var(--accent-solid)}
+ & .tickets-workspace-heading .button:last-child span {position:static;clip-path:none;width:auto;height:auto}
+ & .tickets-source-list .tickets-search-rail select {min-width:125px}
+ & .tickets-source-list .tickets-search-rail input {min-width:125px}
+ & .tickets-source-list .tickets-search-rail button:first-of-type span {position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
+ & .tickets-source-list .tickets-search-rail button:first-of-type {padding-inline:7px}
+ & .tickets-record-grid td .cell-button .badge {line-height:1.28;padding:2px 6px;font-size:11px;letter-spacing:0;border:none}
+ & .tickets-panel-heading .ticket-live-read-track {flex-basis:40px}
+ & .tickets-source-facts .button {align-self:start}
+ & .tickets-workspace-heading {position:absolute;inset:var(--list-bar);margin:39px 8px 0;display:flex;align-items:center;
+   padding:4px 8px;gap:10px;min-height:42px;overflow-x:auto;background:var(--surface);border:var(--edge);border-bottom:0;border-radius:6px 6px 0 0;
+   flex-wrap:nowrap;z-index:2;box-shadow:none;scrollbar-width:thin}
+ & .tickets-workspace-heading .toolbar {flex-wrap:nowrap;gap:5px}
+ & .tickets-workspace-heading .button {white-space:nowrap}
+ & .tickets-source-summary {display:flex;flex-wrap:nowrap;align-items:center;gap:6px}
+ & .tickets-source-summary p {white-space:nowrap;font-size:12px;color:var(--muted)}
+ & .tickets-source-list {display:flex;flex-direction:column;gap:6px;min-height:0;padding:6px 8px;border:var(--edge);border-radius:0 0 6px 6px;background:var(--surface);box-shadow:none}
+ & .tickets-search-rail {display:flex;gap:5px;flex-wrap:nowrap}
+ & .tickets-source-list .button,& .button {border-radius:6px;padding:4px 8px;gap:6px;min-height:30px;font-size:12px;box-shadow:none}
+ & .tickets-work-scope {gap:6px}
+ & .tickets-record-grid .table-scroll {max-height:max(210px,calc(100dvh - 514px));border:var(--edge);border-radius:6px}
+ & .tickets-record-grid table.data-table tr.tickets-current-row td {background:var(--accent-soft)}
+ & .tickets-record-grid table.data-table tr.tickets-current-row td:first-child {box-shadow:inset 3px 0 var(--accent)}
+ & .tickets-record-grid table.data-table th {color:var(--accent)}
+ & .tickets-record-grid .record-column-heading {display:flex;flex-direction:row;align-items:center}
+ & .record-column-heading button {flex:1;min-width:0;font-size:12px;text-align:left;color:var(--accent);white-space:nowrap;overflow:hidden}
+ & .record-column-heading input:placeholder-shown:not(:focus) {width:22px;min-width:22px;border:none;border-radius:3px;
+  color:var(--muted);background:center/14px 14px no-repeat url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M1 2H15L9.5 8v5L6.5 14V8Z' stroke='%23576e8f' fill='none'/%3E%3C/svg%3E")}
+ & .record-column-heading input::placeholder {color:transparent}
+ & .record-column-heading input:is(:focus,:not(:placeholder-shown)) {width:65%;min-width:44px}
+ & .gp-case,& .gp-events,& .tickets-opening {position:absolute;inset:var(--case-body)}
+ & .gp-case {display:grid;grid-auto-rows:max-content;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px;align-items:start}
+ & .gp-case>* {min-width:0;grid-column:1/-1}
+ & .gp-case>.tickets-panel-heading,& .tickets-source-facts,& .tickets-actionbar,& .gp-history {
+  display:flex;flex-direction:column;align-items:stretch;gap:12px;background:var(--surface);padding:22px;border:var(--edge);
+  box-shadow:0 2px 6px #19386506;border-radius:14px;margin:0;color:var(--text)
+ }
+ & .gp-case>.tickets-panel-heading {grid-area:1/1;gap:8px;min-height:max-content}
+ & .tickets-panel-heading:before {display:none}
+ & .tickets-panel-heading :is(.toolbar,h2,.ticket-live-read){margin:0}
+ & .tickets-panel-heading h2 {font-size:16px;line-height:1.35;letter-spacing:-.3px;background:none;-webkit-text-fill-color:currentColor;color:var(--text)}
+ & .tickets-source-facts {grid-column:2;grid-row:1/span 2}
+ & .tickets-source-facts:before {content:'Données du ticket';font-size:16px;font-weight:700}
+ & .tickets-source-facts>div {display:grid;gap:3px;padding:0;background:none;border:none}
+ & .tickets-source-facts>div span {font-size:11px;font-weight:650;letter-spacing:.3px;text-transform:uppercase;color:var(--muted)}
+ & .tickets-source-facts>div strong {font-size:13px}
+ & .tickets-actionbar {grid-area:2/1;flex-direction:row;flex-wrap:wrap;gap:6px}
+ & .tickets-actionbar:before {content:'Actions';font-size:16px;font-weight:700;width:100%;border-bottom:var(--edge);padding-bottom:8px;margin-bottom:3px}
+ & .tickets-path {position:absolute;inset:var(--case-bar);margin:2px 39px 0 140px;padding:0;z-index:3;display:flex;flex-wrap:nowrap;gap:5px;align-items:center;height:29px;overflow:auto;scrollbar-width:thin;background:var(--bg);border:none;box-shadow:none}
+ & .tickets-path .tickets-path-title {display:none}
+ & .tickets-path .toolbar {display:flex;align-items:center;flex-wrap:nowrap;gap:4px}
+ & .tickets-path .button {white-space:nowrap;min-height:25px;height:25px;padding:2px 5px;background:none;border:0;color:var(--accent)}
+ & .tickets-path .button[disabled] {opacity:.55}
+ & .tickets-path .button.tickets-back:not(:first-child) span {display:none}
+ & .gp-events {inset:var(--events-body);display:flex;flex-direction:column;gap:14px}
+ & .gp-history,& .tickets-personal {flex:none}
+ & .tickets-journal {margin:0;padding:0;border-top:0;display:flex;flex-direction:column;gap:0}
+ & .tickets-panel-section-title {display:flex;justify-content:space-between;margin-bottom:12px;align-items:center}
+ & .tickets-panel-section-title h3 {font-size:17px}
+ & .gp-event-tools {display:flex;align-items:center;gap:12px;margin:0 0 15px;color:var(--muted);font-size:12px}
+ & .gp-event-tools input {width:54%;height:37px;border:var(--edge);border-radius:8px;font-size:13px;padding:6px 10px}
+ & .tickets-journal-event {display:grid;grid-template-columns:minmax(135px,1fr) 90px minmax(0,2fr) minmax(100px,auto);align-items:center;
+    padding:6px 8px;gap:10px;border:0;border-bottom:var(--edge);border-radius:0;font-size:12px;background:none}
+ & .tickets-journal-event:first-of-type {border-top:var(--edge)}
+ & .tickets-journal-event :is(strong,p,small) {font-size:12px;line-height:1.4;margin:0}
+ & .tickets-journal-event .toolbar {flex-wrap:wrap;gap:5px}
+ & .tickets-journal-event button {font-size:11px;min-height:25px;padding:2px 6px;justify-self:start}
+ & .tickets-journal-event button+button {grid-column:4}
+ & .gp-divider {display:block;position:absolute;z-index:4;touch-action:none}
+ & .gp-divider[aria-orientation=vertical] {inset:0 auto 0 calc(var(--gp-x) - 3px);width:6px;cursor:col-resize}
+ & .gp-divider[aria-orientation=horizontal] {inset:calc(var(--gp-y) - 3px) 0 auto var(--gp-x);height:6px;cursor:row-resize}
+ & .gp-divider:is(:focus-visible,:hover) {background:var(--accent);opacity:.5}
+ &[data-pane=list] :is(.tickets-list-pane,[data-part=list]),&[data-pane=case] :is(.gp-case,[data-part=case]),&[data-pane=events] :is(.gp-events,[data-part=events]) {border-color:var(--accent)}
+ &:not([data-zoom=""]) {
+  & .gp-divider {display:none}
+  & .gp-caption {position:absolute;inset:0 0 auto;height:33px}
+  & .tickets-list-pane,& .gp-events,& .gp-case {position:absolute;inset:33px 0 0}
+  & .tickets-workspace-heading {inset:0 0 auto}
+  & .tickets-path {inset:0 0 auto}
+ }
+ &:not([data-zoom=""],[data-zoom=list]) :is(.tickets-list-pane,.tickets-workspace-heading,[data-part=list]),
+ &:not([data-zoom=""],[data-zoom=case]) :is(.gp-case,.tickets-path,[data-part=case]),
+ &:not([data-zoom=""],[data-zoom=events]) :is(.gp-events,[data-part=events]) {display:none}
+}
+
+.gp-form {display:grid;gap:10px;padding:6px}
+.gp-form label {display:flex;align-items:center;justify-content:space-between;font-size:12px;gap:6px;flex-wrap:wrap}
+.gp-form :is(input,select) {border:1px solid var(--border);border-radius:5px;padding:4px 6px;min-height:30px;font:inherit;background:var(--surface);color:var(--text);width:78px}
+.gp-form select[name=panes] {width:100%}
+.gp-form .gp-save {background:var(--accent-solid);color:white}
+.gp-form .gp-save:hover {background:var(--accent);color:var(--surface)}
+.gp-form button:focus-visible {outline:2px solid var(--accent)}
+html.gp-standard #app .workspace .tickets-workspace .tickets-record-grid:not(.tickets-compact-grid) tbody tr td {height:var(--gp-rows,31px);padding-block:1px}
+html.gp-standard #app .workspace .tickets-workspace .tickets-record-grid:not(.tickets-compact-grid) tbody tr td .button {min-height:23px;padding-block:1px}
+@media(min-width:1200px){
+ html.gp-standard #app .gp-trio .tickets-source-list {min-width:500px}
+ html.gp-standard #app .gp-trio .gp-case {grid-template-columns:repeat(auto-fit,minmax(min(315px,100%),1fr))}
+ html.gp-standard #app .gp-trio .gp-case {container-type:inline-size}
+ @container(max-width:640px) {
+  html.gp-standard #app .gp-trio .gp-case>:is(.tickets-panel-heading,.tickets-source-facts,.tickets-actionbar) {grid-column:1/-1;grid-row:auto}
+ }
+}

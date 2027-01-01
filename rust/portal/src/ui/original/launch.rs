@@ -123,7 +123,7 @@ pub(super) fn diagnostic(entries: Vec<Value>, revision: u64, demo: bool) -> Valu
         .filter(|v| v["acknowledged"] == false)
         .count();
     let text = format!(
-        "GLPI-Pilot {}\nRust · WebView2\nMode {}\nRévision {}\nCollectes locales · {} dont {} non lues",
+        "GLPI Pilot {}\nRust · WebView2\nMode {}\nRévision {}\nCollectes locales · {} dont {} non lues",
         env!("CARGO_PKG_VERSION"),
         if demo { "simulation" } else { "local" },
         revision,

@@ -4,13 +4,14 @@ use serde_json::json;
 use std::io::{self, BufRead, IsTerminal, Read, Write};
 use std::process::ExitCode;
 
-const USAGE: &str = "glpi-pilot [--log] COMMAND\nglpi-pilot [--log] session\nglpi-pilot commands\nEnvoyez un relevé JSON sur la première ligne de l’entrée standard. En session, continuez avec une commande par ligne. Quittez avec exit ou la fin du flux.";
+const USAGE: &str = "glpi-pilot [--log] COMMAND\nglpi-pilot [--log] session\nglpi-pilot commands\nglpi-pilot desk (une action JSON par ligne, hors connexion)\nEnvoyez un relevé JSON sur la première ligne de l’entrée standard. En session, continuez avec une commande par ligne. Quittez avec exit ou la fin du flux.";
 pub fn accepts(args: &[std::ffi::OsString]) -> bool {
     args.is_empty()
         || args.first().and_then(|a| a.to_str()).is_some_and(|s| {
             matches!(
                 s,
-                "help"
+                "desk"
+                    | "help"
                     | "--help"
                     | "-h"
                     | "commands"
@@ -56,6 +57,34 @@ fn run(argv: Vec<std::ffi::OsString>) -> Result<(), u8> {
             .map_err(|_| 1u8)
     };
     let mut input = io::stdin().lock();
+    if command == "desk" {
+        let mut desk = glpi_pilot::desk::Desk::default();
+        let mut id = 0;
+        while let Some(text) = line(&mut input, 1024)? {
+            id += 1;
+            let trace = Trace::new(1, id, "pilot.desktop", Origin::Cli);
+            if logging {
+                eprintln!("{}", trace.line());
+            }
+            let next = serde_json::from_str(&text)
+                .ok()
+                .and_then(|v| desk.execute(1, v).ok());
+            if logging {
+                eprintln!(
+                    "{}",
+                    trace
+                        .finish(if next.is_some() {
+                            Status::Ok
+                        } else {
+                            Status::Denied
+                        })
+                        .line()
+                )
+            }
+            emit(&next.ok_or(2u8)?.to_string())?
+        }
+        return Ok(());
+    }
     let session = command == "session";
     match command.as_str(){
         "help"|"--help"|"-h"|""=>return emit(&format!("{USAGE}\n{HELP}")),

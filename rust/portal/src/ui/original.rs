@@ -11,6 +11,7 @@ use std::sync::LazyLock;
 pub(super) mod acceleration;
 mod admin_backup;
 mod archives;
+mod detached;
 /// The independent native WebView2 watch uses the Edge profile.
 pub(super) fn check_watch_recovery(home: &str) -> team::Result<()> {
     let settings = json!({"portalUrl":home,"browserChannel":"msedge"});
@@ -169,6 +170,7 @@ pub(super) const NATIVE: &[&str] = &[
     "pilot.notes",
     "pilot.assistant.open",
     "pilot.console.run",
+    "pilot.desktop",
 ];
 static ACCEPTED: LazyLock<Vec<&str>> = LazyLock::new(|| {
     KNOWN
@@ -178,6 +180,8 @@ static ACCEPTED: LazyLock<Vec<&str>> = LazyLock::new(|| {
         .collect()
 });
 struct Host {
+    preview: Option<detached::Preview>,
+    tabs: glpi_pilot::desk::Desk,
     desktop: glpi_pilot::desktop::Desktop,
     settings: preferences::Settings,
     pilot: pilot::Pilot,
@@ -297,8 +301,8 @@ impl Host {
         Ok(Self {
             engine: String::new(),
             desktop: Default::default(),
-            with_model: !check
-                || std::env::args_os()
+            with_model: check
+                && std::env::args_os()
                     .nth(1)
                     .is_some_and(|s| s == "--check-gui-ai"),
             distribution_draft: None,
@@ -325,6 +329,8 @@ impl Host {
             field_book: Default::default(),
             terrain_book: Default::default(),
             population_book: Default::default(),
+            preview: None,
+            tabs: Default::default(),
             personal: Default::default(),
             records_cache: Default::default(),
             suspended: None,
@@ -557,6 +563,9 @@ impl Host {
         if policy::blocked() || self.change || policy::profile() != self.profile {
             return Err(PROFILE);
         }
+        if !self.check && matches!(op, "assistant.ask" | "relais.agent.ask" | "relais.warm") {
+            return Err("Ouvrez Relais Assistant depuis le bandeau.");
+        }
         self.startup_other(web, op)?;
         if self.admin_backup.maintaining()
             && !matches!(op, "operations.cancel" | "app.closeReady" | "app.ready")
@@ -672,6 +681,67 @@ impl Host {
             && crate::library::capture::desktop::offline::READ.contains(&op)
         {
             return self.cached_collection(web, op, args);
+        }
+        if op == "pilot.desktop" {
+            if self.check
+                || role == Role::User
+                || web.local_source().is_none()
+                || args["revision"] != self.revision
+            {
+                return Err(PROFILE);
+            }
+            let request = &args["request"];
+            if request["op"] == "reset" {
+                self.personal.revoke_link();
+                self.preview = None;
+            }
+            if request["op"] == "attach" {
+                self.preview = None;
+                return Ok(json!({"attached":true}));
+            }
+            if request["op"] == "detach" {
+                if self.journal.active() || self.change {
+                    return Err(PROFILE);
+                }
+                let tab = request["tab"].as_str().ok_or(PROFILE)?;
+                let lines: Vec<String> =
+                    serde_json::from_value(request["lines"].clone()).map_err(|_| PROFILE)?;
+                let title = self.tabs.projection(self.revision, tab, &lines)?;
+                self.preview = Some(detached::Preview::open(
+                    win,
+                    self.revision,
+                    &self.settings.value,
+                    title,
+                    tab,
+                    &lines,
+                )?);
+                return Ok(json!({"detached":true}));
+            }
+            if request["op"] == "close"
+                && self
+                    .preview
+                    .as_ref()
+                    .is_some_and(|p| request["tab"] == p.tab)
+            {
+                self.preview = None
+            }
+
+            let mut next = self.tabs.clone();
+            let persistent = self.demo.is_none() && !self.records_cache.testing();
+            if persistent {
+                next.restore(self.revision, &self.settings.desktop);
+            }
+            let state = next.execute(self.revision, request.clone())?;
+            if persistent
+                && matches!(
+                    request["op"].as_str(),
+                    Some("visit" | "pin" | "move" | "close" | "configure" | "defaults")
+                )
+            {
+                self.settings.save_desktop(next.preferences(), role)?;
+            }
+            self.tabs = next;
+            return Ok(state);
         }
         if NATIVE.contains(&op) {
             if role == Role::User || self.demo.is_some() || self.records_cache.testing() {
@@ -1954,7 +2024,18 @@ impl Host {
                 {
                     let mut data = bootstrap(self.profile, self.revision, &self.settings.value);
                     data["session"] = self.current();
+                    if !self.check
+                        && let Some(entries) = data["capabilities"].as_array_mut()
+                    {
+                        entries.retain(|e| {
+                            !matches!(
+                                e.as_str(),
+                                Some("assistant.ask" | "relais.agent.ask" | "relais.warm")
+                            )
+                        });
+                    }
                     data["externalAssistant"] = json!(!self.check);
+                    data["tabbedDesk"] = json!(!self.check && role != Role::User);
                     let offer = self.startup_open(web)?;
                     if role != Role::User {
                         data["startupCollection"] = offer;
@@ -2033,7 +2114,7 @@ impl Host {
                     || {
                         let audience = policy::label(target);
                         if machine {
-                            win.confirm(&format!("Définir « {audience} » comme profil GLPI-Pilot par défaut de ce poste ? Le profil imposé à chaque compte reste prioritaire."))
+                            win.confirm(&format!("Définir « {audience} » comme profil GLPI Pilot par défaut de ce poste ? Le profil imposé à chaque compte reste prioritaire."))
                         } else {
                             win.confirm(&format!("Utiliser le profil « {audience} » pour ce compte ? La fenêtre sera rouverte et la conversation fermée."))
                         }
@@ -2098,6 +2179,16 @@ impl Host {
         self.calendar_reminders_tick(web);
         self.briefing_tick(win, web)?;
         self.private_tick(web);
+        if self.preview.as_ref().is_some_and(|view| {
+            self.change
+                || policy::blocked()
+                || web.local_source().is_none()
+                || policy::profile() != self.profile
+                || self.profile.active() == Role::User
+                || !view.live(self.revision, &self.settings.value)
+        }) {
+            self.preview = None;
+        }
         self.journal_tick(web)?;
         self.exam_tick(web)?;
         self.provider_tick(web)?;
@@ -2155,7 +2246,11 @@ impl Host {
                         web.begin_audit(&id, self.revision, name);
                     }
                     let recording = self.journal.active();
-                    let turn = self.journal.capture(&op, &args);
+                    let turn = if op == "pilot.desktop" {
+                        self.journal.capture(&op, &Value::Null)
+                    } else {
+                        self.journal.capture(&op, &args)
+                    };
                     let previous_layout = ((demo::tableaux::boards::handles(&op)
                         && op != "dashboard.layout.get")
                         || op == "dashboard.presentation.save")
@@ -2562,6 +2657,9 @@ pub(super) fn run(mut log: Option<&mut std::fs::File>) -> Result<()> {
                 QUIT if !host.ready => return Ok(()),
                 QUIT => host.close(&web)?,
                 RESIZE => resize(&win, &web)?,
+                screens::PLACE if !check => {
+                    let _ = win.place_window();
+                }
                 screens::CHOOSE if !check => {
                     let _ = win.pick_screen();
                 }

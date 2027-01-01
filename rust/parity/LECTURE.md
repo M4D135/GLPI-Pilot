@@ -4,6 +4,8 @@ La matrice `operations.tsv` reprend dans l’ordre les 537 entrées de `operatio
 
 Depuis le 1er janvier 2027, [la séparation de Relais Assistant](CONSOLE.md) est suivie indépendamment. Cette matrice décrit les fonctions de référence et ne mesure ni les droits de la console ni la disponibilité des fonctions dans la nouvelle application.
 
+Le [bureau personnalisable](BUREAU.md) et la commande locale `pilot.desktop` relèvent du client Rust. Ils ne changent ni la liste des opérations 6.4 ni les preuves comparatives.
+
 ## Interpréter le relevé
 
 | État du portage | Nombre | Critère |

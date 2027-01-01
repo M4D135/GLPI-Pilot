@@ -5,7 +5,11 @@ use std::sync::OnceLock;
 const MENU: &str = "action('Choisir les colonnes',";
 const DRAW: &str = "positionFrozen();highlight(activeRow);";
 const JS: &str = include_str!("comfort/compact.js");
-const CSS: &str = include_str!("comfort/compact.css");
+const CSS: &str = concat!(
+    include_str!("comfort/compact.css"),
+    include_str!("comfort/desktop.css"),
+    include_str!("comfort/trio.css")
+);
 const PALETTE: &str = "js/command-palette.js";
 const DESK: &str = include_str!("comfort/desk.js");
 const COMMANDS: &str = "rank(commands.actions || [], query, 6)";
@@ -62,8 +66,78 @@ fn anchor<'a>(raw: &str, from: &'a str) -> std::borrow::Cow<'a, str> {
 fn extension(key: &str) -> Option<&'static Extension> {
     static TOOLS: Extension = Extension::new(&[(COMMANDS, AUGMENT, 1)], DESK);
     static SHEET: Extension = Extension::new(&[], CSS);
+    static SHORTCUTS: Extension = Extension::new(
+        &[(
+            "const delta=direction(event);",
+            "if(event.target?.closest?.('.gp-tabs,.gp-caption,.gp-divider,.gp-popup'))return;const delta=direction(event);",
+            1,
+        )],
+        "",
+    );
     static RECORDS: Extension = Extension::new(
         &[
+            (
+                r###"return column.sourceIndex===f.id?el('div',{class:'tickets-cache-cell'}"###,
+                r###"if(state.tabbedDesk&&column.sourceIndex===f.status){
+     const label=cell(row,f.status)||'Statut non renseigné';
+     cellButton.replaceChildren(badge(label,/résolu|resolu|clos|fermé|ferme/i.test(label)?'success':/attente/i.test(label)?'warning':'info'));
+   }
+   return column.sourceIndex===f.id?el('div',{class:'tickets-cache-cell'}"###,
+                1,
+            ),
+            (
+                r###"onClick:()=>inspect(row,column.sourceIndex)"###,
+                r###"onClick:event=>state.tabbedDesk && column.sourceIndex===f.id?openTicket(row,event.currentTarget.dataset.focusKey):inspect(row,column.sourceIndex)"###,
+                1,
+            ),
+            (
+                "basketOnly:false,mode:'compact',...shared,",
+                "basketOnly:false,mode:state.tabbedDesk?'columns':'compact',...shared,",
+                1,
+            ),
+            (
+                "const grid=el('div',{class:'tickets-record-grid'}),",
+                r#"let rangeAnchor=null;
+ const grid=el('div',{class:'tickets-record-grid'}),"#,
+                1,
+            ),
+            (
+                "grid.replaceChildren(element);element.scrollTop=view.scrollTop||0;",
+                r#"if(state.tabbedDesk){
+   element.addEventListener('contextmenu',e=>{
+     const tr=e.target.closest('tbody tr');if(!tr)return;
+     const row=data.rows[tr.sectionRowIndex];if(!row||e.target.closest('input'))return;
+     e.preventDefault();
+     const entry=e.target.closest('.cell-button');
+     const modal=dialog('Ligne '+(row.index+1),toolbar(
+       button('Ouvrir le ticket',()=>{modal.close();return openTicket(row,tr.dataset.focusKey)},{icon:'ticket',disabled:!!state.session.fileSource}),
+       button('Voir toutes les valeurs',()=>{modal.close();inspectRow(row)},{icon:'table'}),
+       button(view.selected.has(row.index)?'Retirer de la sélection':'Sélectionner',()=>{modal.close();tr.querySelector('input[type=checkbox]')?.click()},{icon:'check'}),
+       entry?button('Consulter la cellule',()=>{modal.close();const idx=Number(entry.dataset.focusKey.split('-').at(-1));return inspect(row,idx)},{icon:'search'}):null))
+   });
+   element.addEventListener('click',e=>{
+     const tr=e.target.closest('tbody tr');if(!tr)return;
+     const at=tr.sectionRowIndex, row=data.rows[at];if(!row)return;
+     const from=rangeAnchor?.rows===data.rows?data.rows.findIndex(r=>r.index===rangeAnchor.index):-1;
+     rangeAnchor={rows:data.rows,index:row.index};
+     if(!e.ctrlKey&&!e.metaKey&&!e.shiftKey)return;
+     if(!e.target.closest('td')||e.target.closest('a,button:not(.cell-button)'))return;
+     e.stopImmediatePropagation();e.preventDefault();
+     if(e.shiftKey&&from>=0){
+       for(const entry of data.rows.slice(Math.min(at,from),Math.max(at,from)+1))view.selected.add(entry.index);
+     }else if(view.selected.has(row.index))view.selected.delete(row.index);else view.selected.add(row.index);
+     paint()
+   },true)
+  }
+  grid.replaceChildren(element);element.scrollTop=view.scrollTop||0;"#,
+                1,
+            ),
+            (
+                "summary.dataset.selectedCount=String(view.selected.size);",
+                r#"summary.dataset.selectedCount=String(view.selected.size);
+  if(state.tabbedDesk)window.dispatchEvent(new CustomEvent('pilot:table-count',{detail:{count:view.selected.size,total:data.total,revision}}));"#,
+                1,
+            ),
             (
                 MENU,
                 "denseMenuAction(action,grid,paint),pendingRepliesAction(action,ctx,revision),action('Choisir les colonnes',",
@@ -233,8 +307,47 @@ fn extension(key: &str) -> Option<&'static Extension> {
     );
     // Existing 6.4 controls keep their page ids and shortcuts. Route both
     // entry points to the same native command, preserving the current page.
+    static START: Extension = Extension::new(&[("GLPI-AIPilot", "GLPI Pilot", 3)], "");
+    static REQUEST: Extension = Extension::new(&[("GLPI-AIPilot", "GLPI Pilot", 2)], "");
+    static PILOT: Extension = Extension::new(&[("GLPI-AIPilot", "GLPI Pilot", 1)], "");
     static EXTERNAL: Extension = Extension::new(
         &[
+            (
+                r###"'aria-label':'Assistant','aria-describedby':'assistant-activity'"###,
+                r###"'aria-label':state.externalAssistant?'Ouvrir Relais':'Assistant','aria-describedby':'assistant-activity'"###,
+                1,
+            ),
+            ("GLPI-AIPilot", "GLPI Pilot", 7),
+            (
+                "const items=navigationModel(pages,state.settings.interface||{});",
+                "const items=navigationModel(pages,state.settings.interface||{}).filter(p=>!state.externalAssistant||!['assistant','relais'].includes(p.id));",
+                1,
+            ),
+            (
+                "buildNavigation();sessionChanged();syncThemeSwitch();",
+                "if(state.tabbedDesk)pilotDesk=mountPilotDesk();buildNavigation();sessionChanged();syncThemeSwitch();",
+                1,
+            ),
+            (
+                "if(request!==navRequest)return;\n try{await flushCurrentPage();",
+                "if(request!==navRequest)return;\n pilotDesk?.snapshot();try{await flushCurrentPage();",
+                1,
+            ),
+            (
+                "rendering=null;content.removeAttribute('aria-busy');",
+                "rendering=null;content.removeAttribute('aria-busy');pilotDesk?.visit();",
+                1,
+            ),
+            (
+                "profileReloading=true;clearRelaisContext();",
+                "profileReloading=true;pilotDesk?.clear();clearRelaisContext();",
+                1,
+            ),
+            (
+                "changingContext=true;syncNavigation();",
+                "pilotDesk?.clear();changingContext=true;syncNavigation();",
+                1,
+            ),
             (
                 "const target=navigationTarget(id,nextParams);id=target.id;nextParams=target.params;",
                 r#"const target=navigationTarget(id,nextParams);id=target.id;nextParams=target.params;
@@ -254,7 +367,7 @@ fn extension(key: &str) -> Option<&'static Extension> {
             ),
             (
                 "const state={settings:null,session:{loaded:false},version:'',capabilities:[]};",
-                "let externalOpening=false;const state={settings:null,session:{loaded:false},version:'',capabilities:[]};",
+                "let pilotDesk,externalOpening=false;const state={settings:null,session:{loaded:false},version:'',capabilities:[]};",
                 1,
             ),
             (
@@ -279,7 +392,7 @@ fn extension(key: &str) -> Option<&'static Extension> {
             ),
             (
                 " state.session=session;",
-                " if(state.externalAssistant&&logOpen)openLog(); state.session=session;",
+                " if(state.externalAssistant&&logOpen)openLog(); if(pilotDesk&&state.session!==session){pilotDesk.clear();queueMicrotask(()=>pilotDesk.visit());} state.session=session;",
                 1,
             ),
             (
@@ -298,7 +411,7 @@ fn extension(key: &str) -> Option<&'static Extension> {
                 1,
             ),
         ],
-        "",
+        include_str!("comfort/desktop.js"),
     );
     static RESUME: Extension = Extension::new(
         &[
@@ -340,6 +453,39 @@ fn extension(key: &str) -> Option<&'static Extension> {
     static PATH: Extension = Extension::new(
         &[
             (
+                r###"button('Assistant', () => ctx.navigate('assistant')"###,
+                r###"button(ctx.state.externalAssistant?'Ouvrir Relais':'Assistant', () => ctx.navigate('assistant')"###,
+                1,
+            ),
+            (
+                r###"currentTicket = ticket; listCleanup?.updateCache?.("###,
+                r###"currentTicket = ticket; panes?.opened(ticketTitle(),true); listCleanup?.updateCache?.("###,
+                1,
+            ),
+            (
+                r###"detail.scrollTop = 0; scrollHost.scrollTop = 0; focusReader();"###,
+                r###"detail.scrollTop = 0; scrollHost.scrollTop = 0; focusReader();
+    panes?.opened(ticketTitle());"###,
+                1,
+            ),
+            (
+                r###"releaseNavigation();opener?.abort();"###,
+                r###"panes?.dispose();releaseNavigation();opener?.abort();"###,
+                1,
+            ),
+            (
+                r###"function updateLayout() {"###,
+                r###"const panes=ctx.state.tabbedDesk?ticketPanes(ctx,shell,list,detail,heading,updateLayout):null;
+  function updateLayout() {"###,
+                1,
+            ),
+            (
+                r###"list.hidden = showingDetail; detail.hidden = !showingDetail; heading.hidden = showingDetail;"###,
+                r###"const trio=!!panes?.layout(showingDetail);
+    list.hidden = showingDetail&&!trio; detail.hidden = !showingDetail; heading.hidden = showingDetail&&!trio;"###,
+                1,
+            ),
+            (
                 "class: 'tickets-path-title', title: ticketTitle()",
                 "class: 'tickets-path-title', dataset:{pilotId:String(currentTicket.personal.id)}, title: ticketTitle()",
                 1,
@@ -360,10 +506,51 @@ fn extension(key: &str) -> Option<&'static Extension> {
                 1,
             ),
         ],
-        "",
+        include_str!("comfort/trio.js"),
     );
     static DETAIL: Extension = Extension::new(
         &[
+            (
+                r###"class: 'tickets-source-facts'"###,
+                r###"class: 'tickets-source-facts', 'aria-label':'Données du ticket'"###,
+                1,
+            ),
+            (
+                r###"journalHost.replaceChildren(content);"###,
+                r###"{journalHost.replaceChildren(content);if(ctx.state.tabbedDesk)journalHost.dispatchEvent(new Event('pilot:events'));}"###,
+                1,
+            ),
+            (
+                r###"    paintReadStatus();
+    mapController?.dispose?.();"###,
+                r###"    if(ctx.state.tabbedDesk){
+      const bottom=journalHost.parentElement,top=el('section',{class:'gp-case'});
+      while(reader.firstChild!==bottom)top.append(reader.firstChild);
+      reader.prepend(top);
+      bottom.classList.add('gp-events');
+      journalHost.classList.add('gp-history');
+      const search=input('',{type:'search',placeholder:'Rechercher dans les événements affichés','aria-label':'Rechercher dans les événements affichés'});
+      const total=el('span',{role:'status'}), tools=el('div',{class:'gp-event-tools'},search,total);
+      const filter=()=>{
+        const rows=journalHost.querySelectorAll('.tickets-journal-event'),term=search.value.toLocaleLowerCase('fr');
+        let n=0;
+        for(const row of rows){
+          row.hidden=!row.textContent.toLocaleLowerCase('fr').includes(term);
+          if(!row.hidden)n++
+        }
+        total.textContent=n+' sur '+rows.length;
+        tools.hidden=!rows.length;
+      };
+      search.addEventListener('input',filter);
+      journalHost.addEventListener('pilot:events',()=>{
+        const title=journalHost.querySelector('.tickets-panel-section-title');
+        if(title){title.after(tools);filter()}
+      },{once:true});
+    }
+    paintReadStatus();
+    mapController?.dispose?.();"###,
+                1,
+            ),
             (
                 "ticketCacheIndicator(cacheFor(current))",
                 "ticketCacheIndicator(cacheFor(current),ctx.state.session)",
@@ -569,11 +756,15 @@ fn extension(key: &str) -> Option<&'static Extension> {
         include_str!("comfort/answers.js"),
     );
     Some(match key {
+        "index.html" => &START,
+        "js/pages/relais.js" => &REQUEST,
+        "js/pages/relais-pilot.js" => &PILOT,
         "js/app.js" => &EXTERNAL,
         "js/pages/workplace-actions.js" => &ANSWERS,
         "js/pages/library-collection.js" => &RESUME,
         "js/pages/home-workspace.js" => &HOME,
         "js/pages/tickets-workspace.js" => &PATH,
+        "js/ticket-navigation.js" => &SHORTCUTS,
         LIST => &RECORDS,
         PALETTE => &TOOLS,
         STYLE => &SHEET,

@@ -5,8 +5,12 @@ Le registre [ATELIER.tsv](ATELIER.tsv) suit les 160 propositions indépendamment
 | État | Nombre |
 | --- | ---: |
 | vérifiée | 7 |
-| partielle | 6 |
-| à examiner | 147 |
+| partielle | 7 |
+| à examiner | 146 |
+
+## Bureau personnalisable
+
+VU07 reste partielle. Le [bureau](BUREAU.md) conserve les dispositions et les onglets. Le rattachement automatique des colonnes à chaque écran et le débranchement physique restent à démontrer.
 
 ## Écran compact
 

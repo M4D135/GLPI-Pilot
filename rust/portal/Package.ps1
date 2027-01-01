@@ -34,7 +34,7 @@ try{
     }
     $notice=Join-Path $out 'NOTICE.txt'
     $notices = [System.Collections.Generic.List[string]]::new()
-    $notices.AddRange([string[]]@('GLPI-Pilot 6.4 - Windows x64 / WebView2','Native host: pilot-portal. Requires Microsoft Edge WebView2 Runtime.',
+    $notices.AddRange([string[]]@('GLPI Pilot 6.4 - Windows x64 / WebView2','Native host: pilot-portal. Requires Microsoft Edge WebView2 Runtime.',
       'glpi-pilot.exe is the command line client. Run glpi-pilot help for instructions.',
       'Optional Relais pack: keep Relais/bin, Relais/models and third-party notices together.',
       'GLPI DOM adapters: bridge.js, ticket-details.js, portal/src/inspect.js, portal/src/submit.js.',''))

@@ -82,7 +82,7 @@ impl Endpoint {
     pub fn prompt(&self, hwnd: windows_sys::Win32::Foundation::HWND) -> Result<Zeroizing<String>> {
         use crate::ui::wide;
         use windows_sys::Win32::Security::Credentials::*;
-        let title = wide("GLPI-Pilot • Connexion PostgreSQL");
+        let title = wide("GLPI Pilot • Connexion PostgreSQL");
         let caption = wide(&format!(
             "Serveur et compte vérifiés par vos soins\n{}\nIdentifiants temporaires.",
             self.label()

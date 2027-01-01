@@ -10,6 +10,7 @@ pub mod context;
 pub mod copies;
 pub mod day;
 pub mod decoding;
+pub mod desk;
 pub mod desktop;
 pub mod history;
 pub mod lanes;

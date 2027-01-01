@@ -1,0 +1,155 @@
+
+// The three panes share the existing list, reader and journal. Resizing keeps
+// the form nodes and their event handlers alive, even across a narrow layout.
+import {icon as paneIcon} from '../ui.js';
+export function ticketPanes(ctx,shell,list,detail,heading,refresh){
+  const area=ctx.root.closest('#content'),media=matchMedia('(min-width:1200px) and (min-height:720px)');
+  for(const item of heading.querySelectorAll('button'))if(!item.title)item.title=item.textContent;
+  const sections=['list','case','events'];
+  const caption=(part,name,glyph)=>{
+    const toggle=button('Agrandir',()=>zoom(single===part?'':part),{icon:'layers',title:'Agrandir '+name,
+      attributes:{'aria-label':'Agrandir '+name}});
+    const node=el('div',{class:'gp-caption',dataset:{part}},paneIcon(glyph),el('span',{text:name}),toggle);
+    shell.append(node);return node
+  };
+  const labels=[caption('list','Tickets','ticket'),caption('case','Fiche du ticket','table'),caption('events','Suivi du ticket','log')];
+  let wide=false, focus='list',single='',last='',drag;
+  const target=e=>e.target.closest('.gp-caption')?.dataset.part||
+    (list.contains(e.target)||heading.contains(e.target)?'list':e.target.closest('.gp-events')?'events':detail.contains(e.target)?'case':'');
+  function activate(part){if(part)shell.dataset.pane=focus=part}
+  function zoom(part){
+    if(!wide)return;
+    last=single;single=part;apply()
+  }
+  function apply(){
+    shell.dataset.zoom=single;
+    if(single)activate(single);
+    for(const node of labels){
+      const item=node.querySelector('button'), expanded=node.dataset.part===single;
+      item.title=expanded?'Rétablir le trio':'Agrandir '+node.firstElementChild.nextElementSibling.textContent;
+      item.setAttribute('aria-label',item.title)
+    }
+  }
+  const save=patch=>shell.dispatchEvent(new CustomEvent('pilot:configure',{bubbles:true,detail:patch}));
+  function divider(horizontal,name){
+    const axis=horizontal?'y':'x',key=horizontal?'--gp-y':'--gp-x';
+    const node=el('div',{class:'gp-divider',role:'separator',tabIndex:0,
+      'aria-label':name,'aria-orientation':horizontal?'horizontal':'vertical','aria-valuemin':'35','aria-valuemax':'65','aria-valuenow':'50'});
+    const set=value=>{
+      value=Math.max(35,Math.min(65,Math.round(value)));
+      node.setAttribute('aria-valuenow',value);shell.style.setProperty(key,value+'%')
+    };
+    const store=()=>save({[axis]:Number(node.getAttribute('aria-valuenow'))});
+    node.addEventListener('keydown',e=>{
+      const delta=(horizontal?{ArrowUp:-2,ArrowDown:2}:{ArrowLeft:-2,ArrowRight:2})[e.key];
+      if(!delta&&!['Home','End','Enter'].includes(e.key))return;
+      e.preventDefault();set(delta?Number(node.getAttribute('aria-valuenow'))+delta:e.key==='Home'?35:e.key==='End'?65:50);store()
+    });
+    node.addEventListener('pointerdown',e=>{
+      if(drag||e.button!==0)return;
+      node.setPointerCapture(e.pointerId);
+      drag={node,id:e.pointerId,cancel:()=>set(Number(drag.start)),start:node.getAttribute('aria-valuenow')};
+    });
+    node.addEventListener('pointermove',e=>{
+      if(drag?.node!==node||drag.id!==e.pointerId)return;
+      const box=shell.getBoundingClientRect();
+      set(100*((horizontal?e.clientY:e.clientX)-box[axis])/(horizontal?box.height:box.width))
+    });
+    node.addEventListener('pointerup',e=>{if(drag?.node===node&&drag.id===e.pointerId){drag=null;store()}});
+    node.addEventListener('lostpointercapture',()=>{if(drag?.node===node)cancel()});
+    node.addEventListener('dblclick',()=>{set(50);store()});shell.append(node);return set
+  }
+  const setX=divider(false,'Largeur de la colonne gauche'),setY=divider(true,'Hauteur du volet supérieur');
+  let order=sections,move;
+  function paint(e){
+    const frame=e.detail;if(!frame)return;
+    order=frame.panes;setX(frame.x);setY(frame.y);
+    for(const [i,part] of order.entries()){
+      const slot=['left','top','bottom'][i];
+      shell.style.setProperty('--'+part+'-body','var(--'+slot+'-body)');
+      shell.style.setProperty('--'+part+'-bar','var(--'+slot+'-bar)');
+      shell.dataset[part+'Position']=slot;
+    }
+  }
+  area?.addEventListener('pilot:frame',paint);paint({detail:area?.pilotFrame});
+  function swap(a,b){
+    if(a!==b&&sections.includes(a)&&sections.includes(b))save({panes:order.map(k=>k===a?b:k===b?a:k)})
+  }
+  for(const label of labels){
+    const part=label.dataset.part;
+    label.tabIndex=0;
+    label.title='Glisser le titre ou utiliser Alt et les flèches pour déplacer ce volet';
+    label.addEventListener('keydown',e=>{
+      if(!e.altKey||!wide||single)return;
+      const delta=({ArrowLeft:-1,ArrowRight:1,ArrowUp:-1,ArrowDown:1})[e.key];if(!delta)return;
+      e.preventDefault();swap(part,order[(order.indexOf(part)+delta+3)%3])
+    });
+    label.addEventListener('pointerdown',e=>{
+      if(!wide||single||e.button!==0||e.target.closest('button'))return;
+      move={part,x:e.clientX,y:e.clientY,id:e.pointerId};
+      label.setPointerCapture(e.pointerId)
+    });
+    label.addEventListener('pointermove',e=>{
+      if(!move||move.id!==e.pointerId||Math.hypot(e.clientX-move.x,e.clientY-move.y)<7)return;
+      const under=document.elementFromPoint(e.clientX,e.clientY);
+      move.to=under&&shell.contains(under)?target({target:under}):null;
+      shell.dataset.drop=move.to||''
+    });
+    label.addEventListener('pointerup',e=>{
+      if(!move||move.id!==e.pointerId)return;
+      const {part,to}=move;cancel();if(to)swap(part,to)
+    });
+    label.addEventListener('lostpointercapture',()=>{if(move)cancel()});
+  }
+  function cancel(){move=null;delete shell.dataset.drop;if(drag){drag.cancel();drag=null}}
+  function keys(e){
+    if(!wide||document.querySelector('dialog[open]'))return;
+    if(e.key==='Escape'&&(drag||move)){e.preventDefault();cancel()}
+    else if(e.altKey&&e.key.toLowerCase()==='r'){e.preventDefault();zoom('')}
+    else if(e.altKey&&e.key.toLowerCase()==='z'){e.preventDefault();zoom(last)}
+  }
+  const trip=e=>{if(wide)zoom(e.detail==='trio'?'':focus)};
+  shell.addEventListener('focusin',e=>{if(wide&&!e.target.matches('h2'))activate(target(e))});
+  let swallow;
+  shell.addEventListener('pointerdown',e=>{
+    swallow=null;const part=target(e);
+    if(wide&&part&&part!==focus&&e.button===0){
+      swallow=part;e.preventDefault();if(!e.target.closest('.gp-caption'))e.stopImmediatePropagation();activate(part)
+    }
+  },true);
+  shell.addEventListener('contextmenu',e=>{
+    const part=target(e);
+    if(wide&&part&&part!==focus){e.stopImmediatePropagation();e.preventDefault();activate(part)}
+  },true);
+  shell.addEventListener('click',e=>{
+    if(wide&&swallow&&e.detail&&target(e)===swallow){e.stopImmediatePropagation();e.preventDefault()}
+    swallow=null
+  },true);
+  window.addEventListener('keydown',keys,true);
+  window.addEventListener('blur',cancel);
+  shell.addEventListener('pilot:ticket-layout',trip);
+  media.addEventListener('change',refresh);
+  const split=new MutationObserver(()=>{if(wide!==!!(shell.classList.contains('has-detail')&&media.matches&&!area?.dataset.split))refresh()});
+  if(area)split.observe(area,{attributes:true,attributeFilter:['data-split']});
+  const context=ctx.root.closest('.shell')?.querySelector('.gp-context');
+  function reset(){
+    cancel();single=last='';activate('list');if(context){context.hidden=true;context.textContent=''}
+  }
+  return {
+    layout(open){
+      wide=!!(open&&media.matches&&!area?.dataset.split);
+      shell.classList.toggle('gp-trio',wide);
+      if(!open)reset();
+      if(wide)apply();else cancel();
+      return wide
+    },
+    opened(text,changed=false){
+      if(context){context.textContent=text;context.hidden=false}
+      if(wide&&!changed){if(single==='list')zoom('');activate('list')}
+    },
+    dispose(){
+      area?.removeEventListener('pilot:frame',paint);split.disconnect();media.removeEventListener('change',refresh);
+      window.removeEventListener('keydown',keys,true);window.removeEventListener('blur',cancel);reset()
+    }
+  }
+}

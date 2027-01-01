@@ -14,7 +14,7 @@ const HISTORY: &str = "Fermez l’archive avant d’appliquer un patch au réfé
 const DIRTY: &str =
     "Enregistrez ou abandonnez le brouillon du référentiel avant de préparer le patch des sites.";
 const CONFIRM: &str = "Confirmez les valeurs du comparatif avant d’appliquer le patch.";
-const ADMIN: &str = "Cette commande nécessite le profil Administrateur de GLPI-AIPilot.";
+const ADMIN: &str = "Cette commande nécessite le profil Administrateur de GLPI Pilot.";
 const DENIED: &str = "Cette opération nécessite le profil Technicien ou Administrateur.";
 const SHARE: &str = "La consultation et le contrôle des mises à jour de ce poste nécessitent le profil Administrateur.";
 const TTL: Duration = Duration::from_secs(30 * 60);

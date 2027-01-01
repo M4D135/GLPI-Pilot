@@ -71,3 +71,28 @@ fn refused_commands_and_forged_profiles_never_return_ticket_data() {
     let list: Value = serde_json::from_slice(&r.stdout).unwrap();
     assert_eq!(list.as_array().unwrap().len(), 4);
 }
+
+#[test]
+fn desktop_pipes_drive_the_same_tabs_and_layout() {
+    let output = run(
+        &["desk"],
+        concat!(
+            "{\"op\":\"visit\",\"tab\":\"home\"}\n",
+            "{\"op\":\"visit\",\"tab\":\"records\"}\n",
+            "{\"op\":\"split\",\"tab\":\"records\",\"mode\":\"wide\"}\n",
+            "{\"op\":\"undo\"}\n"
+        ),
+    );
+    assert!(output.status.success());
+    let lines = String::from_utf8(output.stdout).unwrap();
+    let states: Vec<Value> = lines
+        .lines()
+        .map(|line| serde_json::from_str(line).unwrap())
+        .collect();
+    assert_eq!(states.len(), 4);
+    assert_eq!(
+        states[2]["layout"]["panes"],
+        serde_json::json!(["records", "home"])
+    );
+    assert_eq!(states[3]["layout"]["panes"], serde_json::json!([]));
+}

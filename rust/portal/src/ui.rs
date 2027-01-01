@@ -181,6 +181,7 @@ unsafe extern "system" fn proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> 
                 }
                 return 0;
             }
+            WM_SYSCOMMAND if wp & 0xfff0 == screens::PLACE => screens::PLACE,
             WM_SYSCOMMAND if wp & 0xfff0 == screens::CHOOSE => screens::CHOOSE,
             WM_SYSCOMMAND if wp & 0xfff0 == original::TOOLS => original::TOOLS,
             WM_SIZE => RESIZE,
@@ -202,8 +203,8 @@ unsafe extern "system" fn proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> 
                 let info = &mut *(lp as *mut MINMAXINFO);
                 let dpi = GetDpiForWindow(hwnd).max(96) as i32;
                 info.ptMinTrackSize = POINT {
-                    x: 850 * dpi / 96,
-                    y: 580 * dpi / 96,
+                    x: 780 * dpi / 96,
+                    y: 510 * dpi / 96,
                 };
                 return 0;
             }
@@ -264,9 +265,9 @@ impl Window {
                 0,
                 NAME,
                 if original {
-                    w!("GLPI-AIPilot")
+                    w!("GLPI Pilot")
                 } else {
-                    w!("GLPI-Pilot   •   Outils Rust")
+                    w!("GLPI Pilot   •   Outils Rust")
                 },
                 WS_OVERLAPPEDWINDOW | WS_CLIPCHILDREN,
                 work.left + 10,
@@ -317,7 +318,7 @@ impl Window {
                 return Ok(win);
             }
             for (id, text) in [
-                (LOGO, "GLPI-Pilot"),
+                (LOGO, "GLPI Pilot"),
                 (HOST, "https://glpi.exemple.fr/glpi/"),
                 (CONNECT, "Connexion"),
                 (HOME, "Accueil"),
@@ -591,7 +592,7 @@ impl Window {
             MessageBoxW(
                 self.hwnd,
                 wide(message).as_ptr(),
-                w!("GLPI-Pilot • Confirmation opérateur"),
+                w!("GLPI Pilot • Confirmation opérateur"),
                 MB_ICONWARNING | MB_YESNO | MB_DEFBUTTON2,
             ) == IDYES
         }
@@ -983,9 +984,9 @@ impl App {
             return false;
         }
         let message = if busy {
-            "Quitter GLPI-Pilot et interrompre les traitements de la fenêtre ? Les modifications non enregistrées seront perdues."
+            "Quitter GLPI Pilot et interrompre les traitements de la fenêtre ? Les modifications non enregistrées seront perdues."
         } else {
-            "Quitter GLPI-Pilot et abandonner les modifications non enregistrées ?"
+            "Quitter GLPI Pilot et abandonner les modifications non enregistrées ?"
         };
         confirm(message) && !policy::blocked()
     }
@@ -1044,6 +1045,12 @@ impl App {
         }
     }
     fn command(&mut self, cmd: usize) -> Result<()> {
+        if cmd == screens::PLACE {
+            if let Err(message) = self.win.place_window() {
+                self.win.status(message)
+            }
+            return Ok(());
+        }
         if cmd == screens::CHOOSE {
             if let Err(message) = self.win.pick_screen() {
                 self.win.status(message)
@@ -1601,7 +1608,7 @@ pub fn run() -> Result<()> {
             MessageBoxW(
                 null_mut(),
                 wide(FAILED).as_ptr(),
-                w!("GLPI-Pilot"),
+                w!("GLPI Pilot"),
                 MB_ICONERROR,
             );
         }

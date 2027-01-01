@@ -21,6 +21,9 @@ pub(in crate::ui::original) struct Session {
     notifications: demo::diary::live::schedule::reminders::PersonalNotices,
 }
 impl Session {
+    pub(in crate::ui::original) fn revoke_link(&mut self) {
+        self.external = None;
+    }
     pub(in crate::ui::original) fn after_reopen(&mut self) {
         let analysis = std::mem::take(&mut self.analysis);
         *self = Self {

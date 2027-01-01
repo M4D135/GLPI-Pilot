@@ -94,6 +94,7 @@ pub(super) fn apply(target: &mut Value, args: &Value) -> Local<()> {
 }
 pub(super) struct Settings {
     pub value: Value,
+    pub desktop: Value,
     theme_chosen: bool,
     path: PathBuf,
     source: Option<Vec<u8>>,
@@ -110,12 +111,16 @@ impl Settings {
         let path = base.join("apparence-v1.bin");
         let source = Self::read(&path)?;
         let mut value = defaults();
+        let mut desktop = Value::Null;
         if let Some(raw) = &source {
             // Read only the local appearance projection. No preference file
             // can grant permission to invoke the command or change a role.
-            value = display::project(&value, &workspace::unseal(raw)?, true)?;
+            let prefs: Value = workspace::unseal(raw)?;
+            desktop = prefs["desktop"].clone();
+            value = display::project(&value, &prefs, true)?;
         }
         Ok(Self {
+            desktop,
             value,
             path,
             theme_chosen: source.is_some(),
@@ -142,12 +147,23 @@ impl Settings {
         self.theme_chosen |= change.get("theme").is_some();
         Ok(())
     }
+    pub(super) fn save_desktop(&mut self, desktop: Value, role: Role) -> Local<()> {
+        if self.desktop == desktop {
+            return Ok(());
+        }
+        let previous = std::mem::replace(&mut self.desktop, desktop);
+        if let Err(e) = self.persist(self.value.clone(), role) {
+            self.desktop = previous;
+            return Err(e);
+        }
+        Ok(())
+    }
     fn persist(&mut self, value: Value, role: Role) -> Local<()> {
         if role == Role::User || policy::blocked() {
             return Err(PROFILE);
         }
         let saved = workspace::sealed(
-            &json!({"theme":value["theme"],"zoom":value["interfaceZoomPercent"],"preferences":value["interface"]}),
+            &json!({"theme":value["theme"],"zoom":value["interfaceZoomPercent"],"preferences":value["interface"],"desktop":self.desktop}),
         )?;
         let base = self.path.parent().ok_or(team::IO)?;
         std::fs::create_dir_all(base).map_err(|_| team::IO)?;

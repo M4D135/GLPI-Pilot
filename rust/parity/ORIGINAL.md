@@ -1,4 +1,4 @@
-# Retrouver GLPI-AIPilot dans le client Rust
+# Retrouver GLPI Pilot dans le client Rust
 
 Ouvrir `pilot-portal.exe`. Le rendu extrait exclusivement les ressources compilées à partir de `web/`, à l’adresse interne `https://glpi-pilot.local/index.html`. Cette adresse ne demande ni serveur ni modification DNS. Le navigateur qui ouvre GLPI s’exécute dans un autre contrôleur privé, sans canal de messages. Les contenus locaux et distants ne partagent pas de profil.
 
