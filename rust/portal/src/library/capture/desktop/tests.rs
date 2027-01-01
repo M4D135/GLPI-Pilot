@@ -525,6 +525,11 @@ fn saved_plan_restores_frozen_scope_and_recomputes_coverage() {
     assert_eq!(saved.coverage["missing"], 1);
     save(&j, &owner, &data, "1").unwrap();
     let saved = j.saved_plan(&ctx).unwrap().expect("frozen plan");
+    assert_eq!(saved.coverage["complete"], 0);
+    assert_eq!(saved.coverage["unconfirmed"], 1);
+    assert_eq!(saved.coverage["missing"], 0);
+    j.confirm(&owner, &row(&data, "seeds", "1"), true).unwrap();
+    let saved = j.saved_plan(&ctx).unwrap().expect("frozen plan");
     assert_eq!(saved.coverage["complete"], 1);
     assert_eq!(saved.coverage["missing"], 0);
     let foreign = Context {

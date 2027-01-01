@@ -298,7 +298,7 @@ fn queues_apply_deferrals_exclusions_reasons_and_pass_weight() {
     assert_eq!(support["excluded"], 1);
     assert_eq!(
         support["reasons"],
-        json!({"Lecture refusée par le serveur. Seule une nouvelle lecture explicite peut lever cette exclusion.":1})
+        json!({"Le délai de lecture a été dépassé. La fiche pourra être relue.":1,"Lecture refusée par le serveur. Seule une nouvelle lecture explicite peut lever cette exclusion.":1})
     );
     assert_eq!(support["count"], 2);
     // Candidates of the Support queue: 42 excluded, 7 and 12 present.
