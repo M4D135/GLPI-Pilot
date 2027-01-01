@@ -9,16 +9,30 @@ function tabWindow({shell,area,tabs,allowed,caption,move,close}){
    const saved=[root,...root.querySelectorAll('*')].filter(n=>n.scrollTop||n.scrollLeft).map(n=>[n,n.scrollLeft,n.scrollTop]);
    return ()=>{for(const [n,x,y] of saved){n.scrollLeft=x;n.scrollTop=y}}
  }
- const focus=node=>{if(node&&content.contains(node))node.focus({preventScroll:true})};
+ function focusEditor(fallback){
+   const doc=content.ownerDocument;
+   if(lastFocus&&content.contains(lastFocus)&&lastFocus.getClientRects().length){
+     lastFocus.focus({preventScroll:true});
+     if(doc.activeElement===lastFocus)return
+   }
+   fallback?.focus({preventScroll:true})
+ }
+ function editing(){
+   const field=document.activeElement;
+   return document.querySelector('dialog[open],[aria-modal=true]:not([hidden])')||
+      field?.isContentEditable||field?.matches('input,textarea,select,[role=textbox]')||
+      field?.closest('.gp-popup:not([hidden])')
+ }
  function mark(){tabs.querySelectorAll('.gp-insert').forEach(n=>n.classList.remove('gp-insert'))}
  function back(to,quiet=false){
    const item=held;if(!item)return;
    held=null;mark();clearInterval(item.timer);item.theme?.disconnect();
    const {box,child,work,id}=item;
    if(box?.isConnected){
-     const restore=offsets(content),scroll=work.scrollTop;
+     // WM_CLOSE can arrive while a different field has the caret in the owner.
+     const preserve=editing(),restore=offsets(content),scroll=work.scrollTop;
      box.replaceWith(content);content.dispatchEvent(new Event('pilot:document'));area.scrollTop=scroll;restore();
-     if(!quiet)focus(lastFocus);
+     if(!quiet&&!preserve&&!editing())focusEditor(tabs.querySelector('[data-tab][aria-current]'));
    }
    if(!child.closed)child.close();
    if(!quiet&&Number.isInteger(to)&&allowed())move(id,to);
@@ -72,7 +86,7 @@ function tabWindow({shell,area,tabs,allowed,caption,move,close}){
    }
    const frame=shell.cloneNode(false),app=el('div',{id:'app'}),work=area.cloneNode(false);
    frame.classList.add('gp-window');
-   const label=el('strong',{text:'GLPI Pilot  /  '+caption(id),title:'Glisser ce titre vers la barre des onglets'});
+   const label=el('strong',{tabIndex:-1,text:'GLPI Pilot  /  '+caption(id),title:'Glisser ce titre vers la barre des onglets'});
    const button=(text,handler)=>el('button',{type:'button',onClick:handler},icon('copy'),text);
    const header=el('header',{class:'gp-window-title'},label,button('Rattacher',()=>back()));
    const box=el('section',{class:'gp-return'},icon('external'),el('strong',{text:caption(id)+' · Fenêtre interactive'}),
@@ -87,7 +101,7 @@ function tabWindow({shell,area,tabs,allowed,caption,move,close}){
      // Document adoption restarts CSS entry animations, including the blur.
      content.querySelector(':scope>.page-content')?.classList.remove('page-enter');
      content.replaceWith(box);work.append(content);content.dispatchEvent(new Event('pilot:document'));work.scrollTop=scroll;restore();
-     focus(lastFocus);item.install=null;
+     focusEditor(label);item.install=null;
    }
  }
  function open(order){

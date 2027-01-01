@@ -95,6 +95,9 @@ impl Test {
                     }
                     writeln!(f, "native placements 13")?;
                 }
+                if self.cycle == 10 && !yes("tabFixture.typeInOwner()") {
+                    return Err("Saisie de contrôle indisponible.".into());
+                }
                 if (self.cycle + self.cycle / 6) % 3 == 2 && self.cycle != 29 {
                     unsafe {
                         SendMessageW(h, WM_CLOSE, 0, 0);
@@ -108,6 +111,9 @@ impl Test {
                     return Ok(());
                 }
                 writeln!(f, "native cycle {} returned", self.cycle + 1)?;
+                if self.cycle == 10 {
+                    writeln!(f, "native owner kept focus and unsaved value on WM_CLOSE")?;
+                }
                 self.cycle += 1;
                 self.phase = if self.cycle == 30 { 4 } else { 0 };
             }

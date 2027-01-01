@@ -5,7 +5,7 @@
  const one=s=>document.querySelector(s);
  const active=()=>one('.gp-tabs [data-tab][aria-current]')?.dataset.tab;
  const key=(doc,k,shiftKey=false)=>doc.dispatchEvent(new KeyboardEvent('keydown',{key:k,altKey:true,shiftKey,bubbles:true,cancelable:true}));
- let n=0,root,input,doc,control,initial,visibleSince,stage;
+ let n=0,root,input,doc,control,initial,visibleSince,stage,editor;
  const method=()=>(n+Math.floor(n/6))%3;
  window.tabFixture={
   next(){
@@ -48,6 +48,13 @@
     stage='return';input.value='après';input.setSelectionRange(1,3);
     return true
   },
+  typeInOwner(){
+    key(document,'p');
+    editor=one('.gp-form input[name=x]');
+    if(!editor)return false;
+    editor.focus();editor.value='41';
+    return document.activeElement===editor
+  },
   recall(){
     if(n===29)one('.gp-message button').click();
     else if(method()===1)key(doc,'r');
@@ -56,6 +63,12 @@
   returned(){
     if(one('.gp-return')||!root.isConnected||root!==one('#content>.page-content')||input.value!=='après'||!root.contains(input))return false;
     if(n===29&&!one('dialog.gp-lock[open]'))return false;
+    if(editor){
+      stage='owner';
+      if(document.activeElement!==editor||editor.value!=='41')return false;
+      document.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',bubbles:true}));
+      editor=null
+    }
     if(control){
       if(control.ownerDocument!==document||control.value!=='https://test.invalid/')return false;
       control.value=initial;
