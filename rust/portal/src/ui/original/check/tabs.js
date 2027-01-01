@@ -2,6 +2,7 @@
 // identity, focusable controls and the return path across document adoption.
 (()=>{
  const ids=['home','records','interventions','pilot','data','settings'];
+ const views=new Map();let visited=0;
  const one=s=>document.querySelector(s);
  const active=()=>one('.gp-tabs [data-tab][aria-current]')?.dataset.tab;
  const key=(doc,k,shiftKey=false)=>doc.dispatchEvent(new KeyboardEvent('keydown',{key:k,altKey:true,shiftKey,bubbles:true,cancelable:true}));
@@ -48,6 +49,52 @@
     stage='return';input.value='après';input.setSelectionRange(1,3);
     return true
   },
+  keep(){
+    if(!this.moved())return false;
+    const id=active();
+    views.set(id,{root,input,doc,control,initial});
+    input.value=id;
+    n++;
+    return true
+  },
+  six(){
+    if(views.size!==6||new Set([...views.values()].map(v=>v.doc)).size!==6)return false;
+    for(const [id,v] of views){
+      if(v.doc===document||v.doc.defaultView?.closed||v.root.ownerDocument!==v.doc||!v.root.isConnected||v.input.value!==id)return false;
+      v.input.value=id+'-six';
+      if(v.control)v.control.value='https://six.invalid/';
+      if(id==='settings'){
+        const search=v.root.querySelector('#cfg-search');
+        if(!search)return false;
+        search.value='écran';search.dispatchEvent(new Event('input',{bubbles:true}))
+      }
+    }
+    return true
+  },
+  five(){
+    for(const [id,v] of views){
+      if(id==='data'){
+        if(v.root.ownerDocument!==document||v.control.value!=='https://six.invalid/')return false
+      }else if(v.root.ownerDocument!==v.doc||!v.root.isConnected||v.input.value!==id+'-six')return false
+    }
+    return true
+  },
+  reunite(){key(document,'r')},
+  allBack(){return [...views.values()].every(v=>v.root.ownerDocument===document)},
+  visitSaved(){one('.nav-item[data-page="'+ids[visited]+'"]').click()},
+  saved(){
+    const id=ids[visited],v=views.get(id);
+    if(active()!==id||v.root!==one('#content>.page-content')||v.input.value!==id+'-six')return false;
+    if(v.control){if(v.control.value!=='https://six.invalid/')return false;v.control.value=v.initial}
+    if(id==='settings'){
+      const search=v.root.querySelector('#cfg-search');
+      if(search?.value!=='écran')return false;
+      search.value='';search.dispatchEvent(new Event('input',{bubbles:true}))
+    }
+    v.input.remove();visited++;return true
+  },
+  finished(){if(visited!==6)return false;views.clear();return true},
+  masked(){return this.allBack()&&!!one('dialog.gp-lock[open]')},
   typeInOwner(){
     key(document,'p');
     editor=one('.gp-form input[name=x]');

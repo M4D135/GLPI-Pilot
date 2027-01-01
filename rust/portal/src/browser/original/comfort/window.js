@@ -1,15 +1,18 @@
-
-// Move the actual editor, including its listeners. The parent keeps the only
-// session and bridge. Returning precedes navigation, disposal and modal UI.
-function tabWindow({shell,area,tabs,allowed,caption,move,close}){
- let held=null,lastFocus=null;
- const remember=e=>{if(content.contains(e.target))lastFocus=e.target};
- content.addEventListener('focusin',remember);
+// Each native frame gets the original page. Only the owner holds the bridge.
+function tabWindow({shell,area,tabs,allowed,caption,move,index,close,bindContent,visit}){
+ const held=new Map(),last=new WeakMap();
+ const editors=tabEditors({area,bind,back,backAll,held,offsets,focus,visit});
+ function bind(node){
+   bindContent(node);
+   node.addEventListener('focusin',e=>last.set(node,e.target))
+ }
+ bind(content);
  function offsets(root){
    const saved=[root,...root.querySelectorAll('*')].filter(n=>n.scrollTop||n.scrollLeft).map(n=>[n,n.scrollLeft,n.scrollTop]);
    return ()=>{for(const [n,x,y] of saved){n.scrollLeft=x;n.scrollTop=y}}
  }
- function focusEditor(fallback){
+ function focusEditor(content,fallback){
+   const lastFocus=last.get(content);
    const doc=content.ownerDocument;
    if(lastFocus&&content.contains(lastFocus)&&lastFocus.getClientRects().length){
      lastFocus.focus({preventScroll:true});
@@ -24,23 +27,62 @@ function tabWindow({shell,area,tabs,allowed,caption,move,close}){
       field?.closest('.gp-popup:not([hidden])')
  }
  function mark(){tabs.querySelectorAll('.gp-insert').forEach(n=>n.classList.remove('gp-insert'))}
- function back(to,quiet=false){
-   const item=held;if(!item)return;
-   held=null;mark();clearInterval(item.timer);item.theme?.disconnect();
-   const {box,child,work,id}=item;
-   if(box?.isConnected){
-     // WM_CLOSE can arrive while a different field has the caret in the owner.
-     const preserve=editing(),restore=offsets(content),scroll=work.scrollTop;
-     box.replaceWith(content);content.dispatchEvent(new Event('pilot:document'));area.scrollTop=scroll;restore();
-     if(!quiet&&!preserve&&!editing())focusEditor(tabs.querySelector('[data-tab][aria-current]'));
+ function paint(){
+   for(const id of [...held.keys()])if(!caption(id))back(id,null,true);
+   for(const button of tabs.querySelectorAll('[data-tab]')){
+     const id=button.dataset.tab,item=held.get(id),badge=button.querySelector('.gp-out');
+     if(item&&!badge){
+       const glyph=icon('external');glyph.classList.add('gp-out');button.append(glyph)
+     }
+     if(!item)badge?.remove();
+     button.setAttribute('aria-label',caption(id)+(item?' · Activer la fenêtre détachée':''))
    }
-   if(!child.closed)child.close();
-   if(!quiet&&Number.isInteger(to)&&allowed())move(id,to);
+   for(const item of held.values())if(item.box){
+     item.box.querySelector('small').textContent=held.size+' fenêtre'+(held.size>1?'s détachées':' détachée')+' · Alt + R ici pour tout rattacher. Dans une fenêtre, Alt + Espace permet de choisir son écran.'
+   }
+ }
+ function focus(id){
+   const item=held.get(id);
+   if(!item)return false;
+   if(item.rev!==state.session.revision||item.child.closed){back(id,null,true);return false}
+   close();
+   if(window.chrome?.webview){
+     sessionApi.call('pilot.desktop',{revision:item.rev,request:{op:'focus',tab:id}})
+       .then(r=>{if(!r?.focused&&held.get(id)===item)item.child.focus()})
+       .catch(()=>{if(held.get(id)===item)back(id,null,true)})
+   }else item.child.focus();
+   return true
+ }
+ function backAll(quiet=false){
+   for(const id of [...held.keys()])back(id,null,quiet)
+ }
+ function back(id=current,to,quiet=false){
+   const item=held.get(id);if(!item)return;
+   if(source===item)source=null;
+   held.delete(id);mark();clearInterval(item.timer);item.theme?.disconnect();
+   const {box,child,work,node}=item;
+   if(box?.isConnected){
+     // An unrelated WM_CLOSE must not take the caret from the operator.
+     const preserve=editing(),restore=offsets(node),scroll=work.scrollTop;
+     box.replaceWith(node);node.dispatchEvent(new Event('pilot:document'));area.scrollTop=scroll;restore();
+     if(!quiet&&!preserve&&!editing())focusEditor(node,tabs.querySelector('[data-tab][aria-current]'))
+   }else if(item.mounted)editors.deposit(item,offsets(node));
+   if(!child.closed){
+     for(const dialog of [...child.document.querySelectorAll('dialog[open]')].reverse()){
+       dialog.dispatchEvent(new Event('cancel',{cancelable:true}))
+     }
+     child.close()
+   }
+   paint();
+   if(!quiet&&Number.isInteger(to)&&allowed())move(id,to)
  }
  function wire(item,label){
    let drag;
    const stop=()=>{drag=null;mark()};
    const child=item.child;
+   for(const event of ['pointerdown','keydown','contextmenu']){
+     child.addEventListener(event,()=>{source=item},true)
+   }
    label.addEventListener('pointerdown',e=>{
      if(e.button!==0)return;
      label.setPointerCapture(e.pointerId);
@@ -59,18 +101,18 @@ function tabWindow({shell,area,tabs,allowed,caption,move,close}){
    label.addEventListener('pointerup',e=>{
      if(drag?.id!==e.pointerId)return;
      const target=drag.to;stop();
-     if(target)back(item.order.indexOf(target))
+     if(target)back(item.id,index(target))
    });
    label.addEventListener('lostpointercapture',stop);
    child.addEventListener('blur',stop);
    child.addEventListener('keydown',e=>{
      if(e.key==='Escape')stop();
-     if(e.altKey&&!e.ctrlKey&&!e.metaKey&&e.key.toLowerCase()==='r'){e.preventDefault();back()}
+     if(e.altKey&&!e.ctrlKey&&!e.metaKey&&e.key.toLowerCase()==='r'){e.preventDefault();back(item.id)}
    },true);
-   child.addEventListener('pagehide',()=>{if(held===item)back()}, {once:true});
+   child.addEventListener('pagehide',()=>{if(held.get(item.id)===item)back(item.id)}, {once:true});
  }
  function mount(item){
-   const {child,id}=item,d=child.document;
+   const {child,id,node}=item,d=child.document;
    d.title=caption(id)+' · GLPI Pilot';d.documentElement.lang='fr';
    const sync=()=>{
      for(const a of document.documentElement.attributes)if(a.name==='class'||a.name==='style'||a.name.startsWith('data-'))d.documentElement.setAttribute(a.name,a.value);
@@ -88,42 +130,55 @@ function tabWindow({shell,area,tabs,allowed,caption,move,close}){
    frame.classList.add('gp-window');
    const label=el('strong',{tabIndex:-1,text:'GLPI Pilot  /  '+caption(id),title:'Glisser ce titre vers la barre des onglets'});
    const button=(text,handler)=>el('button',{type:'button',onClick:handler},icon('copy'),text);
-   const header=el('header',{class:'gp-window-title'},label,button('Rattacher',()=>back()));
+   const header=el('header',{class:'gp-window-title'},label,button('Rattacher',()=>back(id)));
    const box=el('section',{class:'gp-return'},icon('external'),el('strong',{text:caption(id)+' · Fenêtre interactive'}),
-      button('Rattacher ici',()=>back()),el('small',{text:'Alt + R pour réunir. L’ouverture d’une autre section rappelle cet onglet.'}));
+      el('button',{type:'button',onClick:()=>focus(id)},icon('external'),'Activer la fenêtre'),button('Rattacher ici',()=>back(id)),el('small'));
    frame.append(header,work);app.append(frame);d.body.append(app);
    item.work=work;item.box=box;
    wire(item,label);
    item.install=()=>{
      if(!links.every(n=>n.sheet))return;
-     if(held!==item||!allowed())return;
-     const restore=offsets(content),scroll=area.scrollTop;
+     if(held.get(id)!==item||!allowed()||content!==node)return;
+     const restore=offsets(node),scroll=area.scrollTop;
      // Document adoption restarts CSS entry animations, including the blur.
-     content.querySelector(':scope>.page-content')?.classList.remove('page-enter');
-     content.replaceWith(box);work.append(content);content.dispatchEvent(new Event('pilot:document'));work.scrollTop=scroll;restore();
-     focusEditor(label);item.install=null;
+     node.querySelector(':scope>.page-content')?.classList.remove('page-enter');
+     node.replaceWith(box);work.append(node);node.dispatchEvent(new Event('pilot:document'));work.scrollTop=scroll;restore();
+     editors.transferred(node);item.mounted=true;item.install=null;paint();focusEditor(node,label);
    }
  }
- function open(order){
-   if(held||!allowed())return;
+ function open(){
+   if(!allowed()||focus(current))return;
    if(!navigator.userActivation.isActive){notify('Utilisez le menu de l’onglet pour le détacher.');return}
    close();
    const id=current,rev=state.session.revision;
    const child=window.open('about:blank','GLPI_'+id+'_'+rev,'popup,width=1180,height=760');
-   const fail=()=>{back();notify('Fenêtre indisponible. L’onglet reste dans le bureau.','danger')};
+   const fail=()=>{back(id);notify('Fenêtre indisponible. L’onglet reste dans le bureau.','danger')};
    if(!child){fail();return}
-   const item=held={id,rev,child,order},start=performance.now();
+   const item={id,rev,child,node:content},start=performance.now();
+   held.set(id,item);
    item.timer=setInterval(()=>{
-     if(held!==item)return;
-     if(child.closed||current!==id||rev!==state.session.revision||!allowed()){back(null,true);return}
-     if(!item.box?.isConnected&&performance.now()-start>9500){fail();return}
+     if(held.get(id)!==item)return;
+     if(child.closed||rev!==state.session.revision){back(id,null,true);return}
+     if(item.mounted)return;
+     if(current!==id||performance.now()-start>9500){fail();return}
      try{
        if(!item.box&&child.document?.body&&child.location.href==='about:blank'&&child.opener===window)mount(item);
        item.install?.()
      }catch{fail()}
    },40)
  }
- window.addEventListener('pilot:recall',()=>back());
- window.addEventListener('pagehide',()=>back(null,true));
- return {open,back,active:()=>!!held}
+ // Menus and editors belong to the window where the gesture took place.
+ // Their callbacks still go through the sole bridge and native confirmations.
+ let source;
+ for(const event of ['pointerdown','keydown','contextmenu']){
+   window.addEventListener(event,()=>{source=null},true)
+ }
+ document.pilotDialogOwner=()=>{
+   if(!source||held.get(source.id)!==source||source.child.closed||source.rev!==state.session.revision||
+      changingContext||profileReloading||document.querySelector('dialog[open]'))return document;
+   return source.child.document
+ };
+ window.addEventListener('pilot:recall',e=>{if(held.has(e.detail))back(e.detail)});
+ window.addEventListener('pagehide',()=>backAll(true));
+ return {...editors,paint,open,back,backAll,count:()=>held.size,active:(id=current)=>held.has(id)}
 }

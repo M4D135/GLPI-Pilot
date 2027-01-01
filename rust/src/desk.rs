@@ -198,6 +198,15 @@ impl Desk {
         ))
     }
 
+    /// Saving an arrangement never grants a visit in this session.
+    pub fn retains_window(&self, revision: u64, id: &str) -> bool {
+        revision != 0
+            && self.revision == revision
+            && TABS.contains(&id)
+            && self.recent.iter().any(|t| t == id)
+            && self.tabs.iter().any(|t| t == id)
+    }
+
     pub fn projection(
         &self,
         revision: u64,
@@ -570,6 +579,28 @@ mod tests {
         next.execute(3, json!({"op":"visit","tab":"home"})).unwrap();
         assert!(next.execute(3, json!({"op":"load","slot":3})).is_err());
     }
+    #[test]
+    fn simultaneous_windows_survive_other_visits_and_revoke_by_context() {
+        let mut d = Desk::default();
+        for tab in TABS {
+            d.execute(4, serde_json::json!({"op":"visit","tab":tab}))
+                .unwrap();
+        }
+        let mut restored = Desk::default();
+        restored.restore(4, &d.preferences());
+        for tab in TABS {
+            assert!(d.retains_window(4, tab));
+            assert!(!d.retains_window(5, tab));
+            assert!(!restored.retains_window(4, tab));
+        }
+        d.execute(4, serde_json::json!({"op":"close","tab":"records"}))
+            .unwrap();
+        assert!(!d.retains_window(4, "records"));
+        assert!(d.retains_window(4, "settings"));
+        d.execute(4, serde_json::json!({"op":"reset"})).unwrap();
+        assert!(TABS.iter().all(|t| !d.retains_window(4, t)));
+    }
+
     #[test]
     fn only_a_current_visit_can_move_its_interactive_controls() {
         let mut d = Desk::default();

@@ -29,7 +29,7 @@ impl Test {
                 "step {} cycle {} state {state:?} frame {}",
                 self.phase,
                 self.cycle,
-                host.floating.is_some()
+                host.floating.len()
             )?;
             return Err("Délai du contrôle des onglets.".into());
         }
@@ -57,7 +57,7 @@ impl Test {
                 web.probe_tab_gesture()?;
             }
             3 => {
-                let Some(frame) = host.floating.as_ref() else {
+                let Some(frame) = host.floating.values().next() else {
                     return Ok(());
                 };
                 let Some(h) = frame.handle() else {
@@ -107,7 +107,7 @@ impl Test {
                 }
             }
             4 => {
-                if host.floating.is_some() || !yes("tabFixture.returned()") {
+                if !host.floating.is_empty() || !yes("tabFixture.returned()") {
                     return Ok(());
                 }
                 writeln!(f, "native cycle {} returned", self.cycle + 1)?;
@@ -125,6 +125,109 @@ impl Test {
                     f,
                     "native 6 tabs, 30 moves, system close, button, shortcut, mask and restore"
                 )?;
+            }
+            6 => {
+                web.probe("tabFixture.next()");
+            }
+            7 => {
+                if !yes("tabFixture.loaded()") {
+                    return Ok(());
+                }
+                web.probe_tab_gesture()?;
+            }
+            8 => {
+                let count = (self.cycle - 30) as usize % 6 + 1;
+                if host.floating.len() != count
+                    || host.floating.values().any(|frame| frame.handle().is_none())
+                {
+                    return Ok(());
+                }
+                if !yes("tabFixture.keep()") {
+                    return Ok(());
+                }
+                self.cycle += 1;
+                writeln!(f, "native simultaneous {count}")?;
+                if count < 6 {
+                    self.phase = 5;
+                }
+            }
+            9 => {
+                if host.floating.len() != 6 || !yes("tabFixture.six()") {
+                    return Err("Perte de la fenêtre d’un autre onglet.".into());
+                }
+                let mut handles = std::collections::BTreeSet::new();
+                for (id, frame) in &host.floating {
+                    let h = frame.handle().ok_or("Fenêtre absente.")?;
+                    if !handles.insert(h as usize)
+                        || unsafe { IsWindowVisible(h) } == 0
+                        || unsafe {
+                            GetMenuState(GetSystemMenu(h, 0), screens::CHOOSE as u32, MF_BYCOMMAND)
+                        } == u32::MAX
+                    {
+                        return Err("Fenêtre ou sélection d’écran absente.".into());
+                    }
+                    if self.cycle == 36 {
+                        frame.child.capture_fixture(&format!("ensemble-{id}.png"))?;
+                        let monitors = Window::check_frame_screens(h)?;
+                        if !frame.focus() || unsafe { GetActiveWindow() } != h {
+                            return Err("Activation de l’onglet refusée.".into());
+                        }
+                        writeln!(f, "native {id} active foreground {}", unsafe {
+                            GetForegroundWindow() == h
+                        })?;
+                        writeln!(f, "native {id} monitors {monitors}")?;
+                    }
+                }
+                if self.cycle == 36 {
+                    let data = host
+                        .floating
+                        .get("data")
+                        .and_then(floating::Floating::handle)
+                        .ok_or("Données absentes.")?;
+                    unsafe {
+                        SendMessageW(data, WM_CLOSE, 0, 0);
+                    }
+                } else {
+                    web.probe("document.querySelector('.gp-message button').click()");
+                    self.phase = 13;
+                }
+            }
+            10 => {
+                if host.floating.len() != 5 || !yes("tabFixture.five()") {
+                    return Ok(());
+                }
+                writeln!(f, "native five independent survivors and retained data")?;
+                web.probe("tabFixture.reunite()");
+            }
+            11 => {
+                if !host.floating.is_empty() || !yes("tabFixture.allBack()") {
+                    return Ok(());
+                }
+                web.probe("tabFixture.visitSaved()");
+            }
+            12 => {
+                if !yes("tabFixture.saved()") {
+                    return Ok(());
+                }
+                if !yes("tabFixture.finished()") {
+                    self.phase = 10;
+                }
+            }
+            13 => {
+                writeln!(f, "native six original controls restored")?;
+                self.phase = 5;
+            }
+            14 => {
+                if !host.floating.is_empty() || !yes("tabFixture.masked()") {
+                    return Ok(());
+                }
+                writeln!(f, "native simultaneous mask revoked six windows")?;
+                web.probe("document.querySelector('.gp-lock button').click()");
+            }
+            15 => {
+                if !yes("!!document.querySelector('.gp-tabs [data-tab][aria-current]')") {
+                    return Ok(());
+                }
                 host.close(web)?;
             }
             _ => return Ok(()),

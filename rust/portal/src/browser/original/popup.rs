@@ -7,14 +7,13 @@ use windows::core::Result as WinResult;
 #[derive(Default)]
 struct Gate {
     name: RefCell<String>,
-    busy: Cell<bool>,
+    frames: RefCell<std::collections::BTreeMap<String, HWND>>,
     generation: Cell<u64>,
-    visible: Cell<HWND>,
 }
 
 impl Gate {
     fn accepts(&self, user: bool, source: &str, uri: &str, name: &str) -> bool {
-        user && !self.busy.get()
+        user && !self.frames.borrow().contains_key(name)
             && source == PAGE
             && uri == "about:blank"
             && !name.is_empty()
@@ -40,6 +39,7 @@ impl Drop for Deferred {
 }
 
 pub(crate) struct Offer {
+    name: String,
     gate: Rc<Gate>,
     generation: u64,
     env: ICoreWebView2Environment,
@@ -48,8 +48,7 @@ pub(crate) struct Offer {
 impl Drop for Offer {
     fn drop(&mut self) {
         self.deferred.take();
-        self.gate.visible.set(HWND::default());
-        self.gate.busy.set(false);
+        self.gate.frames.borrow_mut().remove(&self.name);
     }
 }
 impl Requests {
@@ -82,8 +81,12 @@ impl Requests {
                     }
                     let env = parent.cast::<ICoreWebView2_2>()?.Environment()?;
                     let deferral = request.GetDeferral()?;
-                    access.busy.set(true);
+                    access
+                        .frames
+                        .borrow_mut()
+                        .insert(name.clone(), HWND::default());
                     let _ = tx.try_send(Offer {
+                        name,
                         gate: access.clone(),
                         generation: access.generation.get(),
                         env,
@@ -97,18 +100,17 @@ impl Requests {
         Ok(Self { gate, rx })
     }
     pub(crate) fn allow(&self, name: String) {
-        if *self.gate.name.borrow() != name {
-            self.suspend();
-            self.gate.name.replace(name);
-        }
+        // The current visit may request a new frame. Existing frames
+        // live until their own tab closes or the shared session is revoked.
+        self.gate.name.replace(name);
     }
     pub(crate) fn suspend(&self) {
         self.gate.name.borrow_mut().clear();
         self.gate
             .generation
             .set(self.gate.generation.get().wrapping_add(1));
-        let handle = self.gate.visible.get();
-        if !handle.0.is_null() {
+        let handles: Vec<_> = self.gate.frames.borrow().values().copied().collect();
+        for handle in handles.into_iter().filter(|h| !h.0.is_null()) {
             unsafe {
                 let _ = windows::Win32::UI::WindowsAndMessaging::ShowWindow(
                     handle,
@@ -118,7 +120,10 @@ impl Requests {
         }
     }
     pub(crate) fn pending(&self) -> Option<Offer> {
-        self.rx.try_recv().ok().filter(Offer::valid)
+        self.rx
+            .try_recv()
+            .ok()
+            .filter(|offer| offer.valid() && *self.gate.name.borrow() == offer.name)
     }
 }
 
@@ -264,7 +269,11 @@ impl Child {
             }
             let pending = self.offer.deferred.take().ok_or("Demande expirée.")?;
             pending.request.SetNewWindow(&web)?;
-            self.offer.gate.visible.set(handle);
+            self.offer
+                .gate
+                .frames
+                .borrow_mut()
+                .insert(self.offer.name.clone(), handle);
             drop(pending);
         }
         Ok(true)
@@ -284,11 +293,14 @@ impl Child {
 }
 
 impl Original {
-    pub(crate) fn recall_tab(&self) {
+    pub(crate) fn recall_tab(&self, id: &str) {
         if self.local_source().is_some() {
             unsafe {
                 let _ = self.web.ExecuteScript(
-                    w!("window.dispatchEvent(new Event('pilot:recall'))"),
+                    &HSTRING::from(format!(
+                        "window.dispatchEvent(new CustomEvent('pilot:recall',{{detail:{}}}))",
+                        serde_json::json!(id)
+                    )),
                     &ExecuteScriptCompletedHandler::create(Box::new(|_, _| Ok(()))),
                 );
             }
@@ -314,7 +326,43 @@ mod tests {
         for other in ["GLPI_home_7", "GLPI_records_8", "_blank", "GLPI_home_8 "] {
             assert!(!gate.accepts(true, PAGE, blank, other));
         }
-        gate.busy.set(true);
+        gate.frames
+            .borrow_mut()
+            .insert(name.into(), HWND::default());
         assert!(!gate.accepts(true, PAGE, blank, name));
+    }
+
+    #[test]
+    fn six_admissions_are_independent_and_a_revocation_cancels_the_batch() {
+        let gate = Rc::new(Gate::default());
+        let mut desk = glpi_pilot::desk::Desk::default();
+        for tab in [
+            "home",
+            "records",
+            "interventions",
+            "pilot",
+            "data",
+            "settings",
+        ] {
+            desk.execute(5, serde_json::json!({"op":"visit","tab":tab}))
+                .unwrap();
+            let name = format!("GLPI_{tab}_5");
+            gate.name.replace(name.clone());
+            assert!(gate.accepts(true, PAGE, "about:blank", &name));
+            gate.frames
+                .borrow_mut()
+                .insert(name.clone(), HWND::default());
+            assert!(!gate.accepts(true, PAGE, "about:blank", &name));
+        }
+        assert_eq!(gate.frames.borrow().len(), 6);
+        gate.frames.borrow_mut().remove("GLPI_records_5");
+        assert_eq!(gate.frames.borrow().len(), 5);
+        let requests = Requests {
+            gate: gate.clone(),
+            rx: mpsc::channel().1,
+        };
+        requests.suspend();
+        assert_eq!(gate.generation.get(), 1);
+        assert!(!gate.accepts(true, PAGE, "about:blank", "GLPI_records_5"));
     }
 }

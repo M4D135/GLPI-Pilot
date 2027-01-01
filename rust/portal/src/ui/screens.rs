@@ -294,13 +294,49 @@ impl Window {
         Ok([x + dx, y + dy, width, height])
     }
     pub(super) fn pick_screen(&self) -> Outcome<()> {
+        if Self::pick_frame(self.hwnd)? {
+            self.status("Fenêtre déplacée. Position enregistrée à la fermeture.");
+        }
+        Ok(())
+    }
+    pub(super) fn recover_frame(hwnd: HWND) -> Outcome<()> {
+        if policy::blocked() || unsafe { IsIconic(hwnd) != 0 || IsWindowVisible(hwnd) == 0 } {
+            return Ok(());
+        }
+        let current = Placement::capture(hwnd)?;
+        let list = screens()?;
+        let Area(x, y, w, h) = current.area;
+        let title = Area(x, y, w, h.min(32));
+        if !list.iter().any(|screen| screen.work.intersects(title)) {
+            apply(hwnd, current.restored(&list)?)?;
+        }
+        Ok(())
+    }
+    pub(super) fn check_frame_screens(hwnd: HWND) -> Outcome<usize> {
+        let list = screens()?;
+        let before = Placement::capture(hwnd)?;
+        for screen in &list {
+            relocate(hwnd, screen)?;
+        }
+        let original = list
+            .iter()
+            .find(|s| s.name == before.screen)
+            .ok_or(UNAVAILABLE)?;
+        relocate(hwnd, original)?;
+        apply(hwnd, before.area)?;
+        Ok(list.len())
+    }
+    pub(super) fn pick_frame(hwnd: HWND) -> Outcome<bool> {
+        if policy::blocked() {
+            return Err(UNAVAILABLE);
+        }
         let list = screens()?;
         let menu = unsafe { CreatePopupMenu() };
         if menu.is_null() {
             return Err(UNAVAILABLE);
         }
         let menu = Menu(menu);
-        let id = Placement::capture(self.hwnd)?.screen;
+        let id = Placement::capture(hwnd)?.screen;
         for (i, s) in list.iter().enumerate() {
             let flags = if s.name == id {
                 MF_CHECKED
@@ -320,7 +356,7 @@ impl Window {
             }
         }
         let mut rect = RECT::default();
-        if unsafe { GetWindowRect(self.hwnd, &mut rect) } == 0 {
+        if unsafe { GetWindowRect(hwnd, &mut rect) } == 0 {
             return Err(UNAVAILABLE);
         }
         let result = unsafe {
@@ -330,22 +366,21 @@ impl Window {
                 rect.left + 20,
                 rect.top + 34,
                 0,
-                self.hwnd,
+                hwnd,
                 null(),
             )
         };
         if result == 0 {
-            return Ok(());
+            return Ok(false);
         }
-        if unsafe { GetForegroundWindow() != self.hwnd } {
+        if unsafe { GetForegroundWindow() != hwnd } {
             return Err(UNAVAILABLE);
         }
         let s = list
             .get((result as usize).wrapping_sub(1))
             .ok_or(UNAVAILABLE)?;
-        relocate(self.hwnd, s)?;
-        self.status("Fenêtre déplacée. Position enregistrée à la fermeture.");
-        Ok(())
+        relocate(hwnd, s)?;
+        Ok(true)
     }
     pub(super) fn restore_screen(&self) -> Outcome<bool> {
         let placement = Placement::load(&work::local(false)?)?;
@@ -435,5 +470,40 @@ mod tests {
         p.area = Area(-200, 0, 960, 810);
         assert_eq!(p.restored(&list), Ok(Area(0, 0, 960, 810)));
         assert_eq!(p.restored(&[]), Err(UNAVAILABLE));
+    }
+
+    #[test]
+    fn three_screens_thirteen_slots_at_three_scales_and_unplug() {
+        let primary = Area(0, 0, 1921, 1041);
+        let remaining = [Screen {
+            name: "Main".into(),
+            primary: true,
+            bounds: primary,
+            work: primary,
+        }];
+        for Area(x, y, w, h) in [
+            primary,
+            Area(-1601, -151, 1601, 901),
+            Area(33, -1441, 2561, 1441),
+        ] {
+            for dpi in [96, 120, 144] {
+                let minimum = [300, 190].map(|n| n * dpi / 96);
+                for i in 0..glpi_pilot::desk::PLACEMENTS.len() {
+                    let [dx, dy, width, height] =
+                        glpi_pilot::desk::placement(i, [w, h], [1190, 720], minimum).unwrap();
+                    assert!(dx >= 0 && dy >= 0 && width >= minimum[0] && height >= minimum[1]);
+                    assert!(dx + width <= w && dy + height <= h);
+                    let old = Placement {
+                        screen: "Removed".into(),
+                        area: Area(x + dx, y + dy, width, height),
+                        maximized: false,
+                    };
+                    let Area(left, top, rw, rh) = old.restored(&remaining).unwrap();
+                    assert!(
+                        left >= 0 && top >= 0 && left + rw <= primary.2 && top + rh <= primary.3
+                    )
+                }
+            }
+        }
     }
 }

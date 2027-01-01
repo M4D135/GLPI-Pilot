@@ -68,11 +68,23 @@ fn anchor<'a>(raw: &str, from: &'a str) -> std::borrow::Cow<'a, str> {
 
 fn extension(key: &str) -> Option<&'static Extension> {
     static ICONS: Extension = Extension::new(
-        &[(
-            "'stroke-width':'1.7'",
-            "'stroke-width':name==='funnel'?'2':'1.75','data-glyph':name",
-            1,
-        )],
+        &[
+            (
+                "'stroke-width':'1.7'",
+                "'stroke-width':name==='funnel'?'2':'1.75','data-glyph':name",
+                1,
+            ),
+            (
+                "const active=document.activeElement;const remembered=active&&active!==document.body&&active!==document.documentElement?active:lastPointerTrigger;",
+                "const owner=document.pilotDialogOwner?.()||document;const active=owner.activeElement;const remembered=active&&active!==owner.body&&active!==owner.documentElement?active:owner===document?lastPointerTrigger:null;",
+                1,
+            ),
+            (
+                "document.body.append(node);dialogCount++;node.showModal();",
+                "owner.body.append(node);dialogCount++;node.showModal();",
+                1,
+            ),
+        ],
         glyphs::DESKTOP,
     );
     static TOOLS: Extension = Extension::new(&[(COMMANDS, AUGMENT, 1)], DESK);
@@ -357,13 +369,33 @@ fn extension(key: &str) -> Option<&'static Extension> {
                 1,
             ),
             (
+                "content.setAttribute('aria-busy','true');",
+                "if(pilotDesk?.floating.resume(id))return;content.setAttribute('aria-busy','true');",
+                1,
+            ),
+            (
+                "const open=modalEditor||dirtyEditor||calendarEditor",
+                "const open=modalEditor||dirtyEditor||calendarEditor||pilotDesk?.floating.unsaved()",
+                1,
+            ),
+            (
+                "const unsaved=!['records','interventions'].includes(current)",
+                "const unsaved=pilotDesk?.floating.unsaved()||!['records','interventions'].includes(current)",
+                1,
+            ),
+            (
+                "async function refreshCurrentPage(expectedSignal=null){",
+                "async function refreshCurrentPage(expectedSignal=null){if(expectedSignal&&!changingContext&&expectedSignal!==controller?.signal)return pilotDesk?.floating.refresh(expectedSignal);",
+                1,
+            ),
+            (
                 "async function flushCurrentPage(){",
-                "async function flushCurrentPage(){pilotDesk?.recall();",
+                "async function flushCurrentPage(single=false){if(!single)await pilotDesk?.floating.flushAll();",
                 1,
             ),
             (
                 "if(request!==navRequest)return;\n try{await flushCurrentPage();",
-                "if(request!==navRequest)return;\n pilotDesk?.recall();pilotDesk?.snapshot();try{await flushCurrentPage();",
+                "if(request!==navRequest)return;\n pilotDesk?.snapshot();try{if(pilotDesk)await pilotDesk.floating.leave(id,nextParams,options);else await flushCurrentPage();",
                 1,
             ),
             (
@@ -373,7 +405,7 @@ fn extension(key: &str) -> Option<&'static Extension> {
             ),
             (
                 "profileReloading=true;clearRelaisContext();",
-                "profileReloading=true;pilotDesk?.clear();clearRelaisContext();",
+                "profileReloading=true;pilotDesk?.clear(true);clearRelaisContext();",
                 1,
             ),
             (
@@ -384,6 +416,7 @@ fn extension(key: &str) -> Option<&'static Extension> {
             (
                 "const target=navigationTarget(id,nextParams);id=target.id;nextParams=target.params;",
                 r#"const target=navigationTarget(id,nextParams);id=target.id;nextParams=target.params;
+ if(!changingContext&&!profileReloading&&!options.preserveScroll&&!Object.keys(nextParams).length&&pilotDesk?.floating.focus(id))return;
  if(state.externalAssistant && (id==='assistant'||id==='relais')){
    if(changingContext||externalOpening)return;
    externalOpening=true;
@@ -427,7 +460,7 @@ fn extension(key: &str) -> Option<&'static Extension> {
             ),
             (
                 " state.session=session;",
-                " if(state.externalAssistant&&logOpen)openLog(); if(pilotDesk&&state.session!==session){pilotDesk.clear();queueMicrotask(()=>pilotDesk.visit());} state.session=session;",
+                " if(state.externalAssistant&&logOpen)openLog(); if(pilotDesk&&state.session!==session){pilotDesk.clear(state.session.revision!==session.revision);queueMicrotask(()=>pilotDesk.visit());} state.session=session;",
                 1,
             ),
             (
@@ -448,7 +481,8 @@ fn extension(key: &str) -> Option<&'static Extension> {
         ],
         concat!(
             include_str!("comfort/desktop.js"),
-            include_str!("comfort/window.js")
+            include_str!("comfort/window.js"),
+            include_str!("comfort/editors.js")
         ),
     );
     static RESUME: Extension = Extension::new(

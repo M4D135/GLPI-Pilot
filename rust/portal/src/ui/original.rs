@@ -181,7 +181,7 @@ static ACCEPTED: LazyLock<Vec<&str>> = LazyLock::new(|| {
         .collect()
 });
 struct Host {
-    floating: Option<floating::Floating>,
+    floating: std::collections::BTreeMap<&'static str, floating::Floating>,
     preview: Option<detached::Preview>,
     tabs: glpi_pilot::desk::Desk,
     desktop: glpi_pilot::desktop::Desktop,
@@ -331,7 +331,7 @@ impl Host {
             field_book: Default::default(),
             terrain_book: Default::default(),
             population_book: Default::default(),
-            floating: None,
+            floating: Default::default(),
             preview: None,
             tabs: Default::default(),
             personal: Default::default(),
@@ -698,6 +698,18 @@ impl Host {
                 self.personal.revoke_link();
                 web.popups.suspend();
                 self.preview = None;
+            }
+            if request["op"] == "focus" {
+                let tab = request["tab"].as_str().ok_or(PROFILE)?;
+                let frame = self.floating.get(tab).ok_or(PROFILE)?;
+                if self.change
+                    || self.journal.active()
+                    || !self.tabs.retains_window(self.revision, tab)
+                    || !frame.valid(self.revision, &self.settings.value)
+                {
+                    return Err(PROFILE);
+                }
+                return Ok(json!({"focused":frame.focus()}));
             }
             if request["op"] == "attach" {
                 self.preview = None;

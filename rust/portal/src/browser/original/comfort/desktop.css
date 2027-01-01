@@ -137,3 +137,5 @@ html.gp-standard #app .gp-menu{background:var(--surface)}
 .gp-return button,.gp-window-title button{display:inline-flex;align-items:center;gap:6px;min-height:30px;font:inherit;color:var(--accent);border:1px solid var(--border);border-radius:7px;background:var(--surface);padding:4px 11px;cursor:pointer}
 .gp-return button:hover,.gp-window-title button:hover{background:var(--accent-soft)}
 .gp-return svg,.gp-window-title svg{height:15px;width:15px}
+.gp-tab [data-tab] .gp-out{width:13px;height:13px;color:var(--accent)}
+.gp-tab:has(.gp-out){background:var(--accent-soft)}

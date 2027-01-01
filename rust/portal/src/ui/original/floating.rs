@@ -1,5 +1,4 @@
-//! The desktop owns one interactive editor. Moving it never starts a second
-//! Host or loads a second copy of the active section.
+//! One owned Win32 frame per live tab, all sharing the same session and bridge.
 use super::*;
 use crate::browser::popup::{Child, Offer};
 
@@ -10,6 +9,14 @@ unsafe extern "system" fn procedure(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM
     // the client rectangle and finishes a system close in the original page.
     unsafe {
         match msg {
+            WM_SYSCOMMAND if wp & 0xfff0 == screens::CHOOSE => {
+                let _ = Window::pick_frame(hwnd);
+                0
+            }
+            WM_DISPLAYCHANGE => {
+                let _ = Window::recover_frame(hwnd);
+                0
+            }
             WM_CLOSE => {
                 ShowWindow(hwnd, SW_HIDE);
                 0
@@ -104,6 +111,12 @@ impl Frame {
             let frame = Self(hwnd);
             let menu = GetSystemMenu(hwnd, 0);
             if menu.is_null()
+                || AppendMenuW(
+                    menu,
+                    MF_STRING,
+                    screens::CHOOSE,
+                    w!("Déplacer vers un écran…"),
+                ) == 0
                 || AppendMenuW(menu, MF_STRING, screens::PLACE, w!("Placer cette fenêtre…")) == 0
             {
                 return None;
@@ -117,17 +130,25 @@ pub(super) struct Floating {
     pub(super) child: Child,
     frame: Frame,
     last: Option<RECT>,
+    revision: u64,
     context: String,
     generation: i64,
     closing: Option<Instant>,
 }
 impl Floating {
-    fn new(win: &Window, title: &str, request: Offer, settings: &Value) -> Option<Self> {
+    fn new(
+        win: &Window,
+        title: &str,
+        request: Offer,
+        revision: u64,
+        settings: &Value,
+    ) -> Option<Self> {
         let frame = Frame::new(win, title)?;
         Some(Self {
             child: request.start(Parent(frame.0)).ok()?,
             frame,
             last: None,
+            revision,
             context: detached::context(settings),
             generation: policy::generation(),
             closing: None,
@@ -138,7 +159,36 @@ impl Floating {
             .filter(|_| self.closing.is_none())
             .map(|_| self.frame.0)
     }
-    fn refresh(&mut self, web: &Original) -> Result<bool> {
+    pub(super) fn valid(&self, revision: u64, settings: &Value) -> bool {
+        self.generation == policy::generation()
+            && self.revision == revision
+            && self.context == detached::context(settings)
+    }
+    pub(super) fn focus(&self) -> bool {
+        let Some(hwnd) = self.handle() else {
+            return false;
+        };
+        if !self.child.alive() {
+            return false;
+        }
+        unsafe {
+            if IsWindowVisible(hwnd) == 0 {
+                return false;
+            }
+            if IsIconic(hwnd) != 0 {
+                ShowWindow(hwnd, SW_RESTORE);
+            }
+            // Windows can reserve the foreground for a different application.
+            // Activate our own frame on this UI thread without taking another
+            // process's input queue or forcing focus across desktops.
+            SetForegroundWindow(hwnd);
+            if GetActiveWindow() != hwnd {
+                SetActiveWindow(hwnd);
+            }
+            GetActiveWindow() == hwnd
+        }
+    }
+    fn refresh(&mut self, web: &Original, id: &str) -> Result<bool> {
         let hwnd = self.frame.0;
         if let Some(t) = self.closing {
             return Ok(self.child.alive() && t.elapsed() < Duration::from_secs(2));
@@ -149,7 +199,7 @@ impl Floating {
         unsafe {
             if self.last.is_some() && IsWindowVisible(hwnd) == 0 {
                 self.closing = Some(Instant::now());
-                web.recall_tab();
+                web.recall_tab(id);
                 return Ok(true);
             }
             if IsIconic(hwnd) != 0 {
@@ -188,7 +238,7 @@ impl Floating {
 
 impl Host {
     pub(super) fn window_tick(&mut self, win: &Window, web: &Original) {
-        let active = self.tabs.interactive(self.revision).filter(|_| {
+        let mut active = self.tabs.interactive(self.revision).filter(|_| {
             !self.change
                 && !self.journal.active()
                 && !policy::blocked()
@@ -196,32 +246,42 @@ impl Host {
                 && policy::profile() == self.profile
                 && web.local_source().is_some()
         });
-        if self.floating.as_ref().is_some_and(|f| {
-            f.generation != policy::generation()
-                || f.context != detached::context(&self.settings.value)
-        }) {
+
+        if active.is_none()
+            || self
+                .floating
+                .values()
+                .any(|f| !f.valid(self.revision, &self.settings.value))
+        {
             web.popups.suspend();
+            active = None;
         }
-        let title = if let Some((id, title)) = active {
+        if let Some((id, title)) = active {
             web.popups.allow(format!("GLPI_{id}_{}", self.revision));
-            Some(title)
-        } else {
-            web.popups.allow(String::new());
-            None
-        };
-        if let Some(request) = web.popups.pending()
-            && let Some(title) = title
-        {
-            self.floating = Floating::new(win, title, request, &self.settings.value);
-            if self.floating.is_none() {
-                web.recall_tab()
+            if let Some(request) = web.popups.pending()
+                && !self.floating.contains_key(id)
+            {
+                if let Some(f) =
+                    Floating::new(win, title, request, self.revision, &self.settings.value)
+                {
+                    self.floating.insert(id, f);
+                } else {
+                    web.recall_tab(id)
+                }
             }
+        } else {
+            drop(web.popups.pending());
         }
-        if let Some(f) = &mut self.floating
-            && !f.refresh(web).unwrap_or(false)
-        {
-            web.recall_tab();
-            self.floating = None;
-        }
+        self.floating.retain(|id, f| {
+            if active.is_some()
+                && self.tabs.retains_window(self.revision, id)
+                && f.refresh(web, id).unwrap_or(false)
+            {
+                true
+            } else {
+                web.recall_tab(id);
+                false
+            }
+        });
     }
 }
