@@ -1,5 +1,6 @@
 //! Freeze the offer per launch. Only the owner of the launch claim can interrupt it.
 //! The admission follows PilotApplication.StartupCollection.cs of 6.4 step by step.
+use super::archives::recovery;
 use super::relais_live::connection::CLOSED;
 use super::{Host, Local, Original, Value, Window, json, policy, team};
 use serde::Deserialize;
@@ -107,6 +108,7 @@ const DECLINED: Decision = (
 /// What the host observes when a request arrives. The two stamps identify
 /// the settings and the displayed reading without exposing their content.
 pub(super) struct Live {
+    restoration: bool,
     enabled: bool,
     configured: bool,
     context: Context,
@@ -130,6 +132,7 @@ impl Live {
         let kind = session["sourceKind"].as_str().unwrap_or_default();
         let cached = session["cachedSource"] == true;
         Self {
+            restoration: false,
             enabled: s["automation"]["collectOnStartup"] == true,
             configured,
             context: Context {
@@ -239,6 +242,9 @@ impl Offer {
         }
     }
     fn evaluate(&self, live: &Live) -> Decision {
+        if live.enabled && live.restoration && !live.context.simulation {
+            return ("restoration-pending", recovery::HOLD);
+        }
         let mut context = live.context;
         context.already_collected |= self.other;
         evaluate(live.enabled, live.configured, &context)
@@ -469,7 +475,7 @@ impl Host {
     fn startup_seen(&self, web: &Original) -> Live {
         let mut status = json!({});
         self.live_status(&mut status);
-        Live::seen(
+        let mut live = Live::seen(
             &self.settings.value,
             &self.current(),
             self.check || self.demo.is_some() || self.records_cache.testing(),
@@ -478,7 +484,13 @@ impl Host {
             self.editing,
             self.startup_busy(),
             online(),
-        )
+        );
+        if live.enabled && !live.context.simulation {
+            live.restoration = super::work::local(false).map_or(true, |base| {
+                recovery::Limits::read(&self.settings.value, &base).pending
+            });
+        }
+        live
     }
     pub(super) fn startup_open(&mut self, web: &Original) -> Local<Value> {
         let live = self.startup_seen(web);
@@ -701,8 +713,32 @@ mod tests {
         assert!(offer.admit(&a, false, false, false).is_err());
         assert_eq!(offer.state()["reason"], "ticket-consultation");
     }
+    #[test]
+    fn collectionlimits_640_restoration_blocks_the_offer_and_rechecks_at_claim() {
+        let mut live = clear("config", "source");
+        let mut offer = Offer::new();
+        live.restoration = true;
+        assert_eq!(
+            offer.prepare(&live).unwrap()["reason"],
+            "restoration-pending"
+        );
+        live.restoration = false;
+        assert_eq!(
+            offer.prepare(&live).unwrap()["reason"],
+            "restoration-pending"
+        );
+        let mut fresh = Offer::new();
+        let a = fresh.prepare(&live).unwrap();
+        fresh.admit(&a, false, false, false).unwrap();
+        live.restoration = true;
+        let reply = fresh.begin(&a, &live).unwrap_err();
+        assert_eq!(reply["startupCollection"]["reason"], "restoration-pending");
+        assert_eq!(reply["started"], false);
+        assert!(fresh.cancel.is_none());
+    }
     fn clear(configuration: &str, source: &str) -> Live {
         Live {
+            restoration: false,
             enabled: true,
             configured: true,
             context: Context {

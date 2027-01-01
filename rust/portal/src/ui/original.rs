@@ -11,6 +11,14 @@ use std::sync::LazyLock;
 pub(super) mod acceleration;
 mod admin_backup;
 mod archives;
+/// The independent native WebView2 watch uses the Edge profile.
+pub(super) fn check_watch_recovery(home: &str) -> team::Result<()> {
+    let settings = json!({"portalUrl":home,"browserChannel":"msedge"});
+    if archives::recovery::Limits::read(&settings, &work::local(false)?).pending {
+        return Err(archives::recovery::HOLD);
+    }
+    Ok(())
+}
 mod assist;
 mod catalogue;
 pub(crate) use catalogue::{bge, cuda};

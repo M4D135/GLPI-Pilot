@@ -1,6 +1,7 @@
 //! Library actions from the original Data and Library screens. Portal addresses
 //! establish the local scope. Exchanges require a separately approved destination.
 mod profiles;
+pub(super) mod recovery;
 mod retention;
 pub(super) mod sharing;
 use super::*;
@@ -623,6 +624,8 @@ impl Host {
         } else {
             None
         };
+        let limits = (op == "library.collection.get")
+            .then(|| recovery::Limits::read(&self.settings.value, &base));
         let collection_proof = collection
             .as_ref()
             .map(|(ctx, _, _, _)| ctx.fingerprint.clone());
@@ -766,6 +769,7 @@ impl Host {
                         let db=run()?;
                         let mut model=db.original_read(&name,&args,role,&checked)?;
                         db.journal(role,&checked)?.overview(&ctx,activity,scope,&mut model)?;
+                        limits.as_ref().ok_or(STALE)?.project(&mut model);
                         publish()?;
                         Ok((model,None))
                     }
@@ -808,6 +812,7 @@ impl Host {
                         let mut result = db.original_read(&name, &args, role, &checked)?;
                         if name == "library.collection.get" {
                             db.journal(role, &checked)?.saved_summary(&mut result)?;
+                            limits.as_ref().ok_or(STALE)?.project(&mut result);
                         }
                         if name == "library.get" {
                             let prefs =

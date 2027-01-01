@@ -86,6 +86,7 @@ if (args.Length==2 && args[0] is "--savedrunning" or "--savedpaused" or "--saved
     await CollectionDesk.Run(args[1],true,args[0]["--saved".Length..]);
     return;
 }
+if (args.Length==2 && args[0]=="--collectionlimits") {await CollectionLimits.Run(args[1]);return;}
 if (args.Length==2 && args[0]=="--savedcollection") {await CollectionDesk.Run(args[1],true);return;}
 if (args.Length==2 && args[0]=="--collectiondesk") {await CollectionDesk.Run(args[1]);return;}
 if (args.Length==2 && args[0]=="--collectionrecovery") {await CollectionRecovery.Run(args[1]);return;}

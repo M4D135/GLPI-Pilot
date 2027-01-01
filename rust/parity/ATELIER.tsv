@@ -9,8 +9,8 @@ VU07	Ma disposition selon l’écran	à examiner	—	—	—
 VU08	Palette de commandes contextuelle	à examiner	—	—	—
 VU09	Présentation discrète	à examiner	—	—	—
 VU10	Fenêtres qui rendent la main	à examiner	—	—	—
-AP01	Bandeau d’appel	partielle	ui/original/records_cache/personal/calls.rs	ui/original/records_cache/personal/calls.rs	Homonymes, site sans équivoque, incidents actifs sans doublon et âge du relevé. Vérifier les scénarios dans Edge.
-AP02	Bloc-notes d’appel	partielle	browser/original/comfort/desk.js	ui/original/check/desk.js	Transfert au brouillon choisi, nouvelle confirmation après changement de cible et description de nouvelle demande séparée. Vérifier les scénarios dans Edge.
+AP01	Bandeau d’appel	vérifiée	ui/original/records_cache/personal/calls.rs	ui/original/records_cache/personal/calls.rs	Homonymes, site sans équivoque, incidents actifs sans doublon et âge du relevé. Contrôlé dans Edge et sur le moteur Windows.
+AP02	Bloc-notes d’appel	vérifiée	browser/original/comfort/desk.js	ui/original/check/desk.js	Transfert au brouillon choisi, nouvelle confirmation après changement de cible et description de nouvelle demande séparée. Contrôlé dans Edge et sur le moteur Windows.
 AP03	Ce qui a déjà été conseillé	à examiner	—	—	—
 AP04	Rappel après interruption	à examiner	—	—	—
 AP05	Appels en parallèle	à examiner	—	—	—

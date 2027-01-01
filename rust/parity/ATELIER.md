@@ -4,8 +4,8 @@ Le registre [ATELIER.tsv](ATELIER.tsv) suit les 160 propositions indépendamment
 
 | État | Nombre |
 | --- | ---: |
-| vérifiée | 4 |
-| partielle | 6 |
+| vérifiée | 6 |
+| partielle | 4 |
 | à examiner | 150 |
 
 ## Écran compact
@@ -25,3 +25,5 @@ Le test Windows du lot 77 a exécuté le scénario de la fenêtre dans Edge isol
 Le lot 79 sépare les incidents du site des dossiers de l’appelant. Une liste d’homonymes ne dévoile aucun incident. Après sélection, chaque ligne de la personne doit indiquer le même site et la même entité si elle existe. Une colonne de type explicite et un statut actif connu sont nécessaires. Le panneau ne reprend ni les noms de tiers, ni leur poste, ni le texte de leurs fiches. Les numéros ambigus, même au-delà de la page, ne sont pas cliquables.
 
 Le compte rendu permet de choisir le ticket de destination. Toute modification invalide l’aperçu. Après confirmation, un brouillon de nouvelle demande conserve la description à part, sous le ticket ayant servi de point de départ. Le bouton n’ouvre aucun formulaire distant et ne soumet aucune donnée. La nouvelle demande reste un brouillon local.
+
+Le contrôle Windows du lot 79 a vérifié la sélection entre homonymes, le masquage des informations d’un autre site, la séparation entre note et description et le refus de réutiliser une confirmation après changement de cible. Edge a rejoué le bandeau embarqué avec des données fictives. AP01 et AP02 sont vérifiées dans ce périmètre.

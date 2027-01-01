@@ -28,7 +28,10 @@ pub(super) fn hydrate(settings: &mut Value, check: bool, role: Role) {
         Err(_) => settings["automation"]["collectOnStartup"] = json!(false),
     }
 }
-fn skipped() -> Value {
+fn skipped(restoration: bool) -> Value {
+    if restoration {
+        return json!({"skipped":true,"reason":"restoration-pending","message":archives::recovery::HOLD});
+    }
     json!({"skipped":true})
 }
 fn access(role: Role) -> Local<()> {
@@ -71,12 +74,14 @@ fn deadline(p: &Policy, stamp: i64) -> Local<String> {
 struct Services {
     sharing: (&'static str, &'static str),
     ready: bool,
+    restoration: bool,
 }
 impl Default for Services {
     fn default() -> Self {
         Self {
             sharing: OFF,
             ready: false,
+            restoration: false,
         }
     }
 }
@@ -138,14 +143,24 @@ impl Desk {
         }
         let pause = if !catalog.automation.scheduled_extraction {
             ""
+        } else if status.restoration {
+            archives::recovery::HOLD
         } else if file {
             FILE
         } else {
             PAUSED
         };
-        let paused = !pause.is_empty();
+        let detail = if status.restoration {
+            archives::recovery::HOLD
+        } else {
+            pause
+        };
+        let paused = !detail.is_empty();
+        if status.restoration {
+            self.next = None;
+        }
         json!({"settings":catalog.automation,"next":self.next.as_ref().filter(|_|!paused),
-               "suspended":paused,"suspensionReason":pause,"services":services(identity,status,pause),
+               "suspended":paused,"suspensionReason":detail,"services":services(identity,status,pause),
                "health":health,"alerts":alerts})
     }
     fn save(
@@ -185,7 +200,17 @@ impl Host {
         // This isolated renderer has no authenticated portal controller.
         // Never start a second collector alongside the native watch.
         if op == "automation.tick" {
-            return Ok(skipped());
+            let pending = !self.check
+                && !self.records_cache.testing()
+                && self.demo.is_none()
+                && !self.editing
+                && !policy::blocked()
+                && archives::recovery::Limits::read(&self.settings.value, &work::local(false)?)
+                    .pending;
+            if pending {
+                self.routine.next = None;
+            }
+            return Ok(skipped(pending));
         }
         if self.check || self.records_cache.testing() || self.demo.is_some() {
             return Err(PROFILE);
@@ -212,7 +237,10 @@ impl Host {
         let operations = self.operations(false)?;
         let settings = &self.settings.value;
         let mut projection = json!({"sources":[]});
-        let mut status = Services::default();
+        let mut status = Services {
+            restoration: archives::recovery::Limits::read(settings, &base).pending,
+            ..Services::default()
+        };
         if self.archives.source.is_some() {
             let url = archives::site(settings)?;
             let home = Site::parse(&url).ok_or(PROFILE)?;
@@ -302,7 +330,7 @@ mod tests {
                     Ok(desk.view(&catalog,phase==5,false,Services::default(),&health,&messages))
                 }
                 "automation.save"=>desk.save(&catalog,&c["input"],when,|change|sources::save(&temp.0,role,&catalog,change,||true)),
-                "automation.tick" if !catalog.automation.scheduled_extraction=>Ok(skipped()),
+                "automation.tick" if !catalog.automation.scheduled_extraction=>Ok(skipped(false)),
                 _=>panic!("Unexpected operation"),
             });
             let after = sources::load(&temp.0, Role::Tech).unwrap();
@@ -341,6 +369,49 @@ mod tests {
         }
     }
     #[test]
+    fn collectionlimits_640_suspends_timer_even_without_a_schedule() {
+        let fixture: Value = serde_json::from_str(include_str!(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../parity/collectionlimits-session.json"
+        )))
+        .unwrap();
+        let mut desk = Desk::default();
+        let mut catalog = Catalog::default();
+        catalog.automation.scheduled_extraction = false;
+        for row in fixture["calls"].as_array().unwrap() {
+            let restoration = row["startupBlocked"].as_bool().unwrap();
+            let status = Services {
+                restoration,
+                ..Services::default()
+            };
+            let view = desk.view(&catalog, false, false, status, &json!([]), &[]);
+            assert_eq!(view["suspended"], row["suspended"]);
+            assert_eq!(view["services"][2]["state"], "off");
+            let tick = skipped(restoration);
+            assert_eq!(tick["reason"], row["tickReason"]);
+            if restoration {
+                assert_eq!(view["suspensionReason"], archives::recovery::HOLD);
+                assert_eq!(tick["message"], view["suspensionReason"]);
+                assert_eq!(tick["skipped"], true);
+                assert!(view["next"].is_null());
+            }
+        }
+        catalog.automation.scheduled_extraction = true;
+        let view = desk.view(
+            &catalog,
+            false,
+            true,
+            Services {
+                restoration: true,
+                ..Services::default()
+            },
+            &json!([]),
+            &[],
+        );
+        assert_eq!(view["services"][2]["state"], "attention");
+        assert_eq!(view["services"][2]["detail"], archives::recovery::HOLD);
+    }
+    #[test]
     fn routinedesk_conflicts_cancel_and_unverified_sources_never_activate_a_collection() {
         let mut desk = Desk::default();
         let mut catalog = Catalog::default();
@@ -369,6 +440,7 @@ mod tests {
             Services {
                 sharing: ("active", "En cours"),
                 ready: true,
+                restoration: false,
             },
             "",
         );

@@ -135,6 +135,9 @@ impl App {
             settings.executable()?
         }
         if op == 94 {
+            if !self.check {
+                crate::ui::original::check_watch_recovery(b.site.home())?;
+            }
             if !settings.scheduled_extraction {
                 return Err(automation::DISABLED);
             }

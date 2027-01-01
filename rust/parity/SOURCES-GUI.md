@@ -503,3 +503,11 @@ Les sondes `savedrunning`, `savedpaused`, `savedstopped` et `savedinterrupted` a
 Les contrôles Windows du lot 78 rejouent les deux passages de préparation, le changement de source, les cinq états du journal conservé et les refus sur changement de profil. La fenêtre appelle le planificateur sur le relevé chargé et consulte l’installation conservée pour un cache. Ces essais couvrent les files, le périmètre et les événements. Les trois opérations passent à l’état porté. La collecte réelle sur un serveur de production reste hors de ces essais.
 
 Le bilan `library.collection.get` garde un écart distinct. Le modèle général indique encore une limite fixe et doit tenir compte de la restauration en attente dans les réglages automatiques.
+
+### Limites de lecture et restauration, lot 80
+
+La fenêtre calcule la taille du passage avec la limite de la recherche, bornée entre 1 et 25. Le mode grand inventaire prévoit 25 lignes. En consultation du cache, le modèle hors connexion conserve son propre motif de suspension.
+
+Le client examine uniquement le journal des préférences de colonnes de cette installation et de ce navigateur. Un enregistrement en attente, étranger, illisible ou dont la fin ne peut pas être vérifiée suspend la collecte à l’ouverture et la programmation. La décision est contrôlée une seconde fois après réservation de l’offre. La surveillance native d’Edge revérifie son journal avant chaque passage. Aucun journal n’est créé, modifié ou effacé par ce contrôle.
+
+La référence `collectionlimits` compare neuf lectures de `library.collection.get`, neuf états de programmation, neuf décisions d’ouverture et quatre déclenchements du minuteur. Les appels utilisent un profil temporaire et un échange de bibliothèque neutralisé. Seul l’horodatage variable de la dernière écriture est normalisé dans le journal exporté. Les tests comparent les motifs techniques et la présence de l’explication. Le texte Rust renvoie vers le client 6.4 pour terminer la restauration. Il ne promet pas que la prochaine lecture manuelle modifiera les préférences GLPI. Une adresse de préférences sur une autre origine reste considérée comme non vérifiée.
