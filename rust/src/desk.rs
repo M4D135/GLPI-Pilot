@@ -177,6 +177,27 @@ impl Desk {
         }
     }
 
+    /// Only the exact active visit can lend its controls. A saved tab or a
+    /// read-only pane is insufficient, even when it belongs to this revision.
+    pub fn interactive(&self, revision: u64) -> Option<(&'static str, &'static str)> {
+        if revision == 0 || self.revision != revision || !self.tabs.contains(&self.active) {
+            return None;
+        }
+        let id = *TABS.iter().find(|id| **id == self.active)?;
+        Some((
+            id,
+            match id {
+                "home" => "Accueil",
+                "records" => "Tickets",
+                "interventions" => "Interventions",
+                "pilot" => "Supervision",
+                "data" => "Données",
+                "settings" => "Réglages",
+                _ => return None,
+            },
+        ))
+    }
+
     pub fn projection(
         &self,
         revision: u64,
@@ -549,6 +570,22 @@ mod tests {
         next.execute(3, json!({"op":"visit","tab":"home"})).unwrap();
         assert!(next.execute(3, json!({"op":"load","slot":3})).is_err());
     }
+    #[test]
+    fn only_a_current_visit_can_move_its_interactive_controls() {
+        let mut d = Desk::default();
+        for tab in TABS {
+            assert!(d.interactive(1).is_none());
+            d.execute(1, serde_json::json!({"op":"visit","tab":tab}))
+                .unwrap();
+            assert_eq!(d.interactive(1).unwrap().0, tab);
+            assert!(d.interactive(2).is_none());
+            let mut other = Desk::default();
+            other.restore(1, &d.preferences());
+            assert!(other.interactive(1).is_none());
+            d.execute(1, serde_json::json!({"op":"reset"})).unwrap();
+        }
+    }
+
     #[test]
     fn detached_projection_requires_a_current_allowed_page_and_plain_text() {
         let mut d = Desk::default();

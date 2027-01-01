@@ -18,6 +18,8 @@ Ouvrir **Tickets**, puis choisir le numéro d’un ticket du relevé. À partir 
 | Menu d’onglet ou clic droit | Épingler, désépingler, déplacer, détacher la section active si elle le permet ou fermer. Le bouton + rouvre les sections autorisées. |
 | Alt + M, Alt + R, Alt + Z | Ouvrir Répartir, réunir ou annuler un placement. |
 | Alt + P, Alt + D | Personnaliser le bureau, détacher un aperçu de la section active si elle le permet. |
+| Alt + Maj + D ou glisser l’onglet actif hors du bureau | Déplacer l’onglet avec ses commandes dans une fenêtre Windows. |
+| Rattacher, croix Windows ou Alt + R | Rendre les commandes au bureau. Glisser le titre intérieur vers le repère bleu de la barre pour choisir la position de retour. |
 | Bord du menu latéral | Glisser pour régler la largeur ou le sélectionner et utiliser les flèches. Entrée ou un double clic revient à 214 px. |
 | Alt + Espace dans la fenêtre Windows | Choisir un placement sur l’écran courant. La fenêtre principale possède aussi une commande de changement d’écran. |
 
@@ -37,7 +39,15 @@ Dans **Personnaliser le bureau**, choisir **Sauver 1**, **Sauver 2** ou **Sauver
 
 Le moteur Rust garde les positions, les dimensions, les identifiants de section et les épingles dans les préférences protégées du profil. La démonstration garde ses modifications en mémoire. La restauration ne valide aucune section au nom de l’utilisateur. Seules les sections effectivement visitées pendant la révision courante fournissent des aperçus. Les commandes et les titres des tickets ne font pas partie des préférences du bureau.
 
-Le trio d’un ticket partage la liste, la fiche et le journal existants. Une répartition de plusieurs espaces distincts garde un seul espace interactif et des aperçus de lecture. Données et Réglages restent seuls. Le détachement natif ouvre une seule fenêtre de texte en lecture seule. La fermer ou masquer le bureau retire cette projection. Les onglets ne sont pas encore des fenêtres éditables indépendantes.
+Le trio d’un ticket partage la liste, la fiche et le journal existants. Une répartition de plusieurs espaces distincts garde un seul espace interactif et des aperçus de lecture. Données et Réglages restent seuls. Alt + D conserve la fenêtre de texte en lecture seule pour les sections qui proposent un aperçu.
+
+### Travailler dans une seconde fenêtre
+
+Activer **Accueil**, **Tickets**, **Interventions**, **Supervision**, **Données** ou **Réglages** selon les droits du profil. Dans **Répartir** ou dans le menu de cet onglet, choisir **Détacher dans une fenêtre interactive**. Un glissement commence après 7 px. **Échap** ou la perte du focus abandonne le geste. Pour rendre l’onglet au bureau, utiliser **Rattacher** ou **Rattacher ici**. Alt + Espace ouvre le menu système avec **Placer cette fenêtre…** et ses treize positions.
+
+Un seul onglet interactif peut être détaché à la fois. Il emporte les contrôles existants. Changer de section le rappelle avant la navigation normale. Les changements de profil, de révision ou de source, le masquage et les confirmations interrompent le détachement. Le document secondaire démarre vide, dans le même environnement privé. Le document initial reste seul responsable des commandes. Le placement ne lance ni collecte, ni enregistrement de formulaire.
+
+Sur un paquet de test isolé sans données personnelles, lancer `Check.ps1` avec `-Tabs -InteractiveDesktop` et les paramètres `-Client` et `-Reports` habituels. Le scénario `--check-tabs` traverse cinq fois les six sections. Il compare les rectangles Windows aux placements demandés, contrôle les objets de saisie après retour et vérifie le masquage. Cette recette utilise des gestes générés dans WebView2 et des messages Windows. Elle ne modifie aucun réglage d’écran.
 
 La couche de présentation utilise les ressources WebView2 de la version 6.4 et les adaptations locales de leur DOM et de leurs styles. Les tests les retirent en sens inverse pour vérifier les octets de la référence. Le client Rust applique le nom **GLPI Pilot** au démarrage et dans la fenêtre. La clé de stratégie existante et les formats d’échange historiques sont conservés.
 

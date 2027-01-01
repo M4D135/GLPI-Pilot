@@ -1570,7 +1570,12 @@ pub fn run() -> Result<()> {
     let mut report = match std::env::args_os().skip(1).collect::<Vec<_>>().as_slice() {
         [] => None,
         [flag] if flag == "--outils" => None,
-        [flag] if flag == "--check-gui" || flag == "--check-gui-ai" || flag == "--check-live" => {
+        [flag]
+            if flag == "--check-gui"
+                || flag == "--check-tabs"
+                || flag == "--check-gui-ai"
+                || flag == "--check-live" =>
+        {
             Some(std::fs::File::create_new("portal-check.txt")?)
         }
         [flag] if flag == "--check" || flag == "--check-ai" => {
@@ -1589,7 +1594,7 @@ pub fn run() -> Result<()> {
         original::relais_live::connection::check_live(report.as_mut().expect("check report"))
     } else if std::env::args_os()
         .nth(1)
-        .is_none_or(|f| f == "--check-gui" || f == "--check-gui-ai")
+        .is_none_or(|f| f == "--check-gui" || f == "--check-tabs" || f == "--check-gui-ai")
     {
         original::run(report.as_mut())
     } else {

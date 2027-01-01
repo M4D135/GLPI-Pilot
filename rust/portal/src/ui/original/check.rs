@@ -1,5 +1,6 @@
 use super::*;
 mod density;
+mod tabs;
 struct CheckCsv(std::path::PathBuf);
 impl Drop for CheckCsv {
     fn drop(&mut self) {
@@ -11,6 +12,7 @@ pub(super) struct Check {
     start: Instant,
     phase: u8,
     density: density::Density,
+    tabs: tabs::Test,
     models_opened: bool,
     models_scrolled: bool,
     reviewed: u64,
@@ -23,6 +25,7 @@ impl Default for Check {
             start: Instant::now(),
             phase: 0,
             density: density::Density::default(),
+            tabs: tabs::Test::default(),
             models_opened: false,
             models_scrolled: false,
             reviewed: 0,
@@ -37,6 +40,9 @@ impl Check {
         host: &mut Host,
         f: &mut std::fs::File,
     ) -> Result<()> {
+        if tabs_enabled() {
+            return self.tabs.step(web, host, f);
+        }
         if self.start.elapsed() > Duration::from_secs(320)
             || (self.phase >= 14
                 && self.last.elapsed()
@@ -1101,4 +1107,10 @@ impl Check {
         self.last = Instant::now();
         Ok(())
     }
+}
+
+pub(super) fn tabs_enabled() -> bool {
+    std::env::args_os()
+        .nth(1)
+        .is_some_and(|s| s == "--check-tabs")
 }

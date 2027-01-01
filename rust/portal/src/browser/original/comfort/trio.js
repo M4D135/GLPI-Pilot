@@ -3,7 +3,8 @@
 // the form nodes and their event handlers alive, even across a narrow layout.
 import {icon as paneIcon} from '../ui.js';
 export function ticketPanes(ctx,shell,list,detail,heading,refresh){
-  const area=ctx.root.closest('#content'),media=matchMedia('(min-width:1200px) and (min-height:720px)');
+  const area=ctx.root.closest('#content'),query='(min-width:1200px) and (min-height:720px)';
+  let view=window,media=view.matchMedia(query);
   for(const item of heading.querySelectorAll('button'))if(!item.title)item.title=item.textContent;
   function nameButtons(root){
     for(const item of root?.querySelectorAll('button')||[]){
@@ -105,7 +106,7 @@ export function ticketPanes(ctx,shell,list,detail,heading,refresh){
     });
     label.addEventListener('pointermove',e=>{
       if(!move||move.id!==e.pointerId||Math.hypot(e.clientX-move.x,e.clientY-move.y)<7)return;
-      const under=document.elementFromPoint(e.clientX,e.clientY);
+      const under=shell.ownerDocument.elementFromPoint(e.clientX,e.clientY);
       move.to=under&&shell.contains(under)?target({target:under}):null;
       shell.dataset.drop=move.to||''
     });
@@ -117,7 +118,7 @@ export function ticketPanes(ctx,shell,list,detail,heading,refresh){
   }
   function cancel(){move=null;delete shell.dataset.drop;if(drag){drag.cancel();drag=null}}
   function keys(e){
-    if(!wide||document.querySelector('dialog[open]'))return;
+    if(!wide||shell.ownerDocument.querySelector('dialog[open]'))return;
     if(e.key==='Escape'&&(drag||move)){e.preventDefault();cancel()}
     else if(e.altKey&&e.key.toLowerCase()==='r'){e.preventDefault();zoom('')}
     else if(e.altKey&&e.key.toLowerCase()==='z'){e.preventDefault();zoom(last)}
@@ -139,10 +140,22 @@ export function ticketPanes(ctx,shell,list,detail,heading,refresh){
     if(wide&&swallow&&e.detail&&target(e)===swallow){e.stopImmediatePropagation();e.preventDefault()}
     swallow=null
   },true);
-  window.addEventListener('keydown',keys,true);
-  window.addEventListener('blur',cancel);
+  function listen(){
+    view.addEventListener('keydown',keys,true);
+    view.addEventListener('blur',cancel);
+    media.addEventListener('change',refresh)
+  }
+  function stop(){
+    media.removeEventListener('change',refresh);
+    view.removeEventListener('keydown',keys,true);view.removeEventListener('blur',cancel)
+  }
+  function transfer(){
+    const next=shell.ownerDocument.defaultView;
+    if(!next||next===view)return;
+    cancel();stop();view=next;media=view.matchMedia(query);listen();refresh()
+  }
+  listen();area?.addEventListener('pilot:document',transfer);
   shell.addEventListener('pilot:ticket-layout',trip);
-  media.addEventListener('change',refresh);
   const split=new MutationObserver(()=>{if(wide!==!!(shell.classList.contains('has-detail')&&media.matches&&!area?.dataset.split))refresh()});
   if(area)split.observe(area,{attributes:true,attributeFilter:['data-split']});
   const context=ctx.root.closest('.shell')?.querySelector('.gp-context');
@@ -164,8 +177,8 @@ export function ticketPanes(ctx,shell,list,detail,heading,refresh){
       if(wide&&!changed){if(single==='list')zoom('');activate('list')}
     },
     dispose(){
-      area?.removeEventListener('pilot:frame',paint);split.disconnect();media.removeEventListener('change',refresh);
-      window.removeEventListener('keydown',keys,true);window.removeEventListener('blur',cancel);reset()
+      area?.removeEventListener('pilot:frame',paint);split.disconnect();area?.removeEventListener('pilot:document',transfer);
+      stop();reset()
     }
   }
 }

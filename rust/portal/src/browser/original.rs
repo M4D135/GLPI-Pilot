@@ -8,9 +8,11 @@ const PAGE: &str = "https://glpi-pilot.local/index.html";
 #[cfg(test)]
 mod atelier;
 mod comfort;
+pub(crate) mod popup;
 mod tiles;
 type Modal = std::rc::Rc<std::cell::RefCell<Option<String>>>;
 pub(crate) struct Original {
+    pub(crate) popups: popup::Requests,
     sequence: Cell<u64>,
     pending_audit: RefCell<std::collections::BTreeMap<String, glpi_pilot::console::Trace>>,
     modal: Modal,
@@ -74,6 +76,56 @@ fn resource(uri: &str, method: &str) -> Option<(&'static [u8], &'static str)> {
     };
     Some((body, mime))
 }
+// Secondary documents may load bundled presentation assets only.
+fn resources(
+    web: &ICoreWebView2,
+    env: ICoreWebView2Environment,
+    permissions: Rc<RefCell<tiles::Tiles>>,
+    styles_only: bool,
+) -> windows::core::Result<()> {
+    let mut token = 0;
+    unsafe {
+        web.cast::<ICoreWebView2_22>()?
+            .AddWebResourceRequestedFilterWithRequestSourceKinds(
+                w!("*"),
+                COREWEBVIEW2_WEB_RESOURCE_CONTEXT_ALL,
+                COREWEBVIEW2_WEB_RESOURCE_REQUEST_SOURCE_KINDS_ALL,
+            )?;
+        web.add_WebResourceRequested(&WebResourceRequestedEventHandler::create(Box::new(move|_,args|{
+                if let Some(a)=args{
+                    // Fail closed on every lookup failure, including malformed requests.
+                    let permit=(||->windows::core::Result<bool>{
+                        let req=a.Request()?;
+                        let mut url=PWSTR::null();req.Uri(&mut url)?;
+                        let address=CoTaskMemPWSTR::from(url).to_string();
+                        if styles_only || !address.starts_with("https://tile.openstreetmap.org/"){return Ok(false)}
+                        let mut method=PWSTR::null();req.Method(&mut method)?;
+                        let verb=CoTaskMemPWSTR::from(method).to_string();
+                        let mut kind=COREWEBVIEW2_WEB_RESOURCE_CONTEXT_ALL;
+                        a.ResourceContext(&mut kind)?;
+                        Ok(permissions.try_borrow().is_ok_and(|t|t.allowed(&address,&verb,kind==COREWEBVIEW2_WEB_RESOURCE_CONTEXT_IMAGE)))
+                    })().unwrap_or(false);
+                    if permit{return Ok(())}
+                    let deny=env.CreateWebResourceResponse(None,403,w!("Denied"),w!("Cache-Control: no-store"))?;
+                    a.SetResponse(&deny)?;
+                    let req=a.Request()?;
+                    let mut raw=PWSTR::null();
+                    req.Uri(&mut raw)?;
+                    let uri=CoTaskMemPWSTR::from(raw).to_string();
+                    let mut raw=PWSTR::null();
+                    req.Method(&mut raw)?;
+                    if (!styles_only || matches!(uri.rsplit_once('.').map(|s|s.1),Some("css"|"woff2"|"png"|"svg"))) && let Some((bytes,mime))=resource(&uri,&CoTaskMemPWSTR::from(raw).to_string()){
+                        let body=SHCreateMemStream(Some(bytes));
+                        let headers=HSTRING::from(format!("Content-Type: {mime}\r\nCache-Control: no-store\r\nX-Content-Type-Options: nosniff"));
+                        let response=env.CreateWebResourceResponse(body.as_ref(),200,w!("OK"),&headers)?;
+                        a.SetResponse(&response)?;
+                    }
+                }
+                Ok(())
+            })),&mut token)?;
+    }
+    Ok(())
+}
 impl Original {
     #[cfg(test)]
     pub(crate) fn bench_module() -> &'static str {
@@ -91,9 +143,10 @@ impl Original {
             env.BrowserVersionString(&mut version)?;
         }
         let engine = CoTaskMemPWSTR::from(version).to_string();
-        lockdown(&web)?;
+        restrict(&web)?;
         let (tx, inbox) = mpsc::sync_channel(bridge::MAX_PENDING * 2);
         let modal = Modal::default();
+        let popups = popup::Requests::bind(&web, modal.clone())?;
         let tiles = Rc::new(RefCell::new(tiles::Tiles::default()));
         let permissions = tiles.clone();
         let mut token = 0;
@@ -105,44 +158,7 @@ impl Original {
             settings
                 .cast::<ICoreWebView2Settings3>()?
                 .SetAreBrowserAcceleratorKeysEnabled(false)?;
-            web.cast::<ICoreWebView2_22>()?
-                .AddWebResourceRequestedFilterWithRequestSourceKinds(
-                    w!("*"),
-                    COREWEBVIEW2_WEB_RESOURCE_CONTEXT_ALL,
-                    COREWEBVIEW2_WEB_RESOURCE_REQUEST_SOURCE_KINDS_ALL,
-                )?;
-            web.add_WebResourceRequested(&WebResourceRequestedEventHandler::create(Box::new(move|_,args|{
-                if let Some(a)=args{
-                    // Fail closed on every lookup failure, including malformed requests.
-                    let permit=(||->windows::core::Result<bool>{
-                        let req=a.Request()?;
-                        let mut url=PWSTR::null();req.Uri(&mut url)?;
-                        let address=CoTaskMemPWSTR::from(url).to_string();
-                        if !address.starts_with("https://tile.openstreetmap.org/"){return Ok(false)}
-                        let mut method=PWSTR::null();req.Method(&mut method)?;
-                        let verb=CoTaskMemPWSTR::from(method).to_string();
-                        let mut kind=COREWEBVIEW2_WEB_RESOURCE_CONTEXT_ALL;
-                        a.ResourceContext(&mut kind)?;
-                        Ok(permissions.try_borrow().is_ok_and(|t|t.allowed(&address,&verb,kind==COREWEBVIEW2_WEB_RESOURCE_CONTEXT_IMAGE)))
-                    })().unwrap_or(false);
-                    if permit{return Ok(())}
-                    let deny=env.CreateWebResourceResponse(None,403,w!("Denied"),w!("Cache-Control: no-store"))?;
-                    a.SetResponse(&deny)?;
-                    let req=a.Request()?;
-                    let mut raw=PWSTR::null();
-                    req.Uri(&mut raw)?;
-                    let uri=CoTaskMemPWSTR::from(raw).to_string();
-                    let mut raw=PWSTR::null();
-                    req.Method(&mut raw)?;
-                    if let Some((bytes,mime))=resource(&uri,&CoTaskMemPWSTR::from(raw).to_string()){
-                        let body=SHCreateMemStream(Some(bytes));
-                        let headers=HSTRING::from(format!("Content-Type: {mime}\r\nCache-Control: no-store\r\nX-Content-Type-Options: nosniff"));
-                        let response=env.CreateWebResourceResponse(body.as_ref(),200,w!("OK"),&headers)?;
-                        a.SetResponse(&response)?;
-                    }
-                }
-                Ok(())
-            })),&mut token)?;
+            resources(&web, env, permissions, false)?;
             let prompt = modal.clone();
             let nav = modal.clone();
             let entered = Cell::new(false);
@@ -191,6 +207,7 @@ if data.len()<=bridge::MAX_MESSAGE_CHARACTERS*3
             web.Navigate(&HSTRING::from(PAGE))?;
         }
         Ok(Self {
+            popups,
             sequence: Cell::new(0),
             pending_audit: Default::default(),
             controller,
@@ -209,6 +226,7 @@ if data.len()<=bridge::MAX_MESSAGE_CHARACTERS*3
         if self.modal.borrow().is_some() {
             return false;
         }
+        self.popups.suspend();
         self.modal.replace(Some(id.into()));
         let confirmed = confirm();
         self.modal.take().as_deref() == Some(id) && confirmed
@@ -282,8 +300,15 @@ if data.len()<=bridge::MAX_MESSAGE_CHARACTERS*3
         if source(&self.web).ok()? != PAGE {
             return None;
         }
+        Self::inspect_view(&self.web, method, params)
+    }
+    fn inspect_view(
+        web: &ICoreWebView2,
+        method: &'static str,
+        params: serde_json::Value,
+    ) -> Option<serde_json::Value> {
         let (tx, rx) = mpsc::channel();
-        let web = self.web.clone();
+        let web = web.clone();
         let params = HSTRING::from(params.to_string());
         CallDevToolsProtocolMethodCompletedHandler::wait_for_async_operation(
             Box::new(move |handler| unsafe {
@@ -301,6 +326,27 @@ if data.len()<=bridge::MAX_MESSAGE_CHARACTERS*3
         .ok()?;
         serde_json::from_str(&rx.try_recv().ok()?).ok()
     }
+    // A fixed input from the isolated Windows fixture. No evaluation API
+    // is registered with either document or with a remote client.
+    pub(crate) fn probe_tab_gesture(&self) -> Result<()> {
+        if self.local_source().is_none()
+            || std::env::args_os()
+                .nth(1)
+                .is_none_or(|s| s != "--check-tabs")
+        {
+            return Err("Geste indisponible.".into());
+        }
+        // window.open waits for its NewWindowRequested deferral. Return to the
+        // normal message pump before waiting for the new document.
+        unsafe {
+            self.web.CallDevToolsProtocolMethod(
+                w!("Runtime.evaluate"),
+                w!(r#"{"expression":"window.tabFixture.open()","returnByValue":true,"userGesture":true}"#),
+                &CallDevToolsProtocolMethodCompletedHandler::create(Box::new(|_,_|Ok(())))
+            )?;
+        }
+        Ok(())
+    }
     pub(crate) fn probe(&self, expr: &'static str) -> Option<serde_json::Value> {
         self.inspect(
             "Runtime.evaluate",
@@ -310,13 +356,19 @@ if data.len()<=bridge::MAX_MESSAGE_CHARACTERS*3
         .cloned()
     }
     pub(crate) fn capture(&self, path: &str) -> Result<()> {
+        if self.local_source().is_none() {
+            return Err("Capture indisponible.".into());
+        }
+        Self::capture_view(&self.web, path)
+    }
+    fn capture_view(web: &ICoreWebView2, path: &str) -> Result<()> {
         use base64::Engine;
-        let result = self
-            .inspect(
-                "Page.captureScreenshot",
-                serde_json::json!({"format":"png","fromSurface":true}),
-            )
-            .ok_or("Capture indisponible.")?;
+        let result = Self::inspect_view(
+            web,
+            "Page.captureScreenshot",
+            serde_json::json!({"format":"png","fromSurface":true}),
+        )
+        .ok_or("Capture indisponible.")?;
         let data = base64::engine::general_purpose::STANDARD
             .decode(result["data"].as_str().ok_or("Capture absente.")?)?;
         if !data.starts_with(b"\x89PNG\r\n\x1a\n") {

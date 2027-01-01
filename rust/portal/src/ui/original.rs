@@ -12,6 +12,7 @@ pub(super) mod acceleration;
 mod admin_backup;
 mod archives;
 mod detached;
+mod floating;
 /// The independent native WebView2 watch uses the Edge profile.
 pub(super) fn check_watch_recovery(home: &str) -> team::Result<()> {
     let settings = json!({"portalUrl":home,"browserChannel":"msedge"});
@@ -180,6 +181,7 @@ static ACCEPTED: LazyLock<Vec<&str>> = LazyLock::new(|| {
         .collect()
 });
 struct Host {
+    floating: Option<floating::Floating>,
     preview: Option<detached::Preview>,
     tabs: glpi_pilot::desk::Desk,
     desktop: glpi_pilot::desktop::Desktop,
@@ -329,6 +331,7 @@ impl Host {
             field_book: Default::default(),
             terrain_book: Default::default(),
             population_book: Default::default(),
+            floating: None,
             preview: None,
             tabs: Default::default(),
             personal: Default::default(),
@@ -683,7 +686,7 @@ impl Host {
             return self.cached_collection(web, op, args);
         }
         if op == "pilot.desktop" {
-            if self.check
+            if (self.check && !check::tabs_enabled())
                 || role == Role::User
                 || web.local_source().is_none()
                 || args["revision"] != self.revision
@@ -693,6 +696,7 @@ impl Host {
             let request = &args["request"];
             if request["op"] == "reset" {
                 self.personal.revoke_link();
+                web.popups.suspend();
                 self.preview = None;
             }
             if request["op"] == "attach" {
@@ -727,7 +731,7 @@ impl Host {
             }
 
             let mut next = self.tabs.clone();
-            let persistent = self.demo.is_none() && !self.records_cache.testing();
+            let persistent = !self.check && self.demo.is_none() && !self.records_cache.testing();
             if persistent {
                 next.restore(self.revision, &self.settings.desktop);
             }
@@ -2046,8 +2050,9 @@ impl Host {
                             )
                         });
                     }
-                    data["externalAssistant"] = json!(!self.check);
-                    data["tabbedDesk"] = json!(!self.check && role != Role::User);
+                    data["externalAssistant"] = json!(!self.check || check::tabs_enabled());
+                    data["tabbedDesk"] =
+                        json!((!self.check || check::tabs_enabled()) && role != Role::User);
                     let offer = self.startup_open(web)?;
                     if role != Role::User {
                         data["startupCollection"] = offer;
@@ -2693,6 +2698,7 @@ pub(super) fn run(mut log: Option<&mut std::fs::File>) -> Result<()> {
                 }
                 TICK if !policy::blocked() => {
                     host.tick(&win, &web, &mut log)?;
+                    host.window_tick(&win, &web);
                     if host.change {
                         let _ = host.startup.release();
                         launch = std::mem::replace(&mut host.startup, startup::Offer::new());

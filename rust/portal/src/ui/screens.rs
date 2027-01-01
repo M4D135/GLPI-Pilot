@@ -231,7 +231,7 @@ impl Window {
         Self::place_frame(self.hwnd, [780, 510])
     }
     pub(super) fn place_frame(hwnd: HWND, minimum: [i32; 2]) -> Outcome<()> {
-        use glpi_pilot::desk::{PLACEMENTS, placement};
+        use glpi_pilot::desk::PLACEMENTS;
         if policy::blocked() {
             return Err(UNAVAILABLE);
         }
@@ -266,13 +266,20 @@ impl Window {
         if policy::blocked() || unsafe { GetForegroundWindow() != hwnd } {
             return Err(UNAVAILABLE);
         }
+        Self::place_slot(hwnd, minimum, result as usize - 1).map(|_| ())
+    }
+    pub(super) fn place_slot(hwnd: HWND, minimum: [i32; 2], index: usize) -> Outcome<[i32; 4]> {
+        use glpi_pilot::desk::placement;
+        if policy::blocked() {
+            return Err(UNAVAILABLE);
+        }
         let screen = info(unsafe { MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST) })
             .ok_or(UNAVAILABLE)?;
         let Area(x, y, w, h) = screen.work;
         let area = Placement::capture(hwnd)?.area;
         let dpi = unsafe { GetDpiForWindow(hwnd) }.max(96) as i32;
         let [dx, dy, width, height] = placement(
-            result as usize - 1,
+            index,
             [w, h],
             [area.2, area.3],
             minimum.map(|n| n * dpi / 96),
@@ -283,7 +290,8 @@ impl Window {
                 ShowWindow(hwnd, SW_RESTORE);
             }
         }
-        apply(hwnd, Area(x + dx, y + dy, width, height))
+        apply(hwnd, Area(x + dx, y + dy, width, height))?;
+        Ok([x + dx, y + dy, width, height])
     }
     pub(super) fn pick_screen(&self) -> Outcome<()> {
         let list = screens()?;

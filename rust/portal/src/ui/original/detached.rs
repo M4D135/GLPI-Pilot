@@ -67,7 +67,7 @@ impl Drop for Preview {
         }
     }
 }
-fn context(settings: &Value) -> String {
+pub(super) fn context(settings: &Value) -> String {
     crate::hash(
         json!([
             settings["portalUrl"],

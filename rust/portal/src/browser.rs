@@ -126,7 +126,7 @@ fn source(web: &ICoreWebView2) -> windows::core::Result<String> {
 
 mod original;
 mod quiet;
-pub(crate) use original::Original;
+pub(crate) use original::{Original, popup};
 
 fn private_view(
     parent: HWND,
@@ -182,15 +182,8 @@ fn private_controller(
 }
 
 fn lockdown(web: &ICoreWebView2) -> windows::core::Result<()> {
+    restrict(web)?;
     unsafe {
-        let settings = web.Settings()?;
-        settings.SetIsWebMessageEnabled(false)?;
-        settings.SetAreHostObjectsAllowed(false)?;
-        settings.SetAreDevToolsEnabled(false)?;
-        settings.SetAreDefaultContextMenusEnabled(false)?;
-        let settings = settings.cast::<ICoreWebView2Settings4>()?;
-        settings.SetIsGeneralAutofillEnabled(false)?;
-        settings.SetIsPasswordAutosaveEnabled(false)?;
         let mut token = 0;
         web.add_NewWindowRequested(
             &NewWindowRequestedEventHandler::create(Box::new(|_, args| {
@@ -201,6 +194,21 @@ fn lockdown(web: &ICoreWebView2) -> windows::core::Result<()> {
             })),
             &mut token,
         )?;
+    }
+    Ok(())
+}
+
+fn restrict(web: &ICoreWebView2) -> windows::core::Result<()> {
+    unsafe {
+        let settings = web.Settings()?;
+        settings.SetIsWebMessageEnabled(false)?;
+        settings.SetAreHostObjectsAllowed(false)?;
+        settings.SetAreDevToolsEnabled(false)?;
+        settings.SetAreDefaultContextMenusEnabled(false)?;
+        let settings = settings.cast::<ICoreWebView2Settings4>()?;
+        settings.SetIsGeneralAutofillEnabled(false)?;
+        settings.SetIsPasswordAutosaveEnabled(false)?;
+        let mut token = 0;
         web.add_PermissionRequested(
             &PermissionRequestedEventHandler::create(Box::new(|_, args| {
                 if let Some(a) = args {

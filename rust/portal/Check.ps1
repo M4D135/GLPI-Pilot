@@ -1,9 +1,10 @@
 # Run against a standalone native client, without launching a .NET test host.
 param([Parameter(Mandatory=$true)][string]$Client,
       [Parameter(Mandatory=$true)][string]$Reports,
-      [switch]$InteractiveDesktop,[switch]$WithAssistant,[switch]$Original,[switch]$Live)
+      [switch]$InteractiveDesktop,[switch]$WithAssistant,[switch]$Original,[switch]$Live,[switch]$Tabs)
+if($Tabs -and ($Original -or $WithAssistant -or $Live)){throw "Use -Tabs alone for detached tabs"}
 if($Live -and ($Original -or $WithAssistant)){throw "Use -Live alone for the synthetic GLPI connection"}
-$flag=if($Live){"--check-live"}elseif($Original -and $WithAssistant){"--check-gui-ai"}elseif($Original){"--check-gui"}elseif($WithAssistant){"--check-ai"}else{"--check"}
+$flag=if($Tabs){"--check-tabs"}elseif($Live){"--check-live"}elseif($Original -and $WithAssistant){"--check-gui-ai"}elseif($Original){"--check-gui"}elseif($WithAssistant){"--check-ai"}else{"--check"}
 $ErrorActionPreference='Stop'
 $exe=(Resolve-Path -LiteralPath $Client).Path
 $dir=Split-Path -Parent $exe

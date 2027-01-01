@@ -357,8 +357,13 @@ fn extension(key: &str) -> Option<&'static Extension> {
                 1,
             ),
             (
+                "async function flushCurrentPage(){",
+                "async function flushCurrentPage(){pilotDesk?.recall();",
+                1,
+            ),
+            (
                 "if(request!==navRequest)return;\n try{await flushCurrentPage();",
-                "if(request!==navRequest)return;\n pilotDesk?.snapshot();try{await flushCurrentPage();",
+                "if(request!==navRequest)return;\n pilotDesk?.recall();pilotDesk?.snapshot();try{await flushCurrentPage();",
                 1,
             ),
             (
@@ -441,7 +446,10 @@ fn extension(key: &str) -> Option<&'static Extension> {
                 1,
             ),
         ],
-        include_str!("comfort/desktop.js"),
+        concat!(
+            include_str!("comfort/desktop.js"),
+            include_str!("comfort/window.js")
+        ),
     );
     static RESUME: Extension = Extension::new(
         &[

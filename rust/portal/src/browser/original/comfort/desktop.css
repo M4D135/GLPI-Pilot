@@ -124,3 +124,16 @@ html.gp-standard #app .workspace .tickets-source-list:has(.tickets-record-grid:n
 html.gp-standard #app .gp-desk,.gp-standard .gp-tabs,.gp-standard .gp-head{background:var(--surface-2)}
 html.gp-standard #app .gp-menu{background:var(--surface)}
 @media(forced-colors:active){.gp-standard button:focus-visible{outline:2px solid Highlight}.gp-lock::backdrop{background:Canvas}.gp-tab:has([aria-current]){border:2px solid Highlight}}
+
+/* Interactive Win32 tab. Keep the product colours and the current density. */
+#app .shell.gp-window{display:flex;flex-direction:column;width:100vw;height:100dvh;overflow:hidden}
+#app .gp-window>.workspace{padding:10px;display:flex;flex-direction:column;flex:1;min-height:0;overflow:auto}
+.gp-window-title,.gp-return{display:flex;align-items:center;gap:12px;padding:8px 14px;background:var(--surface);color:var(--text);border-bottom:1px solid var(--border)}
+.gp-return{margin:8px auto;padding:18px;border:1px solid var(--border);border-radius:10px;flex-wrap:wrap}
+.gp-return small{color:var(--muted);width:100%;font-size:12px}
+.gp-window-title{min-height:46px;user-select:none;touch-action:none;box-shadow:inset 0 2px var(--accent)}
+.gp-window-title strong,.gp-return strong{font-size:14px;color:var(--accent);margin-right:auto;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.gp-window-title strong{cursor:grab;flex:1}
+.gp-return button,.gp-window-title button{display:inline-flex;align-items:center;gap:6px;min-height:30px;font:inherit;color:var(--accent);border:1px solid var(--border);border-radius:7px;background:var(--surface);padding:4px 11px;cursor:pointer}
+.gp-return button:hover,.gp-window-title button:hover{background:var(--accent-soft)}
+.gp-return svg,.gp-window-title svg{height:15px;width:15px}
