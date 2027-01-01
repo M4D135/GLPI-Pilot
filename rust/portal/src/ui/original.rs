@@ -11,6 +11,7 @@ use std::sync::LazyLock;
 pub(super) mod acceleration;
 mod admin_backup;
 mod archives;
+mod arrangement;
 mod detached;
 mod floating;
 /// The independent native WebView2 watch uses the Edge profile.
@@ -181,6 +182,7 @@ static ACCEPTED: LazyLock<Vec<&str>> = LazyLock::new(|| {
         .collect()
 });
 struct Host {
+    resume: arrangement::Resume,
     floating: std::collections::BTreeMap<&'static str, floating::Floating>,
     preview: Option<detached::Preview>,
     tabs: glpi_pilot::desk::Desk,
@@ -331,6 +333,7 @@ impl Host {
             field_book: Default::default(),
             terrain_book: Default::default(),
             population_book: Default::default(),
+            resume: Default::default(),
             floating: Default::default(),
             preview: None,
             tabs: Default::default(),
@@ -694,6 +697,12 @@ impl Host {
                 return Err(PROFILE);
             }
             let request = &args["request"];
+            if matches!(
+                request["op"].as_str(),
+                Some("reopen" | "restoreWindows" | "saveWindows" | "endRestore")
+            ) {
+                return self.window_request(win, web, request);
+            }
             if request["op"] == "reset" {
                 self.personal.revoke_link();
                 web.popups.suspend();
@@ -750,7 +759,7 @@ impl Host {
             if persistent {
                 next.restore(self.revision, &self.settings.desktop);
             }
-            let state = next.execute(self.revision, request.clone())?;
+            let mut state = next.execute(self.revision, request.clone())?;
             if persistent
                 && matches!(
                     request["op"].as_str(),
@@ -772,6 +781,7 @@ impl Host {
                 self.preview = None
             }
             self.tabs = next;
+            self.window_plan(win, request, &mut state)?;
             return Ok(state);
         }
         if NATIVE.contains(&op) {
@@ -2693,7 +2703,14 @@ pub(super) fn run(mut log: Option<&mut std::fs::File>) -> Result<()> {
                 END_LOOP => return Err(FAILED.into()),
                 QUIT if check => return Err("Essai interrompu.".into()),
                 QUIT if !host.ready => return Ok(()),
-                QUIT => host.close(&web)?,
+                QUIT => {
+                    // A normal close first collects the layout, before the
+                    // editor flush returns all controls to the main document.
+                    if !check && web.local_source().is_some() {
+                        let _ = host.remember(win.hwnd, None);
+                    }
+                    host.close(&web)?;
+                }
                 RESIZE => resize(&win, &web)?,
                 screens::PLACE if !check => {
                     let _ = win.place_window();

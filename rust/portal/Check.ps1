@@ -1,7 +1,10 @@
 # Run against a standalone native client, without launching a .NET test host.
 param([Parameter(Mandatory=$true)][string]$Client,
       [Parameter(Mandatory=$true)][string]$Reports,
-      [switch]$InteractiveDesktop,[switch]$WithAssistant,[switch]$Original,[switch]$Live,[switch]$Tabs,[switch]$RequireForeground,[switch]$RequireTwoScreens,[switch]$WaitForUnplug)
+      [switch]$InteractiveDesktop,[switch]$WithAssistant,[switch]$Original,[switch]$Live,[switch]$Tabs,[switch]$RequireForeground,[switch]$RequireTwoScreens,[switch]$WaitForUnplug,
+      [switch]$SaveWindows,[string]$RestoreWindowsFrom)
+if(($SaveWindows -or $RestoreWindowsFrom) -and (!$Tabs -or $WaitForUnplug -or ($SaveWindows -and $RestoreWindowsFrom))){throw "Choose one restart stage with -Tabs"}
+if($RestoreWindowsFrom -and ($RequireForeground -or $RequireTwoScreens)){throw "Use activation and placement checks at the save stage"}
 if($WaitForUnplug -and !$RequireTwoScreens){throw "Use -RequireTwoScreens with -WaitForUnplug"}
 if(($RequireForeground -or $RequireTwoScreens) -and !$Tabs){throw "Use -Tabs for foreground and display checks"}
 if($Tabs -and ($Original -or $WithAssistant -or $Live)){throw "Use -Tabs alone for detached tabs"}
@@ -13,6 +16,17 @@ $dir=Split-Path -Parent $exe
 if (Test-Path -LiteralPath $Reports) {throw 'Choose a new reports directory.'}
 $reportsDir=(New-Item -ItemType Directory -Path $Reports).FullName
 if($WaitForUnplug){New-Item -ItemType File -Path "$reportsDir\check-unplug.flag"|Out-Null}
+if($SaveWindows){New-Item -ItemType File -Path "$reportsDir\check-save.flag"|Out-Null}
+if($RestoreWindowsFrom){
+    $previous=(Resolve-Path -LiteralPath $RestoreWindowsFrom).Path
+    $trace=Get-Content -LiteralPath "$previous\portal-check.txt" -Encoding UTF8
+    if($trace[-1] -ne 'PASS' -or $trace -notcontains 'native saved six at close'){throw 'Use a completed -SaveWindows fixture.'}
+    $layout=@(Get-ChildItem -LiteralPath "$previous\test-workspace" -Filter 'fenetres-*.v1' -File)
+    if($layout.Count -ne 1 -or $layout[0].Length -gt 131072 -or ($layout[0].Attributes -band [IO.FileAttributes]::ReparsePoint)){throw 'Invalid test layout.'}
+    New-Item -ItemType Directory -Path "$reportsDir\test-workspace"|Out-Null
+    Copy-Item -LiteralPath $layout[0].FullName -Destination "$reportsDir\test-workspace"
+    New-Item -ItemType File -Path "$reportsDir\check-restore.flag"|Out-Null
+}
 if($WithAssistant -and !$Original){
     Add-Type -AssemblyName System.Drawing
     $bmp=New-Object System.Drawing.Bitmap 880,150
@@ -75,6 +89,8 @@ if ($result -ne 0 -or (Get-Content $log -Tail 1) -ne 'PASS'){throw "Check failed
 
 if($Tabs){
     $trace=Get-Content -LiteralPath $log -Encoding UTF8
+    if($SaveWindows -and $trace -notcontains 'native saved six at close'){throw 'Missing layout snapshot'}
+    if($RestoreWindowsFrom -and $trace -notcontains 'native restored six on restart'){throw 'Incomplete layout recovery'}
     if($RequireForeground -and ($trace -notcontains 'native foreground stable 6/6' -or
       @($trace | Where-Object {$_ -match '^native [a-z]+ active foreground true$'}).Count -ne 6)){
         throw 'Foreground not confirmed for all six tabs. Use an unlocked, interactive desktop.'

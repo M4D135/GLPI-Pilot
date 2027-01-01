@@ -159,9 +159,9 @@ function tabWindow({shell,area,tabs,allowed,caption,move,index,close,bindContent
      editors.transferred(node);item.mounted=true;item.install=null;paint();focusEditor(node,label);
    }
  }
- function open(){
+ function open(resuming=false){
    if(!allowed()||focus(current))return;
-   if(!navigator.userActivation.isActive){notify('Utilisez le menu de l’onglet pour le détacher.');return}
+   if(resuming!==true&&!navigator.userActivation.isActive){notify('Utilisez le menu de l’onglet pour le détacher.');return}
    close();
    const id=current,rev=state.session.revision;
    const child=window.open('about:blank','GLPI_'+id+'_'+rev,'popup,width=1180,height=760');
@@ -193,5 +193,5 @@ function tabWindow({shell,area,tabs,allowed,caption,move,index,close,bindContent
  };
  window.addEventListener('pilot:recall',e=>{if(held.has(e.detail))back(e.detail)});
  window.addEventListener('pagehide',()=>backAll(true));
- return {...editors,paint,open,back,backAll,count:()=>held.size,active:(id=current)=>held.has(id)}
+ return {...editors,paint,open,back,backAll,mounted:id=>!!held.get(id)?.mounted,count:()=>held.size,active:(id=current)=>held.has(id)}
 }

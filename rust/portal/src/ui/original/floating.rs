@@ -131,6 +131,7 @@ pub(super) struct Floating {
     frame: Frame,
     last: Option<RECT>,
     displays: i32,
+    restoring: Option<screens::layout::Position>,
     minimized: bool,
     refit: Option<(Instant, bool)>,
     revision: u64,
@@ -152,6 +153,7 @@ impl Floating {
             frame,
             last: None,
             displays: unsafe { GetSystemMetrics(SM_CMONITORS) },
+            restoring: None,
             minimized: false,
             refit: None,
             revision,
@@ -255,7 +257,12 @@ impl Floating {
                 return Ok(true);
             }
             if self.last.is_none() {
-                ShowWindow(hwnd, SW_SHOWNORMAL);
+                if let Some(position) = self.restoring.take() {
+                    ShowWindow(hwnd, SW_SHOWNOACTIVATE);
+                    let _ = position.apply(hwnd);
+                } else {
+                    ShowWindow(hwnd, SW_SHOWNORMAL);
+                }
             }
             GetWindowRect(hwnd, &mut r);
             let focus = GetFocus() == hwnd;
@@ -289,6 +296,7 @@ impl Host {
                 .values()
                 .any(|f| !f.valid(self.revision, &self.settings.value))
         {
+            self.resume.clear();
             web.popups.suspend();
             active = None;
         }
@@ -297,9 +305,10 @@ impl Host {
             if let Some(request) = web.popups.pending()
                 && !self.floating.contains_key(id)
             {
-                if let Some(f) =
+                if let Some(mut f) =
                     Floating::new(win, title, request, self.revision, &self.settings.value)
                 {
+                    f.restoring = self.resume.position(id);
                     self.floating.insert(id, f);
                 } else {
                     web.recall_tab(id)

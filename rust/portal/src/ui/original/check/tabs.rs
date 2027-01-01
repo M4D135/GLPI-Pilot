@@ -40,7 +40,14 @@ impl Test {
         host: &mut Host,
         f: &mut std::fs::File,
     ) -> Result<()> {
-        if self.last.elapsed() > Duration::from_secs(if self.phase == 18 { 60 } else { 16 }) {
+        let verifying = std::path::Path::new("check-restore.flag").is_file();
+        if self.last.elapsed()
+            > Duration::from_secs(if self.phase == 18 || verifying {
+                60
+            } else {
+                16
+            })
+        {
             let state = web.probe("window.tabFixture?.state()");
             writeln!(
                 f,
@@ -53,6 +60,49 @@ impl Test {
         }
         let yes = |s| web.probe(s) == Some(json!(true));
         match self.phase {
+            0 if verifying => {
+                if !host.ready
+                    || host.resume.busy()
+                    || host.floating.len() != 6
+                    || !yes(
+                        "document.querySelectorAll('.gp-tabs .gp-out').length===6 && !document.querySelector('dialog[open]')",
+                    )
+                {
+                    return Ok(());
+                }
+                if !yes(
+                    "!Array.from(document.querySelectorAll('input')).some(n=>n.value==='https://six.invalid/')",
+                ) {
+                    return Err("Saisie restaurée à tort.".into());
+                }
+                let mut handles = std::collections::BTreeSet::new();
+                for id in SECTIONS {
+                    let Some(h) = host.floating.get(id).and_then(floating::Floating::handle) else {
+                        return Ok(());
+                    };
+                    let mut r = RECT::default();
+                    if !handles.insert(h as usize)
+                        || unsafe {
+                            IsWindowVisible(h) == 0
+                                || IsIconic(h) != 0
+                                || GetWindowRect(h, &mut r) == 0
+                        }
+                    {
+                        return Err("Fenêtre de reprise absente.".into());
+                    }
+                    writeln!(
+                        f,
+                        "native resumed {id} rect {} {} {} {}",
+                        r.left,
+                        r.top,
+                        r.right - r.left,
+                        r.bottom - r.top
+                    )?;
+                }
+                writeln!(f, "native restored six on restart")?;
+                host.close(web)?;
+                self.phase = 19;
+            }
             0 => {
                 if !host.ready || !yes("!!document.querySelector('.gp-arrange')") {
                     return Ok(());
@@ -301,7 +351,12 @@ impl Test {
                     if !yes("tabFixture.intact()") {
                         return Err("Perte de saisie pendant le changement de fenêtre.".into());
                     }
-                    if std::path::Path::new("check-unplug.flag").is_file() {
+                    if std::path::Path::new("check-save.flag").is_file() {
+                        host.remember(unsafe { GetWindow(h, GW_OWNER) }, None)?;
+                        writeln!(f, "native saved six at close")?;
+                        host.close(web)?;
+                        self.phase = 19;
+                    } else if std::path::Path::new("check-unplug.flag").is_file() {
                         if self.monitors != 2 {
                             return Err("Le retrait exige deux écrans.".into());
                         }

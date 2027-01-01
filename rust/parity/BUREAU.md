@@ -49,7 +49,7 @@ Le trio d’un ticket partage la liste, la fiche et le journal existants. Dans l
 4. Dans une fenêtre, utiliser **Alt + R**, **Rattacher** ou la croix Windows pour rendre cet onglet au bureau. Les autres fenêtres restent ouvertes. Pour choisir la position de retour, glisser le titre intérieur vers le repère bleu de la barre d’onglets.
 5. Pour les récupérer toutes, utiliser **Alt + R** dans le bureau principal ou **Répartir → Tout rattacher**. Les commandes et saisies restent dans les pages d’origine pendant la session.
 
-Le document principal reste seul responsable des commandes. Chaque fenêtre partage la session et ses droits. Une nouvelle ouverture exige une visite de la section et un geste. Une disposition enregistrée ne donne aucun droit. Le masquage, les changements de profil, de révision ou de source et les confirmations interrompent le détachement. Le placement ne lance ni collecte, ni enregistrement de formulaire.
+Le document principal reste seul responsable des commandes. Chaque fenêtre partage la session et ses droits. Une ouverture manuelle exige une visite de la section et un geste. La reprise locale exige une visite autorisée et une demande unique pour la fenêtre mémorisée. Une disposition enregistrée ne donne aucun droit. Le masquage, les changements de profil, de révision ou de source et les confirmations interrompent le détachement. Le placement ne lance ni collecte, ni enregistrement de formulaire.
 
 Sur un paquet isolé sans données personnelles, lancer `Check.ps1` avec `-Tabs -InteractiveDesktop` et les paramètres `-Client` et `-Reports` habituels. Le scénario `--check-tabs` compare les rectangles Windows aux placements demandés, effectue 30 allers-retours puis ouvre les six fenêtres ensemble deux fois. Il dénombre les écrans de la session, vérifie chaque fenêtre, ferme Données seule, contrôle la récupération des saisies et vérifie le masquage collectif. Il utilise des gestes générés dans WebView2 et des messages Windows. Un seul moniteur détecté ne permet pas de valider le déplacement physique entre écrans. La recette ne change pas la configuration du poste.
 
@@ -62,6 +62,16 @@ Pour une recette stricte, ouvrir une session Windows déverrouillée et étendre
 Avec exactement deux écrans de test, ajouter `-WaitForUnplug` pour contrôler aussi le retour sur un écran. Retirer le second écran à l’apparition de `native waiting for display removal` dans le journal. Le banc attend jusqu’à une minute que les six fenêtres, avec leurs champs, reviennent dans la zone de travail restante. Les six rectangles doivent rester identiques dans cette zone pendant au moins une seconde. Le journal conserve leurs coordonnées finales. Le client ne pilote aucun périphérique et n’installe aucun pilote.
 
 La couche de présentation utilise les ressources WebView2 de la version 6.4 et les adaptations locales de leur DOM et de leurs styles. Les tests les retirent en sens inverse pour vérifier les octets de la référence. Le client Rust applique le nom **GLPI Pilot** au démarrage et dans la fenêtre. La clé de stratégie existante et les formats d’échange historiques sont conservés.
+
+## Reprendre les fenêtres au lancement
+
+La fermeture normale du bureau retient la fenêtre principale, les onglets interactifs détachés, leurs rectangles, leur état agrandi et la section active. Dans **Répartir**, **Enregistrer la position des fenêtres** effectue la même sauvegarde immédiatement. Les trois emplacements de personnalisation conservent aussi les fenêtres. Rattacher toutes les fenêtres puis fermer le bureau permet de repartir avec les seuls onglets.
+
+Chaque combinaison de moniteurs garde sa dernière disposition, dans la limite de huit configurations par contexte et profil. À défaut de correspondance, le bureau reprend la plus récente. Les dimensions sont recalculées dans la surface de travail disponible. Les fenêtres d’un écran absent peuvent se superposer sur l’écran principal. Une fenêtre réduite revient en taille normale. La prévisualisation temporaire en lecture seule reste fermée.
+
+La sauvegarde locale protégée par Windows contient les clés des sections et la géométrie. Elle ne contient aucune saisie, ligne de ticket, confirmation, identité de demandeur ni autorisation. La reprise repasse par les pages et les droits de la session courante. Une seule ouverture locale est admise par clé enregistrée et visite autorisée. Un changement de contexte, une modale ou une interaction de l’opérateur interrompt la reprise. La simulation et le profil utilisateur n’enregistrent pas ces dispositions.
+
+Sur un paquet isolé, exécuter **Check.ps1** avec `-InteractiveDesktop -Tabs -SaveWindows`. Relancer avec `-InteractiveDesktop -Tabs -RestoreWindowsFrom` suivi du premier dossier de rapports et avec un nouveau dossier pour `-Reports`. Le second processus reçoit uniquement le fichier de géométrie du banc. Comparer les lignes `native tile` et `native resumed` sur deux écrans. Répéter la seconde étape sur un seul écran et vérifier que les six rectangles restent dans la zone utile.
 
 ## Essayer la disposition hors connexion
 

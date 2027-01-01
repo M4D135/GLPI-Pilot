@@ -1,5 +1,6 @@
 //! Alt+Space opens the Windows system menu. Only our own top-level
 //! window is moved. Device IDs never come from page content.
+pub(super) mod layout;
 use super::*;
 use crate::{team, workspace};
 use serde::{Deserialize, Serialize};

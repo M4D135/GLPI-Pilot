@@ -7,17 +7,29 @@ use windows::core::Result as WinResult;
 #[derive(Default)]
 struct Gate {
     name: RefCell<String>,
+    restore: RefCell<Option<(String, Instant)>>,
     frames: RefCell<std::collections::BTreeMap<String, HWND>>,
     generation: Cell<u64>,
 }
 
 impl Gate {
     fn accepts(&self, user: bool, source: &str, uri: &str, name: &str) -> bool {
-        user && !self.frames.borrow().contains_key(name)
-            && source == PAGE
-            && uri == "about:blank"
-            && !name.is_empty()
-            && *self.name.borrow() == name
+        if self.frames.borrow().contains_key(name)
+            || source != PAGE
+            || uri != "about:blank"
+            || name.is_empty()
+            || *self.name.borrow() != name
+        {
+            return false;
+        }
+        // Ordinary popups still require a gesture. A native, saved layout can
+        // admit one local blank document for this exact authorized visit.
+        let restored = self
+            .restore
+            .borrow_mut()
+            .take()
+            .is_some_and(|(key, start)| key == name && start.elapsed() < Duration::from_secs(8));
+        user || restored
     }
 }
 
@@ -104,7 +116,14 @@ impl Requests {
         // live until their own tab closes or the shared session is revoked.
         self.gate.name.replace(name);
     }
+    pub(crate) fn restore_once(&self, name: String) {
+        self.gate.restore.replace(Some((name, Instant::now())));
+    }
+    pub(crate) fn end_restore(&self) {
+        self.gate.restore.borrow_mut().take();
+    }
     pub(crate) fn suspend(&self) {
+        self.end_restore();
         self.gate.name.borrow_mut().clear();
         self.gate
             .generation
@@ -332,6 +351,18 @@ mod tests {
         assert!(!gate.accepts(true, PAGE, blank, name));
     }
 
+    #[test]
+    fn saved_frame_admission_is_local_scoped_and_single_use() {
+        let g = Gate::default();
+        let name = "GLPI_records_1";
+        g.name.replace(name.into());
+        g.restore.replace(Some((name.into(), Instant::now())));
+        assert!(!g.accepts(false, "https://demo.invalid/", "about:blank", name));
+        assert!(!g.accepts(false, PAGE, "about:blank", "GLPI_home_1"));
+        assert!(!g.accepts(false, PAGE, "https://demo.invalid/", name));
+        assert!(g.accepts(false, PAGE, "about:blank", name));
+        assert!(!g.accepts(false, PAGE, "about:blank", name));
+    }
     #[test]
     fn six_admissions_are_independent_and_a_revocation_cancels_the_batch() {
         let gate = Rc::new(Gate::default());

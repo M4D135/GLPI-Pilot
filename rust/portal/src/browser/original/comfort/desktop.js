@@ -55,6 +55,7 @@ function mountPilotDesk(){
    drag=null;hint.hidden=true;bar.querySelectorAll('.gp-insert').forEach(n=>n.classList.remove('gp-insert'))
  }
  function clear(expire=false){
+   restoreTurn++;
    if(expire)floating.expire();else floating.backAll(true);
    context.hidden=true;context.textContent='';selected.hidden=true;lead.textContent='';views.replaceChildren();
    close();cancel();stopWidth();readouts.clear();serial++;model=null;tabs.replaceChildren();
@@ -88,6 +89,7 @@ function mountPilotDesk(){
      const next=await sessionApi.call('pilot.desktop',{revision:rev,request});
      if(turn!==serial||rev!==state.session.revision||next.active!==current)return;
      model=next;render();
+     if(next.windows)void restoreWindows(next.windows);
      if(['load','defaults'].includes(request.op)){
        for(const tab of readouts.keys())if(!next.tabs.includes(tab))readouts.delete(tab);
        content.querySelector('.gp-trio')?.dispatchEvent(new CustomEvent('pilot:ticket-layout',{detail:'trio'}))
@@ -178,6 +180,51 @@ function mountPilotDesk(){
    return floating.active(tab)?action('copy','Rattacher la fenêtre',()=>{close();floating.back(tab)}):
      action('external','Détacher dans une fenêtre interactive',()=>floating.open(),{title:'Alt + Maj + D',dataset:{interactive:current}})
  }
+ let restoreTurn=0;
+ const nativeWindows=(request,revision=state.session.revision)=>sessionApi.call('pilot.desktop',{revision,request});
+ async function saveWindows(){
+   close();
+   try{
+     if((await nativeWindows({op:'saveWindows'}))?.saved)notify('Position des fenêtres enregistrée sur ce poste.')
+   }catch(e){notify(e.message,'danger')}
+ }
+ async function restoreWindows(plan){
+   const rev=state.session.revision, turn=++restoreTurn;
+   const cancelled=()=>turn!==restoreTurn||state.session.revision!==rev||changingContext||profileReloading||
+      document.querySelector('dialog[open]')||dirtyEditor||startupCollectionRunning;
+   const stop=()=>{if(turn===restoreTurn)restoreTurn++};
+   const ready=async test=>{
+     const start=performance.now();
+     while(!cancelled()&&performance.now()-start<10000){
+       if(test())return true;
+       await new Promise(resolve=>setTimeout(resolve,40))
+     }
+     return false
+   };
+   const valid=id=>!!title(id)&&registry.has(id);
+   const visit=async id=>{
+     if(cancelled()||!valid(id))return false;
+     if(current!==id)await navigate(id);
+     return ready(()=>current===id&&model?.active===id&&!blocked())
+   };
+   for(const event of ['pointerdown','keydown'])window.addEventListener(event,stop,true);
+   try{
+     const ids=plan.tabs.filter(valid).sort((a,b)=>Number(a===plan.active)-Number(b===plan.active));
+     for(const id of ids){
+       if(!await visit(id))break;
+       const request=await nativeWindows({op:'reopen',tab:id},rev);
+       if(cancelled()||request?.tab!==id||current!==id)break;
+       floating.open(true);
+       if(!await ready(()=>floating.mounted(id)))break
+     }
+     if(!cancelled()&&valid(plan.active)&&!floating.active(plan.active))await visit(plan.active);
+     if(!cancelled()&&ids.some(id=>!floating.mounted(id)))notify('Certaines fenêtres restent dans le bureau.','info')
+   }catch(e){if(!cancelled())notify(e.message,'danger')}
+   finally{
+     for(const event of ['pointerdown','keydown'])window.removeEventListener(event,stop,true);
+     if(state.session.revision===rev)await nativeWindows({op:'endRestore'},rev).catch(()=>{})
+   }
+ }
  function arrange(anchor){
    const trio=content.querySelector('.gp-trio');
    const layout=detail=>{close();trio.dispatchEvent(new CustomEvent('pilot:ticket-layout',{detail}))};
@@ -186,6 +233,7 @@ function mountPilotDesk(){
      action('settings','Personnaliser le bureau…',customize),
      ...(selection()?[btn('Ouvrir la sélection dans Relais',()=>{close();return share()})]:[]),
      windowAction(),
+     ...(window.chrome?.webview?[action('copy','Enregistrer la position des fenêtres',saveWindows,{dataset:{saveWindows:'1'}})]:[]),
      ...(floating.count()?[action('copy','Tout rattacher ('+floating.count()+')',()=>{close();floating.backAll()})]:[]),
      action('external','Détacher en lecture seule',()=>project('detach'),{disabled:!model.available}),
      action('copy','Fermer la fenêtre de lecture',()=>project('attach')),
