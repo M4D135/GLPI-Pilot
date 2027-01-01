@@ -13,6 +13,7 @@ pub(super) use view::observe;
 #[cfg(test)]
 mod tests;
 
+const AUDIENCE: &str = "La visibilité du formulaire GLPI ne correspond pas au brouillon ou reste inconnue. Vérifiez le formulaire et relisez-le. Aucun envoi.";
 const CURRENT: &str =
     "Cette action exige un relevé GLPI actuel dont la recherche et le contexte sont confirmés.";
 const EXPIRED: &str = "Aperçu absent, expiré ou déjà consommé. Aucun envoi n’a été effectué.";
@@ -28,8 +29,9 @@ pub(super) struct Context<'a, 'b> {
     pub session: &'a Value,
     pub registry: &'a Value,
 }
-fn draft_fingerprint(row: &Value) -> String {
-    crate::hash(row["followupDraft"].as_str().unwrap_or_default())
+fn draft_fingerprint(work: &Work<'_>, row: &Value) -> String {
+    let source = work.file.and_then(|f| f.calendar_scope());
+    crate::hash(json!([work.identity, source, row["followupDraft"]]).to_string())
 }
 pub(super) struct Pending {
     draft: String,
@@ -149,6 +151,26 @@ impl Context<'_, '_> {
             return Err(CHANGED);
         }
         let (form, other) = view::one(&binding, &adapter, fields)?;
+        // An optional editing constraint can narrow the observed permission.
+        // Never set the privacy control in GLPI to satisfy a local choice.
+        let mut matched = None;
+        if let Some(expected) = a.get("expectedVisibility") {
+            let actual = match form.visibility {
+                Visibility::Private => "private",
+                Visibility::Requester => "public",
+                Visibility::Unknown => return Err(AUDIENCE),
+            };
+            if expected != actual
+                || !matches!(
+                    form.kind,
+                    glpi_pilot::ticket::actions::Kind::Followup
+                        | glpi_pilot::ticket::actions::Kind::Task
+                )
+            {
+                return Err(AUDIENCE);
+            }
+            matched = Some(actual);
+        }
         let start = Instant::now();
         let preview = Preview::prepare(&binding, &[form], raw, &token[..12], start).map_err(
             |why| match why {
@@ -176,9 +198,12 @@ impl Context<'_, '_> {
             binding.ticket,
             expires.format("%H:%M:%S")
         );
-        let response = json!({"ticket":{"id":row["id"],"url":url},"token":token,"text":text,"operation":operation,"before":before,"after":after,"audience":audience,"effect":effect,"otherFields":other,"expiresAt":expires.to_utc().to_rfc3339()});
+        let mut response = json!({"ticket":{"id":row["id"],"url":url},"token":token,"text":text,"operation":operation,"before":before,"after":after,"audience":audience,"effect":effect,"otherFields":other,"expiresAt":expires.to_utc().to_rfc3339()});
+        if let Some(actual) = matched {
+            response["verifiedVisibility"] = json!(actual);
+        }
         Ok(Pending {
-            draft: draft_fingerprint(row),
+            draft: draft_fingerprint(self.work, row),
             deadline: start + std::time::Duration::from_secs(120),
             response,
             key: key.into(),

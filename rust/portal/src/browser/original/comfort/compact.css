@@ -86,3 +86,15 @@ dialog[data-pilot-audience="private"] .modal-body { border-inline-start-style:do
 dialog[data-pilot-audience="call"] .modal-body { border-inline-start-style:dashed }
 dialog[data-pilot-audience="new"] .modal-body { border-inline-start-style:dotted }
 dialog[data-pilot-audience] pre { white-space:pre-wrap; overflow-wrap:anywhere }
+
+.pilot-reply, .work-write-plan[data-visibility] {
+  border:1px solid var(--border, currentColor);
+  border-inline-start:5px solid var(--muted, currentColor);
+  border-radius:8px;
+  padding:12px;
+}
+:is(.pilot-reply,.work-write-plan)[data-visibility="public"] {border-inline-start-color:var(--accent, #1677c7)}
+:is(.pilot-reply,.work-write-plan)[data-visibility="private"] {border-inline-start:6px double #c27a1b}
+.pilot-reply [data-audience][aria-pressed="true"] {outline:2px solid currentColor;outline-offset:1px}
+.pilot-reply [hidden] {display:none}
+.pilot-reply .work-editor {width:100%; min-width:0}

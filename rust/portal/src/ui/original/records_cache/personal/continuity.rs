@@ -101,6 +101,23 @@ pub(super) fn run(work: &Work<'_>, op: &str, a: &Value, base: &Path) -> Local<Va
     if op == "pilot.notes" {
         return notes::compose(payload);
     }
+    // The last text typed into an action can already have been sent. Keep
+    // it separate from unsent Ctrl+K drafts, and never broaden its audience.
+    if let Some(name) = action.strip_prefix("reply.") {
+        let (kind, verb) = name.split_once('.').ok_or(BAD)?;
+        if !matches!(kind, "followup" | "task")
+            || !matches!(verb, "save" | "load")
+            || !matches!(payload["visibility"].as_str(), Some("public" | "private"))
+        {
+            return Err(BAD);
+        }
+        return drafts::call(
+            &base.join("saisies-actions"),
+            &format!("reply:{kind}:{owner}"),
+            verb,
+            payload,
+        );
+    }
     if let Some(verb) = action.strip_prefix("marker.") {
         if !matches!(verb, "load" | "save" | "delete") || payload["visibility"] != "private" {
             return Err(BAD);
@@ -226,6 +243,71 @@ mod tests {
         assert_eq!(
             request("Ada", Role::Tech, "save", save(11)).unwrap()["version"],
             1
+        );
+        let answer = json!({"ticket":11,"visibility":"private"});
+        let reply = "reply.followup.load";
+        assert!(
+            request("Ada", Role::Tech, reply, answer.clone())
+                .unwrap()
+                .is_null()
+        );
+        let mut sample = save(11);
+        sample["text"] = json!("Strictement interne");
+        assert_eq!(
+            request("Ada", Role::Tech, "reply.followup.save", sample.clone()).unwrap()["version"],
+            1
+        );
+        assert!(request("Ada", Role::Tech, "reply.followup.save", sample).is_err());
+        assert_eq!(
+            request("Ada", Role::Tech, reply, answer.clone()).unwrap()["text"],
+            "Strictement interne"
+        );
+        assert!(
+            request(
+                "Ada",
+                Role::Tech,
+                reply,
+                json!({"ticket":11,"visibility":"public"})
+            )
+            .unwrap()
+            .is_null()
+        );
+        assert!(
+            request(
+                "Ada",
+                Role::Tech,
+                reply,
+                json!({"ticket":33,"visibility":"private"})
+            )
+            .unwrap()
+            .is_null()
+        );
+        assert!(
+            request("Ada", Role::Tech, "reply.task.load", answer.clone())
+                .unwrap()
+                .is_null()
+        );
+        assert!(
+            request("Ada", Role::Admin, reply, answer.clone())
+                .unwrap()
+                .is_null()
+        );
+        assert!(
+            request("Alan", Role::Tech, reply, answer.clone())
+                .unwrap()
+                .is_null()
+        );
+        assert!(request("Ada", Role::User, reply, answer.clone()).is_err());
+        assert!(request("Ada", Role::Tech, "reply.followup.delete", answer.clone()).is_err());
+        assert!(request("Ada", Role::Tech, "reply.solution.load", answer.clone()).is_err());
+        assert!(
+            request(
+                "Ada",
+                Role::Tech,
+                reply,
+                json!({"ticket":11,"visibility":"new"})
+            )
+            .is_err()
         );
         let items = request("Ada", Role::Tech, "list", json!({})).unwrap();
         assert_eq!(items["items"][0]["ticket"], 11);

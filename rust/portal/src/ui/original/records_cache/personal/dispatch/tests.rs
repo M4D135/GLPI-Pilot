@@ -313,3 +313,54 @@ fn dispatch_rejects_an_unavailable_source_or_dossier_before_accessing_any_form()
         assert_eq!(attempt.err(), Some(expected));
     }
 }
+
+#[test]
+fn atelier_rp02_bind_the_intended_audience_to_the_observed_form_before_preview() {
+    let data = fixture();
+    let case = &data["cases"][0];
+    let (file, settings, registry) = setup(case);
+    let work = work(case, &file, &settings, Role::Tech);
+    let ctx = Context {
+        work: &work,
+        doc: &case["doc"],
+        session: &case["session"],
+        registry: &registry,
+    };
+    for kind in ["followup", "task"] {
+        let call = case["calls"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|c| c["input"]["adapterKey"] == kind && c["result"]["audience"].is_string())
+            .unwrap();
+        for page in ["public", "private", "unknown"] {
+            for wanted in ["private", "public", "", "unknown"] {
+                let mut a = arguments(call);
+                a["expectedVisibility"] = json!(wanted);
+                let mut cleared = false;
+                let result = ctx.preview(
+                    &a,
+                    &case["inspection"],
+                    || cleared = true,
+                    |_| Ok((binding(&work), observations(&data["forms"], page))),
+                    team::guid().unwrap(),
+                );
+                assert!(cleared);
+                if wanted == page && page != "unknown" {
+                    let pending = result.unwrap();
+                    assert_eq!(pending.response["verifiedVisibility"], page);
+                    assert_eq!(
+                        pending.response["audience"],
+                        if page == "public" {
+                            "Visible par le demandeur"
+                        } else {
+                            "Privé : le demandeur ne verra pas ce message"
+                        }
+                    );
+                } else {
+                    assert_eq!(result.err(), Some(AUDIENCE));
+                }
+            }
+        }
+    }
+}

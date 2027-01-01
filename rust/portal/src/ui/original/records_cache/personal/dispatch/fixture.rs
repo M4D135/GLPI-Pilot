@@ -74,7 +74,14 @@ pub(in crate::ui::original) fn check_confirmations(browser: &Browser) -> Local<(
                 .as_array()
                 .and_then(|list| list.iter().find(|f| f["adapter"]["kind"] == kind))
                 .ok_or(CHANGED)?;
-            let a = json!({"ticketKey":key,"adapterKey":candidate["adapter"]["key"],"value":value});
+            let mut a =
+                json!({"ticketKey":key,"adapterKey":candidate["adapter"]["key"],"value":value});
+            if kind == "followup" {
+                a["expectedVisibility"] = json!("private");
+            }
+            if kind == "task" {
+                a["expectedVisibility"] = json!("public");
+            }
             let work = Work {
                 role,
                 revision: 7,
@@ -92,7 +99,15 @@ pub(in crate::ui::original) fn check_confirmations(browser: &Browser) -> Local<(
                 registry: &before.registry,
             };
             let id = team::guid()?;
+            if i == 0 {
+                changed_after_preview(&ctx, &a, &forms, browser)?;
+            }
             let preview = ctx.preview(&a, &forms, || {}, |_| observe(browser), id.clone())?;
+            if !a["expectedVisibility"].is_null()
+                && preview.response["verifiedVisibility"] != a["expectedVisibility"]
+            {
+                return Err("Visibilité non vérifiée sur le formulaire fictif.");
+            }
             if posts() != expected_posts || preview.response["token"] != id {
                 return Err("Aperçu avec effet de bord.");
             }
@@ -164,7 +179,7 @@ pub(in crate::ui::original) fn check_confirmations(browser: &Browser) -> Local<(
                 || stages.into_inner() != ["sending", expected]
                 || after.registry["receipts"][i] != receipt
                 || after.document["tickets"][0]["followupDraft"]
-                    != if i <= 3 { "Contrôle isolé" } else { "" }
+                    != if i <= 5 { "Contrôle isolé" } else { "" }
             {
                 return Err("Relecture ou journal incorrect après la soumission fictive.");
             }
@@ -188,4 +203,70 @@ pub(in crate::ui::original) fn check_confirmations(browser: &Browser) -> Local<(
     })();
     std::fs::remove_dir_all(&root).map_err(|_| BAD)?;
     result
+}
+
+// Only the intercepted fixture reaches this probe. No submit callback is
+// installed. Prove the pre-flight check rejects each change before the intent.
+fn changed_after_preview(
+    ctx: &Context<'_, '_>,
+    args: &Value,
+    forms: &Value,
+    browser: &Browser,
+) -> Local<()> {
+    if !browser.is_fixture_view() {
+        return Err(PROFILE);
+    }
+    let mut wrong = args.clone();
+    wrong["expectedVisibility"] = json!("public");
+    if ctx
+        .preview(&wrong, forms, || {}, |_| observe(browser), team::guid()?)
+        .err()
+        != Some(AUDIENCE)
+    {
+        return Err("Un brouillon public a été accepté sur le formulaire interne.");
+    }
+    for (mutation, reset) in [
+        (
+            "privacy.value='0';return true;",
+            "privacy.value='1';return true;",
+        ),
+        (
+            "privacy.form.querySelector('button').disabled=true;return true;",
+            "privacy.form.querySelector('button').disabled=false;return true;",
+        ),
+        (
+            r#"const file=document.createElement('input');
+        file.type='file';file.name='upload';file.id='pilot-test-attachment';
+        const bag=new DataTransfer();
+        bag.items.add(new File(['fixture'],'exemple.txt',{type:'text/plain'}));
+        file.files=bag.files;privacy.form.append(file);return file.files.length===1;"#,
+            "document.getElementById('pilot-test-attachment').remove();return true;",
+        ),
+    ] {
+        let pending = ctx.preview(args, forms, || {}, |_| observe(browser), team::guid()?)?;
+        let alter = |script: &str| {
+            browser.evaluate(format!("(()=>{{const privacy=document.getElementById('privacy');if(!privacy?.form)return false;{script}}})()"))==Some(json!(true))
+        };
+        if !alter(mutation) {
+            return Err("Échec du changement de formulaire fictif.");
+        }
+        let result = pending.preview.confirm(
+            true,
+            || {
+                let (now, rows) = observe(browser).ok()?;
+                let (form, _) = view::one(&now, &pending.adapter, rows).ok()?;
+                Some((now, vec![form]))
+            },
+            Instant::now,
+            |_, _| false,
+            |_, _| (),
+        );
+        if !alter(reset)
+            || !matches!(result, Err(Refusal::Changed | Refusal::Unavailable))
+            || posts() != 0
+        {
+            return Err("Un changement après aperçu n’a pas bloqué la confirmation.");
+        }
+    }
+    Ok(())
 }

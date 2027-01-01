@@ -27,3 +27,11 @@ Le lot 79 sépare les incidents du site des dossiers de l’appelant. Une liste 
 Le compte rendu permet de choisir le ticket de destination. Toute modification invalide l’aperçu. Après confirmation, un brouillon de nouvelle demande conserve la description à part, sous le ticket ayant servi de point de départ. Le bouton n’ouvre aucun formulaire distant et ne soumet aucune donnée. La nouvelle demande reste un brouillon local.
 
 Le contrôle Windows du lot 79 a vérifié la sélection entre homonymes, le masquage des informations d’un autre site, la séparation entre note et description et le refus de réutiliser une confirmation après changement de cible. Edge a rejoué le bandeau embarqué avec des données fictives. AP01 et AP02 sont vérifiées dans ce périmètre.
+
+## Suivis, tâches et reçus du lot 81
+
+La fiche demande de choisir entre note interne et réponse publique pour un suivi ou une tâche. Ce choix contraint l’aperçu. Il ne modifie aucun champ de confidentialité du serveur. L’inspecteur lit le formulaire et le client refuse toute divergence ou visibilité indéterminée. Un changement de visibilité prépare un nouveau champ sans reprendre le texte, les pièces jointes ou la pile d’annulation. Le changement de profil ferme l’aperçu.
+
+Les saisies sont conservées dans un espace chiffré par contexte, identité, rôle, ticket, type d’action et visibilité. Elles restent séparées des brouillons génériques et de la liste des textes non envoyés. La dernière saisie peut avoir déjà été envoyée. Sa reprise nécessite une action explicite et invite à vérifier les reçus. Une sauvegarde refusée empêche le changement de visibilité et laisse le texte à l’écran.
+
+Le parcours Edge de la fenêtre vérifie les changements de visibilité, un refus de sauvegarde, une réponse tardive, les aperçus et les trois issues de rapprochement après coupure. Il utilise un interlocuteur fictif. La lecture du vrai formulaire du site de test relève du parcours WebView2 isolé. Ce dernier ajoute successivement un changement de visibilité, un retrait de la commande et une pièce jointe fictive entre l’aperçu et le contrôle précédant la confirmation. Il vérifie que le nombre de soumissions reste nul pour ces trois essais.

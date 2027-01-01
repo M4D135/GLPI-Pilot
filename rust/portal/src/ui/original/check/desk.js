@@ -398,6 +398,138 @@
       if(top().querySelector('table')||!top().textContent.includes('Incomplet'))fail();
     } finally {page.abort();grid.remove();}
     if(top())fail();
+    window.pilotDeskCheck='actions et reçus';
+    {
+      const {renderActions}=await import('/js/pages/workplace-actions.js');
+      const root=document.createElement('section'), controller=new AbortController();
+      document.body.append(root);
+      const ticket={personal:{key:'local42',id:'42',followupDraft:'Ancien texte sans visibilité'}};
+      const logs=[],errors=[],saved=new Map(),previews=[];
+      let mismatch=false,failWrite=false,waitForReply=false,proceed,lateRead,delayed=false,wrongTarget=false;
+      const messages=[
+        'Référence et texte retrouvés ensemble dans le traitement. Vérifiez le suivi avant de décider. Aucun renvoi.',
+        'Référence absente des suivis lisibles. L’envoi reste incertain, sans nouvelle tentative.',
+        'Référence repérée, contenu différent ou plusieurs occurrences. Statut incertain.'
+      ];
+      const receipts=messages.map((message,i)=>({id:'recu'+i,state:i?'unknown':'pending',operation:'Suivi',
+        message:'Vérifiez cet envoi.',requestedAt:'2026-12-30T09:30:00+01:00'}));
+      const api={call:async (op,a)=>{
+        logs.push(op);
+        if(op==='workplace.actions.get')return {canWrite:true,candidates:[{key:'form',kind:'followup',name:'Suivi'}],receipts};
+        if(op==='pilot.draft'&&a.revision===4&&a.payload.ticket===42){
+          const {visibility,expected}=a.payload, prev=saved.get(visibility);
+          if(a.action==='reply.followup.load')return prev||null;
+          if(a.action==='reply.followup.save'&&expected===(prev?.version??0)){
+            if(failWrite)throw Error('Conservation refusée');
+            const row={...a.payload,version:expected+1};
+            saved.set(visibility,row);
+            return row;
+          }
+        }
+        if(op==='workplace.actions.invalidate')return {};
+        if(op==='workplace.actions.preview'&&a.ticketKey==='local42'&&a.adapterKey==='form'){
+          previews.push(a);
+          if(waitForReply)await new Promise(r=>{proceed=r;});
+          return {ticket:{id:wrongTarget?99:42,url:'https://demo.invalid/'},operation:'Suivi',after:a.value,
+            token:'local',expiresAt:new Date(Date.now()+90000).toISOString(),
+            verifiedVisibility:mismatch?'private':a.expectedVisibility};
+        }
+        if(op==='workplace.actions.recheck'&&a.ticketKey==='local42'){
+          const i=receipts.findIndex(r=>r.id===a.receiptId);
+          if(delayed)await new Promise(r=>{lateRead=r;});
+          if(i>=0)return {message:messages[i]};
+        }
+        fail();
+      }};
+      const context={api,state:{session:{...session,profile:{active:'tech'}}},signal:controller.signal,notify:value=>errors.push(value)};
+      const pick=async (label,where=root)=>{
+        const b=[...where.querySelectorAll('button')].find(x=>x.textContent.trim()===label&&!x.hidden&&!x.disabled);
+        if(!b)fail();
+        b.click();
+        await tick();
+      };
+      const box=()=>root.querySelector('.pilot-reply');
+      const text=()=>box().querySelector('textarea');
+      function type(value){
+        text().value=value;
+        text().dispatchEvent(new Event('input',{bubbles:true}));
+      }
+      const close=await renderActions(context,root,ticket,null,{reply:true});
+      try{
+        window.pilotDeskCheck='RP03 après interruption';
+        const records=[...root.querySelectorAll('details.work-receipt')];
+        if(records.length!==3||logs.length!==1)fail();
+        for(const [i,row] of records.entries()){
+          await pick('Relire et rapprocher cet envoi',row);
+          if(!row.textContent.includes(messages[i])||!row.textContent.includes('À vérifier')||
+              messages.some((m,j)=>j!==i&&row.textContent.includes(m)))fail();
+        }
+        if(logs.filter(x=>x==='workplace.actions.recheck').length!==3)fail();
+        delayed=true;
+        const recheck=records[0].querySelector('button');
+        recheck.click();recheck.click();await tick();
+        if(logs.filter(x=>x==='workplace.actions.recheck').length!==4)fail();
+        ticket.personal.key='other';
+        lateRead();await tick();
+        if(records[0].textContent.includes(messages[0]))fail();
+        ticket.personal.key='local42';delayed=false;
+        window.pilotDeskCheck='RP02 saisie privée';
+        if(!box()||text())fail();
+        await pick('Note interne');
+        const original=text();
+        if(original.value||box().dataset.visibility!=='private')fail();
+        type('Interne uniquement');
+        text().setSelectionRange(2,7,'backward');
+        failWrite=true;
+        await pick('Réponse publique');
+        if(text()!==original||text().value!=='Interne uniquement'||errors.pop()!=='Conservation refusée')fail();
+        failWrite=false;
+        await pick('Réponse publique');
+        window.pilotDeskCheck='RP02 changement';
+        if(original.isConnected||original.value||text().value||box().dataset.visibility!=='public'||
+            box().querySelector('input[type=file]')||saved.get('private')?.text!=='Interne uniquement')fail();
+        type('Réponse du service');
+        mismatch=true;
+        await pick('Prévisualiser l’action…');
+        if(top()||!errors.pop()?.includes('Visibilité non confirmée')||text().value!=='Réponse du service')fail();
+        window.pilotDeskCheck='RP02 changement pendant la préparation';
+        mismatch=false;
+        wrongTarget=true;
+        await pick('Prévisualiser l’action…');
+        if(top()||!errors.pop()?.includes('ne porte pas sur ce ticket'))fail();
+        wrongTarget=false;
+        waitForReply=true;
+        await pick('Prévisualiser l’action…');
+        type('Réponse revue');
+        proceed();await tick();
+        if(top()||!errors.pop()?.includes('Visibilité non confirmée'))fail();
+        waitForReply=false;
+        window.pilotDeskCheck='RP02 aperçu public';
+        await pick('Prévisualiser l’action…');
+        if(!top()?.querySelector('.work-write-plan[data-visibility="public"]')||
+           !top().textContent.includes('Réponse revue')||top().textContent.includes('Interne uniquement')||
+           previews.some(x=>x.expectedVisibility!=='public'||x.value.includes('Interne')))fail();
+        await click('Fermer');
+        await pick('Note interne');
+        if(text().value||saved.get('public')?.text!=='Réponse revue')fail();
+        await pick('Reprendre la dernière saisie');
+        if(text().value!=='Interne uniquement'||text().selectionStart!==2||
+          text().selectionEnd!==7||text().selectionDirection!=='backward')fail();
+        await pick('Prévisualiser l’action…');
+        if(!top()?.querySelector('.work-write-plan[data-visibility="private"]')||
+           top().textContent.includes('Réponse revue')||previews.at(-1).expectedVisibility!=='private')fail();
+        delayed=true;
+        recheck.click();await tick();
+        context.state.session.profile.active='user';
+        window.dispatchEvent(new Event('pilot:identity-display'));
+        await tick();
+        lateRead();await tick();
+        if(top()||text()||root.textContent.includes('Interne uniquement')||records[0].textContent.includes(messages[0]))fail();
+        if(errors.length||ticket.personal.followupDraft!=='Ancien texte sans visibilité'||
+           logs.some(op=>!['workplace.actions.get','workplace.actions.recheck','workplace.actions.preview',
+                          'workplace.actions.invalidate','pilot.draft'].includes(op)))fail();
+      }finally{await close();controller.abort();root.remove();}
+    }
     window.pilotDeskCheck='ok';
   })().catch(()=>{window.pilotDeskCheck='failed '+window.pilotDeskCheck;});
   return true;

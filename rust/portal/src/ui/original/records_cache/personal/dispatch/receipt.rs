@@ -25,12 +25,19 @@ fn matching_draft(after: &str, draft: &str) -> bool {
             .map_or(sent.as_str(), |(raw, _)| raw)
             == plain(draft)
 }
-fn annotate(doc: &mut Value, key: &str, text: &str, receipt: &Value) -> Local<()> {
+fn annotate(
+    doc: &mut Value,
+    key: &str,
+    text: &str,
+    receipt: &Value,
+    legacy_draft: bool,
+) -> Local<()> {
     let i = index(doc, &json!({"ticketKey":key}))?;
     let row = &mut doc["tickets"][i];
     let message = receipt["message"].as_str().ok_or(BAD)?;
     row["lastActionReceipt"] = Value::String(sections::clip([text, "\n\n", message], 39000).0);
-    if receipt["state"] == "verified"
+    if legacy_draft
+        && receipt["state"] == "verified"
         && matching_draft(
             receipt["after"].as_str().ok_or(BAD)?,
             row["followupDraft"].as_str().unwrap_or_default(),
@@ -129,7 +136,7 @@ impl Context<'_, '_> {
             Ok(())
         };
         let row = self.row(&json!({"ticketKey":key}))?;
-        if draft_fingerprint(row) != draft {
+        if draft_fingerprint(self.work, row) != draft {
             return Err(
                 "Le brouillon a changé depuis l’aperçu. Vérifiez le texte avant de confirmer.",
             );
@@ -232,7 +239,10 @@ impl Context<'_, '_> {
         rows.push(receipt.clone());
         validation::receipts(&registry["receipts"], key)?;
         let mut doc = self.doc.clone();
-        annotate(&mut doc, key, text, &receipt)?;
+        // A confirmed scoped reply never consumes a different editor's draft,
+        // even when the words happen to be identical.
+        let legacy_draft = response.get("verifiedVisibility").is_none();
+        annotate(&mut doc, key, text, &receipt, legacy_draft)?;
         store.commit_private(
             role,
             before,
@@ -264,7 +274,7 @@ impl Context<'_, '_> {
         }
         *last = receipt.clone();
         validation::receipts(&registry["receipts"], key)?;
-        annotate(&mut doc, key, text, &receipt)?;
+        annotate(&mut doc, key, text, &receipt, legacy_draft)?;
         store.commit_private(role, &stored, doc, None, Some(registry), guard)?;
         stage(id, outcome)?;
         Ok(receipt)

@@ -40,8 +40,8 @@ RE08	Solutions suivies dans le temps	à examiner	—	—	—
 RE09	Pourquoi aucun résultat	à examiner	—	—	—
 RE10	Remonter la chaîne d’une panne	à examiner	—	—	—
 RP01	Dernier contrôle avant envoi	partielle	ui/original/records_cache/personal/review.rs	ui/original/records_cache/personal/review.rs	Contrôle local du texte. Vérifier les destinataires, les droits et la relecture avant confirmation.
-RP02	Séparation public et privé	partielle	browser/original/comfort/desk.js	ui/original/drafts.rs	Séparation des magasins et des aperçus. Contrôler le changement de visibilité et les pièces jointes sur la fiche.
-RP03	Reçu après coupure	partielle	ui/original/records_cache/personal/dispatch/receipt.rs	ui/original/records_cache/personal/dispatch/receipt/recovery.rs	Rapprochement après coupure testé sur trois états. Vérifier la restitution dans la fenêtre.
+RP02	Séparation public et privé	partielle	browser/original/comfort/answers.js	ui/original/check/desk.js	Saisies séparées, reprise volontaire, contrôle du formulaire et de la visibilité. Vérifier la pièce jointe dans la fenêtre privée du banc.
+RP03	Reçu après coupure	partielle	ui/original/records_cache/personal/dispatch/receipt.rs	ui/original/records_cache/personal/dispatch/receipt/recovery.rs	Rapprochement après coupure testé sur trois états. Contrôle du rendu des reçus et de l’absence de renvoi ajouté à la recette Edge.
 RP04	Liste, fiche et brouillon	à examiner	—	—	—
 RP05	Frise des échanges	à examiner	—	—	—
 RP06	Gabarits à compléter	à examiner	—	—	—

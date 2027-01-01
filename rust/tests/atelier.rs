@@ -61,6 +61,10 @@ fn embedded_list_card_and_comparison_use_the_adapted_modules() {
         ),
         ("js/pages/analytics-history.js", "if (!verifiedPair(pair))"),
         ("js/command-palette.js", "text.selectionDirection"),
+        (
+            "js/pages/workplace-actions.js",
+            "expectedVisibility:intent.expectedVisibility",
+        ),
     ] {
         let raw = bundle::asset(name).unwrap();
         let actual = comfort::adapt(name, raw);

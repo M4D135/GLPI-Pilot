@@ -348,7 +348,128 @@ fn extension(key: &str) -> Option<&'static Extension> {
         ],
         include_str!("comfort/guide.js"),
     );
+    static ANSWERS: Extension = Extension::new(
+        &[
+            (
+                r###"  const hub = ticketControlHub(ctx, ticket, kind =>"###,
+                r###"  const writers=actionWriters(ctx,ticket,active,invalidate,()=>closing||busy||preparing||confirming,()=>previewDialog?.close());
+  let scoped=null;
+  const hub = ticketControlHub(ctx, ticket, kind =>"###,
+                1,
+            ),
+            (
+                r###"    invalidate(); selected = available().find(candidate => candidate.key === choice.value);"###,
+                r###"    invalidate(); selected = available().find(candidate => candidate.key === choice.value);
+    scoped=simulation?null:writers.forKind(selected?.kind||requestedKind);"###,
+                1,
+            ),
+            (
+                r###"...(written(requestedKind) ? [field('Texte à ajouter', text), saved] : [])"###,
+                r###"...(scoped?[scoped.panel]:written(requestedKind)?[field('Texte à ajouter', text), saved]:[])"###,
+                1,
+            ),
+            (
+                r###"drawEditor(() => [field(selected.kind === 'status'"###,
+                r###"drawEditor(() => [scoped?scoped.panel:field(selected.kind === 'status'"###,
+                1,
+            ),
+            (
+                r###"usesChoices(selected) ? null : saved, detail,"###,
+                r###"usesChoices(selected) || scoped ? null : saved, detail,"###,
+                1,
+            ),
+            (
+                r###"    const value = usesChoices(selected) ? assignment.value : text.value, adapterKey = selected.key;"###,
+                r###"    const writer=scoped, intent=writer?.input();
+    const value = usesChoices(selected) ? assignment.value : (intent?.value??text.value), adapterKey = selected.key;"###,
+                1,
+            ),
+            (
+                r###"      const result = await call(ctx, 'workplace.actions.preview', { ticketKey, adapterKey, value });"###,
+                r###"      if(writer) {
+        await writer.flush();
+        if(!active()||generation!==expectedGeneration||!intent.matches())return;
+      }
+      const result = await call(ctx, 'workplace.actions.preview', { ticketKey, adapterKey, value,
+        ...(intent?{expectedVisibility:intent.expectedVisibility}:{}) });
+      if(intent&&(!intent.matches()||result.verifiedVisibility!==intent.expectedVisibility)){
+        await ctx.api.call('workplace.actions.invalidate',{});
+        if(active())throw Error('Visibilité non confirmée. Relisez le formulaire. Aucun envoi.');
+        return;
+      }"###,
+                1,
+            ),
+            (
+                r###"      previewDialog = dialog(simulation ? 'Relire la modification simulée' : 'Relire l’action GLPI', content, ["###,
+                r###"      if(intent){
+        content.dataset.visibility=intent.expectedVisibility;
+        content.prepend(el('h3',{text:intent.title+' · Visibilité confirmée par le formulaire'}));
+      }
+      previewDialog = dialog(simulation ? 'Relire la modification simulée' : (intent?.title||'Relire l’action GLPI'), content, ["###,
+                1,
+            ),
+            (
+                r###"          if (previewToken !== result.token || Date.now() >= Date.parse(result.expiresAt))"###,
+                r###"          if (intent&&!intent.matches()) { invalidate(); close(); throw Error('Saisie modifiée. Recommencez l’aperçu.'); }
+          if (previewToken !== result.token || Date.now() >= Date.parse(result.expiresAt))"###,
+                1,
+            ),
+            (
+                r###"              if (receipt.state === 'verified' && !usesChoices(selected) && text.value === value) kept.accept('');"###,
+                r###"              if (receipt.state === 'verified' && !usesChoices(selected)){
+                if(intent)intent.received();
+                else if(text.value===value)kept.accept('');
+              }"###,
+                1,
+            ),
+            (
+                r###"    try { await kept.dispose(); } catch"###,
+                r###"    try { await writers.flush(); await kept.dispose(); writers.dispose(); } catch"###,
+                1,
+            ),
+            (
+                r###"    text.focus({ preventScroll: true });"###,
+                r###"    (scoped?.panel.querySelector('button')??text).focus({ preventScroll: true });"###,
+                1,
+            ),
+            (
+                "          await call(ctx, 'workplace.actions.review', { ticketKey, receiptId: receipt.id, confirmed: true }); state = await call(ctx, 'workplace.actions.get', { ticketKey }); if (active()) showReceipts();",
+                r###"          if(!writers.current()||!evidence.isConnected||closing||busy||confirming)return;
+          await call(ctx,'workplace.actions.review',{ticketKey,receiptId:receipt.id,confirmed:true});
+          if(!writers.current()||!evidence.isConnected)return;
+          const refreshed=await call(ctx,'workplace.actions.get',{ticketKey});
+          if(writers.current()&&evidence.isConnected){state=refreshed;showReceipts();}"###,
+                1,
+            ),
+            (
+                r###"          invalidate(); evidence.replaceChildren();"###,
+                r###"          if(!writers.current()||!evidence.isConnected||closing||busy||confirming)return;
+          invalidate(); evidence.replaceChildren(note('Vérification de la référence sur la fiche…'));"###,
+                1,
+            ),
+            (
+                r###"          if (active()) evidence.replaceChildren(note(result.message));"###,
+                r###"          if (writers.current()&&evidence.isConnected) evidence.replaceChildren(
+            el('strong',{text:'Rapprochement du ticket #'+ticket.personal.id}),note(result.message),
+            note('Le reçu reste incertain. Une correspondance est un indice. Aucun nouvel envoi.'));"###,
+                1,
+            ),
+            (
+                r###"          const result = await call(ctx, 'workplace.actions.recheck', { ticketKey, receiptId: receipt.id });"###,
+                r###"          let result;
+          try { result=await call(ctx,'workplace.actions.recheck',{ticketKey,receiptId:receipt.id}); }
+          catch(error) {
+            if(!writers.current()||!evidence.isConnected)return;
+            evidence.replaceChildren(note('Lecture impossible. Le résultat reste incertain, sans nouvel envoi.'));
+            throw error;
+          }"###,
+                1,
+            ),
+        ],
+        include_str!("comfort/answers.js"),
+    );
     Some(match key {
+        "js/pages/workplace-actions.js" => &ANSWERS,
         "js/pages/home-workspace.js" => &HOME,
         "js/pages/tickets-workspace.js" => &PATH,
         LIST => &RECORDS,
