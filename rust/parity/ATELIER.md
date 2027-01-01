@@ -4,9 +4,9 @@ Le registre [ATELIER.tsv](ATELIER.tsv) suit les 160 propositions indépendamment
 
 | État | Nombre |
 | --- | ---: |
-| vérifiée | 6 |
-| partielle | 4 |
-| à examiner | 150 |
+| vérifiée | 7 |
+| partielle | 6 |
+| à examiner | 147 |
 
 ## Écran compact
 
@@ -35,3 +35,11 @@ La fiche demande de choisir entre note interne et réponse publique pour un suiv
 Les saisies sont conservées dans un espace chiffré par contexte, identité, rôle, ticket, type d’action et visibilité. Elles restent séparées des brouillons génériques et de la liste des textes non envoyés. La dernière saisie peut avoir déjà été envoyée. Sa reprise nécessite une action explicite et invite à vérifier les reçus. Une sauvegarde refusée empêche le changement de visibilité et laisse le texte à l’écran.
 
 Le parcours Edge de la fenêtre vérifie les changements de visibilité, un refus de sauvegarde, une réponse tardive, les aperçus et les trois issues de rapprochement après coupure. Il utilise un interlocuteur fictif. La lecture du vrai formulaire du site de test relève du parcours WebView2 isolé. Ce dernier ajoute successivement un changement de visibilité, un retrait de la commande et une pièce jointe fictive entre l’aperçu et le contrôle précédant la confirmation. Il vérifie que le nombre de soumissions reste nul pour ces trois essais.
+
+## Contrôles de réponse du lot 83
+
+Le rejeu Windows du lot 82 a passé les contrôles de visibilité et de rapprochement, avec 87 appels de préparation et de confirmation, 45 de rapprochement et 35 de récupération. Le contrôle des reçus dans la fenêtre et la réouverture après interruption couvrent RP03. Une correspondance textuelle reste un indice.
+
+Le lot 83 ajoute une lecture de la fiche avant de présenter l’aperçu d’un suivi ou d’une tâche. Le navigateur compare le traitement, les acteurs, les droits et le formulaire. Ce premier contrôle ne reçoit ni le texte du brouillon ni le code de soumission. Le contrôle final recommence au moment de la confirmation. Le nom des destinataires de notification reste inconnu.
+
+La commande « Relire localement » vérifie le texte sur ce poste. Un rendez-vous peut être ajouté puis parcouru champ par champ. La détection tient compte des citations et des caractères sur deux unités UTF-16. Les champs obligatoires en attente bloquent l’aperçu. Une pièce annoncée sans fichier déclenche un avertissement. L’envoi de fichiers reste exclu.

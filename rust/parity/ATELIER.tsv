@@ -39,16 +39,16 @@ RE07	Série d’incidents probable	à examiner	—	—	—
 RE08	Solutions suivies dans le temps	à examiner	—	—	—
 RE09	Pourquoi aucun résultat	à examiner	—	—	—
 RE10	Remonter la chaîne d’une panne	à examiner	—	—	—
-RP01	Dernier contrôle avant envoi	partielle	ui/original/records_cache/personal/review.rs	ui/original/records_cache/personal/review.rs	Contrôle local du texte. Vérifier les destinataires, les droits et la relecture avant confirmation.
+RP01	Dernier contrôle avant envoi	partielle	ui/original/records_cache/personal/dispatch/view.rs	ui/original/check/desk.js	Lecture du formulaire et de la fiche avant aperçu et avant envoi. Destinataires de notification non fournis par la source.
 RP02	Séparation public et privé	partielle	browser/original/comfort/answers.js	ui/original/check/desk.js	Saisies séparées, reprise volontaire, contrôle du formulaire et de la visibilité. Vérifier la pièce jointe dans la fenêtre privée du banc.
-RP03	Reçu après coupure	partielle	ui/original/records_cache/personal/dispatch/receipt.rs	ui/original/records_cache/personal/dispatch/receipt/recovery.rs	Rapprochement après coupure testé sur trois états. Contrôle du rendu des reçus et de l’absence de renvoi ajouté à la recette Edge.
+RP03	Reçu après coupure	vérifiée	ui/original/records_cache/personal/dispatch/receipt.rs	ui/original/records_cache/personal/dispatch/receipt/recovery.rs	Réouverture, trois résultats de rapprochement, double clic, mauvaise cible et profil modifié sans renvoi dans les essais Windows du lot 82.
 RP04	Liste, fiche et brouillon	à examiner	—	—	—
 RP05	Frise des échanges	à examiner	—	—	—
-RP06	Gabarits à compléter	à examiner	—	—	—
+RP06	Gabarits à compléter	partielle	ui/original/records_cache/personal/review.rs	ui/original/check/desk.js	Rendez-vous à compléter. Navigation UTF-16 entre champs, sans aperçu tant que le modèle contient des champs vides.
 RP07	Tiroir de brouillons	à examiner	—	—	—
-RP08	Relecture en langage clair	à examiner	—	—	—
+RP08	Relecture en langage clair	partielle	ui/original/records_cache/personal/review.rs	ui/original/check/desk.js	Relecture locale sur demande, trois indications au plus, sans réécriture.
 RP09	Promesse vers l’agenda	à examiner	—	—	—
-RP10	Pièce jointe oubliée	à examiner	—	—	—
+RP10	Pièce jointe oubliée	partielle	ui/original/records_cache/personal/review.rs	ui/original/check/desk.js	Mention sans fichier signalée. Le formulaire avec une pièce sélectionnée demeure exclu des envois.
 DE01	Qui doit agir maintenant	à examiner	—	—	—
 DE02	Avant de créer un doublon	à examiner	—	—	—
 DE03	Une demande en quatre questions	à examiner	—	—	—

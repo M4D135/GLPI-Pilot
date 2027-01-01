@@ -417,11 +417,13 @@ fn extension(key: &str) -> Option<&'static Extension> {
                 r###"      const result = await call(ctx, 'workplace.actions.preview', { ticketKey, adapterKey, value });"###,
                 r###"      if(writer) {
         await writer.flush();
-        if(!active()||generation!==expectedGeneration||!intent.matches())return;
+        if(!active()||generation!==expectedGeneration||!intent.matches()||!await intent.review()||
+           !active()||generation!==expectedGeneration||!intent.matches())return;
       }
       const result = await call(ctx, 'workplace.actions.preview', { ticketKey, adapterKey, value,
         ...(intent?{expectedVisibility:intent.expectedVisibility}:{}) });
-      if(intent&&(!intent.matches()||result.verifiedVisibility!==intent.expectedVisibility)){
+      if(intent&&(!intent.matches()||result.verifiedVisibility!==intent.expectedVisibility||
+          !Number.isFinite(Date.parse(result.verifiedReadAt))||Date.parse(result.verifiedReadAt)>=Date.parse(result.expiresAt))){
         await ctx.api.call('workplace.actions.invalidate',{});
         if(active())throw Error('Visibilité non confirmée. Relisez le formulaire. Aucun envoi.');
         return;
@@ -432,7 +434,7 @@ fn extension(key: &str) -> Option<&'static Extension> {
                 r###"      previewDialog = dialog(simulation ? 'Relire la modification simulée' : 'Relire l’action GLPI', content, ["###,
                 r###"      if(intent){
         content.dataset.visibility=intent.expectedVisibility;
-        content.prepend(el('h3',{text:intent.title+' · Visibilité confirmée par le formulaire'}));
+        content.prepend(el('h3',{text:intent.title+' · Visibilité confirmée par le formulaire'}),...intent.verified(result));
       }
       previewDialog = dialog(simulation ? 'Relire la modification simulée' : (intent?.title||'Relire l’action GLPI'), content, ["###,
                 1,

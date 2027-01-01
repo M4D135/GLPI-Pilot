@@ -47,6 +47,13 @@ fn annotate(
     }
     valid(doc)
 }
+pub(super) fn refusal(reason: &str) -> &'static str {
+    match Outcome::observed(reason) {
+        Outcome::Refused(message) => message,
+        _ => "Impossible de vérifier la fiche. Rouvrez ce ticket. Aucun envoi.",
+    }
+}
+
 // A missing browser handle is proof that no request can be issued. Keep it
 // distinct from the loss of a response after the native POST permit was used.
 enum Outcome {
@@ -116,6 +123,7 @@ impl Context<'_, '_> {
             preview,
             adapter,
             deadline,
+            snapshot: _,
             draft,
         } = pending;
         let browser = browser.into();

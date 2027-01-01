@@ -19,8 +19,11 @@ async (args, inspect, submit, stamp, digest, value, ref, mark) => {
   };
   const expected = await match();
   if (!expected || location.href !== args.url || window !== window.top) return 'changed';
+  // The read-only check has no submission callback, value or receipt reference.
+  const inspecting = submit === null;
+  if (inspecting && !['followup','task'].includes(expected.kind)) return 'target';
   const marker = '[Référence GLPI Pilot : '+ref+']';
-  if (!expected.choices.length && document.body.textContent.includes(marker)) return 'history';
+  if (!inspecting && !expected.choices.length && document.body.textContent.includes(marker)) return 'history';
   try {
     const response = await fetch(args.url, {cache:'no-store', credentials:'same-origin', mode:'same-origin',
       signal:AbortSignal.timeout(9000), redirect:'error'});
@@ -41,7 +44,7 @@ async (args, inspect, submit, stamp, digest, value, ref, mark) => {
     if (!latest || root.querySelector('base[href]')) return 'unreadable';
     const equal = (a,b) => JSON.stringify(a) === JSON.stringify(b);
     if (!equal(start.scope,latest.scope)) return 'scope';
-    if (!equal(start.history,latest.history) || root.textContent.includes(marker)) return 'history';
+    if (!equal(start.history,latest.history) || (!inspecting && root.textContent.includes(marker))) return 'history';
     if (!equal(start.actors,latest.actors)) return 'actors';
     if (!equal(start.header,latest.header)) return 'target';
     const fresh = [...root.querySelectorAll('form')].filter(f =>
@@ -75,5 +78,6 @@ async (args, inspect, submit, stamp, digest, value, ref, mark) => {
     if (!(await match()) || !equal(start,stamp(document,args))) return 'changed';
   } catch { return 'unreadable'; }
   // No catch that could convert an interrupted POST into a pre-flight refusal.
+  if (inspecting) return 'ready';
   return submit(args, inspect, expected, value, ref, mark);
 }

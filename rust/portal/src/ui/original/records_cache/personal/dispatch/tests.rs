@@ -333,6 +333,20 @@ fn atelier_rp02_bind_the_intended_audience_to_the_observed_form_before_preview()
             .iter()
             .find(|c| c["input"]["adapterKey"] == kind && c["result"]["audience"].is_string())
             .unwrap();
+        let mut incomplete = arguments(call);
+        incomplete["expectedVisibility"] = json!("public");
+        incomplete["value"] = json!("Intervention le {{date prévue}}");
+        assert_eq!(
+            ctx.preview(
+                &incomplete,
+                &case["inspection"],
+                || {},
+                |_| panic!("lecture prématurée"),
+                team::guid().unwrap()
+            )
+            .err(),
+            Some("Complétez les champs du modèle avant de préparer l’aperçu.")
+        );
         for page in ["public", "private", "unknown"] {
             for wanted in ["private", "public", "", "unknown"] {
                 let mut a = arguments(call);

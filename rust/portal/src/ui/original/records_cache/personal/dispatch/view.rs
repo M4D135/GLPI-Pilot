@@ -100,6 +100,46 @@ pub(super) fn one(b: &Binding, adapter: &Value, fields: Vec<Value>) -> Local<(Fo
     Ok((form, value("otherFields")?))
 }
 
+const FRESH: &str = include_str!("confirmed.js");
+fn hex(snapshot: &[u8; 32]) -> String {
+    snapshot.iter().map(|n| format!("{n:02x}")).collect()
+}
+
+impl Pending {
+    // No submission code and no draft text are injected during this GET.
+    // The full check still runs again at confirmation, under the write guard.
+    pub(in crate::ui::original::records_cache::personal) fn reread(
+        &mut self,
+        browser: &Browser,
+    ) -> Local<()> {
+        if self.response.get("verifiedVisibility").is_none() {
+            return Ok(());
+        }
+        if browser.binding().as_ref() != Some(&self.binding) {
+            return Err(CHANGED);
+        }
+        let result = browser
+            .evaluate(format!(
+                "({FRESH})({},\n{INSPECT},null,\n{STAMP},\n{})",
+                args(&self.binding),
+                json!(hex(&self.snapshot))
+            ))
+            .ok_or(CHANGED)?;
+        if browser.binding().as_ref() != Some(&self.binding) || self.epoch != policy::generation() {
+            return Err(CHANGED);
+        }
+        if result != "ready" {
+            return Err(receipt::refusal(result.as_str().unwrap_or("unreadable")));
+        }
+        let now = host::local_now()?;
+        if now >= self.expires || Instant::now() >= self.deadline {
+            return Err(EXPIRED);
+        }
+        self.response["verifiedReadAt"] = json!(now.to_utc().to_rfc3339());
+        Ok(())
+    }
+}
+
 pub(super) fn submit(
     browser: &Browser,
     b: &Binding,
@@ -116,13 +156,8 @@ pub(super) fn submit(
     {
         return "visibility";
     }
-    const FRESH: &str = include_str!("confirmed.js");
     const SUBMIT: &str = include_str!("../../../../../submit.js");
-    let hash = form
-        .snapshot
-        .iter()
-        .map(|n| format!("{n:02x}"))
-        .collect::<String>();
+    let hash = hex(&form.snapshot);
     browser.confirmed_action(b, &form.target, expires, deadline, |tag| {
         format!(
             "({FRESH})({},\n{INSPECT},\n{SUBMIT},\n{STAMP},\n{},{},{},{})",

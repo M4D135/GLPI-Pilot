@@ -43,6 +43,7 @@ pub(super) struct Pending {
     pub epoch: i64,
     binding: Binding,
     preview: Preview,
+    snapshot: [u8; 32],
     adapter: Value,
 }
 fn has_unresolved(registry: &Value, key: &str) -> Local<bool> {
@@ -139,6 +140,9 @@ impl Context<'_, '_> {
         {
             return Err(CHOICE);
         }
+        if a.get("expectedVisibility").is_some() && super::review::incomplete(raw) {
+            return Err("Complétez les champs du modèle avant de préparer l’aperçu.");
+        }
         if !team::identifier(&token) {
             return Err(BAD);
         }
@@ -172,6 +176,7 @@ impl Context<'_, '_> {
             matched = Some(actual);
         }
         let start = Instant::now();
+        let snapshot = form.snapshot;
         let preview = Preview::prepare(&binding, &[form], raw, &token[..12], start).map_err(
             |why| match why {
                 Refusal::Unchanged => "Cette valeur est déjà appliquée à ce ticket.",
@@ -212,6 +217,7 @@ impl Context<'_, '_> {
             epoch: policy::generation(),
             binding,
             preview,
+            snapshot,
             adapter,
         })
     }

@@ -426,13 +426,17 @@
             return row;
           }
         }
+        if(op==='pilot.review'&&a.revision===4){
+          const fields=[...a.text.matchAll(/\{\{(.*?)\}\}/g)].map(m=>({label:m[1],start:m.index,end:m.index+m[0].length}));
+          return {fields,missingAttachment:a.text.includes('capture jointe'),tips:['Sigle DHCP','Phrase longue','Prochaine étape']};
+        }
         if(op==='workplace.actions.invalidate')return {};
         if(op==='workplace.actions.preview'&&a.ticketKey==='local42'&&a.adapterKey==='form'){
           previews.push(a);
           if(waitForReply)await new Promise(r=>{proceed=r;});
           return {ticket:{id:wrongTarget?99:42,url:'https://demo.invalid/'},operation:'Suivi',after:a.value,
             token:'local',expiresAt:new Date(Date.now()+90000).toISOString(),
-            verifiedVisibility:mismatch?'private':a.expectedVisibility};
+            verifiedReadAt:new Date().toISOString(),verifiedVisibility:mismatch?'private':a.expectedVisibility};
         }
         if(op==='workplace.actions.recheck'&&a.ticketKey==='local42'){
           const i=receipts.findIndex(r=>r.id===a.receiptId);
@@ -488,7 +492,25 @@
         window.pilotDeskCheck='RP02 changement';
         if(original.isConnected||original.value||text().value||box().dataset.visibility!=='public'||
             box().querySelector('input[type=file]')||saved.get('private')?.text!=='Interne uniquement')fail();
+        window.pilotDeskCheck='RP01 RP06 RP08 RP10';
+        if(!box().textContent.includes('Date de lecture non vérifiable')||!box().textContent.includes('Destinataires'))fail();
+        type('🛠 DHCP');
+        await pick('Ajouter un rendez-vous');
+        const protectedText=text().value;
+        await pick('Prévisualiser l’action…');
+        if(top()||previews.length||text().value!==protectedText||
+            protectedText.slice(text().selectionStart,text().selectionEnd)!=='{{date prévue}}')fail();
+        await pick('Champ suivant');
+        if(protectedText.slice(text().selectionStart,text().selectionEnd)!=='{{poste}}')fail();
+        type('Voir la capture jointe. DHCP');
+        await pick('Relire localement');
+        if(!box().textContent.includes('Aucun fichier sélectionné')||!box().textContent.includes('Sigle DHCP')||
+          !box().textContent.includes('Prochaine étape')||text().value!=='Voir la capture jointe. DHCP'||previews.length)fail();
+        await pick('Prévisualiser l’action…');
+        if(!top()?.textContent.includes('Fiche relue avant confirmation')||!top().textContent.includes('Pièce annoncée sans fichier'))fail();
+        await click('Fermer');
         type('Réponse du service');
+        if(box().textContent.includes('Sigle DHCP')||box().textContent.includes('Aucun fichier sélectionné'))fail();
         mismatch=true;
         await pick('Prévisualiser l’action…');
         if(top()||!errors.pop()?.includes('Visibilité non confirmée')||text().value!=='Réponse du service')fail();
@@ -527,7 +549,7 @@
         if(top()||text()||root.textContent.includes('Interne uniquement')||records[0].textContent.includes(messages[0]))fail();
         if(errors.length||ticket.personal.followupDraft!=='Ancien texte sans visibilité'||
            logs.some(op=>!['workplace.actions.get','workplace.actions.recheck','workplace.actions.preview',
-                          'workplace.actions.invalidate','pilot.draft'].includes(op)))fail();
+                          'workplace.actions.invalidate','pilot.draft','pilot.review'].includes(op)))fail();
       }finally{await close();controller.abort();root.remove();}
     }
     window.pilotDeskCheck='reprise de collecte';

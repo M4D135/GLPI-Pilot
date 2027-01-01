@@ -12,7 +12,7 @@ static IGNORE: LazyLock<Regex> = LazyLock::new(|| {
 });
 static FIELDS: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(
-    r"(?im)\{\{[ \t]*([^{}\r\n]{1,60}?)[ \t]*\}\}|<<[ \t]*([^<>\r\n]{1,60}?)[ \t]*>>|\[[ \t]*(à compléter|à renseigner|todo|tbd|\?+)[ \t]*\]|^[ \t]*(?:[^\n:]{1,40}:[ \t]*)?(à compléter|à remplir|en cours de rédaction|xxx+)[ \t]*$"
+    r"(?im)\{\{[ \t]*([^{}\r\n]{1,60}?)[ \t]*\}\}|<<[ \t]*([^<>\r\n]{1,60}?)[ \t]*>>|\[[ \t]*(date prévue|à compléter|à renseigner|todo|tbd|\?+)[ \t]*\]|^[ \t]*(?:[^\n:]{1,40}:[ \t]*)?(à compléter|à remplir|en cours de rédaction|xxx+)[ \t]*$|^[ \t]*(date prévue)[ \t]*:[ \t]*$"
 ).unwrap()
 });
 static NEGATIVE: LazyLock<Regex> = LazyLock::new(|| {
@@ -36,11 +36,27 @@ static WHEN: LazyLock<Regex> = LazyLock::new(|| {
 ).unwrap()
 });
 
+static INITIALS: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\b[A-Z]{3,8}\b").unwrap());
+
+// Mask quoted text without shifting the UTF-16 offsets consumed by textarea.
+// The UI only receives ranges for the exact revision it asked to review.
+fn mask(text: &str) -> std::borrow::Cow<'_, str> {
+    IGNORE.replace_all(text, |c: &regex::Captures<'_>| {
+        " ".repeat(c[0].encode_utf16().count())
+    })
+}
+
+pub(super) fn incomplete(text: &str) -> bool {
+    FIELDS.is_match(&mask(text))
+}
+
 pub(super) fn review(text: &str, attachments: &[String]) -> Result<Value, &'static str> {
     if text.encode_utf16().count() > 20_000 {
         return Err("Le brouillon dépasse 20 000 caractères.");
     }
-    let masked = IGNORE.replace_all(text, " ");
+    let masked = mask(text);
+    let mut fields = Vec::new();
+    let (mut prev, mut offset) = (0, 0);
     let mut unfilled = Vec::new();
     for cap in FIELDS.captures_iter(&masked) {
         let term = cap
@@ -50,6 +66,14 @@ pub(super) fn review(text: &str, attachments: &[String]) -> Result<Value, &'stat
             .next()
             .map_or("", |v| v.as_str().trim());
         let term = if term.is_empty() { "Champ vide" } else { term };
+        let found = cap.get(0).unwrap();
+        offset += masked[prev..found.start()].encode_utf16().count();
+        let start = offset;
+        offset += found.as_str().encode_utf16().count();
+        prev = found.end();
+        fields.push(
+            json!({"label":term,"start":if cap.get(5).is_some(){offset}else{start},"end":offset}),
+        );
         if !unfilled.contains(&term) {
             unfilled.push(term);
         }
@@ -81,7 +105,7 @@ pub(super) fn review(text: &str, attachments: &[String]) -> Result<Value, &'stat
         .iter()
         .any(|k| lower.contains(k))
     {
-        tips.push("Précisez la prochaine étape, la personne concernée et le délai.");
+        tips.push("Précisez la prochaine étape, la personne concernée et le délai.".to_owned());
     }
     if [
         "déboguer",
@@ -94,13 +118,27 @@ pub(super) fn review(text: &str, attachments: &[String]) -> Result<Value, &'stat
     .iter()
     .any(|k| lower.contains(k))
     {
-        tips.push("Expliquez les termes techniques au demandeur.");
+        tips.push("Expliquez les termes techniques au demandeur.".to_owned());
     }
     if masked
         .split(['.', '!', '?', '\n'])
         .any(|s| s.split_whitespace().count() > 30)
     {
-        tips.push("Scindez les phrases de plus de trente mots.");
+        tips.push("Scindez les phrases de plus de trente mots.".to_owned());
+    }
+    if tips.len() < 3
+        && let Some(sigle) = INITIALS.find_iter(&masked).find(|m| {
+            !matches!(
+                m.as_str(),
+                "GLPI" | "PDF" | "USB" | "URL" | "TODO" | "TBD" | "XXX"
+            ) && !masked[..m.start()].ends_with('(')
+                && !masked[m.end()..].trim_start().starts_with('(')
+        })
+    {
+        tips.push(format!(
+            "Expliquez le sigle « {} » à la première occurrence.",
+            sigle.as_str()
+        ));
     }
     let impact = if !unfilled.is_empty() {
         Some("Complétez les champs du modèle.")
@@ -110,7 +148,7 @@ pub(super) fn review(text: &str, attachments: &[String]) -> Result<Value, &'stat
         None
     };
     Ok(
-        json!({"unfilled":unfilled,"missingAttachment":missing,"promises":promises,"tips":tips,"impact":impact}),
+        json!({"fields":fields,"unfilled":unfilled,"missingAttachment":missing,"promises":promises,"tips":tips,"impact":impact}),
     )
 }
 #[cfg(test)]
@@ -181,5 +219,37 @@ mod tests_review {
     fn max_trois_suggestions() {
         let v = r("Déboguer le push et faire un hotfix!!! ... ... ...", &[]);
         assert!(v["tips"].as_array().unwrap().len() <= 3);
+    }
+
+    #[test]
+    fn exact_template_positions_after_quoted_supplementary_characters() {
+        let text = "> {{ignoré}} 😀\n🛠 « {{non}} » {{date prévue}} et <<poste>>\nDate prévue : ";
+        let result = r(text, &[]);
+        let encoded = text.encode_utf16().collect::<Vec<_>>();
+        let fields = result["fields"].as_array().unwrap();
+        assert_eq!(fields.len(), 3);
+        for (f, want) in fields.iter().zip(["{{date prévue}}", "<<poste>>", ""]) {
+            let at = |k: &str| f[k].as_u64().unwrap() as usize;
+            assert_eq!(
+                String::from_utf16(&encoded[at("start")..at("end")]).unwrap(),
+                want
+            );
+        }
+        assert!(incomplete("🗓 [date prévue]"));
+        assert!(!incomplete("Date prévue : jeudi\n> {{poste}}"));
+    }
+
+    #[test]
+    fn local_review_is_bounded_and_distinguishes_acronyms_and_files() {
+        let report = r("Voir la capture jointe. Contrôler le DHCP.", &[]);
+        assert_eq!(report["missingAttachment"], true);
+        assert!(report["tips"].to_string().contains("DHCP"));
+        assert_eq!(
+            r("DHCP (adressage automatique)", &[])["tips"],
+            serde_json::json!([])
+        );
+        assert_eq!(r("Sans capture jointe.", &[])["missingAttachment"], false);
+        let long = format!("DHCP et hotfix {}", "texte ".repeat(35));
+        assert_eq!(r(&long, &[])["tips"].as_array().unwrap().len(), 3);
     }
 }

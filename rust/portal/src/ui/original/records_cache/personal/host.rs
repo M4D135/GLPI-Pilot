@@ -605,7 +605,7 @@ impl Host {
                 if op == "workplace.actions.preview" {
                     let observed = self.relais_live.action_forms(self.revision, key, role)?;
                     let token = team::guid()?;
-                    let pending = ctx.preview(
+                    let mut pending = ctx.preview(
                         a,
                         &observed,
                         || self.personal.previews.clear(),
@@ -617,6 +617,12 @@ impl Host {
                             )
                         },
                         token.clone(),
+                    )?;
+                    guard()?;
+                    pending.reread(
+                        self.relais_live
+                            .action_view(self.revision, key)
+                            .ok_or(dispatch::CLOSED)?,
                     )?;
                     guard()?;
                     if self.relais_live.action_view(self.revision, key).is_none() {

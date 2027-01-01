@@ -102,7 +102,24 @@ pub(in crate::ui::original) fn check_confirmations(browser: &Browser) -> Local<(
             if i == 0 {
                 changed_after_preview(&ctx, &a, &forms, browser)?;
             }
-            let preview = ctx.preview(&a, &forms, || {}, |_| observe(browser), id.clone())?;
+            let mut preview = ctx.preview(&a, &forms, || {}, |_| observe(browser), id.clone())?;
+            if i == 0 {
+                // Refuse the stale timeline before showing the dialog. Exercise
+                // the later check independently, with the original preview.
+                if !preview
+                    .reread(browser)
+                    .is_err_and(|e| e.contains("Le traitement du ticket a changé"))
+                    || preview.response.get("verifiedReadAt").is_some()
+                    || posts() != 0
+                {
+                    return Err("Historique périmé accepté avant confirmation.");
+                }
+            } else if a["expectedVisibility"].is_string() {
+                preview.reread(browser)?;
+                if !preview.response["verifiedReadAt"].is_string() {
+                    return Err("Date de relecture absente de l’aperçu.");
+                }
+            }
             if !a["expectedVisibility"].is_null()
                 && preview.response["verifiedVisibility"] != a["expectedVisibility"]
             {
